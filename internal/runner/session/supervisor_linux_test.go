@@ -160,6 +160,42 @@ func TestCommandsCannotOpenSidecar(t *testing.T) {
 	}
 }
 
+//go:noinline
+func growTestStack(depth int) byte {
+	var pad [1024]byte
+	pad[depth&1023] = byte(depth)
+	if depth == 0 {
+		return pad[0]
+	}
+	return growTestStack(depth-1) ^ pad[0]
+}
+
+func forceStackGrowth() { _ = growTestStack(1024) }
+
+// The kernel reads the filter descriptor and program while the syscall runs.
+// Grow the stack between preparing the pointer and the syscall so a stack copy
+// would move it if either lived on the stack.
+func TestLockProcessLimitsSurvivesStackGrowth(t *testing.T) {
+	if os.Getenv("TEST_STACK_GROWTH") != "" {
+		if err := lockProcessLimitsAround(forceStackGrowth); err != nil {
+			t.Fatal(err)
+		}
+		status, err := os.ReadFile("/proc/self/status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(status), "Seccomp:\t2") {
+			t.Fatalf("seccomp filter not installed:\n%s", status)
+		}
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+	cmd.Env = append(os.Environ(), "TEST_STACK_GROWTH=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 // Start hands no keys over, and starts nothing, when the commands of another
 // session could trace the new one or change its sidecar.
 func TestStartRefusesKeys(t *testing.T) {

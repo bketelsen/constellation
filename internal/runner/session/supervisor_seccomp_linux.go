@@ -168,6 +168,14 @@ func limitFilter(rules []limitRule) ([]unix.SockFilter, error) {
 	return p.ins, nil
 }
 
+// limitLockMemory holds the seccomp filter program and its descriptor in
+// package storage. The kernel reads them while the syscall runs, and a growing
+// goroutine stack can move local variables, so neither may live on the stack.
+var limitLockMemory struct {
+	program []unix.SockFilter
+	filter  unix.SockFprog
+}
+
 // lockProcessLimits installs a seccomp filter in this process before it starts
 // the sidecar. The filter is inherited by the sidecar and every command, so no
 // same-user process can lower another session process's core limit. Linux lets
@@ -175,6 +183,13 @@ func limitFilter(rules []limitRule) ([]unix.SockFilter, error) {
 // a limit of 0 would let a dump reach a pipe collector where a limit of 1 stops
 // it. Changing its own limit stays possible.
 func lockProcessLimits() error {
+	return lockProcessLimitsAround(nil)
+}
+
+// lockProcessLimitsAround is lockProcessLimits with a hook between preparing
+// the syscall arguments and the syscall itself. Tests use the hook to force
+// stack growth while the kernel's pointers are live.
+func lockProcessLimitsAround(beforeInstall func()) error {
 	rules, err := limitRules()
 	if err != nil {
 		return err
@@ -186,8 +201,15 @@ func lockProcessLimits() error {
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		return fmt.Errorf("set no_new_privs: %w", err)
 	}
-	filter := unix.SockFprog{Len: uint16(len(program)), Filter: &program[0]}
-	if err := unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&filter)), 0, 0); err != nil {
+	limitLockMemory.program = program
+	limitLockMemory.filter = unix.SockFprog{Len: uint16(len(program)), Filter: &limitLockMemory.program[0]}
+	filter := uintptr(unsafe.Pointer(&limitLockMemory.filter))
+	if beforeInstall != nil {
+		beforeInstall()
+	}
+	err = unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, filter, 0, 0)
+	runtime.KeepAlive(&limitLockMemory)
+	if err != nil {
 		return fmt.Errorf("install seccomp filter: %w", err)
 	}
 	return nil

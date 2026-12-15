@@ -112,7 +112,7 @@ that wrote code for this delivery counts for it.
 A coder without a usable result counts too, unless its runner ended the only attempt itself
 and named no commit: a runner names each commit that it pushed, also when the step then
 fails or is cancelled. So a coder whose runner was lost, or whose task was given up, counts
-until a new commit is there. A task that never ran does not count. The engine does not start when a coder in the list has no reviewer of another
+until a new commit is there. A task that never ran does not count, and one whose record cannot be read does. The engine does not start when a coder in the list has no reviewer of another
 vendor. When none is left for a commit, the delivery needs the owner.
 
 ### Results
@@ -131,6 +131,9 @@ is kept as evidence and never changes.
 - **Looked up before done.** The branch is named after the issue and the delivery, so the
   engine finds its pull request before it opens one. It looks at the title, the text and
   the label before it sets them.
+- **A retry after a lost coder** first looks on the branch for its commit, so the next
+  coder starts from it. When GitHub does not answer, the retry is refused and changes
+  nothing.
 - **One at a time.** A retry or a cancel waits until the engine has done what it does with
   the same delivery at that moment. What it does at GitHub takes at most a minute. So nothing is done at GitHub for a delivery
   that the owner has already cancelled, except that its label goes.

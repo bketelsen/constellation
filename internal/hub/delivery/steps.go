@@ -245,6 +245,8 @@ func (e *Engine) coded(ctx context.Context, d store.Delivery) (*move, error) {
 // next one goes on from there, and it counts as written by this one.
 func (e *Engine) unreported(ctx context.Context, d store.Delivery, task store.Task) (store.Delivery, []store.DeliveryResult, error) {
 	switch {
+	case task.ID == "": // it cannot be read, so nobody knows whether it ran
+		return e.found(ctx, d)
 	case task.Result != nil && task.Result.Head != nil:
 	case task.Attempts == 0 || task.LeaseID != "" && task.Attempts == 1:
 		// It never ran, or the runner itself ended the only attempt, and would have named

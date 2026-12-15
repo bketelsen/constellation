@@ -1206,25 +1206,76 @@ func TestAPushAfterACancelledTaskThatNeverRan(t *testing.T) {
 	}
 }
 
-// The first commit of a lost coder shows up when the delivery already waits for the
-// owner. The next coder goes on from it.
-func TestAFirstCommitThatShowsUpLate(t *testing.T) {
-	w := newWorld(t)
-	id := w.admit()
-	w.lose = true
-	w.agents = func(n int, s runner.Step) *runner.TaskDone {
-		w.gh.down = true
-		return w.good(n, s)
+// The commit of a lost coder shows up when the delivery already waits for the owner.
+// The next coder goes on from it, also when the owner is faster than the next look.
+func TestALostCommitThatShowsUpLate(t *testing.T) {
+	for _, pull := range []bool{false, true} { // whether there is a pull request
+		for _, looked := range []bool{false, true} {
+			w := newWorld(t)
+			id := w.admit()
+			if pull {
+				w.run(id, ready)
+				_, err := w.engine.Retry(ctx, id, "Less.")
+				w.ok(err)
+			}
+			w.lose = true
+			w.agents = func(n int, s runner.Step) *runner.TaskDone {
+				w.gh.down = true
+				return w.good(n, s)
+			}
+			w.run(id, needsOwner)
+			sha, asked := w.gh.heads[delivery.Branch(w.get(id))], len(w.asked)
+			if _, err := w.engine.Retry(ctx, id, ""); err == nil || w.get(id).State != needsOwner {
+				t.Errorf("a retry that cannot look for the commit: %v, now %s", err, w.get(id).State)
+			}
+			w.gh.down, w.lose, w.agents = false, false, w.good
+			if looked {
+				w.clock.Advance(time.Minute)
+				w.pass()
+			}
+			_, err := w.engine.Retry(ctx, id, "")
+			w.ok(err)
+			w.run(id, ready)
+			if next := w.asked[asked]; next.Kind != code || next.Head == nil || string(*next.Head) != sha {
+				t.Errorf("pull request %t, looked %t: the next step is %s from %v, want code from %s", pull, looked, next.Kind, next.Head, sha)
+			}
+		}
 	}
-	w.run(id, needsOwner)
-	w.gh.down, w.lose, w.agents = false, false, w.good
-	w.clock.Advance(time.Minute)
-	w.pass()
-	_, err := w.engine.Retry(ctx, id, "")
-	w.ok(err)
+}
+
+// The record of a coding task cannot be read after its push. Its vendor still counts as
+// an author of the commit.
+func TestAnUnreadableCoderIsAnAuthor(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = []delivery.Model{model("two", "other coder")}
+	w.boot()
+	id := w.admit()
 	w.run(id, ready)
-	if w.asked[1].Head == nil {
-		t.Error("the next coder starts from the base branch")
+	w.models[code] = []delivery.Model{model("two", "other coder"), model("one", "coder")}
+	w.boot()
+	_, err := w.engine.Retry(ctx, id, "Less.")
+	w.ok(err)
+	w.agents = func(int, runner.Step) *runner.TaskDone {
+		return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Artifacts: []string{}}
+	}
+	w.pass()
+	w.work()
+	w.pass()
+	w.agents = w.good
+	w.work()
+	db, err := sql.Open("sqlite", w.path)
+	w.ok(err)
+	_, err = db.ExecContext(ctx, "UPDATE tasks SET result = 'x' WHERE id = ?", w.get(id).TaskID)
+	w.ok(errors.Join(err, db.Close()))
+	if _, err := w.db.Task(ctx, w.get(id).TaskID); !errors.Is(err, store.ErrUnreadable) {
+		t.Fatalf("the task can be read: %v", err)
+	}
+	for range 4 {
+		w.pass()
+		w.clock.Advance(time.Minute)
+	}
+	if d := w.get(id); d.State != needsOwner || d.Head != fmt.Sprintf("%040x", w.sha) || !slices.Contains(d.Coders, "one") {
+		t.Errorf("%s at %s by %v: %s", d.State, d.Head, d.Coders, d.Reason)
 	}
 }
 

@@ -386,7 +386,19 @@ func (e *Engine) Retry(ctx context.Context, id, note string) (store.Delivery, er
 		case events.DeliveryStateStatePlanning:
 			return e.start(d, runner.StepKindPlan), nil
 		case events.DeliveryStateStateCoding:
-			return e.code(d), nil
+			var evidence []store.DeliveryResult
+			if len(d.Trying) > 0 {
+				// The next coder must start from what a lost one has pushed.
+				limited, cancel := context.WithTimeout(ctx, patience)
+				defer cancel()
+				var err error
+				if d, evidence, err = e.found(limited, d); err != nil {
+					return nil, fmt.Errorf("look for the commit of a lost coder: %w", err)
+				}
+			}
+			m := e.code(d)
+			m.results = evidence
+			return m, nil
 		case events.DeliveryStateStateVerifying:
 			return e.await(d, resume, e.Limits.CI, "GitHub and the review"), nil
 		}

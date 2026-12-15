@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "docs",
+  "correction": "A check of the plan's links follows the docs' real form: it reads an Implements item with all its wrapped lines, knows phase headings at the level of docs/plans/TEMPLATE.md, reports a linked design doc or schema file that does not exist, and accepts a phase that links only design docs or only contracts. The first version read one line and one heading level, so it refused valid docs and passed broken ones. Each case has a fixture.",
+  "evidence": "bketelsen/constellation#62, cross-vendor reviewer, review of head 056740f",
+  "promoted_to": "test/doc-backlinks.test.mjs"
+}

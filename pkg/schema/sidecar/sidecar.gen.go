@@ -618,7 +618,7 @@ type Response struct {
 	Jsonrpc string `json:"jsonrpc"`
 
 	// Result corresponds to the JSON schema field "result".
-	Result *json.RawMessage `json:"result,omitzero"`
+	Result json.RawMessage `json:"result,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

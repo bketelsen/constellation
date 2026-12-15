@@ -275,7 +275,7 @@
             "nillable": true
           }
         },
-        "result": { "goJSONSchema": { "type": "json.RawMessage", "imports": ["encoding/json"] } },
+        "result": { "goJSONSchema": { "type": "json.RawMessage", "imports": ["encoding/json"], "nillable": true } },
         "error": { "$ref": "#/$defs/ErrorObject" }
       },
       "if": { "required": ["error"] },

@@ -14,7 +14,8 @@
     {"name": "verdict allow", "def": "Verdict", "value": {"verdict": "allow"}},
     {"name": "verdict deny", "def": "Verdict", "value": {"verdict": "deny", "reason": "force push"}},
     {"name": "verdict modify", "def": "Verdict", "value": {"verdict": "modify", "args": {"command": "ls -la"}, "reason": "verbose"}},
-    {"name": "initialize result", "def": "InitializeResult", "value": {"protocolVersion": 1, "piVersion": "1.10.0", "piReportedVersion": "1.10.0", "node": "24.24.0", "model": "faux", "tools": ["read", "bash"]}}
+    {"name": "initialize result", "def": "InitializeResult", "value": {"protocolVersion": 1, "piVersion": "1.10.0", "piReportedVersion": "1.10.0", "node": "24.24.0", "model": "faux", "tools": ["read", "bash"]}},
+    {"name": "response with null result", "def": "Response", "value": {"jsonrpc": "2.0", "id": 3, "result": null}}
   ],
   "invalid": [
     {"name": "initialize without protocolVersion", "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "scripted", "script": []}}}},

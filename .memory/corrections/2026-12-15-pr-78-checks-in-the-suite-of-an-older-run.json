@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "GitHub CI",
+  "correction": "GitHub can put a check that a step made through the API into the suite of any run of the commit, also an older one. Before you leave out a check with its run, find its id in the list of the jobs of that run. Such a check counts when it failed, but it cannot satisfy a required check, as at GitHub.",
+  "evidence": "bketelsen/constellation#78, third and fourth cross-vendor reviews of f12640c and 708d689: a failed check that a newer run had made was left out with the older run, and after that fix a passed one satisfied a required check.",
+  "promoted_to": "internal/github/github_test.go"
+}

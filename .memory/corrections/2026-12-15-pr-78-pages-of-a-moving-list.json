@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "GitHub API",
+  "correction": "Read all pages of a list from one fixed commit, and check that the list has what it must end with. A branch can move between two pages.",
+  "evidence": "bketelsen/constellation#78, first cross-vendor review of 82d2254: a comparison with a moving base could lose the newest commit and pass as complete.",
+  "promoted_to": "internal/github/github_test.go"
+}

@@ -29,7 +29,7 @@ import (
 )
 
 const usage = `usage:
-  hubd serve [-db FILE] [-listen ADDR] [-limits FILE] [-heartbeat TIME]
+  hubd serve [-db FILE] [-listen ADDR] [-limits FILE] [-heartbeat TIME] [-deliveries FILE]
   hubd token client [-db FILE] NAME
   hubd token runner [-db FILE] -isolation sandbox|host [-owners A,B] [-projects A,B] [-slots N] NAME
   hubd token revoke [-db FILE] client|runner NAME
@@ -68,8 +68,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		listen := flags.String("listen", "127.0.0.1:8484", "`address` to listen on; put TLS in front of any other than loopback")
 		limits := flags.String("limits", "", "JSON `file` with the slot limits")
 		heartbeat := flags.Duration("heartbeat", 5*time.Second, "`time` between a runner's heartbeats; a lease ends three of them after the last one")
+		deliveries := flags.String("deliveries", "", "JSON `file` with the GitHub App, the owner and the models for deliveries; without it, labels on GitHub start nothing")
 		return open(ctx, flags, args[1:], path, 0, func(db *store.Store) error {
-			return serve(ctx, db, *listen, *limits, *heartbeat, stderr)
+			return serve(ctx, db, *listen, *limits, *deliveries, *heartbeat, stderr)
 		})
 	case "token client":
 		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error {
@@ -129,7 +130,7 @@ func list(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
-func serve(ctx context.Context, db *store.Store, listen, limitsFile string, heartbeat time.Duration, stderr io.Writer) error {
+func serve(ctx context.Context, db *store.Store, listen, limitsFile, deliveriesFile string, heartbeat time.Duration, stderr io.Writer) error {
 	limits := hub.Limits{Global: 4, Owner: 2, Project: 1}
 	if limitsFile != "" {
 		raw, err := os.ReadFile(limitsFile)
@@ -144,6 +145,12 @@ func serve(ctx context.Context, db *store.Store, listen, limitsFile string, hear
 	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Limits: limits, Match: hub.MatchProject, Heartbeat: heartbeat})
 	if err != nil {
 		return err
+	}
+	var work *deliveries
+	if deliveriesFile != "" {
+		if work, err = newDeliveries(db, deliveriesFile, "", h.Wake, logger); err != nil {
+			return err
+		}
 	}
 	// Only now: hub.New makes sure that no other Hub runs the same plugins.
 	registry, err := extension.New(ctx, db, logger)
@@ -160,7 +167,7 @@ func serve(ctx context.Context, db *store.Store, listen, limitsFile string, hear
 	}
 	ctx, stop := context.WithCancel(ctx)
 	var plugins sync.WaitGroup
-	defer plugins.Wait() // after stop; a plugin has limited time to end
+	defer plugins.Wait() // after stop; a plugin has limited time to end, and a delivery ends at once
 	defer stop()
 	srv := &http.Server{
 		Handler: h.Handler(), ReadHeaderTimeout: 10 * time.Second,
@@ -175,6 +182,9 @@ func serve(ctx context.Context, db *store.Store, listen, limitsFile string, hear
 	}()
 	logger.Info("listening", "address", ln.Addr().String())
 	plugins.Go(func() { host.Run(ctx) })
+	if work != nil {
+		work.run(ctx, &plugins)
+	}
 	err = h.Run(ctx)
 
 	grace, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

@@ -19,15 +19,18 @@ type GitHub interface {
 	OpenPull(ctx context.Context, repo string, p NewPull) (*Pull, error)
 	// DescribePull changes the title and the text.
 	DescribePull(ctx context.Context, repo string, number int, title, body string) error
-	// ShowReady shows that this commit waits for the owner: the pull request is then
-	// no draft and has the label ready-for-human. GitHub has no way to set a label
+	// EndDraft makes a draft an ordinary pull request. This can start more of CI.
+	EndDraft(ctx context.Context, repo string, number int) error
+	// ShowReady shows that this commit waits for the owner, with the label
+	// ready-for-human. GitHub has no way to set a label
 	// only for one commit. So this looks at the newest commit before and after, and
 	// takes the label away and fails when it is another one.
 	ShowReady(ctx context.Context, repo string, number int, commit string) error
 	// HideReady takes the label away.
 	HideReady(ctx context.Context, repo string, number int) error
-	// CI returns what the checks say about a commit.
-	CI(ctx context.Context, repo, commit string) (CI, error)
+	// CI returns what the checks say about the newest commit of a pull request. It is
+	// pending when this commit is not the newest one.
+	CI(ctx context.Context, repo string, number int, commit string) (CI, error)
 	// Diff returns what a commit changes, seen from a base branch.
 	Diff(ctx context.Context, repo, base, commit string) (Diff, error)
 }
@@ -38,8 +41,12 @@ type Pull struct {
 	State       PullState
 	Head, Base  string
 	Title, Body string
+	Draft       bool
 	// Ready is set while it has the label ready-for-human.
 	Ready bool
+	// HiddenBy is who took that label away last, while it does not have it. An app ends
+	// with [bot]. It is empty when nobody did.
+	HiddenBy string
 }
 
 // PullState is where a pull request is.

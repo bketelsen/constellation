@@ -60,6 +60,12 @@ func (e *Engine) step(ctx context.Context, d store.Delivery, k *known, taskEnded
 		return e.check(ctx, d)
 	case events.DeliveryStateStateVerifying:
 		return e.verify(ctx, d, pull)
+	case events.DeliveryStateStateReady:
+		// The owner may take the label away. From anybody else it says that something is
+		// wrong, and without the label the owner may never see the pull request.
+		if pull != nil && !pull.Ready && pull.HiddenBy != "" && !strings.EqualFold(pull.HiddenBy, e.Owner) {
+			return needsOwner(d, fmt.Sprintf("%s took the label ready-for-human away from pull request %d", pull.HiddenBy, d.Pull), events.DeliveryStateStateVerifying), nil
+		}
 	case events.DeliveryStateStateNeedsOwner:
 		// With a pull request, compare has looked for the commit of a lost coder.
 		if d.Pull == 0 && len(d.Trying) > 0 {
@@ -342,7 +348,11 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 		}
 	}
 
-	ci, err := e.GitHub.CI(ctx, d.Approval.Repo, d.Head)
+	// Before the last look at CI, because some workflows start only now.
+	if pull.Draft {
+		return nil, e.GitHub.EndDraft(ctx, d.Approval.Repo, d.Pull)
+	}
+	ci, err := e.GitHub.CI(ctx, d.Approval.Repo, d.Pull, d.Head)
 	if err != nil {
 		return nil, err
 	}

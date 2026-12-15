@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "GitHub CI",
+  "correction": "Green is what must have passed, not the absence of a failure. Look for the required checks, the checks of the merge, conflicts that keep CI from starting, and workflows that start when a draft ends. Leave a check out only by its own name and origin, not by its file.",
+  "evidence": "bketelsen/constellation#78, first cross-vendor review of 82d2254: 5 ways in which CI counted as passed although something was missing or had failed.",
+  "promoted_to": "internal/github/github_test.go"
+}

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "GitHub approvals",
+  "correction": "An approval is for what its owner saw. GitHub shows only the last editor of a text, so any change after the approval ends it, also one by the owner. Compare accounts by their id: a login can change hands.",
+  "evidence": "bketelsen/constellation#78, first cross-vendor review of 82d2254: an edit by the owner hid an earlier one by somebody else, and a former login of the owner could approve.",
+  "promoted_to": "internal/github/github_test.go"
+}

@@ -173,6 +173,12 @@ func (s *Store) Admit(ctx context.Context, a Approval, until time.Time) (d Deliv
 	return d, created, err
 }
 
+// Approved says whether an approval with this key has been taken.
+func (s *Store) Approved(ctx context.Context, key string) (yes bool, err error) {
+	err = s.read.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM delivery_approvals WHERE approval = ?)", key).Scan(&yes)
+	return yes, err
+}
+
 // SaveDelivery stores a change of a delivery, with the event that reports it, in
 // one transaction. It returns ErrStale when the change does not come from the
 // newest form. The task that the delivery no longer waits for is cancelled if it

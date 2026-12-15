@@ -146,6 +146,9 @@ func (h *Hub) SetLimits(l Limits) {
 	h.poke()
 }
 
+// Wake asks for a scheduler pass, after a task was stored without CreateTask.
+func (h *Hub) Wake() { h.poke() }
+
 // poke asks for a scheduler pass.
 func (h *Hub) poke() {
 	select {

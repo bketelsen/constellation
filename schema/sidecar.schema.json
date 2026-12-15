@@ -272,7 +272,7 @@
           "type": ["integer", "string", "null"],
           "minimum": -9007199254740991,
           "maximum": 9007199254740991,
-          "description": "null only for a parse error.",
+          "description": "null only in an error reply to a request whose id could not be read: parse error (-32700) or invalid request (-32600), as in JSON-RPC 2.0.",
           "goJSONSchema": {
             "type": "json.RawMessage",
             "imports": ["encoding/json"],
@@ -283,8 +283,12 @@
         "error": { "$ref": "#/$defs/ErrorObject" }
       },
       "if": { "required": ["error"] },
-      "then": { "not": { "required": ["result"] } },
-      "else": { "required": ["result"] },
+      "then": {
+        "not": { "required": ["result"] },
+        "if": { "properties": { "id": { "const": null } } },
+        "then": { "properties": { "error": { "properties": { "code": { "enum": [-32700, -32600] } } } } }
+      },
+      "else": { "required": ["result"], "properties": { "id": { "not": { "type": "null" } } } },
       "unevaluatedProperties": false
     },
     "ErrorObject": {

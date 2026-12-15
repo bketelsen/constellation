@@ -611,7 +611,8 @@ type Response struct {
 	// Error corresponds to the JSON schema field "error".
 	Error *ErrorObject `json:"error,omitzero"`
 
-	// null only for a parse error.
+	// null only in an error reply to a request whose id could not be read: parse
+	// error (-32700) or invalid request (-32600), as in JSON-RPC 2.0.
 	ID json.RawMessage `json:"id"`
 
 	// Jsonrpc corresponds to the JSON schema field "jsonrpc".

@@ -19,7 +19,12 @@
     {"name": "integers written as 7.0, 1.0 and 5E3", "value": {"jsonrpc": "2.0", "id": 7.0, "method": "initialize", "params": {"protocolVersion": 1.0, "cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "scripted", "script": [{"text": "done"}]}, "tools": [], "gateTimeoutMs": 5E3}}},
     {"name": "error code written as -32001.0", "def": "Response", "value": {"jsonrpc": "2.0", "id": 4, "error": {"code": -32001.0, "message": "a prompt is already running"}}},
     {"name": "id at the maximum 2^53-1", "value": {"jsonrpc": "2.0", "id": 9007199254740991, "method": "prompt", "params": {"text": "x"}}},
-    {"name": "response id at the minimum -(2^53-1)", "def": "Response", "value": {"jsonrpc": "2.0", "id": -9007199254740991, "result": {}}}
+    {"name": "response id at the minimum -(2^53-1)", "def": "Response", "value": {"jsonrpc": "2.0", "id": -9007199254740991, "result": {}}},
+    {"name": "response invalid request with null id", "def": "Response", "value": {"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": "invalid request"}}},
+    {"name": "response with string id and a result", "def": "Response", "value": {"jsonrpc": "2.0", "id": "a", "result": {}}},
+    {"name": "response with string id and an error", "def": "Response", "value": {"jsonrpc": "2.0", "id": "a", "error": {"code": -32603, "message": "x"}}},
+    {"name": "response id written as 2.0", "def": "Response", "value": {"jsonrpc": "2.0", "id": 2.0, "result": {}}},
+    {"name": "gateTimeoutMs written as 1E+3 and protocolVersion as 10e-1", "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 10e-1, "cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "pi", "provider": "anthropic", "id": "claude-sonnet-5-5"}, "gateTimeoutMs": 1E+3}}}
   ],
   "invalid": [
     {"name": "initialize without protocolVersion", "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "scripted", "script": []}}}},
@@ -44,6 +49,18 @@
     {"name": "response unknown error code", "def": "Response", "value": {"jsonrpc": "2.0", "id": 1, "error": {"code": -32099, "message": "x"}}},
     {"name": "id at 2^53", "value": {"jsonrpc": "2.0", "id": 9007199254740992, "method": "prompt", "params": {"text": "x"}}},
     {"name": "id above the Go int range", "value": {"jsonrpc": "2.0", "id": 9223372036854775808, "method": "prompt", "params": {"text": "x"}}},
-    {"name": "response id at -(2^53)", "def": "Response", "value": {"jsonrpc": "2.0", "id": -9007199254740992, "result": {}}}
+    {"name": "response id at -(2^53)", "def": "Response", "value": {"jsonrpc": "2.0", "id": -9007199254740992, "result": {}}},
+    {"name": "response with null id and a result", "def": "Response", "value": {"jsonrpc": "2.0", "id": null, "result": {}}},
+    {"name": "response with null id and a null result", "def": "Response", "value": {"jsonrpc": "2.0", "id": null, "result": null}},
+    {"name": "response with null id, a result and an error", "def": "Response", "value": {"jsonrpc": "2.0", "id": null, "result": {}, "error": {"code": -32700, "message": "parse error"}}},
+    {"name": "response with null id and a method error", "def": "Response", "value": {"jsonrpc": "2.0", "id": null, "error": {"code": -32601, "message": "method not found"}}},
+    {"name": "response without id", "def": "Response", "value": {"jsonrpc": "2.0", "result": {}}},
+    {"name": "response id 1.5", "def": "Response", "value": {"jsonrpc": "2.0", "id": 1.5, "result": {}}},
+    {"name": "response id 1.00000000000000001, which reads as 1", "def": "Response", "goRejects": true, "value": {"jsonrpc": "2.0", "id": 1.00000000000000001, "result": {}}},
+    {"name": "response id 1e400, beyond the float64 range", "def": "Response", "goRejects": true, "value": {"jsonrpc": "2.0", "id": 1e400, "error": {"code": -32000, "message": "x"}}},
+    {"name": "response id at 2^53", "def": "Response", "value": {"jsonrpc": "2.0", "id": 9007199254740992, "result": {}}},
+    {"name": "request id 0.99999999999999999, which reads as 1", "goRejects": true, "value": {"jsonrpc": "2.0", "id": 0.99999999999999999, "method": "prompt", "params": {"text": "x"}}},
+    {"name": "protocolVersion 1.00000000000000001, which reads as 1", "goRejects": true, "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1.00000000000000001, "cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "pi", "provider": "anthropic", "id": "claude-sonnet-5-5"}}}},
+    {"name": "gateTimeoutMs 1000.0000000000000001, which reads as 1000", "goRejects": true, "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1, "cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "pi", "provider": "anthropic", "id": "claude-sonnet-5-5"}, "gateTimeoutMs": 1000.0000000000000001}}}
   ]
 }

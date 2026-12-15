@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub store",
+  "correction": "A migration that fills a column from stored JSON checks the type and the range of each value and uses a documented default for the rest. SQLite refuses a text value in an INTEGER column of a STRICT table, so one odd old row stopped the migration and the Hub could not open its database. A test opens an old database with unreadable, wrongly typed and out-of-range values.",
+  "evidence": "bketelsen/constellation#55, cross-vendor reviewer, review of head dc14a8b",
+  "promoted_to": "internal/hub/store/projects_test.go"
+}

@@ -103,6 +103,8 @@ runner with the most free slots gets the task.
   4. **Resources.** `runner.resources` must fit in what the runner has free: the
      `cpus` and `memoryMiB` of its `hello`, less what the projects of the tasks on
      it ask for. The Hub does not measure what a task uses.
+     A task from before the registry reserves what its stored spec says, and nothing
+     for a value that is missing or not a whole number from 1.
   5. **What no runner does yet.** A project with `hooks`, `gates`, `secrets` or
      `tools.mcp` waits in the queue, with a reason that names the field. It does
      not run without them.

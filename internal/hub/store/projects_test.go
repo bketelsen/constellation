@@ -166,7 +166,8 @@ func TestOldTaskKeepsItsSpec(t *testing.T) {
 
 // The tasks of an old database reserve what their specs ask for, in each state
 // and when a queued one gets its lease, so the scheduler does not overbook their
-// runner. A spec that is not JSON reserves nothing and does not stop the Hub.
+// runner. What is not a whole number from 1 reserves nothing, as does a spec that
+// is not JSON, and neither keeps the Hub from opening its database.
 func TestOldTasksReserveResources(t *testing.T) {
 	task := func(id, resources, state, runner, lease, until string) string {
 		return fmt.Sprintf(`INSERT INTO tasks (id, project_id, project_version, project_slots, owner, agent_id, provider, spec, priority, state, runner_id, lease_id, lease_until, created_at) VALUES
@@ -184,7 +185,15 @@ func TestOldTasksReserveResources(t *testing.T) {
 		task("queued", `,"runner":{"resources":{"cpus":4,"memoryMiB":2048}}`, "queued", "NULL", "NULL", "NULL"),
 		task("nothing", "", "queued", "NULL", "NULL", "NULL"),
 		task("broken", "", "queued", "NULL", "NULL", "NULL"),
-		"UPDATE tasks SET spec = '{' WHERE id = 'broken'")
+		"UPDATE tasks SET spec = '{' WHERE id = 'broken'",
+		task("text", `,"runner":{"resources":{"cpus":"two","memoryMiB":"1024"}}`, "running", "'r1'", "'l3'", ms),
+		task("half", `,"runner":{"resources":{"cpus":"2","memoryMiB":512}}`, "queued", "NULL", "NULL", "NULL"),
+		task("fraction", `,"runner":{"resources":{"cpus":1.5,"memoryMiB":1e300}}`, "queued", "NULL", "NULL", "NULL"),
+		task("huge", `,"runner":{"resources":{"cpus":99999999999999999999,"memoryMiB":9223372036854775807}}`, "queued", "NULL", "NULL", "NULL"),
+		task("negative", `,"runner":{"resources":{"cpus":-1,"memoryMiB":true}}`, "queued", "NULL", "NULL", "NULL"),
+		task("nested", `,"runner":{"resources":{"cpus":[1],"memoryMiB":{"a":1}}}`, "queued", "NULL", "NULL", "NULL"),
+		task("null", `,"runner":{"resources":{"cpus":null}}`, "queued", "NULL", "NULL", "NULL"),
+		task("list", `,"runner":[1]`, "queued", "NULL", "NULL", "NULL"))
 
 	b, err := s.Board(ctx)
 	if err != nil {
@@ -194,7 +203,8 @@ func TestOldTasksReserveResources(t *testing.T) {
 	for _, w := range b.Waiting {
 		needs[w.ID] = w.Needs
 	}
-	if want := map[string]store.Resources{"queued": {MemoryMiB: 2048, CPUs: 4}, "nothing": {}, "broken": {}}; !reflect.DeepEqual(needs, want) {
+	if want := map[string]store.Resources{"queued": {MemoryMiB: 2048, CPUs: 4}, "nothing": {}, "broken": {},
+		"half": {MemoryMiB: 512}, "fraction": {}, "huge": {}, "negative": {}, "nested": {}, "null": {}, "list": {}}; !reflect.DeepEqual(needs, want) {
 		t.Errorf("the queued tasks need %v, want %v", needs, want)
 	}
 	if got, want := b.Usage.Reserved["r1"], (store.Resources{MemoryMiB: 1024, CPUs: 3}); got != want {

@@ -1,11 +1,11 @@
-# Project Name
+# Constellation
 
-<!-- One paragraph: what this project is and who it serves. Point at
-docs/README.md as the entry point for everything else. Keep this file under
-~200 lines — it is loaded into every agent session; long files dilute the
-rules that matter. -->
+<!-- Keep this file under ~200 lines — it is loaded into every agent session;
+long files dilute the rules that matter. -->
 
-One or two sentences describing the project. Start at
+Constellation is a Hub (`cmd/hubd`), runners (`cmd/runner`), a CLI (`cmd/hub`),
+a TypeScript sidecar (`sidecar/`) and a plugin host, built on the JSON Schema
+contracts in `schema/` with generated Go and TypeScript types. Start at
 [docs/README.md](docs/README.md).
 
 This file (`AGENTS.md`) is the CANONICAL agent instructions — `CLAUDE.md`,
@@ -87,29 +87,24 @@ baseline B17, rules R1 to R12).
 
 ## Repository boundary
 
-<!-- A new project: replace this section with what does NOT belong in your
-repo (secrets, personal data, generated files that are actually build
-outputs, apps that belong elsewhere). -->
-
-- This repository holds the starting files of a new repository and the gate
-  that checks them. It holds no application code, no secrets, no build outputs
-  and no project-specific content: those belong in the repository created from
-  it.
+- This repository is the Constellation application: the Hub, runners, the
+  CLI, the sidecar, the plugin host and the contract schemas they share, with
+  the generated Go and TypeScript types. Constellation code belongs here.
+- It holds no secrets, no personal data and no build outputs. Commit
+  generated code (`pkg/schema`, `ts/schema/src`) together with the schema it
+  comes from; never commit binaries or packages.
 - An org-wide rule is decided in frostyard/core (an ADR listed in
   `docs/org-adrs.md`); this repository only follows it. Change the 3 vendored
   core files only by copying them again from core (see **Vendored files**).
 
 ## Releases and dependencies
 
-<!-- A new project: replace this section with its tag format, how a release
-starts, who tags, the version rule and its internal dependencies. -->
-
-- Tag format: none. This repository has no tags and no releases.
-- How a release starts: no release. A new repository copies `main` when it is
-  created from the template; a merge to `main` reaches only repositories
-  created after it, never an existing one.
-- Who tags: nobody. Agents never tag, push tags or create a release.
-- Version rule: none.
+- Tag format: none yet. Constellation is pre-release and has no tags and no
+  releases.
+- How a release starts: not decided yet; an ADR sets the release process
+  before the first release. A merge to `main` releases nothing.
+- Who tags: nobody yet. Agents never tag, push tags or create a release.
+- Version rule: none yet.
 - Internal dependencies (Dependabot bumps the action SHAs monthly; change a
   `mise.toml` or `mise.lock` pin with `mise lock`):
   - frostyard/core's reusable workflow `pr-triage.yml`, pinned in
@@ -117,8 +112,8 @@ starts, who tags, the version rule and its internal dependencies. -->
   - The 3 vendored core files (see **Vendored files**), each pinned by core
     commit and sha256 in `checkVendored()` of
     [`scripts/check-template.mjs`](scripts/check-template.mjs).
-- Who uses this repository: every repository created with **Use this
-  template**. Each holds a copy, not a link.
+- Who uses this repository: nobody depends on it yet, since nothing is
+  released.
 
 ## Documentation rules
 
@@ -130,14 +125,15 @@ Docs live in `docs/` in four categories. **Every new doc starts from its
 category's `TEMPLATE.md`** and follows its structure:
 
 - `docs/adr/` — why we decided. Immutable once Accepted; reversals are new
-  ADRs that mark the old one Superseded. This includes ADRs 0001 to 0003 that
-  come with the template: their `YYYY-MM-DD` date is a placeholder, not a
-  draft status. A new org-wide rule goes in a core ADR listed in
-  `docs/org-adrs.md`; a new project rule goes in a new ADR.
+  ADRs that mark the old one Superseded. This includes ADRs 0001 to 0003, which
+  came with the template and are dated when this repository adopted it. A new
+  org-wide rule goes in a core ADR listed in `docs/org-adrs.md`; a new project
+  rule goes in a new ADR.
 - `docs/design/` — how it fits together. Living; updated in place to match
   reality. The [product vision](docs/design/vision.md) is the starting document
-  for intended users, outcomes and scope. For product discovery, read the
-  approved vision and cite the user benefit of a proposed change.
+  for intended users, outcomes and scope; it is still an unfilled draft. For
+  product discovery, read the approved vision and cite the user benefit of a
+  proposed change.
 - `docs/specs/` — exact contracts. Change only alongside implementing code.
 - `docs/plans/` — order of work. Phases with "Done when" outcomes.
 

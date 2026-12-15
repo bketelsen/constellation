@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "docs",
+  "correction": "Setup steps in a doc are a command block that works as written in a fresh clone of every checkout the doc describes, with and without package.json; a claim that make verify needs no install step names the checkout where that is true.",
+  "evidence": "bketelsen/constellation#5, cross-vendor reviewer, round 4 of head 0a6c295",
+  "promoted_to": "test/agent-ready-guide.test.mjs"
+}

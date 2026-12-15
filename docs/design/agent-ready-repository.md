@@ -55,7 +55,17 @@ Agents succeed when the repository answers their questions before they ask:
 
 ## Operational notes
 
-`mise install` provisions the pinned Node.js. `make verify` needs only Node.js 22 or later and `make`; it uses no package manager, `package.json`, install step or third-party dependency. Symlinks require Linux or macOS, or `core.symlinks=true` on Windows. GitHub's web renderer shows a symlink as its target path; this is cosmetic only.
+Set up a fresh clone and run the gate with these steps:
+
+```sh
+mise install
+if [ -f package.json ]; then mise exec -- npm ci --ignore-scripts; fi
+mise exec -- make verify
+```
+
+`mise install` provisions the pinned tools, and `mise exec` runs a command with them, also in a shell where mise is not activated. The `npm ci` step applies only to a checkout with a root `package.json`, which comes with the first contract schemas: there `make verify` also runs the Go and TypeScript checks, needs the pinned Go and the npm packages, and stops with `run npm ci first` when they are missing. Without a `package.json`, `make verify` runs only the template checks and needs only Node.js 22 or later and `make`, with no install step or third-party dependency.
+
+Symlinks require Linux or macOS, or `core.symlinks=true` on Windows. GitHub's web renderer shows a symlink as its target path; this is cosmetic only.
 
 `make verify` (also run by `make check` and `make ci`) checks root `README.md` against baseline B17, rules R1 to R12 of the [core README spec](https://github.com/frostyard/core/blob/main/docs/specs/readme.md). It runs an unchanged, hash-pinned copy of core's JavaScript checker in `scripts/lib/check-readme.mjs`; rule failures include the core rule ID and message. Copy the checker from core and update its source and hash in `scripts/check-template.mjs` to adopt a contract change. Subdirectory READMEs are outside B17.
 

@@ -128,8 +128,8 @@ func encodeDone(id events.Ulid, r Result) []byte {
 }
 
 func (c *Client) emit(l *lease, b events.Body) error {
-	if b.Type == events.EventTypeTaskState {
-		return errors.New("only the Hub reports a task's state") // it would end the connection
+	if !runnerproto.RunnerMayWrite(b.Type) {
+		return fmt.Errorf("a runner may not write %s", b.Type) // it would end the connection
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

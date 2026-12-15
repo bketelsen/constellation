@@ -201,11 +201,18 @@ func TestAgainstTheHub(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := run.emit(events.Body{TS: epoch, Type: "no.such", Data: json.RawMessage(`{}`)}); err == nil {
+	if err := run.emit(events.Body{TS: epoch, Type: events.EventTypeTextDelta, Data: json.RawMessage(`{}`)}); err == nil {
 		t.Error("emit took an event that the schema forbids")
 	}
-	if err := run.emit(events.Body{TS: epoch, Type: events.EventTypeTaskState, Data: json.RawMessage(`{"state":"done"}`)}); err == nil {
-		t.Error("emit took a task state, which only the Hub reports")
+	for typ, data := range map[events.EventType]string{
+		events.EventTypeTaskState:        `{"state":"done"}`,
+		events.EventTypePluginState:      `{"pluginId":"slack","version":"1.2.0","state":"crashed"}`,
+		events.EventTypeApprovalResolved: `{"approvalId":"01JF8Z5Y0Q4M3V7K2N6P9R1T3Y","decision":"approve","by":"user"}`,
+		events.EventTypeProjectChanged:   `{"projectId":"web","version":1,"author":"user","reason":"approved","diff":""}`,
+	} {
+		if err := run.emit(events.Body{TS: epoch, Type: typ, Data: json.RawMessage(data)}); err == nil || !strings.Contains(err.Error(), "may not write "+string(typ)) {
+			t.Errorf("emit answered %v for %s, which only the Hub writes", err, typ)
+		}
 	}
 	until(first, events.TaskStateRunning)
 

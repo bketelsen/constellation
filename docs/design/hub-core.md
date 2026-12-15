@@ -108,10 +108,10 @@ tries the same URL again later.
   in front of any other address. `-limits FILE` reads the slot limits.
 - The database is `hub.db` with `-wal` and `-shm` beside it. Run one `hubd serve`
   per database. Copy it with SQLite's backup, or stop the Hub first.
-- A runner whose messages break the contract, or that sends a `task.state`
-  event, is disconnected. The Hub's log has the reason, and the hub client stops
-  instead of trying again. The hub client refuses a `task.state` from its
-  `Executor`, so such a task goes on.
+- A runner whose messages break the contract, or that sends an event type
+  it may not write, is disconnected. The Hub's log has the reason, and the hub
+  client stops instead of trying again. The hub client refuses such a type from
+  its `Executor` with the same `RunnerMayWrite`, so the task goes on.
 
 ## References
 

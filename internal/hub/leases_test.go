@@ -278,6 +278,13 @@ func TestCancel(t *testing.T) {
 }
 
 func TestHubRefusesBrokenEvents(t *testing.T) {
+	hubs := func(typ events.EventType, data string) func(string) events.Event {
+		return func(task string) events.Event {
+			e := delta(task, 1, "")
+			e.Type, e.Data = typ, json.RawMessage(data)
+			return e
+		}
+	}
 	for name, tc := range map[string]struct {
 		event func(task string) events.Event
 		text  string
@@ -285,11 +292,10 @@ func TestHubRefusesBrokenEvents(t *testing.T) {
 		"a gap":            {func(task string) events.Event { return delta(task, 2, "") }, "seq 2, want 1"},
 		"another stream":   {func(string) events.Event { return delta(string(newID()), 1, "") }, "is not the task's"},
 		"the Hub's stream": {func(task string) events.Event { e := delta(task, 2, ""); e.Stream = "task-state/" + task; return e }, "is not the task's"},
-		"a task state": {func(task string) events.Event {
-			e := delta(task, 1, "")
-			e.Type, e.Data = events.EventTypeTaskState, json.RawMessage(`{"state":"done"}`)
-			return e
-		}, "only the Hub reports"},
+		"a task state":     {hubs(events.EventTypeTaskState, `{"state":"done"}`), "may not write task.state"},
+		"a plugin state":   {hubs(events.EventTypePluginState, `{"pluginId":"slack","version":"1.2.0","state":"crashed"}`), "may not write plugin.state"},
+		"an approval":      {hubs(events.EventTypeApprovalResolved, `{"approvalId":"01JF8Z5Y0Q4M3V7K2N6P9R1T3Y","decision":"approve","by":"user"}`), "may not write approval.resolved"},
+		"a project change": {hubs(events.EventTypeProjectChanged, `{"projectId":"web","version":1,"author":"user","reason":"approved","diff":""}`), "may not write project.changed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := start(t, hub.Limits{})

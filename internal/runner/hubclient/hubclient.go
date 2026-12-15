@@ -55,8 +55,8 @@ type Result struct {
 //
 // emit reports an event of the task. It stamps the id and the seq and returns
 // without waiting for the Hub. It fails for an event that the schema forbids
-// and for a task.state, which only the Hub reports; the task can go on after
-// that. It also fails with ErrLeaseLost.
+// and for a type that runnerproto.RunnerMayWrite refuses; the task can go on
+// after that. It also fails with ErrLeaseLost.
 //
 // An error from Execute reports the task as failed, or as cancelled when the
 // Hub had asked for that, with the error's text as the summary.

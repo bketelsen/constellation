@@ -28,6 +28,13 @@ the runner does not hold with `lease.lost` and stores nothing from it. The Hub
 acknowledges events and results after it has stored them. The runner keeps them
 until then and sends them again on a new connection.
 
+A runner may write only the event types that it produces: `turn.started`,
+`turn.finished`, `text.delta`, `thinking.delta`, `message.completed`,
+`tool.started`, `tool.output` and `tool.finished`. The Hub refuses every other
+type and disconnects the runner, so a type that the schema gets later is refused
+until a change lets runners write it on purpose. Both ends use one list,
+`RunnerMayWrite` in `internal/runnerproto`.
+
 Only the Hub's clock decides that a lease has ended, at the same moment for the
 scheduler and for every message. The Hub extends all leases before it answers
 the first message after a start. Trust in a runner comes

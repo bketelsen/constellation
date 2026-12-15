@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"slices"
 	"sync"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/huburl"
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -126,7 +126,7 @@ func New(cfg Config) (*Client, error) {
 	if cfg.Token == "" || cfg.Executor == nil || cfg.Clock == nil || cfg.Logger == nil {
 		return nil, errors.New("hubclient: Token, Executor, Clock and Logger are required")
 	}
-	u, err := url.Parse(cfg.URL)
+	u, err := huburl.Parse(cfg.URL)
 	if err != nil {
 		return nil, err
 	}

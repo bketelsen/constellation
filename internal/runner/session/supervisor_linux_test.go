@@ -1,0 +1,248 @@
+package session
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
+)
+
+// asRunner runs the calling test again as a process of its own, with extra
+// and little else in its environment and with input on its stdin.
+func asRunner(t *testing.T, input string, extra ...string) ([]byte, error) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+	cmd.Env = append(environment(nil), "SIDECAR_CMD="+os.Getenv("SIDECAR_CMD"), "TMPDIR="+t.TempDir())
+	cmd.Env = append(cmd.Env, extra...)
+	cmd.Stdin = strings.NewReader(input)
+	return cmd.CombinedOutput()
+}
+
+// The agent's commands see neither the runner's environment nor the model's
+// credentials: not in their own environment, and not in /proc for any process
+// from the command up to the runner.
+func TestCommandsSeeNoCredentials(t *testing.T) {
+	if dir := os.Getenv("TEST_RUNNER_DIR"); dir != "" { // the runner
+		modelKey := make([]byte, 64)
+		n, err := os.Stdin.Read(modelKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := Start(t.Context(), Config{ // no Env: the default launch
+			Command: sidecarCommand(t), Dir: dir, Stderr: t.Output(), TaskID: taskID, AgentID: "agent",
+			ModelAuth: map[string]string{"anthropic": string(modelKey[:n])},
+			Model: scripted(calls(bash(`env >seen; pid=$$
+				while :; do
+					echo "process $pid" >>seen
+					tr '\0' '\n' <"/proc/$pid/environ" >>seen
+					tr '\0' '\n' <"/proc/$pid/cmdline" >>seen
+					[ "$pid" = `+strconv.Itoa(os.Getpid())+` ] && break
+					pid=$(sed 's/.*) . \([0-9]*\) .*/\1/' "/proc/$pid/stat")
+				done
+				echo reached the runner >>seen`)), text("done")),
+			Gate: func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Prompt("go"); err != nil {
+			t.Error(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+		return
+	}
+
+	canary := map[string]string{"the model key": rand.Text()}
+	env := []string{}
+	for _, name := range []string{"ANTHROPIC_API_KEY", "GITHUB_TOKEN", "HTTPS_PROXY", "NODE_EXTRA", "A_NAME_THAT_NO_LIST_KNOWS"} {
+		canary[name] = rand.Text()
+		env = append(env, name+"="+canary[name])
+	}
+	dir := checkout(t)
+	if out, err := asRunner(t, canary["the model key"], append(env, "TEST_RUNNER_DIR="+dir)...); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "seen"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := string(raw)
+	for _, want := range []string{"PATH=", "PI_SESSION_ID=", "reached the runner"} {
+		if !strings.Contains(seen, want) {
+			t.Errorf("the command did not print %q", want)
+		}
+	}
+	for name, value := range canary {
+		if strings.Contains(seen, value) {
+			t.Errorf("the command saw %s", name)
+		}
+	}
+}
+
+// lifeline is a named pipe in a checkout that the test reads and that leave's
+// processes hold open for writing.
+type lifeline struct{ *os.File }
+
+func newLifeline(t *testing.T, dir string) lifeline {
+	t.Helper()
+	path := filepath.Join(dir, "alive")
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pipe, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pipe.Close() })
+	return lifeline{pipe}
+}
+
+// held reports whether a process holds the pipe at this moment.
+func (l lifeline) held(t *testing.T) bool {
+	t.Helper()
+	conn, err := l.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var readErr error
+	if err := conn.Read(func(fd uintptr) bool {
+		_, readErr = syscall.Read(int(fd), make([]byte, 1))
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if readErr != nil && readErr != syscall.EAGAIN {
+		t.Fatal(readErr)
+	}
+	return readErr == syscall.EAGAIN
+}
+
+// leave starts two processes that hold the lifeline, ignore SIGTERM and
+// SIGHUP, and are out of reach of the sidecar: one in a session of its own, and
+// its child in another one, whose own parent has ended.
+const leave = `exec 3>alive 4>&1 >/dev/null 2>&1 </dev/null; trap "" TERM HUP
+	setsid sh -c '(setsid sleep 600 4>&- &); exec sleep 600 4>&-' & echo left >&4`
+
+// All that the agent started is gone when the session has ended, whatever ends it.
+func TestNoProcessOutlivesSession(t *testing.T) {
+	for name, c := range map[string]struct {
+		next string         // the command after leave
+		end  func(*Session) // runs at the gate of next
+		want string         // in the error of the prompt; "" for none
+	}{
+		"close":           {next: "true"},
+		"cancel":          {next: "true", end: func(s *Session) { s.stop() }, want: "stopped"},
+		"lost connection": {next: "true", end: func(s *Session) { _ = s.stdin.Close() }, want: "exited"},
+		"sidecar crashes": {next: "kill -SEGV $PPID", want: "signal: segmentation fault"},
+		"sidecar killed":  {next: "kill -KILL $PPID", want: "signal: killed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := checkout(t)
+			alive := newLifeline(t, dir)
+			var s *Session
+			s, _ = start(t, Config{
+				Dir: dir, Model: scripted(calls(bash(leave)), calls(bash(c.next)), text("done")),
+				Gate: func(_ context.Context, call sidecar.ToolBeforeParams) (sidecar.Verdict, error) {
+					if call.Args["command"] == c.next {
+						if !alive.held(t) {
+							t.Error("the command left no process")
+						}
+						if c.end != nil {
+							c.end(s)
+						}
+					}
+					return allow(), nil
+				},
+			})
+			_, err := s.Prompt("go")
+			if c.want == "" {
+				if err != nil || !alive.held(t) {
+					t.Errorf("Prompt: %v, or the processes are gone before Close", err)
+				}
+				err = s.Close()
+			}
+			if alive.held(t) {
+				t.Error("a process is left when the session has ended")
+			}
+			if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) || errors.Is(err, ErrLeftover) {
+				t.Errorf("the session ended with %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// The cleanup of one session leaves the processes of another one alone.
+func TestCleanupKeepsOtherSession(t *testing.T) {
+	var sessions [2]*Session
+	var alive [2]lifeline
+	for i := range sessions {
+		dir := checkout(t)
+		alive[i] = newLifeline(t, dir)
+		sessions[i], _ = start(t, Config{Dir: dir, Model: scripted(calls(bash(leave)), text("left"), calls(bash("kill -KILL $PPID")), text("never"))})
+		if _, err := sessions[i].Prompt("go"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, s := range sessions {
+		for j := range alive {
+			if alive[j].held(t) != (j >= i) {
+				t.Errorf("with %d sessions ended, the processes of session %d run: %t", i, j, j < i)
+			}
+		}
+		if _, err := s.Prompt("again"); err == nil || !strings.Contains(err.Error(), "signal: killed") {
+			t.Errorf("session %d: %v, want the signal", i, err)
+		}
+	}
+	if alive[1].held(t) {
+		t.Error("a process is left when both sessions have ended")
+	}
+}
+
+// When the runner is killed, its sessions end with all their processes.
+func TestNoProcessOutlivesRunner(t *testing.T) {
+	if dir := os.Getenv("TEST_RUNNER_DIR"); dir != "" { // the runner
+		s, _ := start(t, Config{Dir: dir, Model: scripted(calls(bash(leave)), text("left"))})
+		if _, err := s.Prompt("go"); err != nil {
+			t.Fatal(err)
+		}
+		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+	}
+	dir := checkout(t)
+	alive := newLifeline(t, dir)
+	out, err := asRunner(t, "", "TEST_RUNNER_DIR="+dir)
+	if err == nil || err.Error() != "signal: killed" {
+		t.Fatalf("the runner ended with %v\n%s", err, out)
+	}
+	// Nobody waits for the cleanup here, so the test waits for the last process.
+	if err := alive.SetReadDeadline(time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(alive); err != nil {
+		t.Errorf("a process is left after the runner: %v", err)
+	}
+}
+
+// Without its supervisor, a session cannot know what is left, and says so.
+func TestSupervisorKilled(t *testing.T) {
+	s, _ := start(t, Config{Dir: checkout(t), Model: scripted(
+		calls(bash(`kill -KILL $(sed 's/.*) . \([0-9]*\) .*/\1/' /proc/$PPID/stat); exec sleep 600`)), text("never"))})
+	if _, err := s.Prompt("go"); !errors.Is(err, ErrLeftover) {
+		t.Errorf("Prompt: %v, want ErrLeftover", err)
+	}
+	if err := s.Close(); !errors.Is(err, ErrLeftover) {
+		t.Errorf("Close: %v, want ErrLeftover", err)
+	}
+}

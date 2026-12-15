@@ -1,6 +1,7 @@
 // The pi sidecar: one process per task, started by the runner, speaking the
 // sidecar protocol (schema/sidecar.schema.json) as newline-delimited JSON-RPC
 // on stdio.
+import { readModelAuth } from "./auth.ts";
 import { RpcPeer } from "./rpc.ts";
 import { Session } from "./session.ts";
 
@@ -10,7 +11,7 @@ process.stdout.write = process.stderr.write.bind(process.stderr) as typeof proce
 console.log = console.info = console.debug = console.error;
 
 const rpc = new RpcPeer((line) => writeFrame(line));
-const session = new Session(rpc);
+const session = new Session(rpc, readModelAuth(process.argv));
 
 function exit(code: number): never {
   try {

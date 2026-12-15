@@ -100,7 +100,7 @@ func start(t *testing.T, cfg Config) (*Session, *record) {
 	got := &record{}
 	cfg.Command, cfg.Stderr = sidecarCommand(t), t.Output()
 	cfg.TaskID, cfg.AgentID = taskID, "agent"
-	cfg.Env = append(os.Environ(), "TMPDIR="+t.TempDir())
+	cfg.Env = append(cfg.Env, "TMPDIR="+t.TempDir())
 	onEvent := cfg.OnEvent
 	cfg.OnEvent = func(event events.Event) {
 		got.events = append(got.events, event)

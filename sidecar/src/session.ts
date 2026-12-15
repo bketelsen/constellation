@@ -2,21 +2,20 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AssistantMessage, InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
   type AgentSession,
   createAgentSession,
   DefaultResourceLoader,
-  ModelRuntime,
   SessionManager,
   SettingsManager,
   VERSION,
 } from "@earendil-works/pi-coding-agent";
 import type * as wire from "@constellation/schema/sidecar";
+import { chooseModel, type ModelAuth } from "./auth.ts";
 import { EventMapper } from "./events.ts";
 import { gateExtension } from "./gate.ts";
 import { errorCode, type Handlers, RpcError, type RpcPeer } from "./rpc.ts";
-import { scriptedModel } from "./scripted.ts";
 import { textOf } from "./text.ts";
 
 // The bundler sets this: pi reads its version from its package.json, which a
@@ -28,6 +27,7 @@ const defaultGateTimeoutMs = 30_000;
 
 export class Session implements Pick<Handlers, "initialize" | "prompt"> {
   readonly #rpc: RpcPeer;
+  readonly #modelAuth: ModelAuth;
   #starting = false;
   #busy = false;
   #pi: AgentSession | undefined;
@@ -35,8 +35,9 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
   #agentDir: string | undefined;
   #answer: AssistantMessage | undefined;
 
-  constructor(rpc: RpcPeer) {
+  constructor(rpc: RpcPeer, modelAuth: ModelAuth) {
     this.#rpc = rpc;
+    this.#modelAuth = modelAuth;
   }
 
   async initialize(params: wire.InitializeParams): Promise<wire.InitializeResult> {
@@ -49,7 +50,7 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
     // extensions and skills must not change what an agent does.
     const agentDir = (this.#agentDir = mkdtempSync(join(tmpdir(), "constellation-pi-")));
     const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
-    const { modelRuntime, model } = await chooseModel(params.model);
+    const { modelRuntime, model } = await chooseModel(params.model, this.#modelAuth);
     const resourceLoader = new DefaultResourceLoader({
       cwd: params.cwd,
       agentDir,
@@ -146,18 +147,4 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
     this.#pi?.dispose();
     if (this.#agentDir) rmSync(this.#agentDir, { recursive: true, force: true });
   }
-}
-
-async function chooseModel(model: wire.Model) {
-  if (model.kind === "scripted") {
-    const modelRuntime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
-    const faux = scriptedModel(model.script ?? []);
-    modelRuntime.registerNativeProvider(faux.provider);
-    return { modelRuntime, model: faux.getModel() };
-  }
-  // pi's own sign-in on this machine.
-  const modelRuntime = await ModelRuntime.create();
-  const found = modelRuntime.getModel(model.provider!, model.id!);
-  if (!found) throw new RpcError(errorCode.invalidParams, `unknown model ${model.provider}/${model.id}`);
-  return { modelRuntime, model: found };
 }

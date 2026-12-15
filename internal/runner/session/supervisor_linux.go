@@ -1,0 +1,253 @@
+package session
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Each session has a supervisor: this program, started again under another
+// name, between the runner and the sidecar. It is a subreaper, so a process of
+// the session whose parent ends becomes its child, also one that has left the
+// sidecar's process group or session. When it has no child left, nothing of
+// the session is left, and it never sees a process of another session.
+
+const (
+	supervisorName = "constellation-session-supervisor"
+
+	// The supervisor's files after stdin, stdout and stderr.
+	stopFD      = 3 // its end asks the supervisor to stop; also when the runner dies
+	reportFD    = 4 // receives how the session ended, once all its processes are gone
+	modelAuthFD = 5 // passed on to the sidecar, as sidecarModelAuthFD
+
+	sidecarModelAuthFD = 3
+
+	reportEnded    = "ended "
+	reportLeftover = "leftover "
+
+	// From linux/prctl.h.
+	prSetDumpable       = 4
+	prSetChildSubreaper = 36
+)
+
+// supervisor is the runner's side of a supervisor.
+type supervisor struct {
+	*exec.Cmd
+	stopping, report *os.File
+	theirs           []*os.File // the supervisor's ends
+}
+
+// newSupervisor prepares a supervisor for the sidecar command. The caller sets
+// the directory, the environment and the standard files.
+func newSupervisor(command []string, grace time.Duration, modelAuth []byte) (*supervisor, error) {
+	// A command of the agent runs as the same user as this process and could
+	// read the environment it started with, and its memory, through /proc.
+	if err := prctl(prSetDumpable, 0); err != nil {
+		return nil, fmt.Errorf("hide this process from the agent's commands: %w", err)
+	}
+	stopTheirs, stopOurs, stopErr := os.Pipe()
+	reportOurs, reportTheirs, reportErr := os.Pipe()
+	authTheirs, authOurs, authErr := os.Pipe()
+	if err := errors.Join(stopErr, reportErr, authErr); err != nil {
+		return nil, err
+	}
+	go func() {
+		_, _ = authOurs.Write(modelAuth) // fails when the sidecar is gone
+		_ = authOurs.Close()
+	}()
+	s := &supervisor{Cmd: exec.Command("/proc/self/exe"), stopping: stopOurs, report: reportOurs}
+	s.Args = append([]string{supervisorName, grace.String()}, command...)
+	s.Args = append(s.Args, fmt.Sprintf("--model-auth-fd=%d", sidecarModelAuthFD))
+	s.theirs = []*os.File{stopTheirs, reportTheirs, authTheirs}
+	s.ExtraFiles = s.theirs
+	return s, nil
+}
+
+// start starts the supervisor, which starts the sidecar.
+func (s *supervisor) start() error {
+	err := s.Start()
+	for _, file := range s.theirs {
+		_ = file.Close()
+	}
+	if err != nil {
+		s.stop()
+		_ = s.report.Close()
+	}
+	return err
+}
+
+// stop asks for the end of the session: SIGTERM for the sidecar, SIGKILL after
+// the grace time, then SIGKILL for all that is left.
+func (s *supervisor) stop() { _ = s.stopping.Close() }
+
+// wait returns how the sidecar ended, such as "exit status 0", when all
+// processes of the session are gone. Otherwise the error is an ErrLeftover.
+func (s *supervisor) wait() (string, error) {
+	waitErr := s.Wait()
+	report, _ := io.ReadAll(s.report)
+	_ = s.report.Close()
+	if state, ok := strings.CutPrefix(string(report), reportEnded); ok {
+		return state, nil
+	}
+	if reason, ok := strings.CutPrefix(string(report), reportLeftover); ok {
+		return "", fmt.Errorf("%w: %s", ErrLeftover, reason)
+	}
+	return "", fmt.Errorf("%w: the supervisor died: %v", ErrLeftover, waitErr)
+}
+
+// The supervisor's side runs from init, so that each program that can start a
+// session can also be its supervisor.
+func init() {
+	if len(os.Args) > 2 && os.Args[0] == supervisorName {
+		report := os.NewFile(reportFD, "report")
+		_, _ = report.WriteString(supervise(os.Args[1], os.Args[2:]))
+		os.Exit(0)
+	}
+}
+
+// supervise runs the sidecar command and returns the report.
+func supervise(grace string, command []string) string {
+	for _, fd := range []int{stopFD, reportFD, modelAuthFD} {
+		syscall.CloseOnExec(fd)
+	}
+	stopGrace, err := time.ParseDuration(grace)
+	if err != nil {
+		return reportEnded + err.Error()
+	}
+	if err := prctl(prSetChildSubreaper, 1); err != nil {
+		return reportEnded + "become a subreaper: " + err.Error()
+	}
+	// The agent's commands must not write the report, through /proc.
+	if err := prctl(prSetDumpable, 0); err != nil {
+		return reportEnded + "hide the supervisor: " + err.Error()
+	}
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+
+	modelAuth := os.NewFile(modelAuthFD, "model auth")
+	sidecar := exec.Command(command[0], command[1:]...)
+	sidecar.Stdin, sidecar.Stdout, sidecar.Stderr = os.Stdin, os.Stdout, os.Stderr
+	sidecar.ExtraFiles = []*os.File{modelAuth}
+	// If this process is killed, the sidecar still stops, with the commands that
+	// its tools run. The signal comes when the thread that starts the sidecar
+	// ends: init runs on the main thread, which lasts as long as the process.
+	sidecar.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+	if err := sidecar.Start(); err != nil {
+		return reportEnded + "start: " + err.Error()
+	}
+	// The runner must see when the sidecar closes its end.
+	for _, file := range []*os.File{os.Stdin, os.Stdout, modelAuth} {
+		_ = file.Close()
+	}
+
+	stop := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, os.NewFile(stopFD, "stop"))
+		close(stop)
+	}()
+	go func() {
+		select {
+		case <-stop:
+		case <-signals:
+		}
+		_ = sidecar.Process.Signal(syscall.SIGTERM)
+		time.AfterFunc(stopGrace, func() { _ = sidecar.Process.Kill() })
+	}()
+
+	var status syscall.WaitStatus
+	for {
+		// Any child: processes that the session left behind end here too.
+		pid, err := syscall.Wait4(-1, &status, 0, nil)
+		if pid == sidecar.Process.Pid {
+			break
+		}
+		if err != nil && err != syscall.EINTR {
+			return reportLeftover + "wait for the sidecar: " + err.Error()
+		}
+	}
+	if err := killChildren(); err != nil {
+		return reportLeftover + err.Error()
+	}
+	return reportEnded + describe(status)
+}
+
+func describe(status syscall.WaitStatus) string {
+	if status.Signaled() {
+		return "signal: " + status.Signal().String()
+	}
+	return "exit status " + strconv.Itoa(status.ExitStatus())
+}
+
+// killChildren kills this process's children until it has none. The children
+// of a killed process become children of this one, so the last round has seen
+// every descendant. It fails when only processes are left that it may not kill.
+func killChildren() error {
+	for {
+		pid, err := syscall.Wait4(-1, nil, syscall.WNOHANG, nil)
+		if err == syscall.ECHILD {
+			return nil
+		}
+		if pid > 0 || err == syscall.EINTR {
+			continue
+		}
+		pids, err := children()
+		if err != nil {
+			return err
+		}
+		// A child keeps its pid until Wait4 has returned it, so the pid cannot
+		// belong to another process by now.
+		killed, refused := false, errors.New("a process that /proc does not show")
+		for _, pid := range pids {
+			if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+				refused = fmt.Errorf("kill process %d: %w", pid, err)
+			} else {
+				killed = true
+			}
+		}
+		if !killed {
+			return refused
+		}
+		_, _ = syscall.Wait4(-1, nil, 0, nil)
+	}
+}
+
+// children returns the pids of this process's children.
+func children() ([]int, error) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil, err
+	}
+	var pids []int
+	self := []byte(strconv.Itoa(os.Getpid()))
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		stat, err := os.ReadFile("/proc/" + entry.Name() + "/stat")
+		if err != nil {
+			continue // it has ended
+		}
+		// pid (name) state ppid ...; the name can hold any character.
+		fields := bytes.Fields(stat[bytes.LastIndexByte(stat, ')')+1:])
+		if len(fields) > 1 && bytes.Equal(fields[1], self) {
+			pids = append(pids, pid)
+		}
+	}
+	return pids, nil
+}
+
+func prctl(option, value uintptr) error {
+	if _, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, option, value, 0); errno != 0 {
+		return errno
+	}
+	return nil
+}

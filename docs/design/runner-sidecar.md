@@ -1,6 +1,7 @@
 # Runner and sidecar
 
-Living document. Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md).
+Living document. Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md),
+[ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
@@ -13,6 +14,10 @@ runner (Go) ── JSON-RPC on stdio ──► sidecar (TypeScript) ──► pi
   Gate ◄───────── tool.before ──────────┘
   events ◄──── event, tool.after ───────┘
 ```
+
+The processes are `runner ─► supervisor ─► sidecar ─► commands`. The supervisor
+is the runner's executable, started once more for each session. It does not
+touch the messages.
 
 ## Design
 
@@ -36,6 +41,21 @@ runner (Go) ── JSON-RPC on stdio ──► sidecar (TypeScript) ──► pi
   runner ends the session on the first invalid message, for example an event
   that already has an `id` or `seq`. The sidecar answers an invalid request
   with an error.
+- **Environment.** The sidecar, and so each command of the agent, gets only the
+  variables that [`environment.go`](../../internal/runner/session/environment.go)
+  lists, and those that the caller adds in `Config.Env`. A credential must not
+  be in `Config.Env`.
+- **Model credentials.** `Config.ModelAuth` holds API keys by provider. The
+  sidecar reads them from a pipe at its start, closes it and keeps them in
+  memory ([`auth.ts`](../../sidecar/src/auth.ts)). With no keys, the model kind
+  `pi` uses pi's own sign-in, a file in the home directory.
+- **End of a session.** `Close`, a cancelled context, a lost connection, an
+  invalid message, a crash and SIGKILL of the sidecar all end the same way: the
+  supervisor kills all that the session has left, and then the waiting calls
+  return. Each supervisor sees only its own descendants, so other sessions go
+  on. If the runner dies, the supervisor does the same. If processes may be
+  left, the error is an `ErrLeftover`, and the task must not be tried again on
+  this host before somebody has looked.
 - **Scripted model.** `model.kind: "scripted"` replays steps through pi's fake
   provider. The tests use it, with no network and no credentials.
 
@@ -45,13 +65,41 @@ runner (Go) ── JSON-RPC on stdio ──► sidecar (TypeScript) ──► pi
 - It exits when stdin closes, after `shutdown`, and on SIGTERM. Each way stops
   the commands that its tools run and removes its temporary directory. The
   runner kills a sidecar that does not exit in time.
-- After SIGKILL or a crash, a command that a tool started can go on, and the
-  temporary directory `constellation-pi-*` stays.
+- After SIGKILL or a crash, the temporary directory `constellation-pi-*` stays.
+- Sessions run on Linux only. Elsewhere `Start` returns an error.
 - `make test-go` runs the session tests with the TypeScript source, so it
   needs `npm ci`. `make test-sidecar` builds the executable and runs the same
   tests against it. `SIDECAR_CMD` selects any other command.
 
+## What commands can still reach
+
+There is no sandbox: the agent's commands run as the runner's user. A runner
+should have a user of its own, with nothing else in its home directory.
+
+Credentials that a command can still reach:
+
+- **Files of the user,** such as pi's sign-in file, the runner's configuration
+  and SSH keys.
+- **The model keys in the sidecar's memory,** if the host sets
+  `kernel.yama.ptrace_scope` to 0 or has no Yama. From 1 on, a command cannot
+  attach to the sidecar.
+- **The model keys in the pipe of another session,** in the moment between the
+  start of that sidecar and its first read.
+- **The environment of other processes of the user,** for example the shell
+  that started the runner. Only the runner and the supervisors hide theirs.
+
+Processes that can still outlive a session:
+
+- **One that another service starts** for the command, such as `systemd-run`,
+  `docker`, `cron` or `at`. Nothing reports these.
+- **One of another user,** for example through `sudo`: `ErrLeftover`.
+- **Any,** after a command has killed the supervisor with SIGKILL:
+  `ErrLeftover`.
+
+The cleanup has no time limit: a process that the kernel cannot end, such as
+one that waits for a dead disk, holds the session open.
+
 ## References
 
-- Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md)
+- Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md), [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md)
 - Contracts: [schema/README.md](../../schema/README.md), [sidecar.schema.json](../../schema/sidecar.schema.json), [events.schema.json](../../schema/events.schema.json)

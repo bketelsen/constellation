@@ -57,7 +57,7 @@ const (
 func startFake(t *testing.T, script string, change func(*Config)) (*Session, error) {
 	t.Helper()
 	cfg := Config{
-		Command: []string{os.Args[0]}, Dir: t.TempDir(), Env: append(os.Environ(), "FAKE_SIDECAR="+script), Stderr: os.Stderr,
+		Command: []string{os.Args[0]}, Dir: t.TempDir(), Env: []string{"FAKE_SIDECAR=" + script}, Stderr: os.Stderr,
 		TaskID: taskID, AgentID: "agent", Model: sidecar.Model{Kind: sidecar.ModelKindScripted, Script: []sidecar.ModelScriptElem{}},
 		Gate: func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) {
 			return sidecar.Verdict{Verdict: sidecar.VerdictVerdictAllow}, nil

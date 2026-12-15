@@ -5,14 +5,13 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/bketelsen/constellation/pkg/schema/events"
@@ -39,9 +38,14 @@ type Config struct {
 	Command []string
 	// Dir is the task's checkout, where the agent works. It must exist.
 	Dir string
-	// Env is the environment of the sidecar and of the commands the agent
-	// runs; nil means this process's environment.
+	// Env adds variables to the few of this process that the sidecar and the
+	// agent's commands get (see toolEnvironment). The commands can read each of
+	// them, so a credential must not be here.
 	Env []string
+	// ModelAuth has an API key for each model provider, by pi's provider id.
+	// The sidecar receives them through a pipe and keeps them in memory. Without
+	// any, a model of kind pi uses pi's own sign-in on this machine.
+	ModelAuth map[string]string
 	// Stderr receives the sidecar's log. Nil discards it.
 	Stderr io.Writer
 
@@ -74,15 +78,20 @@ type Session struct {
 	peer *peer
 
 	stdin     io.Closer
-	stop      context.CancelFunc // SIGTERM, then SIGKILL
+	stop      context.CancelFunc // ends the session, see supervisor.stop
 	closeOnce sync.Once
 	closeErr  error
-	done      chan struct{} // closed when the sidecar has exited
-	exit      error         // why it exited; read after done
+	done      chan struct{} // closed when all processes of the session are gone
+	exit      error         // why the sidecar exited; read after done
 }
 
+// ErrLeftover means that the session has ended, but that some process which
+// the agent started may still run. After every other end, none does.
+var ErrLeftover = errors.New("processes of the session may still run")
+
 // Start starts the sidecar and its pi session. Ending ctx stops both at once;
-// otherwise Close must be called.
+// otherwise Close must be called. An error from Start or Prompt that ends the
+// session comes when its processes are gone.
 func Start(ctx context.Context, cfg Config) (*Session, error) {
 	if len(cfg.Command) == 0 || cfg.Gate == nil {
 		return nil, errors.New("session: Command and Gate are required")
@@ -106,26 +115,31 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		cfg.grace = stopGrace
 	}
 
-	ctx, stop := context.WithCancel(ctx)
-	cmd := exec.CommandContext(ctx, cfg.Command[0], cfg.Command[1:]...)
-	cmd.Dir, cmd.Env, cmd.Stderr = dir, cfg.Env, cfg.Stderr
-	// SIGTERM lets the sidecar stop the commands its tools started.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = cfg.grace
+	if cfg.ModelAuth == nil {
+		cfg.ModelAuth = map[string]string{} // {}, not null
+	}
+	modelAuth, err := json.Marshal(cfg.ModelAuth)
+	if err != nil {
+		return nil, fmt.Errorf("session: %w", err)
+	}
+	cmd, err := newSupervisor(cfg.Command, cfg.grace, modelAuth)
+	if err != nil {
+		return nil, fmt.Errorf("session: %w", err)
+	}
+	cmd.Dir, cmd.Env, cmd.Stderr = dir, environment(cfg.Env), cfg.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		stop()
 		return nil, fmt.Errorf("session: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		stop()
 		return nil, fmt.Errorf("session: %w", err)
 	}
-	if err := cmd.Start(); err != nil {
-		stop()
+	if err := cmd.start(); err != nil {
 		return nil, fmt.Errorf("session: start the sidecar: %w", err)
 	}
+	ctx, stop := context.WithCancel(ctx)
+	context.AfterFunc(ctx, cmd.stop)
 	s := &Session{cfg: cfg, stdin: stdin, stop: stop, done: make(chan struct{})}
 	s.peer = newPeer(stdin, s.serve(ctx))
 	go s.run(ctx, cmd, stdout)
@@ -157,8 +171,8 @@ func (s *Session) Prompt(text string) (string, error) {
 	return result.Text, nil
 }
 
-// Close stops the session and waits until the sidecar has exited. It returns
-// an error when the sidecar failed, before or during the shutdown.
+// Close stops the session and waits until all its processes are gone. It
+// returns an error when the sidecar failed, before or during the shutdown.
 func (s *Session) Close() error {
 	s.closeOnce.Do(func() {
 		force := time.AfterFunc(s.cfg.grace, s.stop)
@@ -176,14 +190,12 @@ func (s *Session) Close() error {
 // errExited is the exit reason when the sidecar ended by itself with status 0.
 var errExited = errors.New("the sidecar exited")
 
-// run reads from the sidecar until it ends, waits for the process and then
-// fails every open call with the reason.
-func (s *Session) run(ctx context.Context, cmd *exec.Cmd, stdout io.Reader) {
+// run reads from the sidecar until it ends, waits until the session's
+// processes are gone and then fails every open call with the reason.
+func (s *Session) run(ctx context.Context, cmd *supervisor, stdout io.Reader) {
 	defer s.stop()
 	readErr := s.peer.read(stdout)
 	if readErr != nil {
-		// Fail the open calls now; the sidecar gets its time to stop.
-		s.peer.fail(readErr)
 		s.stop()
 		_, _ = io.Copy(io.Discard, stdout)
 	}
@@ -191,16 +203,20 @@ func (s *Session) run(ctx context.Context, cmd *exec.Cmd, stdout io.Reader) {
 	force := time.AfterFunc(s.cfg.grace, s.stop)
 	defer force.Stop()
 	stopped := ctx.Err() != nil
-	waitErr := cmd.Wait()
+	state, leftover := cmd.wait()
 	switch {
 	case readErr != nil:
 		s.exit = readErr
 	case stopped:
 		s.exit = fmt.Errorf("the sidecar was stopped: %w", context.Cause(ctx))
-	case waitErr != nil:
-		s.exit = fmt.Errorf("the sidecar died: %w", waitErr)
+	case leftover != nil: // how the sidecar ended is not known
+	case state != "exit status 0":
+		s.exit = fmt.Errorf("the sidecar died: %s", state)
 	default:
 		s.exit = errExited
+	}
+	if leftover != nil {
+		s.exit = errors.Join(leftover, s.exit)
 	}
 	s.peer.fail(s.exit)
 	close(s.done)

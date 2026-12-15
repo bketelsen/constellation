@@ -9,6 +9,7 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
+	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 )
@@ -241,8 +242,8 @@ func (s *Store) Heartbeat(ctx context.Context, runnerID string, leaseIDs []event
 }
 
 // AppendTaskEvent stores one event of a runner under its lease. The seq must be
-// the next one; a repeat of a stored event changes nothing. A runner may not
-// report a task's state: those events are the Hub's.
+// the next one; a repeat of a stored event changes nothing. A runner may
+// write only the types that runnerproto.RunnerMayWrite names.
 func (s *Store) AppendTaskEvent(ctx context.Context, runnerID, leaseID string, ev *events.Event) error {
 	return s.tx(ctx, func(tx *tx) error {
 		h, err := s.find(ctx, tx, runnerID, leaseID)
@@ -252,8 +253,8 @@ func (s *Store) AppendTaskEvent(ctx context.Context, runnerID, leaseID string, e
 		if ev.Stream != taskStream+h.taskID {
 			return fmt.Errorf("%w: stream %s is not the task's", ErrBadEvent, ev.Stream)
 		}
-		if ev.Type == events.EventTypeTaskState {
-			return fmt.Errorf("%w: only the Hub reports a task's state", ErrBadEvent)
+		if !runnerproto.RunnerMayWrite(ev.Type) {
+			return fmt.Errorf("%w: a runner may not write %s", ErrBadEvent, ev.Type)
 		}
 		last, err := lastSeq(ctx, tx, ev.Stream)
 		if err != nil {

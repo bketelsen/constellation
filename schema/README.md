@@ -70,9 +70,12 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
   its time is up on the Hub's clock.
 - A task's runner owns the stream `task/<id>` and continues it at
   `lastSeq + 1`. The Hub writes the task's states to `task-state/<id>`, so each
-  stream has one writer. The Hub refuses a `task.state` event from a runner on
-  any stream; the schema cannot say this, because it has one `event` type for
-  both writers.
+  stream has one writer. A runner may write only what it produces: `turn.started`,
+  `turn.finished`, `text.delta`, `thinking.delta`, `message.completed`,
+  `tool.started`, `tool.output` and `tool.finished`. The Hub refuses every other
+  type from a runner, also one that the schema gets later. The schema cannot say
+  this, because it has one `event` type for both writers. The list is
+  [`RunnerMayWrite`](../internal/runnerproto/events.go).
 
 ## Read wire input only through `pkg/wire`
 

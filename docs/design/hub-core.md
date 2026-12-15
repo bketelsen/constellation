@@ -14,8 +14,13 @@ the event stream are not there yet; they will use these packages.
 - **[`internal/hub/store`](../../internal/hub/store/store.go)** is the database.
   A change of a task and its event are one transaction. Streams: the runner
   writes `task/<id>`, the Hub writes the task's states to `task-state/<id>`.
-  `seq` has no gaps within a stream. The store refuses a `task.state` event
-  from a runner, also on the runner's own stream.
+  `seq` has no gaps within a stream. From a runner, the store takes only the
+  types in [`RunnerMayWrite`](../../internal/runnerproto/events.go):
+  `turn.started`, `turn.finished`, `text.delta`, `thinking.delta`,
+  `message.completed`, `tool.started`, `tool.output` and `tool.finished`. It
+  refuses all others, so `task.state`, `plugin.state`, `project.changed` and
+  `approval.resolved` can only come from the Hub. A type that the schema gets
+  later is refused until the change that makes a runner produce it adds it.
 - **[`internal/hub/auth`](../../internal/hub/auth/auth.go)** issues and checks
   tokens.
 - **[`internal/runnerproto`](../../internal/runnerproto/runnerproto.go)** frames

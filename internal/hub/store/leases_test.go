@@ -3,6 +3,8 @@ package store_test
 import (
 	"encoding/json"
 	"errors"
+	"maps"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -161,6 +163,64 @@ func TestRunnerCannotReportTaskStates(t *testing.T) {
 	l.ok(l.event(delta(l.stream, 2)))
 	l.ok(l.finish())
 	l.wantStates("queued", "leased", "running", "done")
+}
+
+// A type that is not in this list is refused, so one that is new in the schema
+// stays refused until somebody lets runners write it on purpose.
+func TestRunnerWritesOnlyListedTypes(t *testing.T) {
+	listed := []string{
+		"turn.started", "turn.finished",
+		"text.delta", "thinking.delta", "message.completed",
+		"tool.started", "tool.output", "tool.finished",
+	}
+	var examples struct {
+		Valid []struct{ Value events.Body }
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "schema", "testdata", "events.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &examples); err != nil {
+		t.Fatal(err)
+	}
+	data := map[string]string{}
+	for _, e := range examples.Valid {
+		data[string(e.Value.Type)] = string(e.Value.Data)
+	}
+
+	l := lease(t)
+	l.ok(l.accept())
+	stored := delta(l.stream, 1)
+	l.ok(l.event(stored))
+	seq := 2
+	for _, typ := range slices.Sorted(maps.Keys(events.DataTypes)) {
+		if data[typ] == "" {
+			t.Errorf("%s has no example in schema/testdata/events.json", typ)
+		}
+		next, before := event(l.stream, seq, events.EventType(typ), data[typ]), l.log()
+		if slices.Contains(listed, typ) {
+			if err := l.event(next); err != nil {
+				t.Errorf("%s: %v, want it stored", typ, err)
+				continue
+			}
+			seq++
+			if got, want := l.log(), append(before, l.stream+" "+typ+" "+data[typ]); !slices.Equal(got, want) {
+				t.Errorf("%s: log\n got %q\nwant %q", typ, got, want)
+			}
+			continue
+		}
+		repeat := next
+		repeat.ID, repeat.Seq = stored.ID, stored.Seq
+		for name, ev := range map[string]events.Event{"as the next event": next, "as a repeat": repeat} {
+			if err := l.event(ev); !errors.Is(err, store.ErrBadEvent) {
+				t.Errorf("%s %s: got %v, want %v", typ, name, err, store.ErrBadEvent)
+			}
+		}
+		if got := l.log(); !slices.Equal(got, before) {
+			t.Errorf("%s left something in the log\n got %q\nwant %q", typ, got, before)
+			seq++ // so that the types after it are tested too
+		}
+	}
 }
 
 // From the moment a lease ends, every message about it gets the answer for a

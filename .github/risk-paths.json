@@ -63,6 +63,11 @@
       "why": "auth: ties a lease and its messages to the runner that holds it, and gives none to a revoked one"
     },
     {
+      "glob": "internal/runnerproto/events.go",
+      "level": "L1",
+      "why": "auth: the event types that a runner may write to the Hub's log"
+    },
+    {
       "glob": "internal/hub/store/schema.sql",
       "level": "L1",
       "why": "auth: the tables of token hashes, revocations and runner trust"

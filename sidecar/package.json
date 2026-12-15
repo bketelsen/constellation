@@ -3,8 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The pi sidecar: speaks the sidecar protocol (schema/sidecar.schema.json) on stdio. Skeleton only.",
+  "description": "The pi sidecar: speaks the sidecar protocol (schema/sidecar.schema.json) on stdio.",
   "dependencies": {
-    "@constellation/schema": "0.0.0"
+    "@constellation/schema": "0.0.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "postject": "1.0.0-alpha.6"
   }
 }

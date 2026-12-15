@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "security",
+  "correction": "A credential goes to another program only after a check that fails closed, not with a documented limit: no program of the same user may trace the receiver while it starts (kernel.yama.ptrace_scope is 1 or more) or change its code. A file that this user owns counts as changeable, whatever its mode, and so do each directory above it, the modules next to a script and the module paths in the home directory.",
+  "evidence": "bketelsen/constellation#9, cross-vendor reviewer, review of head cc1359f",
+  "promoted_to": "internal/runner/session/supervisor_linux_test.go"
+}

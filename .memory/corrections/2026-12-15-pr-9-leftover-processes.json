@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "A session has ended only when every process that the agent started is gone, also one that has left the sidecar's process group; a test kills the sidecar with SIGKILL and checks this for a detached process, with a second session that must go on.",
+  "evidence": "bketelsen/constellation#9, cross-vendor reviewer, review of head fb2bb4c",
+  "promoted_to": "internal/runner/session/supervisor_linux_test.go"
+}

@@ -43,10 +43,7 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
 - A JSON object may not repeat a key anywhere in a document, including two
   spellings that decode to the same name (for example `a` and `\u0061`).
   Both readers refuse duplicate keys rather than keep the last one: Go in
-  `pkg/jsonint`, TypeScript in `parseExact` of `ts/schema/lib/json.ts`. The
-  first TypeScript wire reader must parse with `parseExact` and validate with
-  Ajv in one place, like the tests, so every TypeScript message gets these
-  rules.
+  `pkg/jsonint`, TypeScript in `parseExact` of `ts/schema/lib/json.ts`.
 - A JSON-RPC response has exactly one of `result` and `error`. Its `id` is
   `null` only in an error reply with code `-32700` (parse error) or `-32600`
   (invalid request); a `result` needs a non-null `id`.
@@ -114,9 +111,9 @@ it**, before any other code reads the data:
   schema, then decodes into the generated type. The reader rules come first
   because the validator panics on a number such as `1e9999999`.
 - A test fails when a Go file that imports `pkg/schema` decodes by itself.
-- TypeScript has no reader of wire input yet. The first one must read with
-  `ts/schema/lib/json.ts` and validate with Ajv in one place, like the tests.
-  It parses a whole message at once, so validating the message also checks its
+- TypeScript reads wire input only with `ts/schema/lib/wire.ts`: `parseExact`,
+  then Ajv. A test fails when the sidecar parses JSON by itself. The reader
+  parses a whole message at once, so validating the message also checks its
   `params` and an event's `data`; only a `result` needs a second validation,
   against its definition in the same contract.
 

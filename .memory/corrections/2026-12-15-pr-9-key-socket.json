@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "security",
+  "correction": "A credential that waits in a pipe can be taken by each program of the same user that may open the holder's /proc/<pid>/fd, also when the holder hides itself a moment later. Hand it over through an unnamed socket pair, which Linux does not open there. A test lets a command wait for the supervisors of 100 other sessions, proves that it reached them in time, and expects no key and no failed session.",
+  "evidence": "bketelsen/constellation#9, implementer, found by the attack test of the round 4 fix, on head 3e8ee72",
+  "promoted_to": "internal/runner/session/supervisor_linux_test.go"
+}

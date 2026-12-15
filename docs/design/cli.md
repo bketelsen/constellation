@@ -1,6 +1,6 @@
 # Command-line client
 
-Living document. Rationale: [ADR-0014](../adr/0014-pin-a-task-to-its-project-version-at-the-first-lease.md).
+Living document. Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md).
 Contracts: [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
@@ -116,6 +116,6 @@ script and a careful reader use the exit code.
 
 ## References
 
-- Rationale: [ADR-0014](../adr/0014-pin-a-task-to-its-project-version-at-the-first-lease.md)
+- Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [events.schema.json](../../schema/events.schema.json)
 - The Hub's side: [Hub core](hub-core.md)

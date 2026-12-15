@@ -1,4 +1,4 @@
-# 0014 — Pin a task to its project version at the first lease
+# 0016 — Pin a task to its project version at the first lease
 
 - **Status:** Accepted
 - **Date:** 2026-12-15

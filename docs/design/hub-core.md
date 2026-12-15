@@ -7,7 +7,7 @@ Living document. Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-thro
 [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md),
 [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md),
 [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md),
-[ADR-0014](../adr/0014-pin-a-task-to-its-project-version-at-the-first-lease.md).
+[ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
@@ -113,7 +113,7 @@ runner with the most free slots gets the task.
 ### Projects
 
 The registry has each version of each project spec
-([ADR-0014](../adr/0014-pin-a-task-to-its-project-version-at-the-first-lease.md)).
+([ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)).
 The bodies are types of [`api.schema.json`](../../schema/api.schema.json), and the
 answers a `ProjectVersion`: the spec, its version, author, reason and time.
 
@@ -255,5 +255,5 @@ with the caller's own `HTTPClient`, logs it and tries the same URL again later.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0014](../adr/0014-pin-a-task-to-its-project-version-at-the-first-lease.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)

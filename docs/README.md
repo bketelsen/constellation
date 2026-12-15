@@ -28,7 +28,7 @@ Docs are split by the question they answer:
 - [0013 — Stamp events only in the Hub client](adr/0013-stamp-events-only-in-the-hub-client.md)
 - [0014 — Lock the session core limit with a seccomp filter](adr/0014-lock-the-session-core-limit-with-seccomp.md)
 - [0015 — Close the session's protocol pipes with socket pairs](adr/0015-close-session-protocol-pipes-with-sockets.md)
-- [0014 — Pin a task to its project version at the first lease](adr/0014-pin-a-task-to-its-project-version-at-the-first-lease.md)
+- [0016 — Pin a task to its project version at the first lease](adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)
 
 ### Org-wide decisions
 

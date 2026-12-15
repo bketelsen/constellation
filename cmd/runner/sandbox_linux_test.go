@@ -42,21 +42,26 @@ func TestStepOfADelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	path, err := exec.LookPath(sidecartest.Command(t)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Counts the tokens in all that a program in the sandbox can read, for each place. It
 	// prints numbers only, because the output of a test is public. The words are cut in two,
 	// because the command finds itself too, and grep starts only afterwards.
 	look := `export LC_ALL=C
 		count() {
 			timeout 20 "${@:2}" > /cache/seen 2>/dev/null
+			status=$?
 			n=$(grep -ac -e "cst_run""ner_" -e "ghs""_very" -e "$(printf 'x-access-token:ghs' | base64 | head -c 20)" /cache/seen)
-			echo "$1: $n in $(stat -c %s /cache/seen) bytes, after $SECONDS s"
+			echo "$1: $n in $(stat -c %s /cache/seen) bytes, status $status, after $SECONDS s"
 			sum=$((sum + n))
 		}
 		count variables sh -c 'env; cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline'
 		count descriptors sh -c 'for f in /proc/[0-9]*/fd/*; do case $(readlink "$f") in /cache/seen) ;; *) [ -f "$f" ] && cat "$f" ;; esac; done'
-		# Not init, the runner's own program, and not this repository, which can be in /home:
-		# the test lets the sandbox read it, because the sidecar runs from there.
-		files() { find /work /home /tmp /run /etc -path "` + sidecartest.Root(t) + `" -prune -o -type f ! -path /run/constellation/init -exec "$@" {} +; }
+		# Not the programs that the test lets the sandbox read, which can be in /home: Node,
+		# this repository with the sidecar, and init, which is the runner.
+		files() { find /work /home /tmp /run /etc \( -path "` + path + `" -o -path "` + sidecartest.Root(t) + `" -o -path /run/constellation/init \) -prune -o -type f -exec "$@" {} +; }
 		export -f files
 		count files bash -c 'git config --list; files cat'
 		files grep -alE "cst_run""ner_|ghs""_very" 2>/dev/null | head
@@ -84,11 +89,6 @@ func TestStepOfADelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	work := t.TempDir()
-	command := sidecartest.Command(t)
-	path, err := exec.LookPath(command[0])
-	if err != nil {
-		t.Fatal(err)
-	}
 	s.runner(s.register("box"), s.address, work, "-sandbox", "-programs", path+","+sidecartest.Root(t))
 	body := s.request("GET", "/v1/events?stream=task/"+d.TaskID+"&stream=task-state/"+d.TaskID, nil).Body
 	seen := (&stream{t, body, bufio.NewScanner(body)}).until("task.state done")

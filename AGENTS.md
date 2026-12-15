@@ -68,6 +68,10 @@ when no test can catch it. The same PR adds 1 record file under
 `.memory/corrections/` (name `<date>-pr-<N>-<words>.json`; `evidence`: the PR
 and the review; `promoted_to`: the test or the rule). See `.memory/README.md`.
 
+**Stacked pull requests.** After moving commits between pull requests of a
+stack, compare the title and body of each pull request in the stack with its
+diff again, and fix any that no longer match. No test can check this.
+
 **Risk paths.** `.github/risk-paths.json` gives each glob a level, from `L1`
 (read every line) to `L4` (title and CI); `L1` and `L2` also add `risk:high`,
 which means the high risk tier. Add a path when you add a file of that kind

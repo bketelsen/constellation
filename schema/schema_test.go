@@ -1,0 +1,359 @@
+package schema_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/bketelsen/constellation/pkg/jsonint"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/schema"
+)
+
+// goTypes maps "file#def" (def empty for the root) to the generated Go type.
+var goTypes = map[string]func() any{
+	"events#":     func() any { return new(events.Event) },
+	"events#Body": func() any { return new(events.Body) },
+}
+
+// payloads names, per schema, the tag and payload fields of the root union
+// and the generated lookup table for the payload's Go type.
+var payloads = map[string]struct {
+	tag, field string
+	types      map[string]func() any
+}{
+	"events": {"type", "data", events.DataTypes},
+}
+
+// GoRejects marks an invalid fixture that the Go types must refuse too.
+type fixture struct {
+	Name      string          `json:"name"`
+	Def       string          `json:"def"`
+	GoRejects bool            `json:"goRejects"`
+	Value     json.RawMessage `json:"value"`
+}
+
+func compiler(t *testing.T) *jsonschema.Compiler {
+	t.Helper()
+	c := jsonschema.NewCompiler()
+	c.AssertFormat()
+	err := fs.WalkDir(schema.Files, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, err := schema.Files.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		return c.AddResource(schema.Base+path, doc)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestSchemasCompile(t *testing.T) {
+	c := compiler(t)
+	names, err := fs.Glob(schema.Files, "*.schema.json")
+	if err != nil || len(names) == 0 {
+		t.Fatalf("no schemas: %v", err)
+	}
+	for _, name := range names {
+		if _, err := c.Compile(schema.Base + name); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestFixtures(t *testing.T) {
+	c := compiler(t)
+	for _, set := range fixtureSets(t) {
+		name := set.Name
+		for _, f := range set.Valid {
+			t.Run(name+"/valid/"+f.Name, func(t *testing.T) {
+				sch := compile(t, c, name, f.Def)
+				if err := validate(sch, f.Value); err != nil {
+					t.Fatalf("rejected: %v", err)
+				}
+				roundTrip(t, sch, name, f)
+			})
+		}
+		for _, f := range set.Invalid {
+			t.Run(name+"/invalid/"+f.Name, func(t *testing.T) {
+				if validate(compile(t, c, name, f.Def), f.Value) == nil {
+					t.Fatal("accepted")
+				}
+				if f.GoRejects && decodesInGo(t, name, f) {
+					t.Fatal("the Go types accepted it")
+				}
+			})
+		}
+	}
+}
+
+type fixtureSet struct {
+	Name           string
+	Valid, Invalid []fixture
+}
+
+// fixtureSets reads schema/testdata/<name>.json, sorted by name.
+func fixtureSets(t *testing.T) []fixtureSet {
+	t.Helper()
+	files, err := filepath.Glob("testdata/*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no fixtures: %v", err)
+	}
+	var sets []fixtureSet
+	for _, file := range files {
+		set := fixtureSet{Name: strings.TrimSuffix(filepath.Base(file), ".json")}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &set); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if len(set.Valid) == 0 || len(set.Invalid) == 0 {
+			t.Fatalf("%s: needs valid and invalid cases", file)
+		}
+		sets = append(sets, set)
+	}
+	return sets
+}
+
+// literals replace each number of each valid fixture in TestVerdicts: the
+// number rule's edge cases, exponents, the ±(2^53-1) and Go int limits, and
+// text that is not JSON.
+var literals = []string{
+	"1.00000000000000001", "0.99999999999999999", "1e-400", "-1e-400", "4503599627370497.5", "1.5", "0.5",
+	"1e0", "1E+0", "10e-1", "2E0", "1.0", "-0", "-0.0", "0", "-1", "1e400", "1e309", "1e19",
+	"9007199254740991", "9007199254740992", "-9007199254740992", "9223372036854775808", "18446744073709551616",
+	"01", "-01", "1.", ".5", "+1",
+}
+
+// TestVerdicts writes, for the differential test in
+// ts/schema/test/fixtures.test.ts, every fixture and every valid fixture with
+// one number replaced by one of literals, each with the Go verdict: the
+// number rule of pkg/jsonint, the schema and the Go types.
+func TestVerdicts(t *testing.T) {
+	out := os.Getenv("SCHEMA_VERDICTS")
+	if out == "" {
+		t.Skip("run by the differential test in ts/schema/test/fixtures.test.ts")
+	}
+	type input struct {
+		Name   string `json:"name"`
+		Schema string `json:"schema"`
+		Def    string `json:"def,omitempty"`
+		Text   string `json:"text"`
+		Accept bool   `json:"accept"`
+	}
+	c := compiler(t)
+	var inputs []input
+	add := func(name, file string, f fixture) {
+		ok := validate(compile(t, c, file, f.Def), f.Value) == nil && decodesInGo(t, file, f)
+		inputs = append(inputs, input{name, file, f.Def, string(f.Value), ok})
+	}
+	for _, set := range fixtureSets(t) {
+		for _, f := range set.Invalid {
+			add(set.Name+"/invalid/"+f.Name, set.Name, f)
+		}
+		for _, f := range set.Valid {
+			add(set.Name+"/valid/"+f.Name, set.Name, f)
+			for _, at := range numbers(f.Value) {
+				for _, lit := range literals {
+					g := f
+					g.Value = slices.Concat(f.Value[:at[0]], []byte(lit), f.Value[at[1]:])
+					add(fmt.Sprintf("%s/valid/%s, number at %d as %s", set.Name, f.Name, at[0], lit), set.Name, g)
+				}
+			}
+		}
+	}
+	data, err := json.Marshal(inputs)
+	if err == nil {
+		err = os.WriteFile(out, data, 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// numbers returns the start and end of each number in a JSON text.
+func numbers(raw []byte) (spans [][2]int) {
+	for i := 0; i < len(raw); i++ {
+		switch c := raw[i]; {
+		case c == '"':
+			for i++; raw[i] != '"'; i++ {
+				if raw[i] == '\\' {
+					i++
+				}
+			}
+		case c == '-' || '0' <= c && c <= '9':
+			j := i
+			for j < len(raw) && strings.IndexByte("+-.eE0123456789", raw[j]) >= 0 {
+				j++
+			}
+			spans = append(spans, [2]int{i, j})
+			i = j - 1
+		}
+	}
+	return spans
+}
+
+func compile(t *testing.T, c *jsonschema.Compiler, name, def string) *jsonschema.Schema {
+	t.Helper()
+	loc := schema.Base + name + ".schema.json"
+	if def != "" {
+		loc += "#/$defs/" + def
+	}
+	sch, err := c.Compile(loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sch
+}
+
+// validate reads raw with the number rule of pkg/jsonint, as the TypeScript
+// harness does with lib/json.ts, and validates it.
+func validate(sch *jsonschema.Schema, raw []byte) error {
+	if err := jsonint.Check(raw); err != nil {
+		return err
+	}
+	v, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	return sch.Validate(v)
+}
+
+// roundTrip decodes a valid value into its generated Go type (and the root
+// union's payload into its Go type), encodes it again, and checks that the
+// result is still valid and keeps every field of the input. Defaults may be
+// added.
+func roundTrip(t *testing.T, sch *jsonschema.Schema, name string, f fixture) {
+	t.Helper()
+	newType, ok := goTypes[name+"#"+f.Def]
+	if !ok {
+		t.Fatalf("no Go type registered for %s#%s", name, f.Def)
+	}
+	out := recode(t, newType(), f.Value)
+	if err := validate(sch, out); err != nil {
+		t.Fatalf("Go round trip is invalid: %v\n%s", err, out)
+	}
+	if newPayload, raw := payloadOf(t, name, f); newPayload != nil {
+		recode(t, newPayload(), raw)
+	}
+}
+
+// payloadOf returns the Go type and raw value of a root union's payload, or
+// nil when the fixture is not a root union.
+func payloadOf(t *testing.T, name string, f fixture) (func() any, json.RawMessage) {
+	t.Helper()
+	p, ok := payloads[name]
+	if !ok || f.Def != "" {
+		return nil, nil
+	}
+	var msg map[string]json.RawMessage
+	var tag string
+	if err := json.Unmarshal(f.Value, &msg); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(msg[p.tag], &tag); err != nil || p.types[tag] == nil {
+		t.Fatalf("no payload type for %s %q", p.tag, tag)
+	}
+	return p.types[tag], msg[p.field]
+}
+
+// decodesInGo reports whether a value decodes into its Go type and, for a
+// root union, its payload into the payload's Go type.
+func decodesInGo(t *testing.T, name string, f fixture) bool {
+	if json.Unmarshal(f.Value, goTypes[name+"#"+f.Def]()) != nil {
+		return false
+	}
+	newPayload, raw := payloadOf(t, name, f)
+	return newPayload == nil || json.Unmarshal(raw, newPayload()) == nil
+}
+
+func sameInstant(a, b string) bool {
+	ta, errA := time.Parse(time.RFC3339Nano, a)
+	tb, errB := time.Parse(time.RFC3339Nano, b)
+	return errA == nil && errB == nil && ta.Equal(tb)
+}
+
+func recode(t *testing.T, v any, in []byte) []byte {
+	t.Helper()
+	if err := json.Unmarshal(in, v); err != nil {
+		t.Fatalf("decode into %T: %v", v, err)
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("encode %T: %v", v, err)
+	}
+	var want, got any
+	if err := json.Unmarshal(in, &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if path, ok := subset(want, got, "$"); !ok {
+		t.Fatalf("%T round trip lost or changed %s\nin:  %s\nout: %s", v, path, in, out)
+	}
+	return out
+}
+
+// subset reports whether every object member in want is in got with the
+// same value; arrays must match element by element.
+func subset(want, got any, path string) (string, bool) {
+	switch w := want.(type) {
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			return path, false
+		}
+		for k, wv := range w {
+			gv, ok := g[k]
+			if !ok {
+				return path + "." + k, false
+			}
+			if p, ok := subset(wv, gv, path+"."+k); !ok {
+				return p, false
+			}
+		}
+		return "", true
+	case []any:
+		g, ok := got.([]any)
+		if !ok || len(g) != len(w) {
+			return path, false
+		}
+		for i := range w {
+			if p, ok := subset(w[i], g[i], fmt.Sprintf("%s[%d]", path, i)); !ok {
+				return p, false
+			}
+		}
+		return "", true
+	case string:
+		// date-time fields decode to time.Time, which may re-encode the same
+		// instant differently (trailing zeros in fractions).
+		if g, ok := got.(string); ok && sameInstant(w, g) {
+			return "", true
+		}
+		return path, want == got
+	default:
+		return path, reflect.DeepEqual(want, got)
+	}
+}

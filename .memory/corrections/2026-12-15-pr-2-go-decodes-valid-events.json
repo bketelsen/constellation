@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "The generated Go types decode every event the schema accepts: integers written as 1.0 or 2E0 go through pkg/jsonint, and the timestamp pattern allows only what Go's time.Time parses (uppercase T and Z, seconds 00-59).",
+  "evidence": "bketelsen/constellation#2, cross-vendor review round 1 of head 508cbdb",
+  "promoted_to": "schema/testdata/events.json"
+}

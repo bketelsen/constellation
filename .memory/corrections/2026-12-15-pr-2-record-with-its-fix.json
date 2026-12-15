@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "pull-requests",
+  "correction": "A correction record is added in the pull request that holds its fix, and its name and evidence give that pull request's number; when a fix moves to another pull request of the stack, its records move with it.",
+  "evidence": "bketelsen/constellation#2, cross-vendor reviewer, round 4 of head 07bac56",
+  "promoted_to": "test/corrections.test.mjs"
+}

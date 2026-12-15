@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "pull-requests",
+  "correction": "Each correction record names its guard in promoted_to: a test that fails without the fix, or an AGENTS.md rule when no test can catch it; an empty promoted_to means the guard is missing.",
+  "evidence": "bketelsen/constellation#2, cross-vendor reviewer, round 3 of head fbef83b",
+  "promoted_to": "AGENTS.md"
+}

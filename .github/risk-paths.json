@@ -73,6 +73,11 @@
       "why": "auth: sends the runner's token to the Hub"
     },
     {
+      "glob": "internal/huburl/**",
+      "level": "L1",
+      "why": "auth: decides where the runner's token may travel and refuses plaintext to non-loopback hosts"
+    },
+    {
       "glob": "cmd/hubd/main.go",
       "level": "L1",
       "why": "auth: issues, prints and revokes tokens"

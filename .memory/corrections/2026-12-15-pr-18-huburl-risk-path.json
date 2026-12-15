@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "risk-paths",
+  "correction": "The Hub URL guard that decides where the runner's token may travel is L1 in .github/risk-paths.json: internal/huburl/**.",
+  "evidence": "bketelsen/constellation#18, cross-vendor reviewer, review of head 8300be7c44c702f25b8aa7c5a11680db5312bf3f",
+  "promoted_to": "test/auth-risk-paths.test.mjs"
+}

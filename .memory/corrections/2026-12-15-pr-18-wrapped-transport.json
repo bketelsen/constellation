@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub",
+  "correction": "A plaintext loopback Hub connection uses a fresh direct transport and ignores the caller's transport, so a wrapped transport cannot leak the token to a proxy and a wrapped default transport cannot panic.",
+  "evidence": "bketelsen/constellation#18, cross-vendor reviewer, review of head 88f3def4a685d295ec46a864f8c87d0677178da5",
+  "promoted_to": "internal/runner/hubclient/url_test.go"
+}

@@ -96,9 +96,13 @@ constant time. A runner connection checks for a revoked token at each message.
 An event stream checks before each event, so after a revocation at most the
 event that is being written still goes out, and the stream ends.
 
-The hub client sends the runner's token only to the configured URL. It follows
-no redirect, also with the caller's own `HTTPClient`: it logs the redirect and
-tries the same URL again later.
+The hub client sends the runner's token only to the configured URL. A Hub URL
+must use `https` or `wss`, or `http`/`ws` only when its host is loopback: a
+plaintext URL for any other host is refused before connecting
+([`internal/huburl`](../../internal/huburl/huburl.go)), and a plaintext loopback
+connection bypasses any HTTP proxy. It follows no redirect,
+also with the caller's own `HTTPClient`: it logs the redirect and tries the
+same URL again later.
 
 ## Operational notes
 

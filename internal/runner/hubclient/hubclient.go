@@ -10,14 +10,15 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/huburl"
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -126,7 +127,7 @@ func New(cfg Config) (*Client, error) {
 	if cfg.Token == "" || cfg.Executor == nil || cfg.Clock == nil || cfg.Logger == nil {
 		return nil, errors.New("hubclient: Token, Executor, Clock and Logger are required")
 	}
-	u, err := url.Parse(cfg.URL)
+	u, err := huburl.Parse(cfg.URL)
 	if err != nil {
 		return nil, err
 	}
@@ -137,6 +138,12 @@ func New(cfg Config) (*Client, error) {
 	httpClient := http.Client{}
 	if cfg.HTTPClient != nil {
 		httpClient = *cfg.HTTPClient
+	}
+	// Plaintext to loopback is allowed, but a proxy in the environment or the
+	// caller's transport must not see the token: use a fresh direct transport and
+	// ignore the caller's transport for this case.
+	if scheme := strings.ToLower(u.Scheme); scheme == "http" || scheme == "ws" {
+		httpClient.Transport = &http.Transport{Proxy: nil}
 	}
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient, wake: make(chan struct{}, 1), running: map[string]bool{}}, nil

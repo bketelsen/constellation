@@ -110,3 +110,74 @@ func TestRealAtFiresWhenDeadlinePassesBeforeArm(t *testing.T) {
 		t.Errorf("timer is still armed for %v after its only waiter fired", h.spec.Value)
 	}
 }
+
+func TestRealAtRechecksAfterArm(t *testing.T) {
+	t.Run("fires overdue waiter", func(t *testing.T) {
+		now, h := usePipeTimer(t)
+		wait := 5 * time.Second
+		deadline := now.Add(wait)
+		arms := 0
+		// The clock jumps past the deadline after the final read and while the
+		// timerfd is being armed, so the stale relative delay would start from
+		// the later time.
+		setTimer = func(fd, _ int, value, _ *unix.ItimerSpec) error {
+			h.gotFD, h.spec, h.armed = fd, *value, true
+			arms++
+			if arms == 1 {
+				*now = deadline
+			}
+			return nil
+		}
+
+		ch := (Real{}).At(deadline)
+		select {
+		case got := <-ch:
+			if !got.Equal(deadline) {
+				t.Errorf("At sent %v, want %v", got, deadline)
+			}
+		default:
+			t.Fatal("a waiter that became overdue while the timer was armed did not fire")
+		}
+		if arms != 2 {
+			t.Errorf("timer was armed %d times, want 2 including the disarm", arms)
+		}
+		if h.spec.Value != (unix.Timespec{}) {
+			t.Errorf("timer is still armed for %v after its only waiter fired", h.spec.Value)
+		}
+	})
+
+	t.Run("rearms remaining waiter", func(t *testing.T) {
+		now, h := usePipeTimer(t)
+		first := now.Add(5 * time.Second)
+		second := now.Add(10 * time.Second)
+		arms := 0
+		setTimer = func(fd, _ int, value, _ *unix.ItimerSpec) error {
+			h.gotFD, h.spec, h.armed = fd, *value, true
+			arms++
+			if arms == 2 {
+				*now = first
+			}
+			return nil
+		}
+
+		firstCh := (Real{}).At(first)
+		secondCh := (Real{}).At(second)
+		select {
+		case got := <-firstCh:
+			if !got.Equal(first) {
+				t.Errorf("first At sent %v, want %v", got, first)
+			}
+		default:
+			t.Fatal("the first waiter did not fire after the clock jumped past its deadline while arming")
+		}
+		select {
+		case got := <-secondCh:
+			t.Fatalf("second At sent %v early", got)
+		default:
+		}
+		want := unix.NsecToTimespec(int64(second.Sub(first)))
+		if h.spec.Value != want {
+			t.Errorf("timer delay after rearm is %v, want %v", h.spec.Value, want)
+		}
+	})
+}

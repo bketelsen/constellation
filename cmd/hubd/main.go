@@ -76,10 +76,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				Isolation: project.RunnerIsolation(*isolation), Owners: list(*owners), Projects: list(*projects), MaxSlots: *slots})
 			if err == nil {
 				_, err = fmt.Fprintf(stdout, "%s\n%s\n", id, token)
-				if err == nil && stderr != nil {
-					// The runner is registered already; a note that cannot be written must not fail the command.
-					_, _ = fmt.Fprintf(stderr, "hubd: trust for runner %q is stored on the Hub at registration (isolation %s); a runner's labels, such as sandbox or isolation:sandbox, are hints for matching, not trust\n", flags.Arg(0), *isolation)
-				}
 			}
 			return err
 		})

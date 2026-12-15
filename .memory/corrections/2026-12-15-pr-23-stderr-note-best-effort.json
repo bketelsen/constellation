@@ -1,7 +1,0 @@
-{
-  "date": "2026-12-15",
-  "scope": "cli",
-  "correction": "An informational note on standard error is best-effort: a write failure must not make hubd token runner exit 1 after it registered the runner and printed the id and token to standard output. Ignore the note's write error and test with a failing writer.",
-  "evidence": "bketelsen/constellation#23, blocking cross-review of head 772d5410d8df26442222f3e325909efbd57d5866",
-  "promoted_to": "cmd/hubd/main_test.go"
-}

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -13,6 +15,17 @@ import (
 	"testing"
 	"time"
 )
+
+func TestMain(m *testing.M) {
+	if os.Getenv("HUBD_TEST_HELPER") == "1" {
+		db := os.Getenv("HUBD_TEST_DB")
+		if err := run(context.Background(), []string{"token", "runner", "-db", db, "-isolation", "sandbox", "box"}, os.Stdout, os.Stderr); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
 
 type logBuffer struct {
 	mu   sync.Mutex
@@ -97,32 +110,55 @@ func TestTokensAndServe(t *testing.T) {
 	}
 }
 
-func TestRunnerTokenTrustNote(t *testing.T) {
+func TestRunnerTokenOutput(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "hub.db")
 	var out, notes bytes.Buffer
 	if err := run(context.Background(), []string{"token", "runner", "-db", db, "-isolation", "sandbox", "box"}, &out, &notes); err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Split(out.String(), "\n"); len(lines) != 3 || lines[2] != "" {
+	if notes.Len() != 0 {
+		t.Errorf("stderr %q, want empty", notes.String())
+	}
+	if lines := strings.Split(out.String(), "\n"); len(lines) != 3 || lines[0] == "" || lines[1] == "" || lines[2] != "" {
 		t.Errorf("stdout %q, want the id, the token and a newline", out.String())
 	}
-	note := notes.String()
-	for _, want := range []string{"stored on the Hub at registration", "labels", "not trust"} {
-		if !strings.Contains(note, want) {
-			t.Errorf("stderr %q does not say %q", note, want)
+}
+
+func TestRunnerTokenHelpMentionsTrust(t *testing.T) {
+	var out, notes bytes.Buffer
+	err := run(context.Background(), []string{"token", "runner", "-h"}, &out, &notes)
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("help error %v, want flag.ErrHelp", err)
+	}
+	help := notes.String()
+	for _, want := range []string{"stored on the Hub at registration", "runner labels are not trust"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help %q does not say %q", help, want)
 		}
 	}
 }
 
-type failWriter struct{}
-
-func (failWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
-
-func TestRunnerTokenTrustNoteWriteFailure(t *testing.T) {
+func TestRunnerTokenWorksWithClosedStderr(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "hub.db")
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), "HUBD_TEST_HELPER=1", "HUBD_TEST_DB="+db)
+	cmd.Stderr = w
 	var out bytes.Buffer
-	if err := run(context.Background(), []string{"token", "runner", "-db", db, "-isolation", "sandbox", "box"}, &out, failWriter{}); err != nil {
-		t.Fatalf("stderr write failure failed the command: %v", err)
+	cmd.Stdout = &out
+	if err := cmd.Start(); err != nil {
+		w.Close()
+		t.Fatal(err)
+	}
+	w.Close()
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("command with closed stderr pipe: %v; stdout %q", err, out.String())
 	}
 	if lines := strings.Split(out.String(), "\n"); len(lines) != 3 || lines[0] == "" || lines[1] == "" || lines[2] != "" {
 		t.Errorf("stdout %q, want the id, the token and a newline", out.String())

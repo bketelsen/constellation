@@ -134,7 +134,7 @@ same URL again later.
 
 - `hubd token client NAME` and `hubd token runner -isolation sandbox NAME` print
   a token once. The runner command prints the runner id and token on standard
-  output, and notes on standard error that trust is stored on the Hub at
+  output; its usage and flag help say that trust is stored on the Hub at
   registration and that runner labels are not trust. `hubd token revoke
   client|runner NAME` ends the token.
 - `hubd serve` listens on `127.0.0.1:8484`. It has no TLS: put a proxy with TLS

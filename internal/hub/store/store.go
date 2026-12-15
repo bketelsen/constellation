@@ -40,6 +40,9 @@ type Store struct {
 	appendMu sync.Mutex
 	pending  []*eventRequest
 	batching bool
+	// enqueueHook lets a test wait for an explicit signal that a request has
+	// joined the batch queue instead of polling on wall-clock time.
+	enqueueHook func(*eventRequest)
 
 	mu      sync.Mutex
 	changed chan struct{}

@@ -302,6 +302,9 @@ func (s *Store) AppendTaskEvent(ctx context.Context, runnerID, leaseID string, e
 		s.batching = true
 	}
 	s.appendMu.Unlock()
+	if s.enqueueHook != nil {
+		s.enqueueHook(req)
+	}
 	if leader {
 		go s.runEventBatches()
 	}

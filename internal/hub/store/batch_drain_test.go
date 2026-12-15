@@ -78,6 +78,9 @@ func TestBatchWriterDoesNotDrainLaterBatches(t *testing.T) {
 		}
 	}
 
+	enqueued := make(chan events.Ulid, 2)
+	s.enqueueHook = func(req *eventRequest) { enqueued <- req.ev.ID }
+
 	ctxA, ctxB := newGateContext(), newGateContext()
 	var releaseA, releaseB sync.Once
 	defer func() {
@@ -91,21 +94,19 @@ func TestBatchWriterDoesNotDrainLaterBatches(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the first writer did not start a batch")
 	}
+	if id := <-enqueued; id != evs[0].ID {
+		t.Fatalf("first enqueued event is %s, want %s", id, evs[0].ID)
+	}
 
 	doneB := make(chan error, 1)
 	go func() { doneB <- s.AppendTaskEvent(ctxB, runnerID, leases[1], &evs[1]) }()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		s.appendMu.Lock()
-		waiting := len(s.pending)
-		s.appendMu.Unlock()
-		if waiting == 1 {
-			break
+	select {
+	case id := <-enqueued:
+		if id != evs[1].ID {
+			t.Fatalf("second enqueued event is %s, want %s", id, evs[1].ID)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the second writer did not join the pending queue")
-		}
-		time.Sleep(time.Millisecond)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second writer did not join the pending queue")
 	}
 
 	releaseA.Do(func() { close(ctxA.release) })

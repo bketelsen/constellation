@@ -1170,8 +1170,9 @@ func (j *TaskEvent) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// What to run. The Hub pins it when the task is created, so a later project edit
-// does not change it.
+// What to run. The Hub takes the project from its registry and pins project and
+// projectVersion at the first lease, so a later project edit does not change a
+// task that has been leased.
 type TaskSpec struct {
 	// Agent that runs the task.
 	AgentID string `json:"agentId"`

@@ -39,10 +39,10 @@ func lease(t *testing.T) *leased {
 	l.ok(err)
 	t.Cleanup(func() { l.ok(l.Close()) })
 	l.ok(l.AddToken(ctx, store.Token{ID: l.runner, Kind: "runner", Name: "a", Hash: []byte("h")}, &store.Trust{Isolation: project.RunnerIsolationSandbox}))
-	task, err := l.CreateTask(ctx, taskSpec, store.UserStarted)
+	task, err := create(l.Store)
 	l.ok(err)
 	l.task, l.stream = task.ID, "task/"+task.ID
-	offer, err := l.Lease(ctx, l.task, l.runner, l.until())
+	offer, err := l.Lease(ctx, l.task, 1, l.runner, l.until())
 	l.ok(err)
 	l.lease = offer.LeaseID
 	return l

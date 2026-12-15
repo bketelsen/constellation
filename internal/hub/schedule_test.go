@@ -53,9 +53,9 @@ func TestEachSlotLevel(t *testing.T) {
 		third         *runner.TaskSpec
 		reason        string
 	}{
-		{"owner", hub.Limits{Owner: 1}, spec("acme", "web"), spec("acme", "api"), new(spec("other", "web")), "owner slot full"},
-		{"one owner's own limit", hub.Limits{Owner: 5, Owners: map[string]int{"acme": 1}}, spec("acme", "web"), spec("acme", "api"), new(spec("other", "web")), "owner slot full"},
-		{"project", hub.Limits{Project: 1}, spec("acme", "web"), spec("acme", "web"), new(spec("other", "web")), "project slot full"},
+		{"owner", hub.Limits{Owner: 1}, spec("acme", "web"), spec("acme", "api"), new(spec("other", "site")), "owner slot full"},
+		{"one owner's own limit", hub.Limits{Owner: 5, Owners: map[string]int{"acme": 1}}, spec("acme", "web"), spec("acme", "api"), new(spec("other", "site")), "owner slot full"},
+		{"project", hub.Limits{Project: 1}, spec("acme", "web"), spec("acme", "web"), new(spec("other", "site")), "project slot full"},
 		{"project's own limit", hub.Limits{Project: 5}, spec("acme", "web", projectSlots(1)), spec("acme", "web", projectSlots(1)), new(spec("acme", "api")), "project slot full"},
 		{"provider", hub.Limits{Providers: map[string]int{"p": 1}}, spec("acme", "web", provider("p")), spec("other", "api", provider("p")), new(spec("acme", "web", provider("q"))), "provider rate limit reached"},
 		{"runner", hub.Limits{}, spec("acme", "web"), spec("other", "api"), nil, "runner slot full"},
@@ -128,9 +128,7 @@ func TestQueueOrder(t *testing.T) {
 	f := start(t, hub.Limits{Global: 1})
 	var ids []string
 	for _, p := range []store.Priority{store.Scheduled, store.ChiefDelegated, store.UserStarted, store.ChiefDelegated, store.UserStarted} {
-		task, err := f.hub.CreateTask(context.Background(), spec("acme", "web"), p)
-		f.ok(err)
-		ids = append(ids, task.ID)
+		ids = append(ids, f.queue(spec("acme", "web"), p))
 	}
 	f.untilState(ids[0], events.TaskStateQueued, "no runner connected")
 	open, err := f.db.OpenTasks(context.Background())
@@ -155,11 +153,11 @@ func TestTasksSpreadOverRunners(t *testing.T) {
 
 func TestMatchSeesTrustAndDecides(t *testing.T) {
 	f := start(t, hub.Limits{}, func(cfg *hub.Config) {
-		cfg.Match = func(s runner.TaskSpec, r hub.Runner) string {
+		cfg.Match = func(s runner.TaskSpec, r hub.Runner) hub.Refusal {
 			if !slices.Contains(r.Trust.Owners, string(s.Project.Owner)) {
-				return fmt.Sprintf("%s may not run tasks of %s", r.Name, s.Project.Owner)
+				return hub.Refusal{Reason: fmt.Sprintf("%s may not run tasks of %s", r.Name, s.Project.Owner)}
 			}
-			return ""
+			return hub.Refusal{}
 		}
 	})
 	task := f.create(spec("acme", "web"))

@@ -4,6 +4,7 @@
 // message that it receives through parseExact and then matches.
 import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
+import apiSchema from "../../../schema/api.schema.json" with { type: "json" };
 import eventsSchema from "../../../schema/events.schema.json" with { type: "json" };
 import pluginSchema from "../../../schema/plugin.schema.json" with { type: "json" };
 import projectSchema from "../../../schema/project.schema.json" with { type: "json" };
@@ -29,7 +30,7 @@ const ajv = new Ajv2020({
 });
 addFormats.default(ajv);
 ajv.addKeyword("goJSONSchema");
-for (const schema of [eventsSchema, pluginSchema, projectSchema, runnerSchema, sidecarSchema, snapshotSchema]) ajv.addSchema(schema);
+for (const schema of [apiSchema, eventsSchema, pluginSchema, projectSchema, runnerSchema, sidecarSchema, snapshotSchema]) ajv.addSchema(schema);
 
 /** The validator of a contract's root type, or of one of its definitions. */
 export function validator(contract: string, def?: string): ValidateFunction {

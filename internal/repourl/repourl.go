@@ -1,0 +1,43 @@
+// Package repourl decides which clone URLs a project may have. The Hub uses it
+// before it saves a spec, and the runner before it clones.
+package repourl
+
+import (
+	"errors"
+	"net/url"
+	"regexp"
+	"strings"
+)
+
+// scpLike is git's short form of an ssh URL, such as git@host:path. Nothing in
+// it can look like an option or like the helper syntax <transport>::<address>.
+var scpLike = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9_./~][^\x00-\x20\x7f]*$`)
+
+// Check allows only clone URLs that cannot run a command on the runner, and that
+// hold no credential: it would stay in the registry, whose versions never
+// change, and in the checkout, where the agent's commands can read it. Its
+// errors do not repeat the URL.
+func Check(repo string) error {
+	if scpLike.MatchString(repo) {
+		return nil
+	}
+	u, err := url.Parse(repo)
+	if err != nil {
+		return errors.New("the project's repo is not a URL")
+	}
+	if _, password := u.User.Password(); password || u.Scheme == "https" && u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("the project's repo must have no credential, query or fragment")
+	}
+	option := strings.HasPrefix(u.Host, "-") || strings.HasPrefix(u.User.Username(), "-")
+	switch u.Scheme {
+	case "https", "ssh":
+		if u.Hostname() != "" && !option {
+			return nil
+		}
+	case "file":
+		if u.Host == "" && u.User == nil && strings.HasPrefix(u.Path, "/") {
+			return nil
+		}
+	}
+	return errors.New("the project's repo must be like https://host/path, ssh://user@host/path, user@host:path or file:///path")
+}

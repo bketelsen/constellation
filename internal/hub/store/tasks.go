@@ -13,6 +13,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/bketelsen/constellation/internal/runnerproto"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/wire"
@@ -34,7 +35,7 @@ var (
 	// ErrFinished is returned for a change to a task that has ended.
 	ErrFinished = errors.New("the task has already ended")
 	// ErrNotQueued is returned when a task can no longer be leased.
-	ErrNotQueued = errors.New("the task is not queued, or the runner is revoked")
+	ErrNotQueued = errors.New("the task is not queued or its project changed, or the runner is revoked")
 	// ErrUnreadable is returned for a task row whose stored spec or artifacts
 	// cannot be read. The task cannot run, and the scheduler must not let it
 	// hold up the queue.
@@ -107,34 +108,37 @@ type Task struct {
 	CreatedAt  time.Time
 }
 
-// CreateTask puts a task at the end of the queue of its priority. The spec is
-// stored as it is, so a later edit of the project does not reach the task.
-func (s *Store) CreateTask(ctx context.Context, spec runner.TaskSpec, p Priority) (Task, error) {
+// CreateTask puts a task at the end of the queue of its priority, with the
+// current version of its project. Until its first lease it follows the project.
+func (s *Store) CreateTask(ctx context.Context, n api.NewTask, p Priority) (Task, error) {
 	if p < UserStarted || p > Scheduled {
 		return Task{}, fmt.Errorf("unknown priority %d", p)
 	}
-	raw, err := json.Marshal(spec)
-	if err != nil {
-		return Task{}, err
-	}
-	if len(raw) > maxSpecBytes {
-		return Task{}, fmt.Errorf("%w: %d bytes, the most is %d", ErrSpecTooLarge, len(raw), maxSpecBytes)
-	}
-	if err := wire.Runner.Decode(raw, &spec); err != nil {
-		return Task{}, err
-	}
-	slots, provider := 0, ""
-	if l := spec.Project.Limits; l != nil && l.Slots != nil {
-		slots = *l.Slots
-	}
-	if spec.Model.Provider != nil {
-		provider = *spec.Model.Provider
+	provider := ""
+	if n.Model.Provider != nil {
+		provider = *n.Model.Provider
 	}
 	id := ulid.Make().String()
-	err = s.tx(ctx, func(tx *tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO tasks (id, project_id, project_version, project_slots, owner, agent_id, provider, spec, priority, state, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`, id, string(spec.Project.Project), spec.ProjectVersion, slots,
-			string(spec.Project.Owner), spec.AgentID, provider, string(raw), int(p), s.clock.Now().UnixMilli())
+	err := s.tx(ctx, func(tx *tx) error {
+		current, err := currentProject(ctx, tx, string(n.Project))
+		if err != nil {
+			return err
+		}
+		spec := runner.TaskSpec{AgentID: n.AgentID, Model: n.Model, Prompt: n.Prompt, Project: current.Spec, ProjectVersion: current.Version}
+		raw, err := json.Marshal(spec)
+		if err != nil {
+			return err
+		}
+		if size := len(raw) - len(current.raw) + MaxProjectBytes; size > maxSpecBytes {
+			return fmt.Errorf("%w: %d bytes with room for its project, the most is %d", ErrSpecTooLarge, size, maxSpecBytes)
+		}
+		if err := wire.Runner.Decode(raw, &spec); err != nil {
+			return err
+		}
+		need := needsOf(spec.Project)
+		_, err = tx.ExecContext(ctx, `INSERT INTO tasks (id, project_id, project_version, project_slots, memory_mib, cpus, pinned, owner, agent_id, provider, spec, priority, state, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'queued', ?)`, id, string(spec.Project.Project), spec.ProjectVersion, slotsOf(spec.Project),
+			need.MemoryMiB, need.CPUs, string(spec.Project.Owner), spec.AgentID, provider, string(raw), int(p), s.clock.Now().UnixMilli())
 		if err != nil {
 			return err
 		}

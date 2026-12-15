@@ -23,6 +23,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runnerproto"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -74,7 +75,7 @@ func start(t *testing.T, limits hub.Limits, options ...func(*hub.Config)) *fixtu
 		clock: clock.NewFake(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))}
 	f.cfg = hub.Config{Clock: f.clock, Limits: limits, Heartbeat: beat, MaxAttempts: 3,
 		Logger: slog.New(slog.NewTextHandler(f.log, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		Match:  func(runner.TaskSpec, hub.Runner) string { return "" }}
+		Match:  func(runner.TaskSpec, hub.Runner) hub.Refusal { return hub.Refusal{} }}
 	for _, o := range options {
 		o(&f.cfg)
 	}
@@ -162,11 +163,30 @@ func spec(owner, name string, options ...func(*runner.TaskSpec)) runner.TaskSpec
 	return s
 }
 
+// create saves the spec's project, if the registry does not have it, and queues
+// a task.
 func (f *fixture) create(s runner.TaskSpec) string {
 	f.t.Helper()
-	task, err := f.hub.CreateTask(context.Background(), s, store.UserStarted)
+	return f.queue(s, store.UserStarted)
+}
+
+func (f *fixture) queue(s runner.TaskSpec, p store.Priority) string {
+	f.t.Helper()
+	f.apply(s.Project)
+	task, err := f.hub.CreateTask(context.Background(), newTask(s), p)
 	f.ok(err)
 	return task.ID
+}
+
+func (f *fixture) apply(p project.ProjectSpec) api.ProjectVersion {
+	f.t.Helper()
+	v, _, err := f.hub.ApplyProject(context.Background(), p, "laptop", "")
+	f.ok(err)
+	return v
+}
+
+func newTask(s runner.TaskSpec) api.NewTask {
+	return api.NewTask{Project: s.Project.Project, AgentID: s.AgentID, Model: s.Model, Prompt: s.Prompt}
 }
 
 // machine is a registered runner. The test plays its part by hand.
@@ -174,6 +194,8 @@ type machine struct {
 	f         *fixture
 	id, token string
 	slots     int
+	labels    []project.Label
+	facts     runner.Facts
 	ws        *websocket.Conn
 }
 
@@ -184,7 +206,8 @@ func (f *fixture) register(name string, slots int, trust store.Trust) *machine {
 	}
 	id, token, err := auth.NewRunner(context.Background(), f.db, name, trust)
 	f.ok(err)
-	return &machine{f: f, id: id, token: token, slots: slots}
+	return &machine{f: f, id: id, token: token, slots: slots, labels: []project.Label{"gpu"},
+		facts: runner.Facts{Os: "linux", Arch: "amd64", Cpus: 1, MemoryMiB: 1, Tools: runner.FactsTools{}}}
 }
 
 // connected registers a runner and connects it.
@@ -196,8 +219,7 @@ func (f *fixture) connected(name string, slots int) *machine {
 }
 
 func (m *machine) hello() runner.Hello {
-	return runner.Hello{RunnerID: events.Ulid(m.id), Version: "test", Slots: m.slots, Labels: []project.Label{"gpu"},
-		Facts: runner.Facts{Os: "linux", Arch: "amd64", Cpus: 1, MemoryMiB: 1, Tools: runner.FactsTools{}}}
+	return runner.Hello{RunnerID: events.Ulid(m.id), Version: "test", Slots: m.slots, Labels: m.labels, Facts: m.facts}
 }
 
 func (f *fixture) dial(token string, protocols ...string) (*websocket.Conn, *http.Response, error) {

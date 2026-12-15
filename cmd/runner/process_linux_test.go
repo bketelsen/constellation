@@ -27,28 +27,28 @@ import (
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runner/sidecartest"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
-	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 	"github.com/bketelsen/constellation/pkg/schema/snapshot"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
 
-// These tests build hubd and runner and run them as processes, with the real
+// These tests build hubd, runner and hub and run them as processes, with the real
 // sidecar, git repositories on this machine and the scripted model. They wait on
 // the Hub's event stream, on the programs' logs and on named pipes.
 
 // patience ends a test that hangs. No test waits for it to pass.
 const patience = 2 * time.Minute
 
-// build compiles both programs once and returns their directory.
+// build compiles the programs once and returns their directory.
 var build = sync.OnceValues(func() (string, error) {
 	dir, err := os.MkdirTemp("", "constellation-programs-")
 	if err != nil {
 		return "", err
 	}
-	if out, err := exec.Command("go", "build", "-o", dir, "../hubd", ".").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", dir, "../hubd", "../hub", ".").CombinedOutput(); err != nil {
 		return dir, fmt.Errorf("%w: %s", err, out)
 	}
 	return dir, nil
@@ -254,19 +254,26 @@ func (s *system) request(method, path string, body io.Reader) *http.Response {
 	return resp
 }
 
-// start starts a task through the API.
-func (s *system) start(name, remote string, steps ...sidecar.ModelScriptElem) *stream {
+// post sends a body and reads the answer, which must say that something is new.
+func (s *system) post(path string, body, answer any) {
 	s.t.Helper()
-	body, err := json.Marshal(runner.TaskSpec{AgentID: "coder", Prompt: "go", ProjectVersion: 1, Model: sidecartest.Scripted(steps...),
-		Project: project.ProjectSpec{Project: project.Name(name), Owner: "acme", Repo: "file://" + remote}})
+	raw, err := json.Marshal(body)
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	resp := s.request(http.MethodPost, "/v1/tasks", bytes.NewReader(body))
-	var task struct{ ID string }
-	if err := json.NewDecoder(resp.Body).Decode(&task); err != nil || resp.StatusCode != http.StatusCreated {
-		s.t.Fatalf("status %d, %v", resp.StatusCode, err)
+	resp := s.request(http.MethodPost, path, bytes.NewReader(raw))
+	if err := json.NewDecoder(resp.Body).Decode(answer); err != nil || resp.StatusCode != http.StatusCreated {
+		s.t.Fatalf("%s: status %d, %v", path, resp.StatusCode, err)
 	}
+}
+
+// start saves a project and starts a task of it through the API.
+func (s *system) start(name, remote string, steps ...sidecar.ModelScriptElem) *stream {
+	s.t.Helper()
+	spec := project.ProjectSpec{Project: project.Name(name), Owner: "acme", Repo: "file://" + remote}
+	s.post("/v1/projects", api.ApplyProject{Spec: spec}, new(api.ProjectVersion))
+	var task struct{ ID string }
+	s.post("/v1/tasks", api.NewTask{Project: spec.Project, AgentID: "coder", Prompt: "go", Model: sidecartest.Scripted(steps...)}, &task)
 	events := s.request(http.MethodGet, "/v1/events?stream=task/"+task.ID+"&stream=task-state/"+task.ID, nil).Body
 	return &stream{s.t, events, bufio.NewScanner(events)}
 }
@@ -416,6 +423,65 @@ func TestTaskFromTheAPI(t *testing.T) {
 	empty(t, work)
 }
 
+// hubEnv is the environment of the hub command.
+func (s *system) hubEnv(address string) []string {
+	return append(os.Environ(), "CONSTELLATION_CLIENT_TOKEN="+s.client, "CONSTELLATION_HUB=http://"+address)
+}
+
+// hub runs the hub command and returns what it prints.
+func (s *system) hub(stdin string, args ...string) string {
+	s.t.Helper()
+	cmd := exec.CommandContext(s.t.Context(), filepath.Join(s.dir, "hub"), args...)
+	cmd.Env, cmd.Stdin = s.hubEnv(s.address), strings.NewReader(stdin)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		s.t.Fatalf("hub %q: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+// A task from the command line runs on a runner, and hub tail prints each of its
+// events once, though its connection is lost in the middle.
+func TestTaskFromTheCommandLine(t *testing.T) {
+	s, _ := newSystem(t)
+	s.runner(s.register("box"), s.address, t.TempDir())
+	release := filepath.Join(t.TempDir(), "release")
+	if err := syscall.Mkfifo(release, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	spec := "project: web\nowner: acme\nrepo: file://" + sidecartest.Remote(t, "main") + "\nrunner: {isolation: sandbox, labels: [os:linux]}\n"
+	if got := s.hub(spec, "project", "apply", "-f", "-"); got != "web: saved as version 1\n" {
+		t.Errorf("apply printed %q", got)
+	}
+	if got := s.hub(s.hub("", "project", "get", "web"), "project", "apply", "-f", "-"); got != "web: unchanged, still version 1\n" {
+		t.Errorf("what get prints was applied as %q", got)
+	}
+	model, err := json.Marshal(sidecartest.Scripted(sidecartest.Bash(`printf 'one\033[2J\n'; cat `+release), sidecartest.Text("all done")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := strings.TrimSpace(s.hub(string(model), "task", "new", "-project", "web", "-model-file", "-", "go"))
+
+	way := newProxy(t, s.address)
+	tail := launch(t, `(?m)^> (one)`, s.hubEnv(way.Addr().String()), filepath.Join(s.dir, "hub"), "tail", task)
+	way.drop()
+	if err := os.WriteFile(release, []byte("two\n"), 0o600); err != nil { // waits for the reader
+		t.Fatal(err)
+	}
+	wait(t, tail.ended, "the end of hub tail")
+	if tail.err != nil {
+		t.Errorf("hub tail: %v", tail.err)
+	}
+	got := regexp.MustCompile(`after \d+ ms`).ReplaceAllString(tail.logs.String(), "after N ms")
+	got = regexp.MustCompile(`(?m)^hub: the event stream broke .*$`).ReplaceAllString(got, "(broke)")
+	want := "[queued]\n[leased]\n[running]\n$ bash {\"command\":\"printf 'one\\\\033[2J\\\\n'; cat " + release + "\"}\n" +
+		"> one\\u001b[2J\n(broke)\n> two\n= ok after N ms\n| all done\n[done]\n"
+	if got != want {
+		t.Errorf("hub tail printed\n%s\nwant\n%s", got, want)
+	}
+}
+
 // With one slot on the Hub, the second task waits until the first has finished,
 // though the runner has a free slot.
 func TestGlobalLimit(t *testing.T) {
@@ -514,13 +580,20 @@ func newProxy(t *testing.T, hub string) *proxy {
 	return p
 }
 
+// cut ends the connections and lets no new one in.
 func (p *proxy) cut() {
 	_ = p.Close()
+	p.drop()
+}
+
+// drop ends the connections.
+func (p *proxy) drop() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, conn := range p.conns {
 		_ = conn.Close()
 	}
+	p.conns = nil
 }
 
 // A runner that loses its connection ends its commands without the Hub, and

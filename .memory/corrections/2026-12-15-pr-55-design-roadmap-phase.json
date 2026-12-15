@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "docs",
+  "correction": "Each design doc about a part of the product links the roadmap phase that builds it, and that phase links the design doc back. A test reads both directions.",
+  "evidence": "bketelsen/constellation#55, cross-vendor reviewer, review of head bb117d1",
+  "promoted_to": "test/doc-backlinks.test.mjs"
+}

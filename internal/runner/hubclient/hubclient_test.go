@@ -23,6 +23,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
 	"github.com/bketelsen/constellation/internal/runnerproto"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -140,7 +141,7 @@ func TestAgainstTheHub(t *testing.T) {
 		}
 		h, err = hub.New(ctx, hub.Config{Store: db, Clock: fake, Logger: slog.New(slog.DiscardHandler),
 			Heartbeat: 20 * time.Minute, // so that moving the clock by seconds ends no lease
-			Match:     func(runner.TaskSpec, hub.Runner) string { return "" }})
+			Match:     func(runner.TaskSpec, hub.Runner) hub.Refusal { return hub.Refusal{} }})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,7 +179,11 @@ func TestAgainstTheHub(t *testing.T) {
 	}
 	create := func() string {
 		t.Helper()
-		task, err := h.CreateTask(ctx, spec(), store.UserStarted)
+		s := spec()
+		if _, _, err := h.ApplyProject(ctx, s.Project, "laptop", ""); err != nil {
+			t.Fatal(err)
+		}
+		task, err := h.CreateTask(ctx, api.NewTask{Project: s.Project.Project, AgentID: s.AgentID, Model: s.Model, Prompt: s.Prompt}, store.UserStarted)
 		if err != nil {
 			t.Fatal(err)
 		}

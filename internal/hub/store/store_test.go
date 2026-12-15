@@ -15,6 +15,7 @@ import (
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -165,23 +166,37 @@ var taskSpec = runner.TaskSpec{AgentID: "coder", Prompt: "Fix it.", ProjectVersi
 	Model:   sidecar.Model{Kind: sidecar.ModelKindScripted, Script: []sidecar.ModelScriptElem{{}}},
 	Project: project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://example.com/r.git"}}
 
+// newTask is the request for taskSpec's task.
+var newTask = api.NewTask{Project: taskSpec.Project.Project, AgentID: taskSpec.AgentID, Model: taskSpec.Model, Prompt: taskSpec.Prompt}
+
+// create saves the project of taskSpec, if it is not there, and queues a task.
+func create(s *store.Store) (store.Task, error) {
+	if _, _, err := s.ApplyProject(ctx, taskSpec.Project, "laptop", ""); err != nil {
+		return store.Task{}, err
+	}
+	return s.CreateTask(ctx, newTask, store.UserStarted)
+}
+
 func TestCreateTaskChecksTheSpec(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "hub.db"))
-	for name, change := range map[string]func(*runner.TaskSpec){
-		"no prompt":       func(s *runner.TaskSpec) { s.Prompt = "" },
-		"bad project":     func(s *runner.TaskSpec) { s.Project.Owner = "No Name" },
-		"too large a one": func(s *runner.TaskSpec) { s.Prompt = strings.Repeat("x", 4<<20) },
+	if _, _, err := s.ApplyProject(ctx, taskSpec.Project, "laptop", ""); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*api.NewTask){
+		"no prompt":       func(n *api.NewTask) { n.Prompt = "" },
+		"no such project": func(n *api.NewTask) { n.Project = "other" },
+		"too large a one": func(n *api.NewTask) { n.Prompt = strings.Repeat("x", 4<<20) },
 	} {
-		bad := taskSpec
+		bad := newTask
 		change(&bad)
 		if _, err := s.CreateTask(ctx, bad, store.UserStarted); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}
-	if _, err := s.CreateTask(ctx, taskSpec, 7); err == nil {
+	if _, err := s.CreateTask(ctx, newTask, 7); err == nil {
 		t.Error("unknown priority: no error")
 	}
-	task, err := s.CreateTask(ctx, taskSpec, store.UserStarted)
+	task, err := create(s)
 	if err != nil || task.State != events.TaskStateQueued || task.Spec.Prompt != taskSpec.Prompt || task.Spec.Project.Branch != "main" {
 		t.Errorf("got %+v, %v", task, err)
 	}

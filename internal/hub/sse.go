@@ -24,6 +24,8 @@ const (
 // is the event's id. A client that sends it back as Last-Event-ID gets exactly
 // what follows; one that sends none starts at the first event. For an id that
 // the log does not have, the Hub says "reset" and starts at the first event.
+// The first comment comes only after everything that was in the log, so a client
+// that has seen no event by then knows that there is none.
 func (h *Hub) serveEvents(w http.ResponseWriter, r *http.Request, token store.Token) {
 	ctx := r.Context()
 	var pos int64

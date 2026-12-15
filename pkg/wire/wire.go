@@ -18,6 +18,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/bketelsen/constellation/pkg/jsonint"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/plugin"
 	"github.com/bketelsen/constellation/pkg/schema/project"
@@ -45,6 +46,7 @@ var (
 		reflect.TypeFor[plugin.Message](): "", reflect.TypeFor[events.Event](): "EventParams"}}
 	Runner   = Contract{"runner", map[reflect.Type]string{reflect.TypeFor[runner.Message](): ""}}
 	Snapshot = Contract{"snapshot", map[reflect.Type]string{reflect.TypeFor[snapshot.Snapshot](): ""}}
+	API      = Contract{"api", map[reflect.Type]string{reflect.TypeFor[api.ProjectVersion](): ""}}
 )
 
 // Decode validates data as the contract's definition of the type v points to,

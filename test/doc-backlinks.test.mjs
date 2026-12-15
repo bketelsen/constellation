@@ -1,6 +1,6 @@
 // Cross-links in both directions (AGENTS.md, "Cross-linking is mandatory"):
 // each ADR, spec and schema guide that a design doc links must link that
-// design doc back.
+// design doc back, and a design doc and its roadmap phase link each other.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -49,6 +49,46 @@ test("every ADR, spec and schema guide that a design doc links links the design 
   const { pairs, missing } = designBacklinks(repo);
   t.diagnostic(`${pairs} links checked`);
   assert.deepEqual(missing, []);
+});
+
+// The design docs about the product and the repository itself. No phase builds them.
+const WITHOUT_PHASE = ["TEMPLATE.md", "agent-ready-repository.md", "vision.md"];
+
+// Lists each design doc that does not link a phase of docs/plans/roadmap.md, and
+// each that the section of that phase does not link back.
+export function roadmapGaps(root) {
+  const roadmap = readFileSync(join(root, "docs", "plans", "roadmap.md"), "utf8");
+  const gaps = [];
+  for (const name of readdirSync(join(root, "docs", "design")).sort()) {
+    if (!name.endsWith(".md") || WITHOUT_PHASE.includes(name)) continue;
+    const text = readFileSync(join(root, "docs", "design", name), "utf8");
+    const phase = /^- Built in: \[[^\]]+\]\(\.\.\/plans\/roadmap\.md#phase-(\d+)-[^)\s]*\)/m.exec(text)?.[1];
+    if (!phase) {
+      gaps.push(`docs/design/${name} links no phase`);
+      continue;
+    }
+    const section = roadmap.split(/^(?=## )/m).find((part) => part.startsWith(`## Phase ${phase} `)) ?? "";
+    if (!linksDesign(section, name)) gaps.push(`phase ${phase} does not link docs/design/${name}`);
+  }
+  return gaps;
+}
+
+test("every design doc and its roadmap phase link each other", () => {
+  assert.deepEqual(roadmapGaps(repo), []);
+});
+
+test("a design doc without a phase and a phase without its design doc are reported", () => {
+  const root = mkdtempSync(join(tmpdir(), "agentic-template-backlinks-"));
+  temporary.push(root);
+  for (const directory of ["docs/design", "docs/plans"]) mkdirSync(join(root, directory), { recursive: true });
+  const link = (phase) => `- Built in: [roadmap](../plans/roadmap.md#phase-${phase}--x)\n`;
+  writeFileSync(join(root, "docs/plans/roadmap.md"), "## Phase 1 — x\n\n[a](../design/a.md)\n\n## Phase 2 — x\n\n[b](../design/b.md)\n", "utf8");
+  writeFileSync(join(root, "docs/design/a.md"), link(1), "utf8");
+  writeFileSync(join(root, "docs/design/b.md"), link(1), "utf8");
+  writeFileSync(join(root, "docs/design/c.md"), "- Rationale: none\n", "utf8");
+  writeFileSync(join(root, "docs/design/d.md"), link(3), "utf8");
+  writeFileSync(join(root, "docs/design/vision.md"), "\n", "utf8");
+  assert.deepEqual(roadmapGaps(root), ["phase 1 does not link docs/design/b.md", "docs/design/c.md links no phase", "phase 3 does not link docs/design/d.md"]);
 });
 
 test("a design doc whose ADR has no back-link is reported", () => {

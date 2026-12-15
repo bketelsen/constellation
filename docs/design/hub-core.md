@@ -6,21 +6,25 @@ Living document. Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-thro
 [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md),
 [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md),
 [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md),
-[ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md).
+[ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md),
+[ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
 
-The Hub queues tasks, gives each to a runner when every slot limit allows it,
+The Hub keeps the project specs, queues tasks, gives each to a runner when every slot limit allows it,
 and keeps what the runner reports in an event log that clients can follow.
 
 ```
+client ─── /v1/projects ─────► Hub
 client ─── POST /v1/tasks ───► Hub
 client ◄── SSE /v1/events ──── Hub ◄──── WebSocket /v1/runner ──── runner
                                 │          leases, events          hubclient ──► Executor
                                 ▼
-                              SQLite (event log, tasks, leases, tokens)
+                              SQLite (event log, projects, tasks, leases, tokens)
 ```
+
+The client in this repository is [`hub`](cli.md).
 
 ## Design
 
@@ -84,7 +88,7 @@ runner with the most free slots gets the task.
 - The queue order is priority (lower first), then age. A task that cannot start
   does not hold up the ones behind it.
 - A queued task's `reason` says what it waits for, such as `project slot full`.
-- `project.limits.slots` of the pinned spec sets a project's limit, else the
+- `project.limits.slots` of the task's spec sets a project's limit, else the
   Hub's default. 0 means no limit.
 - A queued task whose stored spec or artifacts cannot be read is marked
   `failed` with the reason `unreadable task: ...`; the pass goes on with the
@@ -96,22 +100,56 @@ runner with the most free slots gets the task.
   2. **Owner and project.** Each list from the registration must have the
      project's owner or name. An empty list allows all.
   3. **Labels.** The runner must have each label of `runner.labels`.
-  4. **What no runner does yet.** A project with `runner.resources`, `hooks`,
-     `gates`, `secrets` or `tools.mcp` waits in the queue, with a reason that
-     names the field. It does not run without them.
+  4. **Resources.** `runner.resources` must fit in what the runner has free: the
+     `cpus` and `memoryMiB` of its `hello`, less what the projects of the tasks on
+     it ask for. The Hub does not measure what a task uses.
+     A task from before the registry reserves what its stored spec says, and nothing
+     for a value that is missing or not a whole number from 1.
+  5. **What no runner does yet.** A project with `hooks`, `gates`, `secrets` or
+     `tools.mcp` waits in the queue, with a reason that names the field. It does
+     not run without them.
+
+  When no runner fits, the reason is from the one that came furthest, such as
+  `no runner with labels tool:podman`.
+
+### Projects
+
+The registry has each version of each project spec
+([ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)).
+The bodies are types of [`api.schema.json`](../../schema/api.schema.json), and the
+answers a `ProjectVersion`: the spec, its version, author, reason and time.
+
+| Request | Answer |
+| --- | --- |
+| `POST /v1/projects` with an `ApplyProject` | 201: saved as a new version. 200: the current version already says the same, and nothing was written. 400: the spec breaks the schema, whose error is in the answer, or its `repo` is not allowed. 409: the project has another owner. 413: over 64 KiB |
+| `GET /v1/projects/{project}` | 200: the current version, or the one of `?version=N`. 404: there is none |
+
+- Specs are compared with their defaults filled in, so a spelled-out default or
+  another order of the fields is no change. Another order of a list is one, and
+  so is an empty list that was left out before. A new `reason` alone is none.
+- The author is the name of the client token. The client cannot set it.
+- A `repo` must be an `https`, `ssh`, `user@host:path` or `file` URL without a
+  password, a query or a fragment, and an `https` one without a user. The runner
+  makes the same check before it clones
+  ([`internal/repourl`](../../internal/repourl/repourl.go)).
+- A task that never had a lease moves to each new version. The first lease pins
+  it, and a later one keeps that version. The scheduler names the version that it
+  matched, and the store refuses the lease when the task has another one by then.
+- The Hub writes no `project.changed` event yet, because nothing reads one.
 
 ### New tasks
 
-`POST /v1/tasks` queues a task. The body is a `TaskSpec` of
-[`runner.schema.json`](../../schema/runner.schema.json) and is read through
-`pkg/wire`, so an unknown or duplicate field is refused. The answer is 201 with
-`{"id": "<task id>"}`. The events of the task are in the streams `task/<id>` and
+`POST /v1/tasks` queues a task. The body is a `NewTask` of
+[`api.schema.json`](../../schema/api.schema.json): the project's name, the agent,
+the model and the prompt. It is read through `pkg/wire`, so an unknown or
+duplicate field is refused. The Hub takes the spec from the registry. The answer
+is 201 with a `TaskCreated`, the task's id. The events of the task are in the streams `task/<id>` and
 `task-state/<id>`.
 
-- 400: the body is not a `TaskSpec`. 401 and 403: see [Tokens](#tokens). 413: the
-  task does not fit into the message that offers it to a runner.
-- The client sends the whole project spec, because there is no project registry
-  yet. Each client token can start a task for each owner and project, with each
+- 400: the body is not a `NewTask`. 401 and 403: see [Tokens](#tokens). 404: the
+  registry does not have the project. 413: the task does not fit into the message
+  that offers it to a runner, with room for the largest spec.
+- Each client token can change each project and start a task for it, with each
   repository. So a client token is worth as much as access to the runners.
 
 ### Leases
@@ -161,7 +199,8 @@ waits are jittered between half and all of the current backoff (1 s to 30 s).
 `id` is the event's id. With `Last-Event-ID` the stream goes on after that
 event. Without it, it starts at the first event. For an id that the log does
 not have, the Hub sends an SSE event `reset` and starts at the first event. An
-idle stream waits on the log's changed signal across keepalives instead of
+idle stream sends a comment every 15 seconds, the first one only after every event
+that the log had. It waits on the log's changed signal across keepalives instead of
 re-reading the log for every keepalive.
 
 ### Snapshot
@@ -184,14 +223,13 @@ constant time. A runner connection checks for a revoked token at each message.
 An event stream checks before each event, so after a revocation at most the
 event that is being written still goes out, and the stream ends.
 
-The hub client sends the runner's token only to the configured URL. A Hub URL
+The runner and [`hub`](cli.md) send their tokens only to the configured URL. A Hub URL
 must use `https` or `wss`, or `http`/`ws` only when its host is loopback: a
 plaintext URL for any other host is refused before connecting
 ([`internal/huburl`](../../internal/huburl/huburl.go)), and a plaintext loopback
 connection bypasses any HTTP proxy while keeping the default transport's dial
-timeout and idle connection limits. It follows no redirect,
-also with the caller's own `HTTPClient`: it logs the redirect and tries the
-same URL again later.
+timeout and idle connection limits. Neither follows a redirect. The runner, also
+with the caller's own `HTTPClient`, logs it and tries the same URL again later.
 
 ## Operational notes
 
@@ -219,5 +257,6 @@ same URL again later.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md)
-- Contracts: [schema/README.md](../../schema/README.md), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)
+- Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
+- Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)

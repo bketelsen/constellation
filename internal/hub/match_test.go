@@ -15,6 +15,11 @@ func TestMatchProject(t *testing.T) {
 	needs := func(isolation project.RunnerIsolation, labels ...project.Label) func(*project.ProjectSpec) {
 		return func(p *project.ProjectSpec) { p.Runner = &project.Runner{Isolation: isolation, Labels: labels} }
 	}
+	resources := func(cpus, memory *int) func(*project.ProjectSpec) {
+		return func(p *project.ProjectSpec) {
+			p.Runner = &project.Runner{Resources: &project.Resources{Cpus: cpus, MemoryMiB: memory}}
+		}
+	}
 	const notSandbox = "the project needs a runner registered as sandbox"
 	for name, tc := range map[string]struct {
 		trust  store.Trust
@@ -34,38 +39,97 @@ func TestMatchProject(t *testing.T) {
 		"its project":                 {store.Trust{Isolation: "sandbox", Projects: []string{"web"}}, nil, ""},
 		"another project":             {store.Trust{Isolation: "sandbox", Owners: []string{"acme"}, Projects: []string{"acme"}}, nil, "the runner is not registered for project web"},
 		"labels that it has":          {sandbox, needs("sandbox", "gpu", "isolation:sandbox"), ""},
-		"a label that it lacks":       {sandbox, needs("sandbox", "gpu", "os:plan9"), "the runner does not have the label os:plan9"},
+		"a label that it lacks":       {sandbox, needs("sandbox", "gpu", "os:plan9"), "no runner with labels gpu, os:plan9"},
 		"a claimed label is no trust": {host, needs("sandbox", "isolation:sandbox"), notSandbox},
-		"resources": {sandbox, func(p *project.ProjectSpec) { p.Runner = &project.Runner{Resources: &project.Resources{}} },
-			"the project uses runner.resources, which no runner supports yet"},
-		"hooks":    {sandbox, func(p *project.ProjectSpec) { p.Hooks = []project.Hook{{}} }, "the project uses hooks, which no runner supports yet"},
-		"gates":    {sandbox, func(p *project.ProjectSpec) { p.Gates = []project.Gate{{}} }, "the project uses gates, which no runner supports yet"},
-		"secrets":  {sandbox, func(p *project.ProjectSpec) { p.Secrets = []project.SecretName{"x"} }, "the project uses secrets, which no runner supports yet"},
-		"mcp":      {sandbox, func(p *project.ProjectSpec) { p.Tools = &project.Tools{Mcp: []string{"x"}} }, "the project uses tools.mcp, which no runner supports yet"},
-		"no tools": {sandbox, func(p *project.ProjectSpec) { p.Tools = &project.Tools{} }, ""},
+		"no resources":                {sandbox, resources(nil, nil), ""},
+		"its free resources":          {sandbox, resources(new(3), new(1024)), ""},
+		"more CPUs than free":         {sandbox, resources(new(4), nil), "no runner with free resources cpus: 4"},
+		"more memory than free":       {sandbox, resources(new(1), new(1025)), "no runner with free resources cpus: 1, memoryMiB: 1025"},
+		"hooks":                       {sandbox, func(p *project.ProjectSpec) { p.Hooks = []project.Hook{{}} }, "the project uses hooks, which no runner supports yet"},
+		"gates":                       {sandbox, func(p *project.ProjectSpec) { p.Gates = []project.Gate{{}} }, "the project uses gates, which no runner supports yet"},
+		"secrets":                     {sandbox, func(p *project.ProjectSpec) { p.Secrets = []project.SecretName{"x"} }, "the project uses secrets, which no runner supports yet"},
+		"mcp":                         {sandbox, func(p *project.ProjectSpec) { p.Tools = &project.Tools{Mcp: []string{"x"}} }, "the project uses tools.mcp, which no runner supports yet"},
+		"no tools":                    {sandbox, func(p *project.ProjectSpec) { p.Tools = &project.Tools{} }, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := spec("acme", "web")
 			if tc.change != nil {
 				tc.change(&s.Project)
 			}
-			r := hub.Runner{Name: "box", Trust: tc.trust, Hello: runner.Hello{Labels: []project.Label{"sandbox", "isolation:sandbox", "gpu"}}}
-			if got := hub.MatchProject(s, r); got != tc.want {
+			r := hub.Runner{Name: "box", Trust: tc.trust, Hello: runner.Hello{Labels: []project.Label{"sandbox", "isolation:sandbox", "gpu"},
+				Facts: runner.Facts{Cpus: 4, MemoryMiB: 2048}}, Reserved: store.Resources{CPUs: 1, MemoryMiB: 1024}}
+			if got := hub.MatchProject(s, r).Reason; got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
 	}
 }
 
-// A host runner that claims to be a sandbox gets no offer, and the task says
-// why it waits. The registered sandbox then gets it.
+func matched(cfg *hub.Config) { cfg.Match = hub.MatchProject }
+
+// A host runner that claims to be a sandbox and to have everything gets no
+// offer, and the task says why it waits. The registered sandbox then gets it.
 func TestHostRunnerGetsNoSandboxProject(t *testing.T) {
-	f := start(t, hub.Limits{}, func(cfg *hub.Config) { cfg.Match = hub.MatchProject })
-	m := f.register("box", 1, store.Trust{Isolation: project.RunnerIsolationHost})
+	f := start(t, hub.Limits{}, matched)
+	m := f.register("box", 8, store.Trust{Isolation: project.RunnerIsolationHost})
+	m.labels = []project.Label{"sandbox", "isolation:sandbox", "tool:podman"}
+	m.facts.Cpus, m.facts.MemoryMiB = 1024, 1<<40
 	m.connect()
-	task := f.create(spec("acme", "web"))
+	s := spec("acme", "web")
+	s.Project.Runner = &project.Runner{Isolation: project.RunnerIsolationSandbox, Labels: []project.Label{"tool:podman"}, Resources: &project.Resources{Cpus: new(1)}}
+	task := f.create(s)
 	f.untilState(task, events.TaskStateQueued, "the project needs a runner registered as sandbox")
 	m.quiet()
-	f.connected("sandbox", 1).accept(task)
+	n := f.register("sandbox", 1, store.Trust{})
+	n.labels = []project.Label{"tool:podman"}
+	n.connect()
+	n.accept(task)
 	m.quiet()
+}
+
+// A task waits for a runner that has all labels of its project, says so, and
+// starts when one connects.
+func TestTaskWaitsForItsLabels(t *testing.T) {
+	f := start(t, hub.Limits{}, matched)
+	m := f.connected("a", 1)
+	s := spec("acme", "web")
+	s.Project.Runner = &project.Runner{Labels: []project.Label{"tool:podman"}}
+	task := f.create(s)
+	f.untilState(task, events.TaskStateQueued, "no runner with labels tool:podman")
+	m.quiet()
+	n := f.register("b", 1, store.Trust{})
+	n.labels = []project.Label{"gpu", "tool:podman"}
+	n.connect()
+	n.accept(task)
+	m.quiet()
+	f.wantStates(task, "queued", "queued (no runner with labels tool:podman)", "leased", "running")
+}
+
+// The task shows what the closest runner lacks, also when the first one by name
+// fails an earlier check.
+func TestReasonComesFromTheClosestRunner(t *testing.T) {
+	f := start(t, hub.Limits{}, matched)
+	f.register("a", 1, store.Trust{Isolation: project.RunnerIsolationHost}).connect()
+	f.connected("b", 1)
+	f.register("c", 1, store.Trust{Owners: []string{"other"}}).connect()
+	s := spec("acme", "web")
+	s.Project.Runner = &project.Runner{Labels: []project.Label{"gpu", "os:plan9"}}
+	f.untilState(f.create(s), events.TaskStateQueued, "no runner with labels gpu, os:plan9")
+}
+
+// The tasks on a runner keep what their projects asked for until they end.
+func TestTasksReserveResources(t *testing.T) {
+	f := start(t, hub.Limits{}, matched)
+	m := f.register("a", 4, store.Trust{})
+	m.facts.Cpus, m.facts.MemoryMiB = 4, 4096
+	m.connect()
+	s := spec("acme", "web")
+	s.Project.Runner = &project.Runner{Resources: &project.Resources{Cpus: new(2), MemoryMiB: new(1024)}}
+	first := m.accept(f.create(s))
+	m.accept(f.create(s))
+	third := f.create(s)
+	f.untilState(third, events.TaskStateQueued, "no runner with free resources cpus: 2, memoryMiB: 1024")
+	m.accept(f.create(spec("acme", "api"))) // it asks for nothing
+	m.finish(first.LeaseID, "")
+	m.accept(third)
 }

@@ -1,6 +1,7 @@
 // Package store keeps the Hub's state in SQLite: the append-only event log, the
-// tasks with their leases, the registered runners and the token hashes. Every
-// change of a task and the event that reports it are one transaction.
+// project registry, the tasks with their leases, the registered runners and the
+// token hashes. Every change of a task and the event that reports it are one
+// transaction.
 package store
 
 import (
@@ -22,8 +23,11 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
+//go:embed projects.sql
+var projectsSQL string
+
 // migrations[i] takes the database from version i to i+1.
-var migrations = []string{schemaSQL}
+var migrations = []string{schemaSQL, projectsSQL}
 
 // Store is the Hub's database. Its methods are safe for concurrent use.
 type Store struct {

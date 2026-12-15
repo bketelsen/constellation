@@ -17,16 +17,20 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runnerproto"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 )
 
 // Runner is a connected runner, as Match sees it: Trust is from the Hub's
-// registration, Hello is what the runner says about itself.
+// registration, Hello is what the runner says about itself, and Reserved is what
+// the tasks that it has now asked for.
 type Runner struct {
-	Name  string
-	Trust store.Trust
-	Hello runner.Hello
+	Name     string
+	Trust    store.Trust
+	Hello    runner.Hello
+	Reserved store.Resources
 }
 
 // Config configures a Hub.
@@ -35,9 +39,9 @@ type Config struct {
 	Clock  clock.Clock
 	Logger *slog.Logger
 	Limits Limits
-	// Match says why a task must not run on a runner, or "" when it may. It
-	// decides on trust, so there is no default.
-	Match func(runner.TaskSpec, Runner) string
+	// Match says why a task must not run on a runner, without a reason when it
+	// may. It decides on trust, so there is no default.
+	Match func(runner.TaskSpec, Runner) Refusal
 	// Heartbeat is the time between a runner's heartbeats, 5 s by default. A
 	// lease ends after three times that without one.
 	Heartbeat time.Duration
@@ -91,21 +95,31 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 }
 
 // Handler serves the runner connection, and to clients the event stream, the
-// snapshot and the creation of tasks.
+// snapshot, the projects and the creation of tasks.
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+runnerproto.Path, h.guard(auth.Runner, h.serveRunner))
 	mux.HandleFunc("GET /v1/events", h.guard(auth.Client, h.serveEvents))
 	mux.HandleFunc("GET /v1/snapshot", h.guard(auth.Client, h.serveSnapshot))
 	mux.HandleFunc("POST /v1/tasks", h.guard(auth.Client, h.serveNewTask))
+	mux.HandleFunc("POST /v1/projects", h.guard(auth.Client, h.serveApplyProject))
+	mux.HandleFunc("GET /v1/projects/{project}", h.guard(auth.Client, h.serveProject))
 	return mux
 }
 
 // CreateTask queues a task.
-func (h *Hub) CreateTask(ctx context.Context, spec runner.TaskSpec, p store.Priority) (store.Task, error) {
-	t, err := h.Store.CreateTask(ctx, spec, p)
+func (h *Hub) CreateTask(ctx context.Context, n api.NewTask, p store.Priority) (store.Task, error) {
+	t, err := h.Store.CreateTask(ctx, n, p)
 	h.poke()
 	return t, err
+}
+
+// ApplyProject saves a project's spec; see Store.ApplyProject. A queued task may
+// now fit a runner, or no longer.
+func (h *Hub) ApplyProject(ctx context.Context, spec project.ProjectSpec, author, reason string) (api.ProjectVersion, bool, error) {
+	v, created, err := h.Store.ApplyProject(ctx, spec, author, reason)
+	h.poke()
+	return v, created, err
 }
 
 // CancelTask ends a queued task, or tells the runner that holds it to stop. The

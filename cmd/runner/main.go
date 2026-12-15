@@ -19,6 +19,7 @@ import (
 	"syscall"
 
 	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/huburl"
 	"github.com/bketelsen/constellation/internal/runner/executor"
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
 	"github.com/bketelsen/constellation/internal/runner/session"
@@ -81,9 +82,8 @@ func run(ctx context.Context, token string, args []string, stderr io.Writer) err
 	if *hub == "" || *work == "" || flags.NArg() == 0 {
 		return fmt.Errorf("-hub, -work and the sidecar's command are required\n%s", usage)
 	}
-	// cst_runner_<id>_<secret>
-	parts := strings.SplitN(token, "_", 4)
-	if len(parts) != 4 || parts[0] != "cst" || parts[1] != "runner" {
+	runnerID, ok := huburl.TokenID(token, "runner")
+	if !ok {
 		return errors.New(tokenVariable + " must have a runner's token, from hubd token runner")
 	}
 
@@ -96,7 +96,7 @@ func run(ctx context.Context, token string, args []string, stderr io.Writer) err
 	facts := machine()
 	client, err := hubclient.New(hubclient.Config{
 		URL: *hub, Token: token, Executor: tasks, Clock: clock.Real{}, Logger: logger,
-		Hello: runner.Hello{RunnerID: events.Ulid(parts[2]), Version: version, Slots: *slots, Facts: facts, Labels: allLabels(facts, *labels)},
+		Hello: runner.Hello{RunnerID: events.Ulid(runnerID), Version: version, Slots: *slots, Facts: facts, Labels: allLabels(facts, *labels)},
 	})
 	if err != nil {
 		return err

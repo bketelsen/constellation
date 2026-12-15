@@ -1,0 +1,146 @@
+// Package client speaks the Hub's client API for the command-line client.
+package client
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/huburl"
+	"github.com/bketelsen/constellation/pkg/schema/api"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/wire"
+)
+
+const (
+	requestTimeout = 30 * time.Second
+	// An answer of the API is a project version or an error.
+	maxAnswer = 1 << 20
+)
+
+// Client calls one Hub with one client token.
+type Client struct {
+	url    *url.URL
+	token  string
+	http   *http.Client
+	clock  clock.Clock
+	notice func(string)
+}
+
+// New returns a client for the Hub at address. notice gets a line for the user
+// when an event stream breaks and continues.
+func New(address, token string, c clock.Clock, notice func(string)) (*Client, error) {
+	u, err := huburl.Parse(address)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := huburl.TokenID(token, "client"); !ok {
+		return nil, errors.New("the token is not a client's token, from hubd token client")
+	}
+	// huburl also allows the WebSocket schemes, for the runner.
+	u.Scheme = strings.Replace(strings.ToLower(u.Scheme), "ws", "http", 1)
+	return &Client{url: u, token: token, http: huburl.Client(u, nil), clock: c, notice: notice}, nil
+}
+
+// ApplyProject saves a project's spec, which is JSON that the Hub checks. created
+// is false when the current version already says the same.
+func (c *Client) ApplyProject(ctx context.Context, spec json.RawMessage, reason string) (v api.ProjectVersion, created bool, err error) {
+	body := struct {
+		Spec   json.RawMessage `json:"spec"`
+		Reason string          `json:"reason,omitempty"`
+	}{spec, reason}
+	status, raw, err := c.call(ctx, http.MethodPost, c.url.JoinPath("v1/projects"), body)
+	if err != nil {
+		return v, false, err
+	}
+	return v, status == http.StatusCreated, wire.API.Decode(raw, &v)
+}
+
+// Project returns a version of a project, or the current one for 0.
+func (c *Client) Project(ctx context.Context, name string, version int) (v api.ProjectVersion, err error) {
+	u := c.url.JoinPath("v1/projects", url.PathEscape(name))
+	if version != 0 {
+		u.RawQuery = url.Values{"version": {strconv.Itoa(version)}}.Encode()
+	}
+	_, raw, err := c.call(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return v, err
+	}
+	return v, wire.API.Decode(raw, &v)
+}
+
+// NewTask queues a task and returns its id.
+func (c *Client) NewTask(ctx context.Context, n api.NewTask) (string, error) {
+	_, raw, err := c.call(ctx, http.MethodPost, c.url.JoinPath("v1/tasks"), n)
+	if err != nil {
+		return "", err
+	}
+	var task struct {
+		ID events.Ulid `json:"id"`
+	}
+	return string(task.ID), errors.Join(json.Unmarshal(raw, &task), checkID(string(task.ID)))
+}
+
+// call sends one request and returns the body of a successful answer.
+func (c *Client) call(ctx context.Context, method string, u *url.URL, body any) (int, []byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	var content io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return 0, nil, err
+		}
+		content = bytes.NewReader(raw)
+	}
+	resp, err := c.do(ctx, method, u, content, nil)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close() //nolint:errcheck // only read
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+	if err == nil && len(raw) > maxAnswer {
+		err = errors.New("the Hub's answer is too large")
+	}
+	return resp.StatusCode, raw, err
+}
+
+// statusError is an answer other than a success.
+type statusError struct {
+	status int
+	text   string
+}
+
+func (e statusError) Error() string { return "the Hub answered " + e.text }
+
+// do sends a request with the token. An answer other than a success, such as a
+// redirect, is a statusError.
+func (c *Client) do(ctx context.Context, method string, u *url.URL, body io.Reader, header http.Header) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
+	if err != nil {
+		return nil, err
+	}
+	if header != nil {
+		req.Header = header
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		defer resp.Body.Close() //nolint:errcheck // only read
+		text, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		return nil, statusError{resp.StatusCode, fmt.Sprintf("%d: %s", resp.StatusCode, bytes.TrimSpace(text))}
+	}
+	return resp, nil
+}

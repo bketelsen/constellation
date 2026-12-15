@@ -76,3 +76,14 @@ func loopbackDialer() *net.Dialer {
 func loopbackTransport() *http.Transport {
 	return &http.Transport{DialContext: loopbackDialer().DialContext, MaxIdleConns: 100, IdleConnTimeout: 90 * time.Second}
 }
+
+// TokenID returns the id in a token of this kind, client or runner. Only the Hub
+// can tell whether the token is valid.
+func TokenID(token, kind string) (id string, ok bool) {
+	// cst_<kind>_<id>_<secret>
+	parts := strings.SplitN(token, "_", 4)
+	if len(parts) != 4 || parts[0] != "cst" || parts[1] != kind {
+		return "", false
+	}
+	return parts[2], true
+}

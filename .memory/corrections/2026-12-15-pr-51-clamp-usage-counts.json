@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "sidecar",
+  "correction": "Usage counts, durations and costs from the model or provider are clamped per event to the wire contract's safe range, and turn sums saturate there, so one absurd value such as 1e300 does not end the whole session. A test maps absurd values and validates every event body.",
+  "evidence": "bketelsen/constellation#51, review of #9; issue #41",
+  "promoted_to": "sidecar/test/events.test.ts"
+}

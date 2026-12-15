@@ -53,6 +53,7 @@ Docs are split by the question they answer:
 ### Plans
 
 - [Roadmap](plans/roadmap.md) — the phases and when each is done
+- [Design and build plan](plans/design-and-build-plan.md) — the intent for the whole product, all phases, decisions, open questions and risks
 
 ## Conventions
 

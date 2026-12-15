@@ -1,7 +1,8 @@
 # Plan: Roadmap
 
 The order in which Constellation is built. Only the current phase is planned
-here; the next one is added before its work starts.
+here; the next one is added before its work starts. The intent for all phases is
+in the [design and build plan](design-and-build-plan.md).
 
 ## Phase 1 — Hub, one runner, one agent
 

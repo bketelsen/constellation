@@ -10,7 +10,8 @@
     {"name": "full", "value": {"project": "web", "owner": "acme", "repo": "https://github.com/acme/web", "branch": "trunk", "runner": {"labels": ["os:linux", "arch:amd64", "tool:go", "gpu", "team:infra"], "isolation": "sandbox", "resources": {"memoryMiB": 4096, "cpus": 2}}, "limits": {"slots": 3}, "gates": [{"use": "go-test"}, {"name": "lint", "run": "make lint", "when": "tool.after", "match": {"tool": "edit", "path": "**/*.go"}, "timeout": "90s", "maxAttempts": 2}, {"name": "docs", "run": "make docs", "required": false, "timeout": "10m"}], "hooks": [{"on": "tool.before", "match": {"tool": "bash", "command": "git push*"}, "run": "./hooks/no-force-push", "where": "hub", "timeout": "500ms"}], "tools": {"mcp": ["github"]}, "secrets": ["GITHUB_TOKEN", "NPM_TOKEN"]}},
     {"name": "design 10.1 example spec", "value": {"project": "api", "owner": "platform", "repo": "https://git.example.com/platform/api", "branch": "main", "runner": {"labels": ["os:linux", "tool:go", "tool:docker"], "isolation": "sandbox", "resources": {"memoryMiB": 2048, "cpus": 2}}, "limits": {"slots": 1}, "gates": [{"use": "go-test"}, {"use": "go-lint", "required": false}, {"name": "integration", "run": "make db-up && make test-integration", "when": "done", "timeout": "15m", "maxAttempts": 2}], "hooks": [], "tools": {"mcp": []}, "secrets": ["GIT_TOKEN"]}},
     {"name": "integers written as 4096.0 and 3E0", "value": {"project": "web", "owner": "acme", "repo": "https://github.com/acme/web", "runner": {"resources": {"memoryMiB": 4096.0, "cpus": 2}}, "limits": {"slots": 3E0}}},
-    {"name": "memoryMiB, cpus, slots and maxAttempts at the maximum 2^53-1", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"resources": {"memoryMiB": 9007199254740991, "cpus": 9007199254740991}}, "limits": {"slots": 9007199254740991}, "gates": [{"use": "go-test", "maxAttempts": 9007199254740991}]}}
+    {"name": "memoryMiB, cpus, slots and maxAttempts at the maximum 2^53-1", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"resources": {"memoryMiB": 9007199254740991, "cpus": 9007199254740991}}, "limits": {"slots": 9007199254740991}, "gates": [{"use": "go-test", "maxAttempts": 9007199254740991}]}},
+    {"name": "integers written as 1E+0, 10e-1, 2.000 and 100e-2", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"resources": {"memoryMiB": 1E+0, "cpus": 10e-1}}, "limits": {"slots": 2.000}, "gates": [{"use": "go-test", "maxAttempts": 100e-2}]}}
   ],
   "invalid": [
     {"name": "runner with kind", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}}},
@@ -42,6 +43,12 @@
     {"name": "memoryMiB at 2^53", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"resources": {"memoryMiB": 9007199254740992}}}},
     {"name": "cpus above the Go int range", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"resources": {"cpus": 9223372036854775808}}}},
     {"name": "slots at 2^53 written as 9007199254740992.0", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "limits": {"slots": 9007199254740992.0}}},
-    {"name": "maxAttempts at 2^53", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "gates": [{"use": "go-test", "maxAttempts": 9007199254740992}]}}
+    {"name": "maxAttempts at 2^53", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "gates": [{"use": "go-test", "maxAttempts": 9007199254740992}]}},
+    {"name": "slots 1.00000000000000001, which reads as 1", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "limits": {"slots": 1.00000000000000001}}},
+    {"name": "memoryMiB 0.99999999999999999, which reads as 1", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"resources": {"memoryMiB": 0.99999999999999999}}}},
+    {"name": "cpus 4.00000000000000001, which reads as 4", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"resources": {"cpus": 4.00000000000000001}}}},
+    {"name": "maxAttempts 3.00000000000000001, which reads as 3", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "gates": [{"use": "go-test", "maxAttempts": 3.00000000000000001}]}},
+    {"name": "maxAttempts 1.5", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "gates": [{"use": "go-test", "maxAttempts": 1.5}]}},
+    {"name": "slots 1e400, beyond the float64 range", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "limits": {"slots": 1e400}}}
   ]
 }

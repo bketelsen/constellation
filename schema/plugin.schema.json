@@ -9,6 +9,8 @@
     "jsonrpc": { "type": "string", "const": "2.0" },
     "id": {
       "type": ["integer", "string"],
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
       "description": "Set on requests, absent on notifications.",
       "goJSONSchema": { "type": "json.RawMessage", "imports": ["encoding/json"], "nillable": true }
     },
@@ -287,6 +289,8 @@
         "jsonrpc": { "type": "string", "const": "2.0" },
         "id": {
           "type": ["integer", "string", "null"],
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
           "description": "null only for a parse error.",
           "goJSONSchema": {
             "type": "json.RawMessage",

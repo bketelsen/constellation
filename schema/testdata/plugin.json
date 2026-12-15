@@ -15,7 +15,9 @@
     {"name": "response with null result", "def": "Response", "value": {"jsonrpc": "2.0", "id": 6, "result": null}},
     {"name": "design 8.4 notifier manifest subscribes without subscriber", "def": "Manifest", "value": {"id": "ntfy-notify", "version": "0.1.0", "protocolVersion": 1, "command": "./ntfy-notify", "provides": ["notifier"], "subscribes": ["task.state"], "permissions": {"hub": ["tasks.read"], "secrets": ["NTFY_TOKEN"]}}},
     {"name": "response id and code written as 2.0 and -32003.0", "def": "Response", "value": {"jsonrpc": "2.0", "id": 2.0, "error": {"code": -32003.0, "message": "tasks.write not granted"}}},
-    {"name": "registration timeout written as 2E3", "def": "Registration", "value": {"subscriptions": ["task.state"], "hooks": [{"on": "tool.before", "timeoutMs": 2E3}]}}
+    {"name": "registration timeout written as 2E3", "def": "Registration", "value": {"subscriptions": ["task.state"], "hooks": [{"on": "tool.before", "timeoutMs": 2E3}]}},
+    {"name": "id at the maximum 2^53-1", "value": {"jsonrpc": "2.0", "id": 9007199254740991, "method": "ping", "params": {}}},
+    {"name": "response id at the minimum -(2^53-1)", "def": "Response", "value": {"jsonrpc": "2.0", "id": -9007199254740991, "result": {}}}
   ],
   "invalid": [
     {"name": "event without envelope", "value": {"jsonrpc": "2.0", "method": "event", "params": {"ts": "2026-12-14T10:00:00Z", "type": "task.state", "data": {"state": "done"}}}},
@@ -28,6 +30,9 @@
     {"name": "manifest unknown permission", "def": "Manifest", "value": {"id": "x", "version": "1.0.0", "protocolVersion": 1, "command": "x", "provides": ["gate"], "permissions": {"hub": ["tasks.delete"]}}},
     {"name": "hook timeout above max", "def": "Registration", "value": {"hooks": [{"on": "tool.before", "timeoutMs": 120000}]}},
     {"name": "hook verdict deny without reason", "def": "HookVerdict", "value": {"verdict": "deny"}},
-    {"name": "hook verdict allow with patch", "def": "HookVerdict", "value": {"verdict": "allow", "patch": {}}}
+    {"name": "hook verdict allow with patch", "def": "HookVerdict", "value": {"verdict": "allow", "patch": {}}},
+    {"name": "id at 2^53", "value": {"jsonrpc": "2.0", "id": 9007199254740992, "method": "ping", "params": {}}},
+    {"name": "id above the Go int range", "value": {"jsonrpc": "2.0", "id": 9223372036854775808, "method": "ping", "params": {}}},
+    {"name": "response id at -(2^53)", "def": "Response", "value": {"jsonrpc": "2.0", "id": -9007199254740992, "result": {}}}
   ]
 }

@@ -99,9 +99,10 @@ func TestCommandsSeeNoCredentials(t *testing.T) {
 
 // A command cannot bring the memory of a sidecar with model keys into a core
 // dump and cannot read it, also after a chmod of the sidecar's program, which
-// an installed one refuses. It can lower the core limit, which does not help it.
-// The crash leaves no dump. The limits are read from the running sidecar too:
-// some hosts give dumps to a program or a socket, where no test sees them.
+// an installed one refuses. It cannot lower the sidecar's core limit or change
+// its filter, and the crash leaves no dump. The limits are read from the
+// running sidecar too: some hosts give dumps to a program or a socket, where no
+// test sees them.
 func TestCommandsCannotOpenSidecar(t *testing.T) {
 	var limit syscall.Rlimit
 	if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
@@ -123,7 +124,7 @@ func TestCommandsCannotOpenSidecar(t *testing.T) {
 			(echo 0x33 >coredump_filter) && echo filter written
 			for file in environ maps mem; do head -c0 $file && echo $file open; done
 			ls fd/ >/dev/null && echo fd open
-			prlimit --pid $pid --core=0:0 && echo limit lowered
+			(prlimit --pid $pid --core=0:0 2>/dev/null && echo limit lowered) || echo limit locked
 			grep core limits; cat coredump_filter
 			kill -ABRT $pid; exec sleep 600`)), text("never")) // it can take the signal late
 		s, _ := start(t, cfg)
@@ -142,7 +143,7 @@ func TestCommandsCannotOpenSidecar(t *testing.T) {
 		t.Fatal(err)
 	}
 	most := min(limit.Max, 1)
-	want := fmt.Sprintf(" --model-auth-fd=3 Max core file size %d %d bytes 00000000 limit lowered Max core file size 0 0 bytes 00000000", most, most)
+	want := fmt.Sprintf(" --model-auth-fd=3 Max core file size %d %d bytes 00000000 limit locked Max core file size %d %d bytes 00000000", most, most, most, most)
 	if seen := strings.Join(strings.Fields(string(raw)), " "); !strings.HasSuffix(seen, want) {
 		t.Errorf("the command got %q, want %q", seen, want)
 	}

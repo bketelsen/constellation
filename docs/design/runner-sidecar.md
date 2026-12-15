@@ -3,7 +3,8 @@
 Living document. Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md),
 [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md),
 [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md),
-[ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md).
+[ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md),
+[ADR-0014](../adr/0014-lock-the-session-core-limit-with-seccomp.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
@@ -76,9 +77,12 @@ touch the messages.
   says what to change, unless no other program of the user can take them.
   Conditions: ADR-0006 and [Installing the sidecar](#installing-the-sidecar).
 - **Core dumps and Node options.** The supervisor sets the core limit and the
-  `coredump_filter` for all that it starts, and the sidecar stops without its
-  two Node options (ADR-0006). A command can lower a sidecar's core limit to 0.
-  That brings no memory into a dump, because the filter stays.
+  `coredump_filter` for all that it starts, installs a seccomp filter that
+  refuses `prlimit` changes to another process's limits, and the sidecar stops
+  without its two Node options (ADR-0006, ADR-0014). A command can lower its own
+  core limit but not the sidecar's, and it cannot change the sidecar's
+  `coredump_filter` while the sidecar is not dumpable, because those `/proc`
+  files belong to root. That keeps memory, and the model keys, out of a dump.
 - **End of a session.** `Close`, a cancelled context, a lost connection, an
   invalid message, an event that was not taken, a crash and SIGKILL of the sidecar
   all end the same way: the supervisor kills all that the session has left, and
@@ -239,5 +243,5 @@ one that waits for a dead disk, holds the session open.
 
 ## References
 
-- Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md), [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md)
+- Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md), [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0014](../adr/0014-lock-the-session-core-limit-with-seccomp.md)
 - Contracts: [schema/README.md](../../schema/README.md), [sidecar.schema.json](../../schema/sidecar.schema.json), [events.schema.json](../../schema/events.schema.json)

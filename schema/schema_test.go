@@ -33,10 +33,12 @@ var payloads = map[string]struct {
 	"events": {"type", "data", events.DataTypes},
 }
 
+// GoRejects marks an invalid fixture that the Go types must refuse too.
 type fixture struct {
-	Name  string          `json:"name"`
-	Def   string          `json:"def"`
-	Value json.RawMessage `json:"value"`
+	Name      string          `json:"name"`
+	Def       string          `json:"def"`
+	GoRejects bool            `json:"goRejects"`
+	Value     json.RawMessage `json:"value"`
 }
 
 func compiler(t *testing.T) *jsonschema.Compiler {
@@ -109,6 +111,9 @@ func TestFixtures(t *testing.T) {
 				if validate(compile(t, c, name, f.Def), f.Value) == nil {
 					t.Fatal("accepted")
 				}
+				if f.GoRejects && decodesInGo(t, name, f) {
+					t.Fatal("the Go types accepted it")
+				}
 			})
 		}
 	}
@@ -149,23 +154,38 @@ func roundTrip(t *testing.T, sch *jsonschema.Schema, name string, f fixture) {
 	if err := validate(sch, out); err != nil {
 		t.Fatalf("Go round trip is invalid: %v\n%s", err, out)
 	}
+	if newPayload, raw := payloadOf(t, name, f); newPayload != nil {
+		recode(t, newPayload(), raw)
+	}
+}
+
+// payloadOf returns the Go type and raw value of a root union's payload, or
+// nil when the fixture is not a root union.
+func payloadOf(t *testing.T, name string, f fixture) (func() any, json.RawMessage) {
+	t.Helper()
 	p, ok := payloads[name]
 	if !ok || f.Def != "" {
-		return
+		return nil, nil
 	}
 	var msg map[string]json.RawMessage
+	var tag string
 	if err := json.Unmarshal(f.Value, &msg); err != nil {
 		t.Fatal(err)
 	}
-	var tag string
-	if err := json.Unmarshal(msg[p.tag], &tag); err != nil {
-		t.Fatal(err)
-	}
-	newPayload, ok := p.types[tag]
-	if !ok {
+	if err := json.Unmarshal(msg[p.tag], &tag); err != nil || p.types[tag] == nil {
 		t.Fatalf("no payload type for %s %q", p.tag, tag)
 	}
-	recode(t, newPayload(), msg[p.field])
+	return p.types[tag], msg[p.field]
+}
+
+// decodesInGo reports whether a value decodes into its Go type and, for a
+// root union, its payload into the payload's Go type.
+func decodesInGo(t *testing.T, name string, f fixture) bool {
+	if json.Unmarshal(f.Value, goTypes[name+"#"+f.Def]()) != nil {
+		return false
+	}
+	newPayload, raw := payloadOf(t, name, f)
+	return newPayload == nil || json.Unmarshal(raw, newPayload()) == nil
 }
 
 func sameInstant(a, b string) bool {

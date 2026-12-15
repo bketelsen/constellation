@@ -167,6 +167,9 @@ func (j *Event) UnmarshalJSON(value []byte) error {
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
+	if 9007199254740991 < plain.Seq {
+		return fmt.Errorf("field %s: must be <= %v", "seq", 9007199254740991)
+	}
 	if 1 > plain.Seq {
 		return fmt.Errorf("field %s: must be >= %v", "seq", 1)
 	}
@@ -319,6 +322,9 @@ func (j *ToolFinished) UnmarshalJSON(value []byte) error {
 	if utf8.RuneCountInString(string(plain.CallID)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "callId", 1)
 	}
+	if 9007199254740991 < plain.DurationMs {
+		return fmt.Errorf("field %s: must be <= %v", "durationMs", 9007199254740991)
+	}
 	if 0 > plain.DurationMs {
 		return fmt.Errorf("field %s: must be >= %v", "durationMs", 0)
 	}
@@ -465,6 +471,9 @@ func (j *TurnFinished) UnmarshalJSON(value []byte) error {
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
+	if 9007199254740991 < plain.DurationMs {
+		return fmt.Errorf("field %s: must be <= %v", "durationMs", 9007199254740991)
+	}
 	if 0 > plain.DurationMs {
 		return fmt.Errorf("field %s: must be >= %v", "durationMs", 0)
 	}
@@ -603,8 +612,14 @@ func (j *Usage) UnmarshalJSON(value []byte) error {
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
+	if 9007199254740991 < plain.CacheRead {
+		return fmt.Errorf("field %s: must be <= %v", "cacheRead", 9007199254740991)
+	}
 	if 0 > plain.CacheRead {
 		return fmt.Errorf("field %s: must be >= %v", "cacheRead", 0)
+	}
+	if 9007199254740991 < plain.CacheWrite {
+		return fmt.Errorf("field %s: must be <= %v", "cacheWrite", 9007199254740991)
 	}
 	if 0 > plain.CacheWrite {
 		return fmt.Errorf("field %s: must be >= %v", "cacheWrite", 0)
@@ -612,11 +627,20 @@ func (j *Usage) UnmarshalJSON(value []byte) error {
 	if 0 > plain.Cost {
 		return fmt.Errorf("field %s: must be >= %v", "cost", 0)
 	}
+	if 9007199254740991 < plain.Input {
+		return fmt.Errorf("field %s: must be <= %v", "input", 9007199254740991)
+	}
 	if 0 > plain.Input {
 		return fmt.Errorf("field %s: must be >= %v", "input", 0)
 	}
+	if 9007199254740991 < plain.Output {
+		return fmt.Errorf("field %s: must be <= %v", "output", 9007199254740991)
+	}
 	if 0 > plain.Output {
 		return fmt.Errorf("field %s: must be >= %v", "output", 0)
+	}
+	if 9007199254740991 < plain.TotalTokens {
+		return fmt.Errorf("field %s: must be <= %v", "totalTokens", 9007199254740991)
 	}
 	if 0 > plain.TotalTokens {
 		return fmt.Errorf("field %s: must be >= %v", "totalTokens", 0)

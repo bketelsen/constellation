@@ -12,7 +12,8 @@ import (
 // Unmarshal is json.Unmarshal after Canonical.
 func Unmarshal(data []byte, v any) error { return json.Unmarshal(Canonical(data), v) }
 
-// Canonical rewrites each integral number in int64 range as a plain integer.
+// Canonical rewrites each integral number within ±(2^53-1), the range the
+// schemas allow, as a plain integer.
 func Canonical(data []byte) []byte {
 	var out []byte
 	last := 0
@@ -43,7 +44,7 @@ func Canonical(data []byte) []byte {
 }
 
 // parse returns the exact value of a JSON number literal, such as 1.5e1, that
-// is an integer in int64 range.
+// is an integer within ±(2^53-1).
 func parse(s string) (int64, bool) {
 	mant, exp, _ := strings.Cut(strings.ToLower(s), "e")
 	whole, frac, _ := strings.Cut(mant, ".")
@@ -57,5 +58,7 @@ func parse(s string) (int64, bool) {
 		return 0, false
 	}
 	v, err := strconv.ParseInt(digits+strings.Repeat("0", e), 10, 64)
-	return v, err == nil
+	return v, err == nil && -maxSafe <= v && v <= maxSafe
 }
+
+const maxSafe = 1<<53 - 1

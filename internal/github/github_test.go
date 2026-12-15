@@ -460,13 +460,15 @@ func TestCI(t *testing.T) {
 	const actions, other = 15368, 20
 	// of returns a check of a run, and check one of another app.
 	of := func(id, run int, name, status, conclusion string) obj {
-		return obj{"id": id, "name": name, "app": obj{"id": actions}, "check_suite": obj{"id": 100 + run}, "status": status, "conclusion": conclusion, "started_at": old, "html_url": "https://job"}
+		return obj{"id": id, "name": name, "app": obj{"id": actions, "slug": "github-actions"}, "check_suite": obj{"id": 100 + run}, "status": status, "conclusion": conclusion, "started_at": old, "html_url": "https://job"}
 	}
 	check := func(status, conclusion string) obj {
 		return obj{"name": "lint", "app": obj{"id": other}, "check_suite": obj{"id": 7}, "status": status, "conclusion": conclusion, "started_at": old, "output": obj{"title": "two errors", "summary": "here"}}
 	}
 	// made is one that a step of a workflow made for another commit.
 	made := of(50, 900, "coverage", "completed", "failure")
+	summed, lost := of(9, 3, "unit", "completed", "failure"), of(10, 3, "unit", "completed", "failure")
+	summed["output"], lost["output"] = obj{"title": "summed up"}, obj{"title": "summed up"}
 	need := func(name string, app int) []obj { return []obj{{"context": name, "integration_id": app}} }
 	state := func(s string) obj {
 		return obj{"context": "deploy", "state": s, "description": "no space", "created_at": old}
@@ -481,51 +483,55 @@ func TestCI(t *testing.T) {
 		failed  string // the title, and after | the begin of the detail, of the only finding
 		err     string
 	}{
-		"nothing":                         {pending: true},
-		"all passed":                      {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("completed", "neutral")}, statuses: []obj{state("success")}}},
-		"one that has only begun":         {ciWorld: ciWorld{runs: []obj{aRun(1, 1, "completed", "success", "created_at", recent.Format(time.RFC3339))}}, pending: true},
-		"one runs":                        {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "queued", "")}}, pending: true},
-		"one needs an approval":           {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "waiting", "")}}, pending: true},
-		"another app runs":                {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("in_progress", "")}}, pending: true},
-		"a status is pending":             {ciWorld: ciWorld{runs: []obj{passed}, statuses: []obj{state("pending")}}, pending: true},
-		"one failed and one still runs":   {ciWorld: ciWorld{runs: []obj{aRun(1, 1, "completed", "failure"), aRun(2, 2, "queued", "")}}, pending: true},
-		"a job failed":                    {ciWorld: ciWorld{runs: []obj{aRun(3, 1, "completed", "failure")}, checks: []obj{of(8, 3, "build", "completed", "success"), of(9, 3, "unit", "completed", "failure")}}, failed: "CI: Tests / unit|CI ended with failure: https://job\n\n##[group]Run tests\nrunning\nwant 1, got 2\n##[error]exit 1"},
-		"a workflow that did not start":   {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "completed", "startup_failure")}}, failed: "CI: Tests|CI ended with startup failure"},
-		"cancelled":                       {ciWorld: ciWorld{runs: []obj{aRun(2, 2, "completed", "cancelled")}}, failed: "CI: Tests|CI ended with cancelled"},
-		"cancelled for a newer one":       {ciWorld: ciWorld{runs: []obj{aRun(5, 1, "completed", "success"), aRun(2, 1, "completed", "cancelled")}, checks: []obj{of(8, 2, "unit", "completed", "cancelled")}}},
-		"another event failed":            {ciWorld: ciWorld{runs: []obj{aRun(5, 1, "completed", "success"), aRun(2, 1, "completed", "cancelled", "event", "push")}}, failed: "CI: Tests|CI ended with cancelled"},
-		"another branch passed":           {ciWorld: ciWorld{runs: []obj{aRun(5, 1, "completed", "success", "head_branch", "c"), aRun(2, 1, "completed", "failure")}}, failed: "CI: Tests|CI ended with failure"},
-		"triage does not count":           {ciWorld: ciWorld{runs: []obj{passed, triage(2, "completed", "startup_failure")}}},
-		"only triage":                     {ciWorld: ciWorld{runs: []obj{triage(6, "completed", "success")}, checks: []obj{of(8, 6, "pr-triage / pr-triage", "completed", "success")}}, pending: true},
-		"triage failed":                   {ciWorld: ciWorld{runs: []obj{passed, triage(6, "completed", "failure")}, checks: []obj{of(8, 6, "pr-triage / pr-triage", "completed", "failure")}}},
-		"only a job beside triage":        {ciWorld: ciWorld{runs: []obj{triage(6, "completed", "success")}, checks: []obj{of(8, 6, "own check", "completed", "success")}}},
-		"a job beside triage failed":      {ciWorld: ciWorld{runs: []obj{triage(6, "completed", "failure")}, checks: []obj{of(8, 6, "own check", "completed", "failure")}}, failed: "CI: PR triage / own check|CI ended with failure"},
-		"a job beside triage runs":        {ciWorld: ciWorld{runs: []obj{passed, triage(7, "in_progress", "")}, checks: []obj{of(8, 7, "own check", "queued", "")}}, pending: true},
-		"a file with the name of triage":  {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "completed", "startup_failure", "path", ".github/workflows/risk-paths.yml")}}, failed: "CI: Tests|CI ended with startup failure"},
-		"another app failed":              {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("completed", "timed_out")}}, failed: "CI: lint|CI ended with timed out\n\ntwo errors\nhere"},
-		"the merge failed":                {ciWorld: ciWorld{runs: []obj{passed}, merged: []obj{check("completed", "failure")}}, failed: "CI: lint|CI ended with failure"},
-		"a step made a failed check":      {ciWorld: ciWorld{runs: []obj{passed}, merged: []obj{made}}, failed: "CI: coverage|CI ended with failure"},
-		"a step made one in its own run":  {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{of(8, 1, "report", "completed", "failure")}}, failed: "CI: Tests / report|CI ended with failure"},
-		"a status failed":                 {ciWorld: ciWorld{statuses: []obj{state("error")}}, failed: "CI: deploy|CI ended with error\n\nno space"},
-		"what is required passed":         {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{of(8, 1, "unit", "completed", "success")}, required: need("unit", actions)}},
-		"any app may give it":             {ciWorld: ciWorld{checks: []obj{check("completed", "success")}, required: need("lint", 0)}},
-		"a status gives it":               {ciWorld: ciWorld{statuses: []obj{state("success")}, required: need("deploy", 0)}},
-		"what is required did not start":  {ciWorld: ciWorld{runs: []obj{passed}, required: need("lint", 0)}, err: "required check lint has not passed"},
-		"another app gives it":            {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("completed", "success")}, required: need("lint", actions)}, err: "required check lint has not passed"},
-		"somebody started it by hand":     {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "completed", "success", "event", "workflow_dispatch")}, checks: []obj{of(8, 2, "unit", "completed", "success")}, required: need("unit", actions)}, err: "required check unit has not passed"},
-		"a workflow is required":          {ciWorld: ciWorld{runs: []obj{passed}, rule: "workflows"}, err: "requires a workflow"},
-		"a newer commit":                  {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"headRefOid": merge}}, pending: true},
-		"GitHub still tries the merge":    {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"mergeable": "UNKNOWN"}}, pending: true},
-		"a conflict":                      {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"mergeable": "CONFLICTING", "potentialMergeCommit": nil}}, failed: "The change conflicts with main|GitHub cannot merge it"},
-		"opened a moment ago":             {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"createdAt": recent}}, pending: true},
-		"the draft ended a moment ago":    {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"timelineItems": obj{"nodes": []obj{{"createdAt": recent}}}}}, pending: true},
-		"another one has the same branch": {ciWorld: ciWorld{runs: []obj{passed}, others: []obj{{"number": 5, "state": "OPEN"}}}, err: "pull request 5 has the same branch"},
-		"a closed one had this commit":    {ciWorld: ciWorld{runs: []obj{passed}, others: []obj{{"number": 5, "state": "CLOSED", "headRefOid": sha}}}, err: "pull request 5 had the same commit"},
-		"an older one and one of a fork":  {ciWorld: ciWorld{runs: []obj{passed}, others: []obj{{"number": 5, "state": "CLOSED", "headRefOid": merge}, {"number": 6, "state": "OPEN", "isCrossRepository": true}}}},
+		"nothing":                             {pending: true},
+		"all passed":                          {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("completed", "neutral")}, statuses: []obj{state("success")}}},
+		"one that has only begun":             {ciWorld: ciWorld{runs: []obj{aRun(1, 1, "completed", "success", "created_at", recent.Format(time.RFC3339))}}, pending: true},
+		"one runs":                            {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "queued", "")}}, pending: true},
+		"one needs an approval":               {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "waiting", "")}}, pending: true},
+		"another app runs":                    {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("in_progress", "")}}, pending: true},
+		"a status is pending":                 {ciWorld: ciWorld{runs: []obj{passed}, statuses: []obj{state("pending")}}, pending: true},
+		"one failed and one still runs":       {ciWorld: ciWorld{runs: []obj{aRun(1, 1, "completed", "failure"), aRun(2, 2, "queued", "")}}, pending: true},
+		"a job failed":                        {ciWorld: ciWorld{runs: []obj{aRun(3, 1, "completed", "failure")}, checks: []obj{of(8, 3, "build", "completed", "success"), of(9, 3, "unit", "completed", "failure")}}, failed: "CI: Tests / unit|CI ended with failure: https://job\n\n##[group]Run tests\nrunning\nwant 1, got 2\n##[error]exit 1"},
+		"a workflow that did not start":       {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "completed", "startup_failure")}}, failed: "CI: Tests|CI ended with startup failure"},
+		"cancelled":                           {ciWorld: ciWorld{runs: []obj{aRun(2, 2, "completed", "cancelled")}}, failed: "CI: Tests|CI ended with cancelled"},
+		"cancelled for a newer one":           {ciWorld: ciWorld{runs: []obj{aRun(5, 1, "completed", "success"), aRun(2, 1, "completed", "cancelled")}, checks: []obj{of(8, 2, "unit", "completed", "cancelled")}}},
+		"a step's check is with an older run": {ciWorld: ciWorld{runs: []obj{aRun(5, 1, "completed", "success"), aRun(2, 1, "completed", "success")}, checks: []obj{of(8, 2, "unit", "completed", "success"), of(50, 2, "coverage", "completed", "failure")}}, failed: "CI: coverage|CI ended with failure"},
+		"a job with a summary":                {ciWorld: ciWorld{runs: []obj{aRun(3, 1, "completed", "failure")}, checks: []obj{summed}}, failed: "CI: Tests / unit|CI ended with failure: https://job\n\n##[group]Run tests"},
+		"a job with a summary and no log":     {ciWorld: ciWorld{runs: []obj{aRun(3, 1, "completed", "failure")}, checks: []obj{lost}}, failed: "CI: Tests / unit|CI ended with failure: https://job\n\nsummed up"},
+		"another event failed":                {ciWorld: ciWorld{runs: []obj{aRun(5, 1, "completed", "success"), aRun(2, 1, "completed", "cancelled", "event", "push")}}, failed: "CI: Tests|CI ended with cancelled"},
+		"another branch passed":               {ciWorld: ciWorld{runs: []obj{aRun(5, 1, "completed", "success", "head_branch", "c"), aRun(2, 1, "completed", "failure")}}, failed: "CI: Tests|CI ended with failure"},
+		"triage does not count":               {ciWorld: ciWorld{runs: []obj{passed, triage(2, "completed", "startup_failure")}}},
+		"only triage":                         {ciWorld: ciWorld{runs: []obj{triage(6, "completed", "success")}, checks: []obj{of(8, 6, "pr-triage / pr-triage", "completed", "success")}}, pending: true},
+		"triage failed":                       {ciWorld: ciWorld{runs: []obj{passed, triage(6, "completed", "failure")}, checks: []obj{of(8, 6, "pr-triage / pr-triage", "completed", "failure")}}},
+		"only a job beside triage":            {ciWorld: ciWorld{runs: []obj{triage(6, "completed", "success")}, checks: []obj{of(8, 6, "own check", "completed", "success")}}},
+		"a job beside triage failed":          {ciWorld: ciWorld{runs: []obj{triage(6, "completed", "failure")}, checks: []obj{of(8, 6, "own check", "completed", "failure")}}, failed: "CI: PR triage / own check|CI ended with failure"},
+		"a job beside triage runs":            {ciWorld: ciWorld{runs: []obj{passed, triage(7, "in_progress", "")}, checks: []obj{of(8, 7, "own check", "queued", "")}}, pending: true},
+		"a file with the name of triage":      {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "completed", "startup_failure", "path", ".github/workflows/risk-paths.yml")}}, failed: "CI: Tests|CI ended with startup failure"},
+		"another app failed":                  {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("completed", "timed_out")}}, failed: "CI: lint|CI ended with timed out\n\ntwo errors\nhere"},
+		"the merge failed":                    {ciWorld: ciWorld{runs: []obj{passed}, merged: []obj{check("completed", "failure")}}, failed: "CI: lint|CI ended with failure"},
+		"a step made a failed check":          {ciWorld: ciWorld{runs: []obj{passed}, merged: []obj{made}}, failed: "CI: coverage|CI ended with failure"},
+		"a step made one in its own run":      {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{of(8, 1, "report", "completed", "failure")}}, failed: "CI: Tests / report|CI ended with failure"},
+		"a status failed":                     {ciWorld: ciWorld{statuses: []obj{state("error")}}, failed: "CI: deploy|CI ended with error\n\nno space"},
+		"what is required passed":             {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{of(8, 1, "unit", "completed", "success")}, required: need("unit", actions)}},
+		"any app may give it":                 {ciWorld: ciWorld{checks: []obj{check("completed", "success")}, required: need("lint", 0)}},
+		"a status gives it":                   {ciWorld: ciWorld{statuses: []obj{state("success")}, required: need("deploy", 0)}},
+		"what is required did not start":      {ciWorld: ciWorld{runs: []obj{passed}, required: need("lint", 0)}, err: "required check lint has not passed"},
+		"another app gives it":                {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("completed", "success")}, required: need("lint", actions)}, err: "required check lint has not passed"},
+		"somebody started it by hand":         {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "completed", "success", "event", "workflow_dispatch")}, checks: []obj{of(8, 2, "unit", "completed", "success")}, required: need("unit", actions)}, err: "required check unit has not passed"},
+		"a workflow is required":              {ciWorld: ciWorld{runs: []obj{passed}, rule: "workflows"}, err: "requires a workflow"},
+		"a newer commit":                      {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"headRefOid": merge}}, pending: true},
+		"GitHub still tries the merge":        {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"mergeable": "UNKNOWN"}}, pending: true},
+		"a conflict":                          {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"mergeable": "CONFLICTING", "potentialMergeCommit": nil}}, failed: "The change conflicts with main|GitHub cannot merge it"},
+		"opened a moment ago":                 {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"createdAt": recent}}, pending: true},
+		"the draft ended a moment ago":        {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"timelineItems": obj{"nodes": []obj{{"createdAt": recent}}}}}, pending: true},
+		"another one has the same branch":     {ciWorld: ciWorld{runs: []obj{passed}, others: []obj{{"number": 5, "state": "OPEN"}}}, err: "pull request 5 has the same branch"},
+		"a closed one had this commit":        {ciWorld: ciWorld{runs: []obj{passed}, others: []obj{{"number": 5, "state": "CLOSED", "headRefOid": sha}}}, err: "pull request 5 had the same commit"},
+		"an older one and one of a fork":      {ciWorld: ciWorld{runs: []obj{passed}, others: []obj{{"number": 5, "state": "CLOSED", "headRefOid": merge}, {"number": 6, "state": "OPEN", "isCrossRepository": true}}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, app := newServer(t)
 			c.on(s)
+			s.answers["GET /repos/acme/web/actions/runs/2/jobs"] = obj{"total_count": 1, "jobs": []obj{{"id": 8}}}
 			s.answers["GET /repos/acme/web/actions/jobs/9/logs"] = answer{302, map[string]string{"Location": s.url + "/storage/log"}, ""}
 			s.answers["GET /storage/log"] = answer{200, nil, "\ufeff2026-12-15T11:50:00.1234567Z ##[group]Run setup\r\n2026-12-15T11:50:00.2Z ##[group]Run tests\r\n2026-12-15T11:50:00.3Z \x1b[36;1mrunning\x1b[0m\r\n2026-12-15T11:50:01.1Z want 1, got 2\r\n2026-12-15T11:50:01.2Z ##[error]exit 1\r\n2026-12-15T11:50:02.1Z cleaning up\r\n"}
 			got, err := app.CI(ctx, repo, 4, sha)
@@ -560,8 +566,15 @@ func TestCIOutOfReach(t *testing.T) {
 			t.Errorf("without %s: %+v", missing, got)
 		}
 	}
-	// GitHub says that there are more than it lists.
+	// Nobody can tell whether the check of an older run was one of its jobs.
 	s, app := newServer(t)
+	twice := ciWorld{runs: []obj{aRun(5, 1, "completed", "success"), aRun(2, 1, "completed", "cancelled")}, checks: []obj{{"id": 8, "name": "x", "check_suite": obj{"id": 102}, "status": "completed", "conclusion": "failure"}}}
+	twice.on(s)
+	if got, err := app.CI(ctx, repo, 4, sha); err == nil {
+		t.Errorf("without the jobs of an older run: %+v", got)
+	}
+	// GitHub says that there are more than it lists.
+	s, app = newServer(t)
 	passed.on(s)
 	s.answers["GET /repos/acme/web/actions/runs"] = obj{"total_count": 3}
 	if got, err := app.CI(ctx, repo, 4, sha); err == nil {

@@ -167,7 +167,8 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 	}
 	var failed []check
 	passed := map[requirement]bool{}
-	explained := map[int64]bool{} // the runs with a check that failed
+	explained := map[int64]bool{}   // the runs with a check that failed
+	replaced := map[int64][]int64{} // the jobs of older runs
 	for _, c := range commits {
 		checks, statuses, err := a.checks(ctx, repo, c)
 		if err != nil {
@@ -178,13 +179,27 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 			// A check without a run is of another app, or somebody made it.
 			if i := slices.IndexFunc(all, func(r run) bool { return r.Suite == c.Suite.ID }); i >= 0 {
 				r := all[i]
-				if !slices.ContainsFunc(runs, func(n run) bool { return n.ID == r.ID }) || r.triages() && isTriage(c.Name) {
-					continue // a newer run counts, or it is no part of CI
+				if r.triages() && isTriage(c.Name) {
+					continue // it is no part of CI
 				}
-				if eligible = slices.Contains(counts, r.Event); !good(c.Conclusion) {
-					explained[r.ID] = true
+				eligible = slices.Contains(counts, r.Event)
+				if slices.ContainsFunc(runs, func(n run) bool { return n.ID == r.ID }) {
+					c.Run = r.Name + " / "
+					if !good(c.Conclusion) {
+						explained[r.ID] = true
+					}
+				} else {
+					// A newer run counts. But GitHub can put a check that a step of the newer
+					// one made with this one, and only the list of its jobs tells them apart.
+					if _, ok := replaced[r.ID]; !ok {
+						if replaced[r.ID], err = a.jobs(ctx, repo, r.ID); err != nil {
+							return ci, err
+						}
+					}
+					if slices.Contains(replaced[r.ID], c.ID) {
+						continue
+					}
 				}
-				c.Run = r.Name + " / "
 			}
 			if c.StartedAt != nil {
 				began(*c.StartedAt)
@@ -220,9 +235,9 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 	}
 	for _, c := range failed {
 		detail := strings.TrimSpace(c.Output.Title + "\n" + c.Output.Summary)
-		if c.Run != "" && detail == "" {
+		if c.Run != "" {
 			// Logs expire, and a job that never began has none.
-			if log, err := a.log(ctx, repo, c.ID); err == nil {
+			if log, err := a.log(ctx, repo, c.ID); err == nil && log != "" {
 				detail = excerpt(log)
 			}
 		}
@@ -353,6 +368,25 @@ func newest(runs []run, branch string) (out []run) {
 		}
 	}
 	return out
+}
+
+// jobs returns the ids of the jobs of a run, with those of its earlier attempts. The id of
+// a job is the one of its check.
+func (a *App) jobs(ctx context.Context, repo string, run int64) ([]int64, error) {
+	type job struct {
+		ID int64 `json:"id"`
+	}
+	all, err := pages(ctx, a, repo, fmt.Sprintf("/actions/runs/%d/jobs?filter=all", run), func(p *struct {
+		Total int   `json:"total_count"`
+		Jobs  []job `json:"jobs"`
+	}) ([]job, int) {
+		return p.Jobs, p.Total
+	})
+	ids := make([]int64, len(all))
+	for i, j := range all {
+		ids[i] = j.ID
+	}
+	return ids, err
 }
 
 func isTriage(check string) bool {

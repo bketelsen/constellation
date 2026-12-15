@@ -130,10 +130,11 @@ The other ways to `needs_owner`:
 - **When CI is over.** All have ended and there is at least one. A minute has passed since
   the first one began, since the pull request opened and since its draft ended, because
   GitHub starts them one after the other. And each check that the rules of the base branch
-  require has passed, from the app that the rule names; one that somebody started by hand
-  does not count. The App cannot read an old branch protection: there, a check that never
-  starts is not missed. A rule that requires a workflow of another repository needs the
-  owner, because the Hub cannot tell whether it passed.
+  require has passed. If the rule names an app, the check must come from it; a commit
+  status does not say its app, so it counts only when the rule names none. A check that
+  somebody started by hand does not count. The App cannot read an old branch protection:
+  there, a check that never starts is not missed. A rule that requires a workflow of
+  another repository needs the owner, because the Hub cannot tell whether it passed.
 - **One pull request for a branch.** With a second one for the same commit, nobody can tell
   whose CI it is, so the delivery waits and then needs the owner.
 - **Not CI:** the job `pr-triage` of frostyard/core, which judges CI.

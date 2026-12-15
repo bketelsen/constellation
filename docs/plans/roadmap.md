@@ -4,9 +4,9 @@ The order in which Constellation is built, to reach the
 [product vision](../design/vision.md). This is the only plan. A phase ends with
 something that the owner can run and judge.
 
-**What is built:** Phase 1, as its design docs describe. Everything in a later phase is
-planned. A choice there that has no ADR is tentative, and the phase that builds it writes
-the ADR first.
+**What is built:** Phase 1, as its design docs describe. Phase 2 was trials and left no
+code. Everything in a later phase is planned. A choice there that has no ADR is tentative,
+and the phase that builds it writes the ADR first.
 
 ## Phase 1 — Hub, one runner, one agent
 
@@ -28,20 +28,29 @@ Built. A task that `hub task new` starts runs on a runner, and `hub tail` follow
 
 ## Phase 2 — Trials
 
-Small, throwaway programs that answer what
-[ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md) depends on.
-They run on the machine that becomes the first runner, with the owner's sign-ins.
+Done on 2026-12-15, with throwaway programs on the first runner, a VM with the owner's
+sign-ins. The results decided
+[ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md).
 
-| # | Question | If the answer is no |
+| # | Question | Answer |
 | --- | --- | --- |
-| 1 | Do Claude Code, Codex and pi each finish a small real change, headless, in a bubblewrap sandbox? | Use that program's own sandbox, or a runner machine for each runtime |
-| 2 | Can a command of the agent be kept from reading the program's sign-in, and from reaching hosts that the task does not need? | Keep the limits of admission, and decide on a proxy before anything else is let in |
-| 3 | Can two tasks use one sign-in at the same time, also when it is refreshed? | One task at a time for that plan, or a second sign-in |
-| 4 | Can the adapter tell a plan limit, with its reset time, from other errors? | Wait for a fixed time, then use the next model |
-| 5 | Does each program return a result in a given JSON shape, reliably? | Check the result in code and ask once more |
+| 1 | Do Claude Code, Codex and pi each finish a small real change, headless, in a bubblewrap sandbox? | Yes. Each worked on an issue of this repository, for 11 to 15 minutes. The review passed two of the changes at once and sent the third, by Codex, back for a second round |
+| 2 | Can a command of the agent be kept from reading the program's sign-in, and from reaching hosts that the task does not need? | Yes for Claude Code and Codex, with the vendor's own sandbox inside ours and an allow list of hosts. Data can still leave through an allowed host. Not tried with pi, whose keys the sidecar holds |
+| 3 | Can two tasks use one sign-in at the same time, also when it is refreshed? | Yes, with four at once on one machine, in three rounds for each vendor |
+| 4 | Can the adapter tell a plan limit, with its reset time, from other errors? | Yes, with a simulated limit. Both also report the share of the plan that is used before a limit is reached. Codex gives the reset time as a number only in its session file |
+| 5 | Does each program return a result in a given JSON shape, reliably? | Claude Code and Codex 5 of 5 each, with their schema option. pi has no such option: 4 of 5, and the fifth when asked once more |
 
-- **Done when:** each question has a recorded answer, ADR-0019 is accepted or replaced,
-  and one real change has been made by each of the three runtimes.
+What else the trials showed, for Phase 3:
+
+- **The review by another vendor is worth its time.** Claude Code found that a fix by Codex
+  let a test pass when the code it guards is broken, and measured how often.
+- **The reviewer's model matters.** In five runs each on one diff with a known flaw, Codex
+  named it as blocking every time and Claude Sonnet 5.5 never did. One diff is not a
+  ranking. The runs of pi do not count: it found the answer in a correction record of this
+  repository, so a trial of reviewers must hide such records.
+- **Several tasks at once slow each other down.** Four CPUs were overloaded by three tasks
+  that ran this repository's gate and stress tests, and tests that depend on timing failed. The scheduler's
+  limits have to count the load of a gate.
 
 ## Phase 3 — One issue to a ready pull request
 
@@ -52,8 +61,8 @@ It starts with a design doc for deliveries. The steps can overlap.
    fake GitHub and the scripted model.
 2. **GitHub.** The App's sign-in, the label, reading state at intervals, draft pull
    requests, CI results and `ready-for-human`.
-3. **The runner.** The sandbox, time limits, clones with a token from the Hub, and the
-   push from a clean clone.
+3. **The runner.** The sandbox, the proxy with its allow list, the tool cache from
+   `mise`, time limits, clones with a token from the Hub, and the push from a clean clone.
 4. **The runtimes.** Adapters for Claude Code and Codex, and API keys for pi.
 5. **Checks and review.** The risk level, the deterministic checks, the structured
    review, the limit of rounds, and the steward's plan and check for `L1` and `L2`. Until
@@ -139,8 +148,9 @@ work or leak a secret.
 
 - **Which repository is the pilot?** The owner decides before Phase 3 ends. A small,
   active Go repository with fast CI fits best.
-- **Which model has which role?** The owner decides after Phase 2. The trials show what
-  works; the choice also depends on the limits of each plan.
+- **Which model has which role?** The owner decides in Phase 3. The recommendation is
+  Claude Code for coding and Codex for review, or the other way around when one plan runs
+  low, and pi for small changes.
 - **Own address or behind lodge?** Core's
   [ADR-0085](https://github.com/frostyard/core/blob/main/docs/adr/0085-build-new-first-party-apps-on-hearth-with-lodge-as-their-hub.md)
   builds new first-party apps on hearth, with lodge as their hub. Constellation is a tool

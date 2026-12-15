@@ -1,9 +1,11 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -88,6 +90,58 @@ func TestCommandsSeeNoCredentials(t *testing.T) {
 		if strings.Contains(seen, value) {
 			t.Errorf("the command saw %s", name)
 		}
+	}
+}
+
+// A crash of the sidecar, which holds the model keys, leaves no core dump. The
+// limits are read from the running sidecar, because some hosts give core dumps
+// to a program or a socket, where this test cannot see them.
+func TestSidecarDumpsNoCore(t *testing.T) {
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
+		t.Fatal(err)
+	}
+	if dir := os.Getenv("TEST_RUNNER_DIR"); dir != "" { // the runner, on a host that collects core dumps
+		limit.Cur = limit.Max
+		if err := syscall.Setrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
+			t.Fatal(err)
+		}
+		key, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := start(t, Config{Dir: dir, ModelAuth: map[string]string{"anthropic": string(key)}, Model: scripted(calls(bash(
+			`cd /proc/$PPID && { tr '\0' ' ' <cmdline; echo; grep core limits; cat coredump_filter; } >"$OLDPWD/seen"; kill -ABRT $PPID`)), text("never"))})
+		if _, err := s.Prompt("go"); err == nil || !strings.Contains(err.Error(), "signal: aborted") {
+			t.Errorf("Prompt: %v, want the signal", err)
+		}
+		return
+	}
+
+	dir, key := checkout(t), rand.Text()
+	if out, err := asRunner(t, key, "TEST_RUNNER_DIR="+dir); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "seen"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := strings.Join(strings.Fields(string(raw)), " ")
+	most := min(limit.Max, 1)
+	want := fmt.Sprintf("Max core file size %d %d bytes 00000000", most, most)
+	if !strings.HasPrefix(seen, strings.Join(sidecarCommand(t), " ")) || !strings.HasSuffix(seen, want) {
+		t.Errorf("the sidecar runs with %q, want %q", seen, want)
+	}
+	cores, err := filepath.Glob(filepath.Join(dir, "core*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range cores {
+		core, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Errorf("%s has %d bytes, with the model key: %t", filepath.Base(path), len(core), bytes.Contains(core, []byte(key)))
 	}
 }
 

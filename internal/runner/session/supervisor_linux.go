@@ -125,6 +125,10 @@ func supervise(grace string, command []string) string {
 	if err := prctl(prSetChildSubreaper, 1); err != nil {
 		return reportEnded + "become a subreaper: " + err.Error()
 	}
+	// Before the next step, which gives this process's files in /proc to root.
+	if err := forbidCoreDumps(); err != nil {
+		return reportEnded + "forbid core dumps: " + err.Error()
+	}
 	// The agent's commands must not write the report, through /proc.
 	if err := prctl(prSetDumpable, 0); err != nil {
 		return reportEnded + "hide the supervisor: " + err.Error()
@@ -177,6 +181,26 @@ func supervise(grace string, command []string) string {
 		return reportLeftover + err.Error()
 	}
 	return reportEnded + describe(status)
+}
+
+// forbidCoreDumps keeps the memory of this process, and of all that it starts,
+// out of core dumps: the sidecar has the model keys in its memory. Not being
+// dumpable would not do, because Linux resets that when a program starts.
+func forbidCoreDumps() error {
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
+		return err
+	}
+	// A limit of 1 stops a dump to a file, which needs a page, and one to a
+	// program, which a limit of 0 does not stop. It is also the hard limit, so
+	// no command can raise it. A hard limit of 0 cannot become 1.
+	limit.Max = min(limit.Max, 1)
+	limit.Cur = limit.Max
+	if err := syscall.Setrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
+		return err
+	}
+	// For a dump that ignores the limit, such as one to a socket: no memory.
+	return os.WriteFile("/proc/self/coredump_filter", []byte("0"), 0)
 }
 
 func describe(status syscall.WaitStatus) string {

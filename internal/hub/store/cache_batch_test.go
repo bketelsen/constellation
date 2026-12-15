@@ -32,7 +32,7 @@ func openAt(t *testing.T, path string, c *clock.Fake) *store.Store {
 func TestSpecCacheChecksTheStoredJSON(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hub.db")
 	s := open(t, path)
-	task, err := s.CreateTask(ctx, taskSpec, store.UserStarted)
+	task, err := create(s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,11 +79,11 @@ func TestConcurrentTaskEventWrites(t *testing.T) {
 	type held struct{ task, lease string }
 	leases := make([]held, 0, good+1)
 	for range good + 1 {
-		task, err := s.CreateTask(ctx, taskSpec, store.UserStarted)
+		task, err := create(s)
 		if err != nil {
 			t.Fatal(err)
 		}
-		offer, err := s.Lease(ctx, task.ID, runner, c.Now().Add(time.Minute))
+		offer, err := s.Lease(ctx, task.ID, 1, runner, c.Now().Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}

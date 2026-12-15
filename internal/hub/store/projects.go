@@ -1,0 +1,171 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/bketelsen/constellation/pkg/schema/api"
+	"github.com/bketelsen/constellation/pkg/schema/project"
+	"github.com/bketelsen/constellation/pkg/wire"
+)
+
+var (
+	// ErrNoProject is returned for a project, or a version of one, that the
+	// registry does not have.
+	ErrNoProject = errors.New("no such project")
+	// ErrOtherOwner is returned for a spec that names another owner than the
+	// project has.
+	ErrOtherOwner = errors.New("the project belongs to another owner")
+	// ErrProjectTooLarge is returned for a spec over MaxProjectBytes.
+	ErrProjectTooLarge = errors.New("the project spec is too large")
+)
+
+// MaxProjectBytes is the most that a stored spec can have. CreateTask keeps that
+// much room in each task, so no later version makes a queued task too large.
+const MaxProjectBytes = 64 << 10
+
+// ApplyProject saves a spec as the next version of its project, which the first
+// one creates, and moves the project's tasks that never had a lease to it. A
+// spec equal to the current version changes nothing: the answer is then that
+// version, and created is false.
+func (s *Store) ApplyProject(ctx context.Context, spec project.ProjectSpec, author, reason string) (v api.ProjectVersion, created bool, err error) {
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return v, false, err
+	}
+	// Decoded and marshalled once more, so that every stored spec has its
+	// defaults and equal specs have equal bytes.
+	if err := wire.Project.Decode(raw, &spec); err != nil {
+		return v, false, err
+	}
+	if raw, err = json.Marshal(spec); err != nil {
+		return v, false, err
+	}
+	if len(raw) > MaxProjectBytes {
+		return v, false, fmt.Errorf("%w: %d bytes, the most is %d", ErrProjectTooLarge, len(raw), MaxProjectBytes)
+	}
+	id, owner := string(spec.Project), string(spec.Owner)
+	err = s.tx(ctx, func(tx *tx) error {
+		current, err := currentProject(ctx, tx, id)
+		if err != nil && !errors.Is(err, ErrNoProject) {
+			return err
+		}
+		switch {
+		case err == nil && current.owner != owner:
+			return fmt.Errorf("%w: %s", ErrOtherOwner, id)
+		case err == nil && current.raw == string(raw):
+			v = current.ProjectVersion
+			return nil
+		}
+		created = true
+		now := s.clock.Now().UnixMilli()
+		v = api.ProjectVersion{Version: current.Version + 1, Author: author, Reason: reason, CreatedAt: time.UnixMilli(now).UTC(), Spec: spec}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO projects (id, owner, version, created_at) VALUES (?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET version = excluded.version`, id, owner, v.Version, now); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO project_versions (project_id, version, spec, author, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+			id, v.Version, string(raw), author, reason, now); err != nil {
+			return err
+		}
+		return s.follow(ctx, tx, v)
+	})
+	return v, created && err == nil, err
+}
+
+// follow moves the tasks of a project that are not pinned to its new version.
+func (s *Store) follow(ctx context.Context, tx *tx, v api.ProjectVersion) error {
+	rows, err := tx.QueryContext(ctx, "SELECT id, spec FROM tasks WHERE project_id = ? AND pinned = 0 AND state = 'queued'", string(v.Spec.Project))
+	if err != nil {
+		return err
+	}
+	stored := map[string]string{}
+	for rows.Next() {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return errors.Join(err, rows.Close())
+		}
+		stored[id] = raw
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	need := needsOf(v.Spec)
+	for id, raw := range stored {
+		spec, err := s.decodeSpec(id, raw)
+		if err != nil {
+			continue // the scheduler finds it and fails it
+		}
+		spec.Project, spec.ProjectVersion = v.Spec, v.Version
+		changed, err := json.Marshal(spec)
+		if err != nil {
+			return err
+		}
+		if _, err := update(ctx, tx, "UPDATE tasks SET spec = ?, project_version = ?, project_slots = ?, memory_mib = ?, cpus = ? WHERE id = ?",
+			string(changed), v.Version, slotsOf(v.Spec), need.MemoryMiB, need.CPUs, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Project returns a version of a project, 0 for the current one.
+func (s *Store) Project(ctx context.Context, id string, version int) (api.ProjectVersion, error) {
+	p, err := scanProject(s.read.QueryRowContext(ctx, projectQuery+"iif(?2 = 0, p.version, ?2)", id, version))
+	return p.ProjectVersion, err
+}
+
+const projectQuery = `SELECT p.owner, v.version, v.spec, v.author, v.reason, v.created_at
+	FROM projects p JOIN project_versions v ON v.project_id = p.id WHERE p.id = ?1 AND v.version = `
+
+// projectRow is a version with what the registry compares: the project's owner
+// and the spec's bytes.
+type projectRow struct {
+	api.ProjectVersion
+	owner, raw string
+}
+
+func currentProject(ctx context.Context, tx *tx, id string) (projectRow, error) {
+	return scanProject(tx.QueryRowContext(ctx, projectQuery+"p.version", id))
+}
+
+func scanProject(row *sql.Row) (p projectRow, err error) {
+	var created int64
+	err = row.Scan(&p.owner, &p.Version, &p.raw, &p.Author, &p.Reason, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return projectRow{}, ErrNoProject
+	}
+	if err != nil {
+		return projectRow{}, err
+	}
+	p.CreatedAt = time.UnixMilli(created).UTC()
+	return p, wire.Project.Decode([]byte(p.raw), &p.Spec)
+}
+
+// Resources are what running tasks reserve on a runner.
+type Resources struct{ MemoryMiB, CPUs int }
+
+// needsOf returns the runner.resources of a spec, 0 for what it does not say.
+func needsOf(p project.ProjectSpec) (r Resources) {
+	if p.Runner == nil || p.Runner.Resources == nil {
+		return r
+	}
+	if m := p.Runner.Resources.MemoryMiB; m != nil {
+		r.MemoryMiB = *m
+	}
+	if c := p.Runner.Resources.Cpus; c != nil {
+		r.CPUs = *c
+	}
+	return r
+}
+
+func slotsOf(p project.ProjectSpec) int {
+	if p.Limits == nil || p.Limits.Slots == nil {
+		return 0
+	}
+	return *p.Limits.Slots
+}

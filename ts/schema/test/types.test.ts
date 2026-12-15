@@ -3,6 +3,7 @@
 // one, so a type that turns too loose fails the build.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { NewTask } from "@constellation/schema/api";
 import type { Event, Body, ToolFinished } from "@constellation/schema/events";
 import type { Message, Verdict, InitializeParams } from "@constellation/schema/sidecar";
 import type { ProjectSpec } from "@constellation/schema/project";
@@ -65,8 +66,12 @@ const snapshot: Snapshot = { cursor: null, tasks: [] };
 // @ts-expect-error cursor must be a ULID or null.
 const badSnapshot: Snapshot = { cursor: 42, tasks: [] };
 
+const task: NewTask = { project: "web", agentId: "coder", model: { kind: "scripted", script: [] }, prompt: "Fix it." };
+// @ts-expect-error a client names the project, the Hub has the spec.
+const ownSpec: NewTask = { ...task, project: { project: "web", owner: "acme", repo: "r" } };
+
 test("generated types are usable values", () => {
-  for (const v of [event, mismatched, blocked, deny, decision, init, noVersion, prompt, badPrompt, spec, anyRunner, kinded, manifest, hello, trusted, badAck, snapshot, badSnapshot]) {
+  for (const v of [event, mismatched, blocked, deny, decision, init, noVersion, prompt, badPrompt, spec, anyRunner, kinded, manifest, hello, trusted, badAck, snapshot, badSnapshot, task, ownSpec]) {
     assert.equal(typeof v, "object");
   }
 });

@@ -10,9 +10,9 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
-	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
@@ -57,17 +57,19 @@ func TestBatchWriterDoesNotDrainLaterBatches(t *testing.T) {
 		&Trust{Isolation: project.RunnerIsolationSandbox}); err != nil {
 		t.Fatal(err)
 	}
-	spec := runner.TaskSpec{AgentID: "coder", Prompt: "Fix it.", ProjectVersion: 1,
-		Model:   sidecar.Model{Kind: sidecar.ModelKindScripted, Script: []sidecar.ModelScriptElem{{}}},
-		Project: project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://example.com/r.git"}}
+	if _, _, err := s.ApplyProject(ctx, project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://example.com/r.git"}, "laptop", ""); err != nil {
+		t.Fatal(err)
+	}
+	newTask := api.NewTask{Project: "web", AgentID: "coder", Prompt: "Fix it.",
+		Model: sidecar.Model{Kind: sidecar.ModelKindScripted, Script: []sidecar.ModelScriptElem{{}}}}
 	leases := make([]string, 2)
 	evs := make([]events.Event, 2)
 	for i := range leases {
-		task, err := s.CreateTask(ctx, spec, UserStarted)
+		task, err := s.CreateTask(ctx, newTask, UserStarted)
 		if err != nil {
 			t.Fatal(err)
 		}
-		offer, err := s.Lease(ctx, task.ID, runnerID, c.Now().Add(time.Minute))
+		offer, err := s.Lease(ctx, task.ID, 1, runnerID, c.Now().Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -205,7 +205,7 @@
       }
     },
     "TaskSpec": {
-      "description": "What to run. The Hub pins it when the task is created, so a later project edit does not change it.",
+      "description": "What to run. The Hub takes the project from its registry and pins project and projectVersion at the first lease, so a later project edit does not change a task that has been leased.",
       "type": "object",
       "additionalProperties": false,
       "required": ["agentId", "model", "prompt", "project", "projectVersion"],

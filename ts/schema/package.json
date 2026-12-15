@@ -5,6 +5,7 @@
   "type": "module",
   "description": "TypeScript types generated from schema/*.schema.json, and the reader of wire input.",
   "exports": {
+    "./api": "./src/api.gen.ts",
     "./events": "./src/events.gen.ts",
     "./json": "./lib/json.ts",
     "./sidecar": "./src/sidecar.gen.ts",

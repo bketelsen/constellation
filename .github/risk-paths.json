@@ -73,6 +73,16 @@
       "why": "auth: the guarded snapshot endpoint reads Hub state for a client token"
     },
     {
+      "glob": "internal/hub/projects.go",
+      "level": "L1",
+      "why": "auth: the guarded registry endpoints, where a client token changes what a project's tasks may run on"
+    },
+    {
+      "glob": "internal/hub/store/projects.{go,sql}",
+      "level": "L1",
+      "why": "auth: the project versions, the owner that a project keeps, and the pin that holds a leased task to its version"
+    },
+    {
       "glob": "internal/hub/match.go",
       "level": "L1",
       "why": "auth: decides from the stored trust which runner may get a project's task"

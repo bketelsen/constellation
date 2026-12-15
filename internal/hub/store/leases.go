@@ -34,14 +34,20 @@ const Minute = time.Minute
 // Waiting is a queued task as the scheduler sees it.
 type Waiting struct {
 	ID, Owner, Project, Provider, Reason string
-	// ProjectSlots is the limit in the pinned project spec, 0 for none.
+	// ProjectVersion is the version that the rest of the row comes from.
+	ProjectVersion int
+	// ProjectSlots is the limit in the project spec, 0 for none.
 	ProjectSlots int
+	// Needs is what the task reserves on its runner.
+	Needs Resources
 }
 
 // Usage counts the slots that tasks hold.
 type Usage struct {
 	Global                    int
 	Owners, Projects, Runners map[string]int
+	// Reserved is what the tasks on each runner asked for.
+	Reserved map[string]Resources
 	// Starts are the task starts of each provider in the last Minute, oldest first.
 	Starts map[string][]time.Time
 }
@@ -59,7 +65,7 @@ func ProjectKey(owner, project string) string { return owner + "/" + project }
 
 // Board reads the queue and the slots in use at one moment.
 func (s *Store) Board(ctx context.Context) (b Board, err error) {
-	b.Usage = Usage{Owners: map[string]int{}, Projects: map[string]int{}, Runners: map[string]int{}, Starts: map[string][]time.Time{}}
+	b.Usage = Usage{Owners: map[string]int{}, Projects: map[string]int{}, Runners: map[string]int{}, Reserved: map[string]Resources{}, Starts: map[string][]time.Time{}}
 	t, err := s.read.BeginTx(ctx, nil)
 	if err != nil {
 		return b, err
@@ -78,17 +84,18 @@ func (s *Store) Board(ctx context.Context) (b Board, err error) {
 		}
 		err = errors.Join(err, rows.Err(), rows.Close())
 	}
-	scan("SELECT id, owner, project_id, provider, reason, project_slots FROM tasks WHERE state = 'queued' ORDER BY priority, ord", nil, func(r *sql.Rows) error {
+	scan("SELECT id, owner, project_id, provider, reason, project_version, project_slots, memory_mib, cpus FROM tasks WHERE state = 'queued' ORDER BY priority, ord", nil, func(r *sql.Rows) error {
 		var w Waiting
-		err := r.Scan(&w.ID, &w.Owner, &w.Project, &w.Provider, &w.Reason, &w.ProjectSlots)
+		err := r.Scan(&w.ID, &w.Owner, &w.Project, &w.Provider, &w.Reason, &w.ProjectVersion, &w.ProjectSlots, &w.Needs.MemoryMiB, &w.Needs.CPUs)
 		b.Waiting = append(b.Waiting, w)
 		return err
 	})
-	scan("SELECT owner, project_id, runner_id, lease_until FROM tasks WHERE lease_until IS NOT NULL ORDER BY lease_until DESC", nil, func(r *sql.Rows) error {
-		var owner, project, runnerID string
+	scan("SELECT owner, project_id, runner_id, memory_mib, cpus, lease_until FROM tasks WHERE lease_until IS NOT NULL ORDER BY lease_until DESC", nil, func(r *sql.Rows) error {
+		var w Waiting
+		var runnerID string
 		var until int64
-		err := r.Scan(&owner, &project, &runnerID, &until)
-		b.Usage.Take(owner, project, runnerID)
+		err := r.Scan(&w.Owner, &w.Project, &runnerID, &w.Needs.MemoryMiB, &w.Needs.CPUs, &until)
+		b.Usage.Take(w, runnerID)
 		b.NextExpiry = time.UnixMilli(until)
 		return err
 	})
@@ -103,21 +110,26 @@ func (s *Store) Board(ctx context.Context) (b Board, err error) {
 }
 
 // Take counts one more running task.
-func (u *Usage) Take(owner, project, runnerID string) {
+func (u *Usage) Take(w Waiting, runnerID string) {
 	u.Global++
-	u.Owners[owner]++
-	u.Projects[ProjectKey(owner, project)]++
+	u.Owners[w.Owner]++
+	u.Projects[ProjectKey(w.Owner, w.Project)]++
 	u.Runners[runnerID]++
+	r := u.Reserved[runnerID]
+	u.Reserved[runnerID] = Resources{r.MemoryMiB + w.Needs.MemoryMiB, r.CPUs + w.Needs.CPUs}
 }
 
 // Lease gives a queued task to a runner until a moment and returns the offer to
-// send, without its leaseTtlMs.
-func (s *Store) Lease(ctx context.Context, taskID, runnerID string, until time.Time) (runner.LeaseOffer, error) {
+// send, without its leaseTtlMs. The first lease pins the task to the version of
+// its project: no later version and no later lease changes it. version is the
+// one that the caller matched with the runner; when the project changed since,
+// the answer is ErrNotQueued.
+func (s *Store) Lease(ctx context.Context, taskID string, version int, runnerID string, until time.Time) (runner.LeaseOffer, error) {
 	leaseID := ulid.Make().String()
 	err := s.tx(ctx, func(tx *tx) error {
-		ok, err := update(ctx, tx, `UPDATE tasks SET state = 'leased', reason = '', attempts = attempts + 1, runner_id = ?1, lease_id = ?2, lease_until = ?3
-			WHERE id = ?4 AND state = 'queued' AND EXISTS (SELECT 1 FROM tokens WHERE id = ?1 AND revoked_at IS NULL)`,
-			runnerID, leaseID, until.UnixMilli(), taskID)
+		ok, err := update(ctx, tx, `UPDATE tasks SET state = 'leased', pinned = 1, reason = '', attempts = attempts + 1, runner_id = ?1, lease_id = ?2, lease_until = ?3
+			WHERE id = ?4 AND state = 'queued' AND project_version = ?5 AND EXISTS (SELECT 1 FROM tokens WHERE id = ?1 AND revoked_at IS NULL)`,
+			runnerID, leaseID, until.UnixMilli(), taskID, version)
 		if err != nil {
 			return err
 		}

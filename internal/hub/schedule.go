@@ -80,7 +80,7 @@ func (h *Hub) schedule(ctx context.Context) (next time.Time, err error) {
 					return next, err
 				}
 				if ok {
-					board.Usage.Take(w.Owner, w.Project, c.id)
+					board.Usage.Take(w, c.id)
 					board.Usage.Starts[w.Provider] = append(board.Usage.Starts[w.Provider], h.Clock.Now())
 					soonest(h.Clock.Now().Add(h.ttl))
 				}
@@ -98,26 +98,28 @@ func (h *Hub) schedule(ctx context.Context) (next time.Time, err error) {
 }
 
 // pick returns the fitting runner with the most free slots, or why there is
-// none. A runner that just rejected the task is asked again only later; until
+// none: what the runner that came closest lacks. A runner that just rejected the task is asked again only later; until
 // says when.
 func (h *Hub) pick(t store.Task, conns []*conn, u store.Usage) (best *conn, reason string, until time.Time) {
 	reason = noRunner
-	fits, free := false, 0
+	fits, free, furthest := false, 0, -1
 	for _, c := range conns {
 		if c.ctx.Err() != nil {
 			continue // it is about to leave
 		}
-		why := h.Match(t.Spec, c.Runner)
-		if why == "" {
+		r := c.Runner
+		r.Reserved = u.Reserved[c.id]
+		why := h.Match(t.Spec, r)
+		if why.Reason == "" {
 			if at := c.rejected(t.ID); h.Clock.Now().Before(at) {
-				if why = t.Reason; until.IsZero() || at.Before(until) {
+				if why = (Refusal{t.Reason, stepRejected}); until.IsZero() || at.Before(until) {
 					until = at
 				}
 			}
 		}
-		if why != "" {
-			if reason == noRunner {
-				reason = why
+		if why.Reason != "" {
+			if why.Step > furthest {
+				reason, furthest = why.Reason, why.Step
 			}
 			continue
 		}
@@ -133,11 +135,11 @@ func (h *Hub) pick(t store.Task, conns []*conn, u store.Usage) (best *conn, reas
 }
 
 // lease gives a task to a runner and sends the offer. It reports false when the
-// task was cancelled or the runner left meanwhile.
+// task was cancelled, its project changed or the runner left meanwhile.
 func (h *Hub) lease(ctx context.Context, w store.Waiting, c *conn) (bool, error) {
 	h.offerMu.Lock()
 	defer h.offerMu.Unlock()
-	offer, err := h.Store.Lease(ctx, w.ID, c.id, h.Clock.Now().Add(h.ttl))
+	offer, err := h.Store.Lease(ctx, w.ID, w.ProjectVersion, c.id, h.Clock.Now().Add(h.ttl))
 	if errors.Is(err, store.ErrNotQueued) {
 		return false, nil
 	}

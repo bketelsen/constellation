@@ -36,6 +36,7 @@ go tool go-jsonschema --tags json --disable-omitempty --capitalization ID --capi
 	--schema-root-type "$base/plugin.schema.json=Message" \
 	--schema-root-type "$base/runner.schema.json=Message" \
 	--schema-root-type "$base/snapshot.schema.json=Snapshot" \
+	--schema-root-type "$base/api.schema.json=ProjectVersion" \
 	"$@" schema/*.schema.json
 
 # Decode via pkg/jsonint: JSON Schema counts 1.0 as an integer, encoding/json not.

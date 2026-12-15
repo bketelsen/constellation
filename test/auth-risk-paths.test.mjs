@@ -24,6 +24,7 @@ test("the code that enforces identity, carries tokens or revokes them is L1", ()
     "internal/hub/guard.go",
     "internal/hub/hub.go",
     "internal/hub/match.go",
+    "internal/hub/projects.go",
     "internal/hub/runners.go",
     "internal/hub/sse.go",
     "internal/hub/tasks.go",

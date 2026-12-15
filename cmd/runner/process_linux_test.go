@@ -27,9 +27,9 @@ import (
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runner/sidecartest"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
-	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 	"github.com/bketelsen/constellation/pkg/schema/snapshot"
 	"github.com/bketelsen/constellation/pkg/wire"
@@ -254,19 +254,26 @@ func (s *system) request(method, path string, body io.Reader) *http.Response {
 	return resp
 }
 
-// start starts a task through the API.
-func (s *system) start(name, remote string, steps ...sidecar.ModelScriptElem) *stream {
+// post sends a body and reads the answer, which must say that something is new.
+func (s *system) post(path string, body, answer any) {
 	s.t.Helper()
-	body, err := json.Marshal(runner.TaskSpec{AgentID: "coder", Prompt: "go", ProjectVersion: 1, Model: sidecartest.Scripted(steps...),
-		Project: project.ProjectSpec{Project: project.Name(name), Owner: "acme", Repo: "file://" + remote}})
+	raw, err := json.Marshal(body)
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	resp := s.request(http.MethodPost, "/v1/tasks", bytes.NewReader(body))
-	var task struct{ ID string }
-	if err := json.NewDecoder(resp.Body).Decode(&task); err != nil || resp.StatusCode != http.StatusCreated {
-		s.t.Fatalf("status %d, %v", resp.StatusCode, err)
+	resp := s.request(http.MethodPost, path, bytes.NewReader(raw))
+	if err := json.NewDecoder(resp.Body).Decode(answer); err != nil || resp.StatusCode != http.StatusCreated {
+		s.t.Fatalf("%s: status %d, %v", path, resp.StatusCode, err)
 	}
+}
+
+// start saves a project and starts a task of it through the API.
+func (s *system) start(name, remote string, steps ...sidecar.ModelScriptElem) *stream {
+	s.t.Helper()
+	spec := project.ProjectSpec{Project: project.Name(name), Owner: "acme", Repo: "file://" + remote}
+	s.post("/v1/projects", api.ApplyProject{Spec: spec}, new(api.ProjectVersion))
+	var task struct{ ID string }
+	s.post("/v1/tasks", api.NewTask{Project: spec.Project, AgentID: "coder", Prompt: "go", Model: sidecartest.Scripted(steps...)}, &task)
 	events := s.request(http.MethodGet, "/v1/events?stream=task/"+task.ID+"&stream=task-state/"+task.ID, nil).Body
 	return &stream{s.t, events, bufio.NewScanner(events)}
 }

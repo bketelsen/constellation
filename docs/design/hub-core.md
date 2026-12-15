@@ -74,8 +74,11 @@ runner with the most free slots gets the task.
 
 The lease time is 3 heartbeats, 15 seconds by default. A heartbeat extends the
 leases it lists. When a lease ends, the task goes back to the queue, and a
-message from its old runner is answered with `lease.lost`. A start of the Hub
-gives every lease one new lease time, so runners can come back.
+message from its old runner is answered with `lease.lost`. The answer is the
+same from the end of the lease until the scheduler takes the task back.
+
+A start of the Hub gives every lease one new lease time, so runners can come
+back. `hub.New` does this, so it is done before the Hub answers anyone.
 
 ### Event stream
 
@@ -100,8 +103,10 @@ event.
   in front of any other address. `-limits FILE` reads the slot limits.
 - The database is `hub.db` with `-wal` and `-shm` beside it. Run one `hubd serve`
   per database. Copy it with SQLite's backup, or stop the Hub first.
-- A runner whose messages break the contract is disconnected; the Hub's log has
-  the reason, and the hub client stops instead of trying again.
+- A runner whose messages break the contract, or that sends a `task.state`
+  event, is disconnected. The Hub's log has the reason, and the hub client stops
+  instead of trying again. The hub client refuses a `task.state` from its
+  `Executor`, so such a task goes on.
 
 ## References
 

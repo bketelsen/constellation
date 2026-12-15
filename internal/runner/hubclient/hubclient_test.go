@@ -135,7 +135,7 @@ func TestAgainstTheHub(t *testing.T) {
 		if db, err = store.Open(ctx, path, fake); err != nil {
 			t.Fatal(err)
 		}
-		h, err = hub.New(hub.Config{Store: db, Clock: fake, Logger: slog.New(slog.DiscardHandler),
+		h, err = hub.New(ctx, hub.Config{Store: db, Clock: fake, Logger: slog.New(slog.DiscardHandler),
 			Heartbeat: 20 * time.Minute, // so that moving the clock by seconds ends no lease
 			Match:     func(runner.TaskSpec, hub.Runner) string { return "" }})
 		if err != nil {
@@ -200,6 +200,9 @@ func TestAgainstTheHub(t *testing.T) {
 	}
 	if err := run.emit(events.Body{TS: epoch, Type: "no.such", Data: json.RawMessage(`{}`)}); err == nil {
 		t.Error("emit took an event that the schema forbids")
+	}
+	if err := run.emit(events.Body{TS: epoch, Type: events.EventTypeTaskState, Data: json.RawMessage(`{"state":"done"}`)}); err == nil {
+		t.Error("emit took a task state, which only the Hub reports")
 	}
 	until(first, events.TaskStateRunning)
 

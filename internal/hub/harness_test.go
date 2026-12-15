@@ -84,20 +84,24 @@ func start(t *testing.T, limits hub.Limits, options ...func(*hub.Config)) *fixtu
 }
 
 // boot starts the Hub on the database, also after stop.
-func (f *fixture) boot() {
+func (f *fixture) boot() { f.open()() }
+
+// open serves the Hub, which makes no scheduler pass before run is called.
+func (f *fixture) open() (run func()) {
 	f.t.Helper()
 	db, err := store.Open(context.Background(), f.path, f.clock)
 	f.ok(err)
 	f.db, f.cfg.Store = db, db
-	f.hub, err = hub.New(f.cfg)
+	f.hub, err = hub.New(context.Background(), f.cfg)
 	f.ok(err)
 	srv := httptest.NewServer(f.hub.Handler())
 	f.url = srv.URL
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan error, 1)
-	go func() { ended <- f.hub.Run(ctx) }()
+	run = sync.OnceFunc(func() { go func() { ended <- f.hub.Run(ctx) }() })
 	f.stop = sync.OnceFunc(func() {
 		cancel()
+		run()
 		if err := <-ended; err != nil {
 			f.t.Errorf("Run: %v", err)
 		}
@@ -105,6 +109,7 @@ func (f *fixture) boot() {
 		srv.Close()
 		f.ok(db.Close())
 	})
+	return run
 }
 
 func (f *fixture) ok(err error) {

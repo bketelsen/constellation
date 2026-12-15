@@ -112,7 +112,7 @@ func serve(ctx context.Context, db *store.Store, listen, limitsFile string, stde
 		}
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	h, err := hub.New(hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Limits: limits, Match: refuseAll})
+	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Limits: limits, Match: refuseAll})
 	if err != nil {
 		return err
 	}

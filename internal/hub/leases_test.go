@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -81,6 +82,51 @@ func TestHeartbeatsKeepALeaseAlive(t *testing.T) {
 	f.pass(20*ttl, map[*machine][]events.Ulid{m: {lease, offer.LeaseID}})
 	f.wantStates(kept, "queued", "leased", "running")
 	m.finish(lease, "")
+}
+
+// A lease ends at its time, not when the scheduler next looks.
+func TestOverdueLeaseIsLostBeforeTheSweep(t *testing.T) {
+	f := start(t, hub.Limits{})
+	m := f.connected("a", 1)
+	task := f.create(spec("acme", "web"))
+	lease := m.accept(task).LeaseID
+	stored := delta(task, 1, "one")
+	m.send(runner.TaskEvent{LeaseID: lease, Event: stored})
+	expect[runner.EventAck](m)
+	f.stop()
+	m.expectClosed("")
+	f.clock.Advance(10 * ttl)
+
+	// The Hub is back and has extended the lease before it answers anyone.
+	run := f.open()
+	m.connect()
+	m.send(runner.Heartbeat{Leases: []events.Ulid{lease}})
+	m.quiet()
+
+	f.clock.Advance(ttl)
+	for _, message := range []any{
+		runner.Heartbeat{Leases: []events.Ulid{lease}},
+		runner.LeaseAccept{LeaseID: lease},
+		runner.LeaseReject{LeaseID: lease, Reason: "busy"},
+		runner.TaskEvent{LeaseID: lease, Event: stored},
+		runner.TaskEvent{LeaseID: lease, Event: delta(task, 2, "late")},
+		runner.ToolCall{LeaseID: lease, CallID: "c", Name: "n", Args: runner.ToolCallArgs{}},
+		runner.TaskDone{LeaseID: lease, Status: runner.TaskDoneStatusDone, Summary: "late", Artifacts: []string{}},
+	} {
+		m.send(message)
+		if got := expect[runner.LeaseLost](m); got.LeaseID != lease {
+			t.Errorf("%T: lost %s, want %s", message, got.LeaseID, lease)
+		}
+	}
+	f.wantStates(task, "queued", "leased", "running")
+
+	run()
+	offer := m.accept(task)
+	if offer.Attempt != 2 || offer.LastSeq != 1 {
+		t.Errorf("next offer is %+v", offer)
+	}
+	m.finish(offer.LeaseID, "ok")
+	f.wantStates(task, "queued", "leased", "running", "queued (lease 1 of 3 lost)", "leased", "running", "done")
 }
 
 func TestSilentRunnerIsDropped(t *testing.T) {
@@ -239,6 +285,11 @@ func TestHubRefusesBrokenEvents(t *testing.T) {
 		"a gap":            {func(task string) events.Event { return delta(task, 2, "") }, "seq 2, want 1"},
 		"another stream":   {func(string) events.Event { return delta(string(newID()), 1, "") }, "is not the task's"},
 		"the Hub's stream": {func(task string) events.Event { e := delta(task, 2, ""); e.Stream = "task-state/" + task; return e }, "is not the task's"},
+		"a task state": {func(task string) events.Event {
+			e := delta(task, 1, "")
+			e.Type, e.Data = events.EventTypeTaskState, json.RawMessage(`{"state":"done"}`)
+			return e
+		}, "only the Hub reports"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := start(t, hub.Limits{})
@@ -250,6 +301,7 @@ func TestHubRefusesBrokenEvents(t *testing.T) {
 			if entries, err := f.db.EventsAfter(context.Background(), 0, []string{"task/" + task}, 10); err != nil || len(entries) > 0 {
 				t.Errorf("stored %v, %v", entries, err)
 			}
+			f.wantStates(task, "queued", "leased", "running")
 		})
 	}
 }

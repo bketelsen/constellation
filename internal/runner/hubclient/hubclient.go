@@ -54,8 +54,9 @@ type Result struct {
 // slot is free when it returns, so it must stop soon after ctx ends.
 //
 // emit reports an event of the task. It stamps the id and the seq and returns
-// without waiting for the Hub. It fails for an event that the schema forbids,
-// and with ErrLeaseLost; the task can go on after the former.
+// without waiting for the Hub. It fails for an event that the schema forbids
+// and for a task.state, which only the Hub reports; the task can go on after
+// that. It also fails with ErrLeaseLost.
 //
 // An error from Execute reports the task as failed, or as cancelled when the
 // Hub had asked for that, with the error's text as the summary.

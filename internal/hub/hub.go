@@ -59,8 +59,11 @@ type Hub struct {
 // maxHeartbeat keeps the lease time within the schema's hour.
 const maxHeartbeat = 20 * time.Minute
 
-// New checks the configuration and returns a Hub.
-func New(cfg Config) (*Hub, error) {
+// New checks the configuration and returns a Hub. It gives every lease one new
+// lease time, because no heartbeat could reach the Hub while it was down. It
+// does so before there is a Handler, so no runner that comes back is told that
+// its lease is lost.
+func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if cfg.Store == nil || cfg.Clock == nil || cfg.Logger == nil || cfg.Match == nil {
 		return nil, errors.New("hub: Store, Clock, Logger and Match are required")
 	}
@@ -73,7 +76,11 @@ func New(cfg Config) (*Hub, error) {
 	if cfg.MaxAttempts == 0 {
 		cfg.MaxAttempts = 3
 	}
-	return &Hub{Config: cfg, ttl: 3 * cfg.Heartbeat, wake: make(chan struct{}, 1), limits: cfg.Limits, conns: map[string]*conn{}}, nil
+	ttl := 3 * cfg.Heartbeat
+	if err := cfg.Store.ExtendLeases(ctx, cfg.Clock.Now().Add(ttl)); err != nil {
+		return nil, err
+	}
+	return &Hub{Config: cfg, ttl: ttl, wake: make(chan struct{}, 1), limits: cfg.Limits, conns: map[string]*conn{}}, nil
 }
 
 // Handler serves the runner connection and the event stream.

@@ -26,7 +26,9 @@ the runner does not hold with `lease.lost` and stores nothing from it. The Hub
 acknowledges events and results after it has stored them. The runner keeps them
 until then and sends them again on a new connection.
 
-Only the Hub's clock decides that a lease has ended. Trust in a runner comes
+Only the Hub's clock decides that a lease has ended, at the same moment for the
+scheduler and for every message. The Hub extends all leases before it answers
+the first message after a start. Trust in a runner comes
 only from what the Hub stored with its token, never from the runner.
 
 ## Consequences

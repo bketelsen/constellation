@@ -10,12 +10,9 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/store"
 )
 
-// Run schedules tasks until ctx ends. Only one Run may work on a database.
+// Run schedules tasks until ctx ends. Only one Hub may work on a database.
 func (h *Hub) Run(ctx context.Context) error {
 	defer h.hangUp()
-	if err := h.Store.ExtendLeases(ctx, h.Clock.Now().Add(h.ttl)); err != nil {
-		return err
-	}
 	for {
 		next, err := h.schedule(ctx)
 		if err != nil && ctx.Err() == nil {

@@ -199,6 +199,7 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 					if slices.Contains(replaced[r.ID], c.ID) {
 						continue
 					}
+					eligible = false // GitHub looks for a required one only in the newest run
 				}
 			}
 			if c.StartedAt != nil {

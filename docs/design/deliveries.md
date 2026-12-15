@@ -22,8 +22,9 @@ next. It is a program, so it forgets nothing and does not stop to wait for a rem
     └── changes: pull request, label ───────────►  GitHub
 ```
 
-**What is built:** the engine, its record in the store and the two contracts, tested
-with a fake GitHub and scripted agents. `hubd` does not start it yet. The rest of
+**What is built:** the engine, its record in the store, the two contracts, and GitHub:
+the App, the label that starts a delivery, pull requests and CI. `hubd` starts them with
+[`-deliveries`](#settings). Agents do not work on deliveries yet. The rest of
 [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request) is
 [listed below](#not-built-yet).
 
@@ -52,7 +53,10 @@ with a fake GitHub and scripted agents. `hubd` does not start it yet. The rest o
   it. While the coder works, only the runner is expected to push.
 - **The label.** When CI and the reviews have passed, the Hub stores that a label is
   coming, sets `ready-for-human`, and then stores `ready`. When the owner takes the label
-  away from a `ready` delivery, it stays away. In every other state the Hub takes it away,
+  away from a `ready` delivery, it stays away. When anybody else does, such as the
+  triage workflow of frostyard/core
+  ([ADR-0077](https://github.com/frostyard/core/blob/main/docs/adr/0077-bind-ready-for-human-to-the-head-commit.md)),
+  the delivery needs the owner, who would not find the pull request without it. In every other state the Hub takes it away,
   also when the delivery has ended without a merge. When GitHub shows another commit or
   another base, the delivery is no longer `ready`, whether or not the label can be removed.
   GitHub cannot set a label for one commit only, so a push in the same moment can have it
@@ -92,6 +96,15 @@ The other ways to `needs_owner`:
   approval has a key, such as the id of the event that set a label. The store keeps each
   key, so the same approval never starts a second delivery. An issue has at most one open
   delivery.
+- **The label.** The owner sets `ready-for-agent` on an open issue. The Hub reads each
+  project's repository once a minute, and asks GitHub who set the label last. A label by
+  anybody else starts nothing. An app can have the same login as a person, so the Hub also
+  looks at the kind of account. To start again after a delivery has ended, the owner takes
+  the label away and sets it again.
+- **Changed after the label.** When somebody else changed the title or the text after the
+  owner set the label, nothing starts: the Hub takes the label away and says why in a
+  comment. A change in the same second counts as later. What the Hub cannot see is a change
+  that came shortly before the label, while the owner still looked at the old text.
 - **What was approved never changes:** the title and the text of the issue are stored,
   and the database refuses an update of them. Agents get these, not the issue as it
   reads later.
@@ -101,6 +114,25 @@ The other ways to `needs_owner`:
   on where the delivery stopped. A note from the owner goes to the coder as a finding, or
   to the steward when there is no plan yet. A `ready` delivery needs a note.
 - **Cancel** ends the delivery and its task. The pull request stays open.
+
+### GitHub
+
+[`internal/github`](../../internal/github/app.go) is the only part that talks to GitHub.
+
+- **Sign-in.** The App signs a proof with its private key and gets a token for one
+  repository that ends after an hour. This token can read code and cannot push any.
+- **CI** counts the newest run of each workflow for each kind of event, the checks of other
+  apps and the commit statuses. A workflow that could not start has no check, so the runs
+  count and not only the checks. CI is over when all have ended, there is at least one, and
+  the first one began at least a minute ago, because GitHub starts them one after the other.
+  Core's triage workflows are no part of CI: they judge it. A coder gets each failed job as
+  a finding, with the log of the failed step.
+- **The diff** must be complete. GitHub lists at most 300 files for a comparison, so a
+  larger change needs the owner.
+- **Limits.** When GitHub asks for a pause, the Hub sends nothing more for that account's
+  repositories until it is over, at most an hour.
+- **No redirects.** A repository that was renamed is not followed: the project needs its new
+  address.
 
 ### Models
 
@@ -112,8 +144,9 @@ that wrote code for this delivery counts for it.
 A coder without a usable result counts too, unless its runner ended the only attempt itself
 and named no commit: a runner names each commit that it pushed, also when the step then
 fails or is cancelled. So a coder whose runner was lost, or whose task was given up, counts
-until a new commit is there. A task that never ran does not count, and one whose record cannot be read does. The engine does not start when a coder in the list has no reviewer of another
-vendor. When none is left for a commit, the delivery needs the owner.
+until a new commit is there. A task that never ran does not count, and one whose record
+cannot be read does. The engine does not start when a coder in the list has no reviewer of
+another vendor. When none is left for a commit, the delivery needs the owner.
 
 ### Results
 
@@ -135,8 +168,9 @@ is kept as evidence and never changes.
   coder starts from it. When GitHub does not answer, the retry is refused and changes
   nothing.
 - **One at a time.** A retry or a cancel waits until the engine has done what it does with
-  the same delivery at that moment. What it does at GitHub takes at most a minute. So nothing is done at GitHub for a delivery
-  that the owner has already cancelled, except that its label goes.
+  the same delivery at that moment. What it does at GitHub takes at most a minute. So
+  nothing is done at GitHub for a delivery that the owner has already cancelled, except
+  that its label goes.
 - **A short delay at GitHub is no push.** When GitHub shows a commit that the delivery was
   at before, the engine waits 2 min. After that, somebody went back to it.
 - **A result needs no GitHub.** What a task returned is stored first, also while GitHub is
@@ -152,6 +186,33 @@ it makes, in a delivery that goes through every state. Another lets the runner d
 each step. Each ends the same, with one pull request.
 
 ## Operational notes
+
+### Settings
+
+`hubd serve -deliveries FILE` reads this JSON. Without it, labels start nothing.
+
+```json
+{
+  "owner": "the login of the one person whose label counts",
+  "label": "ready-for-agent",
+  "app": { "id": 1234567, "key": "app.private-key.pem" },
+  "models": {
+    "plan":   [{ "vendor": "anthropic", "provider": "anthropic", "id": "…" }],
+    "code":   [{ "vendor": "anthropic", "provider": "anthropic", "id": "…" }],
+    "review": [{ "vendor": "openai", "provider": "openai", "id": "…" }],
+    "accept": [{ "vendor": "anthropic", "provider": "anthropic", "id": "…" }]
+  }
+}
+```
+
+- `label` can be left out. A relative `key` counts from the folder of the file. The Hub
+  refuses a key that other accounts of the machine can read.
+- **The App** needs these permissions for repositories: read and write for contents, issues,
+  pull requests and workflows, and read for actions, checks and commit statuses. It needs no
+  webhook. It must be installed on each repository.
+- **A repository with two projects:** labels start nothing in it, and the Hub's log says so.
+
+### What can go wrong
 
 - **Follow one delivery:** its `delivery.state` events are in the stream
   `delivery/<id>`, with the state, what it waits for and until when, the reason, the
@@ -169,11 +230,11 @@ each step. Each ends the same, with one pull request.
 
 ### Not built yet
 
-- The GitHub App, the label that starts a delivery and a GitHub behind the engine's
-  [interface](../../internal/hub/delivery/github.go).
 - A runner that does steps. Until then the scheduler keeps such a task in the queue, with
   the reason `the task is a step of a delivery, which no runner supports yet`.
-- The checks of the diff, and the project's own gate. Their place is `Config.Check`.
+- The checks of the diff, and the project's own gate. Until then each delivery stops at
+  `checking` and needs the owner, with the reason `this Hub cannot check a change yet`.
+- The token with which a runner pushes.
 - The models of Claude Code and Codex.
 - The status page and `hub delivery`.
 

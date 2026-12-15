@@ -243,7 +243,8 @@ with the caller's own `HTTPClient`, logs it and tries the same URL again later.
   registration and that runner labels are not trust. `hubd token revoke
   client|runner NAME` ends the token.
 - `hubd serve` listens on `127.0.0.1:8484`. It has no TLS: put a proxy with TLS
-  in front of any other address. `-limits FILE` reads the slot limits.
+  in front of any other address. `-limits FILE` reads the slot limits, and
+  `-deliveries FILE` the [settings for deliveries](deliveries.md#settings).
 - `-heartbeat TIME` sets the time between a runner's heartbeats, 5 seconds by
   default. A lease is three of them. A task goes on without a connection for one
   to two of them, so a longer time helps with unstable connections, and the task

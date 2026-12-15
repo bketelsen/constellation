@@ -131,6 +131,35 @@ func (s *Store) Project(ctx context.Context, id string, version int) (api.Projec
 	return p.ProjectVersion, err
 }
 
+// Projects returns the current version of each project, by name.
+func (s *Store) Projects(ctx context.Context) (all []api.ProjectVersion, err error) {
+	rows, err := s.read.QueryContext(ctx, "SELECT id FROM projects ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		p, readErr := s.Project(ctx, id, 0)
+		if readErr != nil {
+			err = errors.Join(err, fmt.Errorf("project %s: %w", id, readErr))
+			continue
+		}
+		all = append(all, p)
+	}
+	return all, err
+}
+
 const projectQuery = `SELECT p.owner, v.version, v.spec, v.author, v.reason, v.created_at
 	FROM projects p JOIN project_versions v ON v.project_id = p.id WHERE p.id = ?1 AND v.version = `
 

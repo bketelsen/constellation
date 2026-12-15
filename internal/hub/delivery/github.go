@@ -40,6 +40,9 @@ type Pull struct {
 	Title, Body string
 	// Ready is set while it has the label ready-for-human.
 	Ready bool
+	// HiddenBy is who took that label away last, while it does not have it. An app ends
+	// with [bot]. It is empty when nobody did.
+	HiddenBy string
 }
 
 // PullState is where a pull request is.

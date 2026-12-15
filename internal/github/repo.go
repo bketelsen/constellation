@@ -1,0 +1,397 @@
+package github
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/bketelsen/constellation/internal/hub/delivery"
+)
+
+// readyLabel shows the owner that a pull request waits for a decision.
+const readyLabel = "ready-for-human"
+
+var (
+	_ delivery.GitHub = (*App)(nil)
+	_ delivery.Issues = (*App)(nil)
+)
+
+// variables returns the variables of a query about a repository.
+func variables(repo string, more map[string]any) (map[string]any, error) {
+	owner, name, err := split(repo)
+	if err != nil {
+		return nil, err
+	}
+	all := map[string]any{"owner": owner, "name": name}
+	for k, v := range more {
+		all[k] = v
+	}
+	return all, nil
+}
+
+// actor is who did something. An app has a login too, and it can be the same as the one
+// of a person: only the type tells them apart.
+type actor struct {
+	Type  string `json:"__typename"`
+	Login string `json:"login"`
+}
+
+func (a *actor) name() string {
+	switch {
+	case a == nil:
+		return "a deleted account"
+	case a.Type != "User":
+		return a.Login + "[bot]"
+	}
+	return a.Login
+}
+
+// Head returns the newest commit of a branch, or "" when there is no such branch.
+func (a *App) Head(ctx context.Context, repo, branch string) (string, error) {
+	vars, err := variables(repo, map[string]any{"ref": "refs/heads/" + branch})
+	if err != nil {
+		return "", err
+	}
+	var data struct {
+		Repository *struct {
+			Ref *struct {
+				Target struct {
+					OID string `json:"oid"`
+				} `json:"target"`
+			} `json:"ref"`
+		} `json:"repository"`
+	}
+	err = a.query(ctx, repo, `query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name,followRenames:false){ref(qualifiedName:$ref){target{oid}}}}`, vars, &data)
+	switch {
+	case err != nil:
+		return "", err
+	case data.Repository == nil:
+		return "", fmt.Errorf("GitHub shows no repository %s", repo)
+	case data.Repository.Ref == nil:
+		return "", nil
+	}
+	return data.Repository.Ref.Target.OID, nil
+}
+
+const pullFields = `fragment pull on PullRequest{id number state isDraft isCrossRepository title body headRefOid baseRefName
+	labels(first:100){nodes{name}}
+	timelineItems(itemTypes:[UNLABELED_EVENT],last:50){nodes{...on UnlabeledEvent{label{name} actor{__typename login}}}}}`
+
+type pull struct {
+	ID                string `json:"id"`
+	Number            int    `json:"number"`
+	State             string `json:"state"`
+	IsDraft           bool   `json:"isDraft"`
+	IsCrossRepository bool   `json:"isCrossRepository"`
+	Title             string `json:"title"`
+	Body              string `json:"body"`
+	HeadRefOID        string `json:"headRefOid"`
+	BaseRefName       string `json:"baseRefName"`
+	Labels            struct {
+		Nodes []label `json:"nodes"`
+	} `json:"labels"`
+	TimelineItems struct {
+		Nodes []struct {
+			Label label  `json:"label"`
+			Actor *actor `json:"actor"`
+		} `json:"nodes"`
+	} `json:"timelineItems"`
+}
+
+type label struct {
+	Name string `json:"name"`
+}
+
+func (l label) is(name string) bool { return strings.EqualFold(l.Name, name) }
+
+func (p pull) ready() bool {
+	return slices.ContainsFunc(p.Labels.Nodes, func(l label) bool { return l.is(readyLabel) })
+}
+
+func (p pull) seen() *delivery.Pull {
+	out := &delivery.Pull{Number: p.Number, State: delivery.PullState(strings.ToLower(p.State)), Head: p.HeadRefOID, Base: p.BaseRefName,
+		Title: p.Title, Body: p.Body, Ready: p.ready()}
+	for _, e := range slices.Backward(p.TimelineItems.Nodes) {
+		if !out.Ready && e.Label.is(readyLabel) {
+			out.HiddenBy = e.Actor.name()
+			break
+		}
+	}
+	return out
+}
+
+// Pull returns a pull request, by its number or by its branch.
+func (a *App) Pull(ctx context.Context, repo, branch string, number int) (*delivery.Pull, error) {
+	if number != 0 {
+		p, err := a.pull(ctx, repo, number)
+		if err != nil {
+			return nil, err
+		}
+		return p.seen(), nil
+	}
+	vars, err := variables(repo, map[string]any{"branch": branch})
+	if err != nil {
+		return nil, err
+	}
+	var data struct {
+		Repository *struct {
+			PullRequests struct {
+				Nodes []pull `json:"nodes"`
+			} `json:"pullRequests"`
+		} `json:"repository"`
+	}
+	if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name,followRenames:false){
+		pullRequests(headRefName:$branch,first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{...pull}}}} `+pullFields, vars, &data); err != nil {
+		return nil, err
+	}
+	if data.Repository == nil {
+		return nil, fmt.Errorf("GitHub shows no repository %s", repo)
+	}
+	// A fork can have a branch of the same name.
+	pulls := slices.DeleteFunc(data.Repository.PullRequests.Nodes, func(p pull) bool { return p.IsCrossRepository })
+	if len(pulls) == 0 {
+		return nil, nil
+	}
+	return pulls[max(0, slices.IndexFunc(pulls, func(p pull) bool { return p.State == "OPEN" }))].seen(), nil
+}
+
+func (a *App) pull(ctx context.Context, repo string, number int) (p pull, err error) {
+	vars, err := variables(repo, map[string]any{"number": number})
+	if err != nil {
+		return p, err
+	}
+	var data struct {
+		Repository *struct {
+			PullRequest *pull `json:"pullRequest"`
+		} `json:"repository"`
+	}
+	err = a.query(ctx, repo, `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name,followRenames:false){pullRequest(number:$number){...pull}}} `+pullFields, vars, &data)
+	if err == nil && (data.Repository == nil || data.Repository.PullRequest == nil) {
+		err = fmt.Errorf("GitHub shows no pull request %d of %s", number, repo)
+	}
+	if err != nil {
+		return p, err
+	}
+	return *data.Repository.PullRequest, nil
+}
+
+// OpenPull opens a draft.
+func (a *App) OpenPull(ctx context.Context, repo string, n delivery.NewPull) (*delivery.Pull, error) {
+	var made struct {
+		Number int    `json:"number"`
+		Title  string `json:"title"`
+		Body   string `json:"body"`
+		Head   struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+		Base struct {
+			Ref string `json:"ref"`
+		} `json:"base"`
+	}
+	err := a.call(ctx, repo, "POST", "/repos/"+repo+"/pulls", map[string]any{"title": n.Title, "body": n.Body, "head": n.Branch, "base": n.Base, "draft": true}, &made)
+	if err != nil {
+		return nil, err
+	}
+	return &delivery.Pull{Number: made.Number, State: delivery.PullOpen, Head: made.Head.SHA, Base: made.Base.Ref, Title: made.Title, Body: made.Body}, nil
+}
+
+// DescribePull changes the title and the text.
+func (a *App) DescribePull(ctx context.Context, repo string, number int, title, body string) error {
+	return a.call(ctx, repo, "PATCH", fmt.Sprintf("/repos/%s/pulls/%d", repo, number), map[string]any{"title": title, "body": body}, nil)
+}
+
+// ShowReady makes the pull request ready for a decision, if it is at this commit before
+// and after.
+func (a *App) ShowReady(ctx context.Context, repo string, number int, commit string) error {
+	p, err := a.pull(ctx, repo, number)
+	if err != nil {
+		return err
+	}
+	if p.HeadRefOID != commit {
+		return fmt.Errorf("pull request %d is at %s and not at %s", number, p.HeadRefOID, commit)
+	}
+	if p.IsDraft {
+		if err := a.query(ctx, repo, `mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){clientMutationId}}`, map[string]any{"id": p.ID}, &struct{}{}); err != nil {
+			return err
+		}
+	}
+	if err := a.call(ctx, repo, "POST", fmt.Sprintf("/repos/%s/issues/%d/labels", repo, number), map[string]any{"labels": []string{readyLabel}}, nil); err != nil {
+		return err
+	}
+	if p, err = a.pull(ctx, repo, number); err == nil {
+		switch {
+		case p.HeadRefOID != commit:
+			err = fmt.Errorf("pull request %d went to %s while it got its label", number, p.HeadRefOID)
+		case !p.ready():
+			return fmt.Errorf("pull request %d does not show its label yet", number)
+		default:
+			return nil
+		}
+	}
+	return errors.Join(err, a.HideReady(ctx, repo, number))
+}
+
+// HideReady takes the label away.
+func (a *App) HideReady(ctx context.Context, repo string, number int) error {
+	return a.unlabel(ctx, repo, number, readyLabel)
+}
+
+func (a *App) unlabel(ctx context.Context, repo string, number int, name string) error {
+	err := a.call(ctx, repo, "DELETE", fmt.Sprintf("/repos/%s/issues/%d/labels/%s", repo, number, url.PathEscape(name)), nil, nil)
+	if isStatus(err, http.StatusNotFound) {
+		// Either it has no such label, or it is out of reach.
+		var labels []label
+		readErr := a.call(ctx, repo, "GET", fmt.Sprintf("/repos/%s/issues/%d/labels?per_page=100", repo, number), nil, &labels)
+		if readErr == nil && !slices.ContainsFunc(labels, func(l label) bool { return l.is(name) }) {
+			return nil
+		}
+		return errors.Join(err, readErr)
+	}
+	return err
+}
+
+// maxFiles is how many files GitHub lists for a comparison.
+const maxFiles = 300
+
+// Diff returns what a commit changes, seen from a base branch. It fails for a change that
+// GitHub does not list in full, because nothing can check what is left out.
+func (a *App) Diff(ctx context.Context, repo, base, commit string) (d delivery.Diff, err error) {
+	for page := 1; ; page++ {
+		var answer struct {
+			TotalCommits int `json:"total_commits"`
+			Commits      []struct {
+				SHA    string `json:"sha"`
+				Commit struct {
+					Message string `json:"message"`
+				} `json:"commit"`
+			} `json:"commits"`
+			Files []struct {
+				Filename         string `json:"filename"`
+				PreviousFilename string `json:"previous_filename"`
+				Additions        int    `json:"additions"`
+				Deletions        int    `json:"deletions"`
+			} `json:"files"`
+		}
+		if err := a.call(ctx, repo, "GET", fmt.Sprintf("/repos/%s/compare/%s...%s?per_page=100&page=%d", repo, url.PathEscape(base), url.PathEscape(commit), page), nil, &answer); err != nil {
+			return delivery.Diff{}, err
+		}
+		if page == 1 { // the other pages have only commits
+			if len(answer.Files) >= maxFiles {
+				return delivery.Diff{}, fmt.Errorf("the change has %d files or more, and GitHub lists no more than that", maxFiles)
+			}
+			for _, f := range answer.Files {
+				d.Files = append(d.Files, delivery.File{Path: f.Filename, Additions: f.Additions, Removed: f.Deletions})
+				if f.PreviousFilename != "" {
+					d.Files = append(d.Files, delivery.File{Path: f.PreviousFilename})
+				}
+			}
+		}
+		for _, c := range answer.Commits {
+			d.Commits = append(d.Commits, delivery.Commit{SHA: c.SHA, Message: c.Commit.Message})
+		}
+		if len(d.Commits) >= answer.TotalCommits {
+			return d, nil
+		}
+		if len(answer.Commits) == 0 {
+			return delivery.Diff{}, fmt.Errorf("GitHub lists %d of %d commits", len(d.Commits), answer.TotalCommits)
+		}
+	}
+}
+
+// Labelled returns the open issues that have a label now.
+func (a *App) Labelled(ctx context.Context, repo, name string) (issues []delivery.Issue, err error) {
+	var after *string
+	for {
+		vars, err := variables(repo, map[string]any{"label": name, "after": after})
+		if err != nil {
+			return nil, err
+		}
+		var data struct {
+			Repository *struct {
+				Issues struct {
+					PageInfo struct {
+						HasNextPage bool   `json:"hasNextPage"`
+						EndCursor   string `json:"endCursor"`
+					} `json:"pageInfo"`
+					Nodes []issue `json:"nodes"`
+				} `json:"issues"`
+			} `json:"repository"`
+		}
+		if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,name:$name,followRenames:false){
+			issues(labels:[$label],states:OPEN,first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{number title body lastEditedAt editor{__typename login}
+			timelineItems(itemTypes:[LABELED_EVENT,RENAMED_TITLE_EVENT],last:100){nodes{__typename
+				...on LabeledEvent{id createdAt label{name} actor{__typename login}}
+				...on RenamedTitleEvent{createdAt actor{__typename login}}}}}}}}`, vars, &data); err != nil {
+			return nil, err
+		}
+		if data.Repository == nil {
+			return nil, fmt.Errorf("GitHub shows no repository %s", repo)
+		}
+		for _, i := range data.Repository.Issues.Nodes {
+			if seen, ok := i.seen(name); ok {
+				issues = append(issues, seen)
+			}
+		}
+		if !data.Repository.Issues.PageInfo.HasNextPage {
+			return issues, nil
+		}
+		after = &data.Repository.Issues.PageInfo.EndCursor
+	}
+}
+
+type issue struct {
+	Number        int        `json:"number"`
+	Title         string     `json:"title"`
+	Body          string     `json:"body"`
+	LastEditedAt  *time.Time `json:"lastEditedAt"`
+	Editor        *actor     `json:"editor"`
+	TimelineItems struct {
+		Nodes []struct {
+			Type      string    `json:"__typename"`
+			ID        string    `json:"id"`
+			CreatedAt time.Time `json:"createdAt"`
+			Label     label     `json:"label"`
+			Actor     *actor    `json:"actor"`
+		} `json:"nodes"`
+	} `json:"timelineItems"`
+}
+
+// seen finds who set the label last, and whether somebody else changed the issue since.
+func (i issue) seen(name string) (delivery.Issue, bool) {
+	out := delivery.Issue{Number: i.Number, Title: i.Title, Body: i.Body}
+	var set time.Time
+	for _, e := range slices.Backward(i.TimelineItems.Nodes) {
+		if e.Type == "LabeledEvent" && e.Label.is(name) {
+			out.Key, out.By, set = "github:"+e.ID, e.Actor.name(), e.CreatedAt
+			break
+		}
+	}
+	if out.Key == "" {
+		return out, false // nobody knows who set it
+	}
+	// GitHub's times are whole seconds, so the same second counts as later.
+	if i.LastEditedAt != nil && !i.LastEditedAt.Before(set) && !strings.EqualFold(i.Editor.name(), out.By) {
+		out.ChangedBy = i.Editor.name()
+	}
+	for _, e := range i.TimelineItems.Nodes {
+		if e.Type == "RenamedTitleEvent" && !e.CreatedAt.Before(set) && !strings.EqualFold(e.Actor.name(), out.By) {
+			out.ChangedBy = e.Actor.name()
+		}
+	}
+	return out, true
+}
+
+// Refuse takes the label away from an issue and says there why nothing starts.
+func (a *App) Refuse(ctx context.Context, repo string, number int, name, why string) error {
+	// The label first: as long as it is there, this is done again, and an issue must not
+	// get the same comment many times.
+	if err := a.unlabel(ctx, repo, number, name); err != nil {
+		return err
+	}
+	return a.call(ctx, repo, "POST", fmt.Sprintf("/repos/%s/issues/%d/comments", repo, number), map[string]any{"body": why}, nil)
+}

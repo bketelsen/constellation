@@ -1,0 +1,117 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/project"
+)
+
+const goodSettings = `{"owner": "ann", "app": {"id": 7, "key": "app.pem"}, "models": {
+	"plan": [{"vendor": "one", "provider": "a", "id": "m"}], "code": [{"vendor": "one", "provider": "a", "id": "m"}],
+	"review": [{"vendor": "two", "provider": "b", "id": "n"}], "accept": [{"vendor": "one", "provider": "a", "id": "m"}]}}`
+
+func writeSettings(t *testing.T, settings string, mode os.FileMode) string {
+	t.Helper()
+	dir := t.TempDir()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "deliveries.json")
+	for file, raw := range map[string][]byte{path: []byte(settings),
+		filepath.Join(dir, "app.pem"): pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})} {
+		if err := os.WriteFile(file, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(filepath.Join(dir, "app.pem"), mode); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// A Hub with wrong settings does not start, and says what is wrong.
+func TestDeliverySettings(t *testing.T) {
+	for name, c := range map[string]struct {
+		settings string
+		mode     os.FileMode
+		want     string
+	}{
+		"a misspelled name":     {strings.Replace(goodSettings, `"owner"`, `"owners"`, 1), 0o600, "owners"},
+		"no owner":              {strings.Replace(goodSettings, `"ann"`, `""`, 1), 0o600, "required"},
+		"no models":             {`{"owner": "ann", "app": {"id": 7, "key": "app.pem"}}`, 0o600, "no model for plan"},
+		"an unknown step":       {strings.Replace(goodSettings, `"accept"`, `"merge"`, 1), 0o600, `no step "merge"`},
+		"a reviewer that coded": {strings.Replace(goodSettings, `"two"`, `"one"`, 1), 0o600, "another vendor"},
+		"a model without an id": {strings.Replace(goodSettings, `"n"`, `""`, 1), 0o600, "needs a provider and an id"},
+		"a key for everybody":   {goodSettings, 0o644, "chmod 600"},
+	} {
+		path := writeSettings(t, c.settings, c.mode)
+		err := run(context.Background(), []string{"serve", "-db", filepath.Join(t.TempDir(), "hub.db"), "-listen", "127.0.0.1:0", "-deliveries", path}, io.Discard, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %v, want %q", name, err, c.want)
+		}
+	}
+}
+
+// The owner's label at GitHub becomes a task for the coder.
+func TestFromLabelToTask(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/acme/web/installation":
+			io.WriteString(w, `{"id": 1}`) //nolint:errcheck // the client sees it
+		case "/app/installations/1/access_tokens":
+			io.WriteString(w, `{"token": "t", "expires_at": "2999-01-01T00:00:00Z"}`) //nolint:errcheck // the client sees it
+		case "/graphql":
+			//nolint:errcheck // the client sees it
+			io.WriteString(w, `{"data": {"repository": {"issues": {"pageInfo": {}, "nodes": [{"number": 5, "title": "Fix it", "body": "Please.", "timelineItems": {"nodes": [
+				{"__typename": "LabeledEvent", "id": "e", "createdAt": "2026-12-15T12:00:00Z", "label": {"name": "ready-for-agent"}, "actor": {"__typename": "User", "login": "ann"}}]}}]}}}}`)
+		default:
+			t.Errorf("asked for %s", r.URL.Path)
+		}
+	}))
+	defer api.Close()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), clock.Real{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close() //nolint:errcheck // the test is over
+	if _, _, err := db.ApplyProject(ctx, project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git", Branch: "main"}, "test", "test"); err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	queued := make(chan bool, 10)
+	d, err := newDeliveries(db, writeSettings(t, goodSettings, 0o600), api.URL, func() { queued <- true }, slog.New(slog.NewTextHandler(&log, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	d.run(ctx, &wg)
+	<-queued
+	tasks, err := db.OpenTasks(ctx)
+	if err != nil || len(tasks) != 1 || tasks[0].Spec.Step == nil || !strings.Contains(tasks[0].Spec.Prompt, "Please.") {
+		t.Errorf("tasks %+v, %v", tasks, err)
+	}
+	stop()
+	wg.Wait()
+	if strings.Contains(log.String(), "PRIVATE") {
+		t.Error("the log has the key")
+	}
+}

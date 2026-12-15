@@ -59,7 +59,7 @@ The design is in [Deliveries](../design/deliveries.md). The steps can overlap.
 
 1. **The engine** (built). The delivery record, its states, deadlines and restarts, tested
    with a fake GitHub and scripted agents.
-2. **GitHub.** The App's sign-in, the label, reading state at intervals, draft pull
+2. **GitHub** (built). The App's sign-in, the label, reading state at intervals, draft pull
    requests, CI results and `ready-for-human`.
 3. **The runner.** The sandbox, the proxy with its allow list, the tool cache from
    `mise`, time limits, clones with a token from the Hub, and the push from a clean clone.

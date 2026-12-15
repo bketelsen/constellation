@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -93,14 +94,21 @@ const (
 	defaultMaxBufferedBytes = 16 << 20
 	// ioTimeout bounds dialling, the welcome, one write and one ping.
 	ioTimeout = 10 * time.Second
+	// The loopback transport keeps the default transport's dial and idle
+	// limits while bypassing proxies.
+	loopbackDialTimeout     = 30 * time.Second
+	loopbackKeepAlive       = 30 * time.Second
+	loopbackMaxIdleConns    = 100
+	loopbackIdleConnTimeout = 90 * time.Second
 )
 
 // Client is one runner's connection to its Hub.
 type Client struct {
-	cfg  Config
-	url  string
-	http *http.Client
-	wake chan struct{} // there may be something to send
+	cfg          Config
+	url          string
+	http         *http.Client
+	wake         chan struct{} // there may be something to send
+	leaseChanged chan struct{} // a lease was taken or dropped
 
 	mu      sync.Mutex
 	leases  []*lease // held, oldest first
@@ -164,11 +172,25 @@ func New(cfg Config) (*Client, error) {
 	// caller's transport must not see the token: use a fresh direct transport and
 	// ignore the caller's transport for this case.
 	if scheme := strings.ToLower(u.Scheme); scheme == "http" || scheme == "ws" {
-		httpClient.Transport = &http.Transport{Proxy: nil}
+		httpClient.Transport = newLoopbackTransport()
 	}
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient, wake: make(chan struct{}, 1),
+	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient,
+		wake: make(chan struct{}, 1), leaseChanged: make(chan struct{}, 1),
 		running: map[string]bool{}, seen: map[string]struct{}{}, cancelled: map[string]struct{}{}}, nil
+}
+
+func loopbackDialer() *net.Dialer {
+	return &net.Dialer{Timeout: loopbackDialTimeout, KeepAlive: loopbackKeepAlive}
+}
+
+func newLoopbackTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:           nil,
+		DialContext:     loopbackDialer().DialContext,
+		MaxIdleConns:    loopbackMaxIdleConns,
+		IdleConnTimeout: loopbackIdleConnTimeout,
+	}
 }
 
 // permanent is an error that a new connection would only meet again.
@@ -180,8 +202,16 @@ func (p permanent) Unwrap() error { return p.error }
 // the Hub refuses this runner. It returns when every Executor has.
 func (c *Client) Run(ctx context.Context) error {
 	ctx, stop := context.WithCancel(ctx)
-	defer c.tasks.Wait()
-	defer stop()
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		c.watchLeases(ctx)
+	}()
+	defer func() {
+		stop()
+		<-watched
+		c.tasks.Wait()
+	}()
 	backoff := minBackoff
 	for {
 		c.expireLeases(c.cfg.Clock.Now())
@@ -265,7 +295,7 @@ func (c *Client) dial(ctx context.Context) (*websocket.Conn, *runner.Welcome, er
 	defer cancel()
 	ws, resp, err := websocket.Dial(ctx, c.url, &websocket.DialOptions{
 		HTTPClient:   c.http,
-		Subprotocols: []string{runnerproto.Subprotocol},
+		Subprotocols: runnerproto.Subprotocols,
 		HTTPHeader:   http.Header{"Authorization": {"Bearer " + c.cfg.Token}},
 	})
 	if err != nil {

@@ -200,19 +200,27 @@ func (m *machine) hello() runner.Hello {
 		Facts: runner.Facts{Os: "linux", Arch: "amd64", Cpus: 1, MemoryMiB: 1, Tools: runner.FactsTools{}}}
 }
 
-func (f *fixture) dial(token string) (*websocket.Conn, *http.Response, error) {
+func (f *fixture) dial(token string, protocols ...string) (*websocket.Conn, *http.Response, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
 	header := http.Header{}
 	if token != "" {
 		header.Set("Authorization", "Bearer "+token)
 	}
-	return websocket.Dial(ctx, f.url+runnerproto.Path, &websocket.DialOptions{Subprotocols: []string{runnerproto.Subprotocol}, HTTPHeader: header})
+	if len(protocols) == 0 {
+		protocols = runnerproto.Subprotocols
+	}
+	return websocket.Dial(ctx, f.url+runnerproto.Path, &websocket.DialOptions{Subprotocols: protocols, HTTPHeader: header})
 }
 
 func (m *machine) connect() runner.Config {
 	m.f.t.Helper()
-	ws, _, err := m.f.dial(m.token)
+	return m.connectWith(runnerproto.Subprotocols...)
+}
+
+func (m *machine) connectWith(protocols ...string) runner.Config {
+	m.f.t.Helper()
+	ws, _, err := m.f.dial(m.token, protocols...)
 	m.f.ok(err)
 	m.f.t.Cleanup(func() { _ = ws.CloseNow() })
 	m.ws = ws

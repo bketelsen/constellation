@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub",
+  "correction": "The plaintext loopback Hub transport must keep the default transport's dial timeout, keep-alive and idle limits while bypassing proxies.",
+  "evidence": "bketelsen/constellation#27, follow-up from the review of #18 (issue #22), review of head 6e86a59d325ef31392d88d5937d2e00ed9e45556",
+  "promoted_to": "internal/runner/hubclient/transport_test.go"
+}

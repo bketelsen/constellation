@@ -16,7 +16,7 @@ runner protocol is a versioned WebSocket with leases:
 | [sidecar.schema.json](sidecar.schema.json) | `Message` | Runner <-> sidecar JSON-RPC on stdio, protocol version 1 |
 | [project.schema.json](project.schema.json) | `ProjectSpec` | A project spec in the registry |
 | [plugin.schema.json](plugin.schema.json) | `Message` | Hub <-> plugin JSON-RPC on stdio, protocol version 1, and the `plugin.yaml` `Manifest` (experimental) |
-| [runner.schema.json](runner.schema.json) | `Message` | Runner <-> Hub JSON messages on a WebSocket that the runner opens, protocol version 1 |
+| [runner.schema.json](runner.schema.json) | `Message` | Runner <-> Hub JSON messages on a WebSocket that the runner opens, protocol versions 1 and 2 |
 | [snapshot.schema.json](snapshot.schema.json) | `Snapshot` | Hub -> client: open tasks and the event-log cursor at one consistent read, for `GET /v1/snapshot` ([ADR-0010](../docs/adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)) |
 
 ## Rules the schemas enforce
@@ -69,7 +69,14 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
   including `sandbox` or `isolation:sandbox`, are never proof of trust and
   cannot change what the Hub stored.
 - The runner protocol's version is its WebSocket subprotocol,
-  `constellation.runner.v1`.
+  `constellation.runner.v1` or `constellation.runner.v2`
+  ([ADR-0011](../docs/adr/0011-add-runner-protocol-v2-for-resent-offers.md)).
+  A runner offers v2 then v1; the Hub serves both and prefers v2. Both versions
+  carry the same messages. Only on v2 may the Hub send a still-leased
+  `lease.offer` again after a reconnect, and a v2 runner ignores an offer for a
+  lease id it already took on that connection. A v1 connection to the updated
+  Hub gets no repeated offer; an older Hub from before the version split may
+  still resend on v1.
 - Each `lease.offer` has a new `leaseId`, and every later message about the
   task names that id. So a message from a runner that lost the lease is
   recognised and answered with `lease.lost`. A lease is lost from the moment

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner-protocol",
+  "correction": "When merging main with #28, keep the stalled-dial guard in offline_test.go compatible with the v2 subprotocol split: use runnerproto.Subprotocols and the three-field peer literal.",
+  "evidence": "bketelsen/constellation#29, cross-vendor review of head 6555e9d: compile break against main after #28",
+  "promoted_to": "internal/runner/hubclient/offline_test.go"
+}

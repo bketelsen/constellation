@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner-protocol",
+  "correction": "Say that v1 connections to the updated Hub get no resent lease.offer, not that v1 Hubs never resend: offer resend ran on v1 before the v2 split.",
+  "evidence": "bketelsen/constellation#29, cross-vendor review of head 6555e9d",
+  "promoted_to": "docs/design/hub-core.md"
+}

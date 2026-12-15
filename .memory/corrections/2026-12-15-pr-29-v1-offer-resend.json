@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner-protocol",
+  "correction": "Keep lease.offer resends behind a new runner subprotocol version: the Hub serves v2 and v1 and resends only on v2, and runners offer v2 then v1, so an older v1 runner never gets a repeated offer it rejects or restarts.",
+  "evidence": "bketelsen/constellation#29, follow-up from issue #21 and review of #19",
+  "promoted_to": "internal/hub/harden_test.go"
+}

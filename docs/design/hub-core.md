@@ -3,7 +3,8 @@
 Living document. Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md),
 [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md),
 [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md),
-[ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md).
+[ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md),
+[ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
@@ -95,10 +96,16 @@ same from the end of the lease until the scheduler takes the task back.
 A start of the Hub gives every lease one new lease time, so runners can come
 back. `hub.New` does this, so it is done before the Hub answers anyone.
 
-When a runner connects, the Hub sends again every offer stored for it that is
-still `leased`, not marked cancelled, and whose lease has not ended. A task
-cancelled while its runner was away ends when its lease runs out instead of
-being offered again. The Hub orders each cancellation with the store change
+A runner offers the subprotocols `constellation.runner.v2` then
+`constellation.runner.v1`; the Hub serves both and prefers v2
+([ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md)). On a v2
+connection, when a runner connects, the Hub sends again every offer stored for
+it that is still `leased`, not marked cancelled, and whose lease has not
+ended. A v1 connection to the updated Hub gets no offer sent again, so an
+older v1 runner continues its task across a reconnect without a duplicate
+offer it would reject or restart. A task cancelled while its runner was away
+ends when its lease runs out instead of being offered again. The Hub orders
+each cancellation with the store change
 and the queued message against offer leasing and resend, so a cancel cannot
 pass a resend between its snapshot and its send; the runner also remembers
 cancelled lease ids and rejects a stale offer if a cancel arrived first. A
@@ -108,8 +115,11 @@ the task again. The runner's client keeps unacknowledged
 events per lease up to `Config.MaxBufferedBytes` (16 MiB by default); an event
 past the cap fails with `ErrBufferFull` without taking a sequence number. It
 tracks the lease time from the last heartbeat it sent on the wall clock, which
-counts suspend time, and, after a connection drops or a machine sleeps past
-it, cancels the task with `ErrLeaseLost` and drops the lease locally. Reconnect
+counts suspend time. A timer that counts suspend time itself (`CLOCK_BOOTTIME`
+on Linux) wakes its wait after a machine sleep, and a goroutine of its own
+checks lease expiry independently of the connection and of a reconnect dial in
+progress. After a connection drops or a machine sleeps past the deadline, it
+cancels the task with `ErrLeaseLost` and drops the lease locally. Reconnect
 waits are jittered between half and all of the current backoff (1 s to 30 s).
 
 ### Event stream
@@ -145,7 +155,8 @@ The hub client sends the runner's token only to the configured URL. A Hub URL
 must use `https` or `wss`, or `http`/`ws` only when its host is loopback: a
 plaintext URL for any other host is refused before connecting
 ([`internal/huburl`](../../internal/huburl/huburl.go)), and a plaintext loopback
-connection bypasses any HTTP proxy. It follows no redirect,
+connection bypasses any HTTP proxy while keeping the default transport's dial
+timeout and idle connection limits. It follows no redirect,
 also with the caller's own `HTTPClient`: it logs the redirect and tries the
 same URL again later.
 
@@ -171,5 +182,5 @@ same URL again later.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md)
 - Contracts: [schema/README.md](../../schema/README.md), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)

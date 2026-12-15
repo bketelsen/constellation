@@ -222,11 +222,20 @@ func (c *Client) encodeDone(id events.Ulid, r Result) []byte {
 	if r.Artifacts == nil {
 		r.Artifacts = []string{}
 	}
-	raw, err := c.encode(runner.TaskDone{LeaseID: id, Status: r.Status, Summary: r.Summary, Artifacts: r.Artifacts})
+	raw, err := encode(c.cfg, runner.TaskDone{LeaseID: id, Status: r.Status, Summary: r.Summary, Artifacts: r.Artifacts})
 	if err != nil {
+		var badID invalidFrameID
+		if errors.As(err, &badID) {
+			_ = c.fail(fmt.Errorf("hubclient: cannot encode task result: %w", err))
+			return nil
+		}
 		why := err.Error()
-		raw, _ = c.encode(runner.TaskDone{LeaseID: id, Status: runner.TaskDoneStatusFailed, //nolint:errcheck // always valid
+		raw, err = encode(c.cfg, runner.TaskDone{LeaseID: id, Status: runner.TaskDoneStatusFailed,
 			Summary: "the result cannot be sent: " + why[:min(len(why), 1000)], Artifacts: []string{}})
+		if err != nil {
+			_ = c.fail(fmt.Errorf("hubclient: cannot encode task result: %w", err))
+			return nil
+		}
 	}
 	return raw
 }
@@ -281,7 +290,7 @@ func (c *Client) write(ctx context.Context, ws *websocket.Conn, every time.Durat
 		if !now.Before(beat) {
 			raw, err := c.encode(c.heartbeat())
 			if err != nil {
-				return permanent{err}
+				return c.fail(err)
 			}
 			if err := send(raw); err != nil {
 				return err
@@ -298,7 +307,7 @@ func (c *Client) write(ctx context.Context, ws *websocket.Conn, every time.Durat
 		}
 		raw, err := c.next()
 		if err != nil {
-			return permanent{err}
+			return c.fail(err)
 		}
 		if raw != nil {
 			if err := send(raw); err != nil {

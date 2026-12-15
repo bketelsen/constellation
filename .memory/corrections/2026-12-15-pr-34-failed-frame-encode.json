@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "An outgoing frame that cannot be encoded is fatal to the client session; it must surface through Run, never be dropped while the lease is still renewed.",
+  "evidence": "bketelsen/constellation#34, cross-vendor review block at head dd6a0dbc6321582ab3c41c6cab422c66ae80a998",
+  "promoted_to": "internal/runner/hubclient/frameid_test.go"
+}

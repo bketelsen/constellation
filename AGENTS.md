@@ -76,7 +76,11 @@ diff again, and fix any that no longer match. No test can check this.
 (read every line) to `L4` (title and CI); `L1` and `L2` also add `risk:high`,
 which means the high risk tier. Add a path when you add a file of that kind
 (signing, auth, publish, secrets, destructive operations, CI), with a `why`
-that names its category. The gate requires schema version 2.
+that names its category. The gate requires schema version 2. Declare in the
+pull request body the level that `scripts/lib/risk-paths.mjs` computes for the
+changed paths, including an org floor; at `L1` name each matched path and why
+the change is safe. Keep a doc filename in its real category so an unrelated
+word such as `keys` does not trip the credentials floor.
 
 **Vendored files.** `scripts/lib/risk-paths.mjs`,
 `scripts/lib/check-readme.mjs` and `scripts/check-corrections.mjs` are copies

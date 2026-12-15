@@ -3,8 +3,8 @@
 //
 // The generated types in pkg/schema do not check every rule of the schemas,
 // so plain json.Unmarshal accepts messages that a contract forbids. Each
-// Contract here applies the number rule of pkg/jsonint, validates against the
-// schema, and only then decodes.
+// Contract here applies the number and duplicate-key rules of pkg/jsonint,
+// validates against the schema, and only then decodes.
 package wire
 
 import (
@@ -83,6 +83,7 @@ func (c Contract) decode(data []byte, def string, v any) (err error) {
 	// The number rule comes first: the validator panics on an exponent beyond
 	// 10^6, so 1e9999999 must be refused and 0e9999999 read as 0 before it. Only
 	// a number of a million digits can still reach it with such an exponent.
+	// Canonical also refuses duplicate object keys anywhere in the document.
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("validator: %v", r)

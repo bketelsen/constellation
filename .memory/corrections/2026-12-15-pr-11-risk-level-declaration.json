@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "governance",
+  "correction": "A pull request body declares the level that scripts/lib/risk-paths.mjs computes for its changed paths, including org floors; at L1 it names each matched path and why the change is safe, and a doc filename stays in its category so a word such as keys does not trip the credentials floor.",
+  "evidence": "bketelsen/constellation#11, review of head bb0db30d6d4827a225efcaeb68a4fc485efc5108",
+  "promoted_to": "AGENTS.md"
+}

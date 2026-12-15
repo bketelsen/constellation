@@ -207,6 +207,14 @@ func TestVerdicts(t *testing.T) {
 			}
 		}
 	}
+	for _, extra := range []struct{ name, schema, text string }{
+		{"sidecar duplicate key", "sidecar", `{"jsonrpc":"2.0","id":1,"method":"prompt","params":{"text":"x","text":"y"}}`},
+		{"sidecar escaped duplicate key", "sidecar", `{"jsonrpc":"2.0","id":1,"method":"prompt","params":{"text":"x","\u0074ext":"y"}}`},
+		{"sidecar free-form whole number beyond 2^53-1", "sidecar", `{"jsonrpc":"2.0","id":1,"method":"tool.before","params":{"callId":"c1","name":"calc","args":{"n":18446744073709551616}}}`},
+	} {
+		f := fixture{Name: extra.name, Value: json.RawMessage(extra.text)}
+		inputs = append(inputs, input{extra.name, extra.schema, "", extra.text, accepts(t, c, extra.schema, f)})
+	}
 	data, err := json.Marshal(inputs)
 	if err == nil {
 		err = os.WriteFile(out, data, 0o600)

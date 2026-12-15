@@ -5,6 +5,7 @@
 lockfile = true
 
 [tools]
-# The template gate (make verify) runs scripts/check-template.mjs and the Node
-# tests. Node 24 LTS.
-node = "24.22.2"
+# make verify runs the template checks, the schema generators and the Go and
+# TypeScript tests. Node 24 LTS, Go stable.
+node = "24.24.0"
+go = "1.27.5"

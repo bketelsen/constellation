@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "testing",
+  "correction": "A test for the seccomp filter read /proc/self/status, the status of the process leader, while seccomp is per thread. It failed under go test -race with GOMAXPROCS=4. The test now pins its goroutine to one OS thread with runtime.LockOSThread and reads /proc/thread-self/status.",
+  "evidence": "bketelsen/constellation#53, cross-vendor reviewer, review of head 44132c4; issue #42",
+  "promoted_to": "internal/runner/session/supervisor_linux_test.go"
+}

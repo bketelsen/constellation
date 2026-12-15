@@ -108,9 +108,12 @@ type Client struct {
 	// seen holds the lease ids that this connection has already taken. A
 	// delayed duplicate offer for a finished and acknowledged task must not
 	// start it again.
-	seen  map[string]struct{}
-	ttl   time.Duration // 3 heartbeats, from the welcome
-	tasks sync.WaitGroup
+	seen map[string]struct{}
+	// cancelled holds lease ids whose task.cancel arrived before their offer,
+	// so a stale offer that follows cannot start the task.
+	cancelled map[string]struct{}
+	ttl       time.Duration // 3 heartbeats, from the welcome
+	tasks     sync.WaitGroup
 }
 
 // lease is a task this runner holds, until the Hub has its result. The frames
@@ -158,7 +161,7 @@ func New(cfg Config) (*Client, error) {
 	}
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient, wake: make(chan struct{}, 1),
-		running: map[string]bool{}, seen: map[string]struct{}{}}, nil
+		running: map[string]bool{}, seen: map[string]struct{}{}, cancelled: map[string]struct{}{}}, nil
 }
 
 // permanent is an error that a new connection would only meet again.
@@ -225,8 +228,9 @@ func (c *Client) connect(ctx context.Context) (welcomed bool, err error) {
 	for _, l := range c.leases {
 		l.sentAccept, l.sentDone, l.sentSeq = false, false, 0
 	}
-	c.rejects = nil // the Hub ends an offer that nobody accepts
-	clear(c.seen)   // lease ids are unique to one connection's offers
+	c.rejects = nil    // the Hub ends an offer that nobody accepts
+	clear(c.seen)      // lease ids are unique to one connection's offers
+	clear(c.cancelled) // and so are their cancels
 	for _, l := range c.leases {
 		c.seen[l.LeaseID] = struct{}{} // also remember held leases through their ack
 	}

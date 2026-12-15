@@ -29,9 +29,13 @@ together.
 When a runner connects, the Hub sends again every `lease.offer` that is still
 stored for that runner in the `leased` state, not marked cancelled, and whose
 lease has not ended. A task cancelled while its runner was away ends when its
-lease runs out instead of being offered again. A runner takes each lease id at
-most once per connection, including after the task finished and was
-acknowledged, so a delayed duplicate offer cannot run the task again.
+lease runs out instead of being offered again. On the Hub, a cancellation and
+an offer resend are ordered around the store change and the queued message, so
+a cancellation cannot pass a resend between its snapshot and its send. The
+runner also remembers cancelled lease ids and rejects a stale offer whose
+cancel arrived first. A runner takes each lease id at most once per
+connection, including after the task finished and was acknowledged, so a
+delayed duplicate offer cannot run the task again.
 
 `hub.New` takes an exclusive OS file lock on `<database>.lock` for the
 lifetime of the store, and a second Hub on the same database fails to start.

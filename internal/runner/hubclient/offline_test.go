@@ -175,3 +175,36 @@ func TestRepeatedOfferAfterAcknowledgedResultIsIgnored(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestCancelBeforeResentOfferDoesNotStartWork(t *testing.T) {
+	f := newFakeHub(t)
+	fake := clock.NewFake(epoch)
+	calls, ended, stop := client(t, hubclient.Config{URL: f.url, Token: "t", Hello: hello(string(newID()), 1), Clock: fake})
+	p := f.welcome()
+	expect[runner.Heartbeat](p)
+
+	staleTask, staleLease := newID(), newID()
+	// The Hub snapshotted a resend, then CancelTask queued the cancel before
+	// the stale offer went out.
+	p.send(runner.TaskCancel{LeaseID: staleLease})
+	p.send(runner.LeaseOffer{TaskID: staleTask, LeaseID: staleLease, Attempt: 1, LeaseTtlMs: 15000, LastSeq: 0, Spec: spec()})
+	nextTask := newID()
+	nextLease := p.offer(nextTask, 0)
+
+	if got := expect[runner.LeaseReject](p); got.LeaseID != staleLease {
+		t.Fatalf("rejected %s, want the cancelled lease %s", got.LeaseID, staleLease)
+	}
+	run := get(t, calls, "call")
+	if run.task.ID != string(nextTask) {
+		t.Fatalf("started task %s, want %s: the cancelled lease ran", run.task.ID, nextTask)
+	}
+	if got := expect[runner.LeaseAccept](p); got.LeaseID != nextLease {
+		t.Fatalf("accepted %s, want %s", got.LeaseID, nextLease)
+	}
+
+	run.end(hubclient.Result{}, context.Canceled)
+	stop()
+	if err := get(t, ended, "end of Run"); err != nil {
+		t.Error(err)
+	}
+}

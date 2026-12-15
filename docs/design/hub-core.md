@@ -87,9 +87,13 @@ back. `hub.New` does this, so it is done before the Hub answers anyone.
 When a runner connects, the Hub sends again every offer stored for it that is
 still `leased`, not marked cancelled, and whose lease has not ended. A task
 cancelled while its runner was away ends when its lease runs out instead of
-being offered again. A runner takes each lease id at most once per connection,
-including after the task finished and was acknowledged, so a delayed duplicate
-offer cannot run the task again. The runner's client keeps unacknowledged
+being offered again. The Hub orders each cancellation with the store change
+and the queued message against offer leasing and resend, so a cancel cannot
+pass a resend between its snapshot and its send; the runner also remembers
+cancelled lease ids and rejects a stale offer if a cancel arrived first. A
+runner takes each lease id at most once per connection, including after the
+task finished and was acknowledged, so a delayed duplicate offer cannot run
+the task again. The runner's client keeps unacknowledged
 events per lease up to `Config.MaxBufferedBytes` (16 MiB by default); an event
 past the cap fails with `ErrBufferFull` without taking a sequence number. It
 tracks the lease time from the last heartbeat it sent on the wall clock, which

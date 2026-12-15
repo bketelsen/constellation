@@ -148,6 +148,8 @@ func (h *Hub) talk(ctx context.Context, ws *websocket.Conn, token store.Token) e
 // accept before it dropped. A duplicate offer for the same lease is harmless:
 // the runner recognizes the lease id.
 func (h *Hub) resendOffers(c *conn) error {
+	h.offerMu.Lock()
+	defer h.offerMu.Unlock()
 	offers, err := h.Store.Offers(c.ctx, c.id, h.Clock.Now())
 	if err != nil {
 		return err

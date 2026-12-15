@@ -46,6 +46,7 @@ func (c *Client) read(runCtx, connCtx context.Context, ws *websocket.Conn) error
 			c.cfg.Logger.Warn("lease lost", "lease", m.LeaseID)
 			c.drop(m.LeaseID, ErrLeaseLost)
 		case *runner.TaskCancel:
+			c.cancelled[string(m.LeaseID)] = struct{}{}
 			if l := c.find(m.LeaseID); l != nil {
 				l.cancel(ErrCancelled)
 			}
@@ -139,6 +140,10 @@ func (c *Client) take(ctx context.Context, offer *runner.LeaseOffer) {
 		return // repeated offer for a lease this connection already took
 	}
 	c.seen[id] = struct{}{}
+	if _, ok := c.cancelled[id]; ok {
+		c.rejects = append(c.rejects, runner.LeaseReject{LeaseID: offer.LeaseID, Reason: "cancelled before start"})
+		return
+	}
 	reason := ""
 	if c.running[string(offer.TaskID)] {
 		reason = "an earlier attempt is still stopping"

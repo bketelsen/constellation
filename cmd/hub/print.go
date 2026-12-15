@@ -6,8 +6,8 @@ import (
 	"io"
 	"regexp"
 	"strings"
-	"unicode"
 
+	"github.com/bketelsen/constellation/internal/cleantext"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
@@ -17,31 +17,6 @@ var tokens = regexp.MustCompile(`cst_[a-z]+_[0-9A-Za-z]+_[0-9A-Za-z_-]+`)
 
 // redact hides tokens, such as one that was given as an argument by mistake.
 func redact(text string) string { return tokens.ReplaceAllString(text, "cst_…") }
-
-// clean makes a text from the Hub or an agent safe for the terminal. Only
-// newlines and tabs stay: other control characters could move the cursor, change
-// the window title or the clipboard, and invisible format characters could show
-// text in another order than it has. They become escapes such as \u001b, which
-// mean the same in a double-quoted YAML string.
-func clean(text string) string {
-	var out strings.Builder
-	for _, r := range strings.ReplaceAll(text, "\r\n", "\n") { // an invalid byte becomes U+FFFD
-		switch {
-		case r == '\r':
-			r = '\n' // a progress line
-		case r == '\n' || r == '\t' || r == '\u200c' || r == '\u200d': // joiners, as in emoji
-		case unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Noncharacter_Code_Point):
-			if r > 0xffff {
-				_, _ = fmt.Fprintf(&out, `\U%08x`, r)
-			} else {
-				_, _ = fmt.Fprintf(&out, `\u%04x`, r)
-			}
-			continue
-		}
-		out.WriteRune(r)
-	}
-	return out.String()
-}
 
 // The start of each line says where it is from. Only the Hub's own lines start
 // with a bracket, so no agent can write one.
@@ -72,7 +47,7 @@ func (p *printer) text(mark, id, text string) {
 	if p.open != mark+id {
 		p.end()
 	}
-	for line := range strings.Lines(clean(text)) {
+	for line := range strings.Lines(cleantext.Clean(text)) {
 		if p.open == "" {
 			p.print(mark)
 			p.open = mark + id
@@ -120,7 +95,7 @@ func (p *printer) show(event events.Event) error {
 			line := "[" + string(change.State) + "]"
 			if change.Reason != nil {
 				// The reason can have the runner's words.
-				line += " " + strings.ReplaceAll(clean(*change.Reason), "\n", " ")
+				line += " " + strings.ReplaceAll(cleantext.Clean(*change.Reason), "\n", " ")
 			}
 			p.print(line + "\n")
 		}

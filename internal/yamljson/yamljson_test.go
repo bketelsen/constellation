@@ -1,4 +1,4 @@
-package main
+package yamljson
 
 import (
 	"encoding/json"
@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bketelsen/constellation/internal/cleantext"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
@@ -24,15 +25,15 @@ func TestProjectSurvivesYAML(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := toYAML("version 3: "+text+"\nproject: other", want)
+		out, err := ToYAML("version 3: "+text+"\nproject: other", want)
 		if err != nil {
 			t.Errorf("%q: %v", text, err)
 			continue
 		}
-		if clean(out) != out {
+		if cleantext.Clean(out) != out {
 			t.Errorf("%q: the output has control characters: %q", text, out)
 		}
-		back, err := toJSON([]byte(out))
+		back, err := ToJSON([]byte(out))
 		if err != nil {
 			t.Errorf("%q: %v in\n%s", text, err, out)
 			continue
@@ -64,7 +65,7 @@ func TestToJSON(t *testing.T) {
 		"number key": {"1: a\n", `{"1":"a"}`},
 		"no number":  {"a: .nan\n", "unsupported value"},
 	} {
-		got, err := toJSON([]byte(tc.in))
+		got, err := ToJSON([]byte(tc.in))
 		if err != nil {
 			got = []byte(err.Error())
 		}
@@ -77,7 +78,7 @@ func TestToJSON(t *testing.T) {
 // A valid project in JSON reaches the Hub with the characters that its escapes
 // mean.
 func TestJSONProjectKeepsItsCharacters(t *testing.T) {
-	raw, err := toJSON([]byte(`{"project": "web", "owner": "acme", "repo": "r", "gates": [{"name": "hi", "run": "echo \ud83d\ude00 \u00e9"}]}`))
+	raw, err := ToJSON([]byte(`{"project": "web", "owner": "acme", "repo": "r", "gates": [{"name": "hi", "run": "echo \ud83d\ude00 \u00e9"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}

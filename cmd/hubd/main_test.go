@@ -17,6 +17,10 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == "as-plugin" {
+		asPlugin()
+		os.Exit(0)
+	}
 	if os.Getenv("HUBD_TEST_HELPER") == "1" {
 		db := os.Getenv("HUBD_TEST_DB")
 		if err := run(context.Background(), []string{"token", "runner", "-db", db, "-isolation", "sandbox", "box"}, os.Stdout, os.Stderr); err != nil {
@@ -28,9 +32,10 @@ func TestMain(m *testing.M) {
 }
 
 type logBuffer struct {
-	mu   sync.Mutex
-	text strings.Builder
-	wait chan string // gets the address
+	mu    sync.Mutex
+	text  strings.Builder
+	wait  chan string   // gets the address
+	ready chan struct{} // if set, gets a value for each plugin that is ready
 }
 
 var listening = regexp.MustCompile(`msg=listening address=(\S+)`)
@@ -40,6 +45,9 @@ func (b *logBuffer) Write(p []byte) (int, error) {
 	defer b.mu.Unlock()
 	if m := listening.FindSubmatch(p); m != nil {
 		b.wait <- string(m[1])
+	}
+	if b.ready != nil && bytes.Contains(p, []byte(`msg="plugin ready"`)) {
+		b.ready <- struct{}{}
 	}
 	return b.text.Write(p)
 }

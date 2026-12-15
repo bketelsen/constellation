@@ -1,4 +1,6 @@
-package main
+// Package yamljson reads and writes the YAML files of the contracts, whose
+// schemas and decoders are for JSON.
+package yamljson
 
 import (
 	"bytes"
@@ -12,6 +14,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bketelsen/constellation/internal/cleantext"
 	"github.com/bketelsen/constellation/pkg/jsonint"
 )
 
@@ -19,8 +22,8 @@ import (
 // \ud83d\ude00, the half of one, or any other. Only a half has a first group.
 var escapes = regexp.MustCompile(`\\(?:u[dD][89abAB][[:xdigit:]]{2}\\u[dD][c-fC-F][[:xdigit:]]{2}|(u[dD][89a-fA-F][[:xdigit:]]{2})|.)`)
 
-// toJSON reads one YAML document, which can be JSON. The Hub checks what it says.
-func toJSON(raw []byte) (json.RawMessage, error) {
+// ToJSON reads one YAML document, which can be JSON. It checks no schema.
+func ToJSON(raw []byte) (json.RawMessage, error) {
 	// JSON stays as it is, because YAML does not have all of it: its \u escapes
 	// cannot be surrogate pairs. Like YAML, it must be UTF-8 and repeat no key, and
 	// a half of a pair, which Go reads as U+FFFD, is an error.
@@ -54,19 +57,19 @@ func toJSON(raw []byte) (json.RawMessage, error) {
 	return json.Marshal(spec)
 }
 
-// toYAML shows a spec as a file that hub project apply takes, with a comment on
+// ToYAML shows a spec as a file that hub project apply takes, with a comment on
 // its first line.
-func toYAML(comment string, spec json.RawMessage) (string, error) {
+func ToYAML(comment string, spec json.RawMessage) (string, error) {
 	// JSON is YAML, once the characters that YAML allows only as escapes are ones.
 	// Only its style changes, so the fields keep their order.
 	var document yaml.Node
-	if err := yaml.Unmarshal([]byte(clean(string(spec))), &document); err != nil {
+	if err := yaml.Unmarshal([]byte(cleantext.Clean(string(spec))), &document); err != nil {
 		return "", err
 	}
 	each(&document, func(n *yaml.Node) {
 		n.Style = 0
-		if clean(n.Value) != n.Value {
-			n.Style = yaml.DoubleQuotedStyle // where the escapes of clean have a meaning
+		if cleantext.Clean(n.Value) != n.Value {
+			n.Style = yaml.DoubleQuotedStyle // where the escapes of Clean have a meaning
 		}
 	})
 	var text strings.Builder
@@ -75,7 +78,7 @@ func toYAML(comment string, spec json.RawMessage) (string, error) {
 	if err := errors.Join(out.Encode(&document), out.Close()); err != nil {
 		return "", err
 	}
-	return "# " + strings.ReplaceAll(clean(comment), "\n", " ") + "\n" + clean(text.String()), nil
+	return "# " + strings.ReplaceAll(cleantext.Clean(comment), "\n", " ") + "\n" + cleantext.Clean(text.String()), nil
 }
 
 // each calls f for a node and all below it. An alias has no nodes of its own.

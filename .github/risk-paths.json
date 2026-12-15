@@ -133,6 +133,36 @@
       "why": "auth: issues, prints and revokes tokens"
     },
     {
+      "glob": "cmd/hubd/plugin.go",
+      "level": "L1",
+      "why": "permissions: shows the user what a plugin asks for and stores the approval"
+    },
+    {
+      "glob": "internal/hub/store/plugins.{go,sql}",
+      "level": "L1",
+      "why": "permissions: the approvals, which decide the programs that the Hub starts"
+    },
+    {
+      "glob": "internal/pluginhost/**",
+      "level": "L1",
+      "why": "permissions and secrets: starts the approved programs, chooses their environment and holds them to their permissions"
+    },
+    {
+      "glob": "internal/extension/**",
+      "level": "L1",
+      "why": "permissions: which events leave the Hub for an extension"
+    },
+    {
+      "glob": "internal/cleantext/**",
+      "level": "L1",
+      "why": "permissions: keeps control characters of agents and plugins away from the user's terminal, where an approval is read"
+    },
+    {
+      "glob": "internal/yamljson/**",
+      "level": "L1",
+      "why": "permissions: reads the manifest that the user approves and refuses a repeated key"
+    },
+    {
       "glob": "internal/hub/store/leases.go",
       "level": "L1",
       "why": "auth: ties a lease and its messages to the runner that holds it, and gives none to a revoked one"

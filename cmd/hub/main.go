@@ -14,8 +14,10 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/bketelsen/constellation/internal/cleantext"
 	"github.com/bketelsen/constellation/internal/client"
 	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/yamljson"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
@@ -63,7 +65,7 @@ func main() {
 // run is one command. Its error goes to stderr, without a token and without
 // control characters, because it can have text from the Hub.
 func run(ctx context.Context, args []string, env func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
-	say := func(text string) { _, _ = fmt.Fprintln(stderr, "hub:", redact(clean(text))) }
+	say := func(text string) { _, _ = fmt.Fprintln(stderr, "hub:", redact(cleantext.Clean(text))) }
 	err := command(ctx, args, env, stdin, stdout, say)
 	state, ended := errors.AsType[taskEnded](err)
 	_, wrongUsage := errors.AsType[usageError](err)
@@ -213,7 +215,7 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 		if err != nil {
 			return err
 		}
-		spec, err := toJSON(raw)
+		spec, err := yamljson.ToJSON(raw)
 		if err != nil {
 			return fmt.Errorf("%s: %w", file, err)
 		}
@@ -241,7 +243,7 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 		if err != nil {
 			return err
 		}
-		text, err := toYAML(about, spec)
+		text, err := yamljson.ToYAML(about, spec)
 		if err == nil {
 			_, err = io.WriteString(stdout, text)
 		}

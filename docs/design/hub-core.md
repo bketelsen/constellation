@@ -51,6 +51,9 @@ The client in this repository is [`hub`](cli.md).
   [`internal/runner/executor`](runner-sidecar.md) in the runner program. It is
   the only part of the runner that gives events their `id`, `seq` and `stream`
   (ADR-0013).
+- **[`internal/extension`](../../internal/extension/registry.go)** hands the events of
+  the log to what extends the Hub. The plugins that do so are in
+  [Plugin host](plugin-host.md); it writes their states to `plugin/<id>`.
 - **[`internal/runnerproto`](../../internal/runnerproto/runnerproto.go)** frames
   the messages for both sides.
 
@@ -259,4 +262,5 @@ with the caller's own `HTTPClient`, logs it and tries the same URL again later.
 
 - Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
+- Beside it: [Plugin host](plugin-host.md)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)

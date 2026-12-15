@@ -196,16 +196,3 @@ $ ad {}
 		t.Errorf("printed\n%s\nwant\n%s", &out, want)
 	}
 }
-
-func TestClean(t *testing.T) {
-	for in, want := range map[string]string{
-		"plain\ttext\n": "plain\ttext\n", "a\r\nb\rc": "a\nb\nc", "\x00\b\x7f": `\u0000\u0008\u007f`,
-		"\x1b]52;c;aGk=\a": `\u001b]52;c;aGk=\u0007`, "\u009b2J": `\u009b2J`, "a\x9b\xffb": "a\ufffd\ufffdb",
-		"\u202e\u2066\u200b\ufeff\u2028\u0085\u00ad": `\u202e\u2066\u200b\ufeff\u2028\u0085\u00ad`, "\U000e0041": `\U000e0041`,
-		"żółw 日本 👩\u200d💻": "żółw 日本 👩\u200d💻",
-	} {
-		if got := clean(in); got != want {
-			t.Errorf("clean(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

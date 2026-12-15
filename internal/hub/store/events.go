@@ -82,15 +82,21 @@ func insert(ctx context.Context, tx *tx, ev *events.Event) error {
 // the named streams or, with none, from all. Positions are committed in order,
 // so a reader that continues from the last one it saw misses nothing.
 func (s *Store) EventsAfter(ctx context.Context, pos int64, streams []string, limit int) ([]Entry, error) {
-	query := "SELECT pos, id, stream, seq, ts, type, data FROM events WHERE pos > ?"
-	args := []any{pos}
+	where, args := "pos > ?", []any{pos}
 	if len(streams) > 0 {
-		query += " AND stream IN (?" + strings.Repeat(", ?", len(streams)-1) + ")"
+		where += " AND stream IN (?" + repeat(len(streams)-1) + ")"
 		for _, stream := range streams {
 			args = append(args, stream)
 		}
 	}
-	rows, err := s.read.QueryContext(ctx, query+" ORDER BY pos LIMIT ?", append(args, limit)...)
+	return s.entries(ctx, where, args, limit)
+}
+
+// repeat returns n more placeholders.
+func repeat(n int) string { return strings.Repeat(", ?", n) }
+
+func (s *Store) entries(ctx context.Context, where string, args []any, limit int) ([]Entry, error) {
+	rows, err := s.read.QueryContext(ctx, "SELECT pos, id, stream, seq, ts, type, data FROM events WHERE "+where+" ORDER BY pos LIMIT ?", append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}

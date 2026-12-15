@@ -29,9 +29,10 @@
       "description": "The plugin protocol version in this schema."
     },
     "Name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
-    "SecretName": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+    "SecretName": { "type": "string", "maxLength": 100, "pattern": "^[A-Z][A-Z0-9_]*$" },
     "HubPermission": {
       "type": "string",
+      "maxLength": 100,
       "pattern": "^[a-z][a-z-]*\\.(read|write)$",
       "description": "Hub API scope, for example tasks.read."
     },
@@ -57,13 +58,15 @@
         "id": { "$ref": "#/$defs/Name" },
         "version": {
           "type": "string",
+          "maxLength": 100,
           "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
         },
         "protocolVersion": { "$ref": "#/$defs/ProtocolVersion" },
         "command": {
           "type": "string",
           "minLength": 1,
-          "description": "Program to start, relative to the plugin directory."
+          "maxLength": 1000,
+          "description": "Program to start, relative to the plugin directory, then its arguments. Spaces separate them; no shell reads it."
         },
         "provides": {
           "type": "array",
@@ -173,7 +176,7 @@
       }
     },
     "HubCallCall": {
-      "description": "@since 1 @experimental Plugin -> Hub request to a Hub API. A call outside the granted permissions fails with PermissionDenied.",
+      "description": "@since 1 @experimental Plugin -> Hub request to a Hub API. Result: by the api, TasksGetResult for tasks.get. A call outside the granted permissions fails with PermissionDenied.",
       "type": "object",
       "required": ["id", "method", "params"],
       "properties": {
@@ -279,6 +282,26 @@
           "description": "Hub API method, for example tasks.get."
         },
         "params": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "TasksGetParams": {
+      "description": "@since 1 @experimental params of hub.call tasks.get, which needs the permission tasks.read.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["taskId"],
+      "properties": { "taskId": { "$ref": "events.schema.json#/$defs/Ulid" } }
+    },
+    "TasksGetResult": {
+      "description": "@since 1 @experimental Where a task stands. It has no prompt and no project spec.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "state", "reason", "project", "owner"],
+      "properties": {
+        "id": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "state": { "$ref": "events.schema.json#/$defs/TaskState" },
+        "reason": { "type": "string" },
+        "project": { "$ref": "project.schema.json#/$defs/Name" },
+        "owner": { "$ref": "project.schema.json#/$defs/Name" }
       }
     },
     "Response": {

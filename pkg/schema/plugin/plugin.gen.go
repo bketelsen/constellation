@@ -6,6 +6,7 @@ import "encoding/json"
 import "github.com/bketelsen/constellation/pkg/jsonint"
 import "fmt"
 import events "github.com/bketelsen/constellation/pkg/schema/events"
+import project "github.com/bketelsen/constellation/pkg/schema/project"
 import "reflect"
 import "regexp"
 import "unicode/utf8"
@@ -329,8 +330,9 @@ func (j *HookVerdict) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// @since 1 @experimental Plugin -> Hub request to a Hub API. A call outside the
-// granted permissions fails with PermissionDenied.
+// @since 1 @experimental Plugin -> Hub request to a Hub API. Result: by the api,
+// TasksGetResult for tasks.get. A call outside the granted permissions fails with
+// PermissionDenied.
 type HubCallCall struct {
 	// Method corresponds to the JSON schema field "method".
 	Method string `json:"method"`
@@ -406,6 +408,9 @@ func (j *HubPermission) UnmarshalJSON(value []byte) error {
 	}
 	if matched, _ := regexp.MatchString(`^[a-z][a-z-]*\.(read|write)$`, string(plain)); !matched {
 		return fmt.Errorf("field %s pattern match: must match %s", "", `^[a-z][a-z-]*\.(read|write)$`)
+	}
+	if utf8.RuneCountInString(string(plain)) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "", 100)
 	}
 	*j = HubPermission(plain)
 	return nil
@@ -514,7 +519,8 @@ func (j *InitializeResult) UnmarshalJSON(value []byte) error {
 // @since 1 @experimental plugin.yaml. The user approves it on install; the Hub
 // refuses anything it does not declare.
 type Manifest struct {
-	// Program to start, relative to the plugin directory.
+	// Program to start, relative to the plugin directory, then its arguments. Spaces
+	// separate them; no shell reads it.
 	Command string `json:"command"`
 
 	// Hooks corresponds to the JSON schema field "hooks".
@@ -568,11 +574,17 @@ func (j *Manifest) UnmarshalJSON(value []byte) error {
 	if utf8.RuneCountInString(string(plain.Command)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "command", 1)
 	}
+	if utf8.RuneCountInString(string(plain.Command)) > 1000 {
+		return fmt.Errorf("field %s length: must be <= %d", "command", 1000)
+	}
 	if plain.Provides != nil && len(plain.Provides) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "provides", 1)
 	}
 	if matched, _ := regexp.MatchString(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`, string(plain.Version)); !matched {
 		return fmt.Errorf("field %s pattern match: must match %s", "Version", `^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+	}
+	if utf8.RuneCountInString(string(plain.Version)) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "version", 100)
 	}
 	*j = Manifest(plain)
 	return nil
@@ -829,6 +841,9 @@ func (j *SecretName) UnmarshalJSON(value []byte) error {
 	if matched, _ := regexp.MatchString(`^[A-Z][A-Z0-9_]*$`, string(plain)); !matched {
 		return fmt.Errorf("field %s pattern match: must match %s", "", `^[A-Z][A-Z0-9_]*$`)
 	}
+	if utf8.RuneCountInString(string(plain)) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "", 100)
+	}
 	*j = SecretName(plain)
 	return nil
 }
@@ -864,5 +879,79 @@ func (j *ShutdownCall) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be equal to %s", "method", "shutdown")
 	}
 	*j = ShutdownCall(plain)
+	return nil
+}
+
+// @since 1 @experimental params of hub.call tasks.get, which needs the permission
+// tasks.read.
+type TasksGetParams struct {
+	// TaskID corresponds to the JSON schema field "taskId".
+	TaskID events.Ulid `json:"taskId"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TasksGetParams) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["taskId"]; raw != nil && !ok {
+		return fmt.Errorf("field taskId in TasksGetParams: required")
+	}
+	type Plain TasksGetParams
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = TasksGetParams(plain)
+	return nil
+}
+
+// @since 1 @experimental Where a task stands. It has no prompt and no project
+// spec.
+type TasksGetResult struct {
+	// ID corresponds to the JSON schema field "id".
+	ID events.Ulid `json:"id"`
+
+	// Owner corresponds to the JSON schema field "owner".
+	Owner project.Name `json:"owner"`
+
+	// Project corresponds to the JSON schema field "project".
+	Project project.Name `json:"project"`
+
+	// Reason corresponds to the JSON schema field "reason".
+	Reason string `json:"reason"`
+
+	// State corresponds to the JSON schema field "state".
+	State events.TaskState `json:"state"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TasksGetResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in TasksGetResult: required")
+	}
+	if _, ok := raw["owner"]; raw != nil && !ok {
+		return fmt.Errorf("field owner in TasksGetResult: required")
+	}
+	if _, ok := raw["project"]; raw != nil && !ok {
+		return fmt.Errorf("field project in TasksGetResult: required")
+	}
+	if _, ok := raw["reason"]; raw != nil && !ok {
+		return fmt.Errorf("field reason in TasksGetResult: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in TasksGetResult: required")
+	}
+	type Plain TasksGetResult
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = TasksGetResult(plain)
 	return nil
 }

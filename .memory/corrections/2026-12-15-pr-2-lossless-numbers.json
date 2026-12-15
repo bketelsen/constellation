@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "Every integer has a range within ±(2^53-1) and timestamps have at most 9 fractional digits, so Ajv and Go keep every accepted value exactly.",
+  "evidence": "bketelsen/constellation#2, cross-vendor review round 2 of head a7ced03",
+  "promoted_to": "schema/testdata/events.json"
+}

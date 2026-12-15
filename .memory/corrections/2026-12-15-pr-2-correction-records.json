@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "pull-requests",
+  "correction": "The push that fixes a blocking review point adds its correction record under .memory/corrections/ in the same pull request.",
+  "evidence": "bketelsen/constellation#2, #3 and #4, cross-vendor review round 2 of heads a7ced03, b3d9113 and 1b2a5e0",
+  "promoted_to": "AGENTS.md"
+}

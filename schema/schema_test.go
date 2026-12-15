@@ -365,3 +365,39 @@ func subset(want, got any, path string) (string, bool) {
 		return path, reflect.DeepEqual(want, got)
 	}
 }
+
+// TestIntegersBounded checks that every integer in every schema has a fixed
+// set of values or a range within ±(2^53-1), which JavaScript and Go both
+// hold exactly.
+func TestIntegersBounded(t *testing.T) {
+	const maxSafe = 1<<53 - 1
+	var walk func(v any, path string)
+	walk = func(v any, path string) {
+		switch n := v.(type) {
+		case map[string]any:
+			types, _ := n["type"].([]any)
+			lo, okLo := n["minimum"].(float64)
+			hi, okHi := n["maximum"].(float64)
+			isInt := n["type"] == "integer" || slices.Contains(types, any("integer"))
+			if isInt && n["enum"] == nil && n["const"] == nil && (!okLo || !okHi || lo < -maxSafe || hi > maxSafe) {
+				t.Errorf("%s: integer needs a minimum and maximum within ±(2^53-1)", path)
+			}
+			for k, child := range n {
+				walk(child, path+"/"+k)
+			}
+		case []any:
+			for i, child := range n {
+				walk(child, fmt.Sprintf("%s/%d", path, i))
+			}
+		}
+	}
+	names, _ := fs.Glob(schema.Files, "*.schema.json")
+	for _, name := range names {
+		var doc any
+		raw, _ := schema.Files.ReadFile(name)
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		walk(doc, name)
+	}
+}

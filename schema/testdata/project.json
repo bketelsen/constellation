@@ -3,7 +3,8 @@
     {"name": "minimal", "value": {"project": "web", "owner": "acme", "repo": "https://github.com/acme/web", "runner": {"kind": "docker"}}},
     {"name": "local runner on host", "value": {"project": "web", "owner": "acme", "repo": "git@example.com:acme/web.git", "runner": {"kind": "local", "isolation": "host"}}},
     {"name": "full", "value": {"project": "web", "owner": "acme", "repo": "https://github.com/acme/web", "branch": "trunk", "runner": {"kind": "incus", "image": "images:debian/13", "isolation": "sandbox", "labels": ["linux", "big"], "resources": {"memoryMiB": 4096, "cpus": 2}}, "limits": {"slots": 3}, "gates": [{"use": "go-test"}, {"name": "lint", "run": "make lint", "when": "tool.after", "match": {"tool": "edit", "path": "**/*.go"}, "timeout": "90s", "maxAttempts": 2}, {"name": "docs", "run": "make docs", "required": false, "timeout": "10m"}], "hooks": [{"on": "tool.before", "match": {"tool": "bash", "command": "git push*"}, "run": "./hooks/no-force-push", "where": "hub", "timeout": "500ms"}], "tools": {"mcp": ["github"]}, "secrets": ["GITHUB_TOKEN", "NPM_TOKEN"]}},
-    {"name": "integers written as 4096.0 and 3E0", "value": {"project": "web", "owner": "acme", "repo": "https://github.com/acme/web", "runner": {"kind": "incus", "resources": {"memoryMiB": 4096.0, "cpus": 2}}, "limits": {"slots": 3E0}}}
+    {"name": "integers written as 4096.0 and 3E0", "value": {"project": "web", "owner": "acme", "repo": "https://github.com/acme/web", "runner": {"kind": "incus", "resources": {"memoryMiB": 4096.0, "cpus": 2}}, "limits": {"slots": 3E0}}},
+    {"name": "memoryMiB, cpus, slots and maxAttempts at the maximum 2^53-1", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "incus", "resources": {"memoryMiB": 9007199254740991, "cpus": 9007199254740991}}, "limits": {"slots": 9007199254740991}, "gates": [{"use": "go-test", "maxAttempts": 9007199254740991}]}}
   ],
   "invalid": [
     {"name": "local runner defaults to sandbox", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "local"}}},
@@ -18,6 +19,10 @@
     {"name": "empty match", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "gates": [{"name": "lint", "run": "make lint", "when": "tool.after", "match": {}}]}},
     {"name": "timeout in words", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "gates": [{"use": "go-test", "timeout": "10 minutes"}]}},
     {"name": "hook on unknown event", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "hooks": [{"on": "tool.during", "run": "x"}]}},
-    {"name": "lower-case secret name", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "secrets": ["github_token"]}}
+    {"name": "lower-case secret name", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "secrets": ["github_token"]}},
+    {"name": "memoryMiB at 2^53", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "incus", "resources": {"memoryMiB": 9007199254740992}}}},
+    {"name": "cpus above the Go int range", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "incus", "resources": {"cpus": 9223372036854775808}}}},
+    {"name": "slots at 2^53 written as 9007199254740992.0", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "limits": {"slots": 9007199254740992.0}}},
+    {"name": "maxAttempts at 2^53", "goRejects": true, "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "gates": [{"use": "go-test", "maxAttempts": 9007199254740992}]}}
   ]
 }

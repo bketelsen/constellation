@@ -95,6 +95,9 @@ func (j *Gate) UnmarshalJSON(value []byte) error {
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
+	if plain.MaxAttempts != nil && 9007199254740991 < *plain.MaxAttempts {
+		return fmt.Errorf("field %s: must be <= %v", "maxAttempts", 9007199254740991)
+	}
 	if plain.MaxAttempts != nil && 1 > *plain.MaxAttempts {
 		return fmt.Errorf("field %s: must be >= %v", "maxAttempts", 1)
 	}
@@ -200,6 +203,9 @@ func (j *Limits) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.Slots != nil && 9007199254740991 < *plain.Slots {
+		return fmt.Errorf("field %s: must be <= %v", "slots", 9007199254740991)
 	}
 	if plain.Slots != nil && 1 > *plain.Slots {
 		return fmt.Errorf("field %s: must be >= %v", "slots", 1)
@@ -342,8 +348,14 @@ func (j *Resources) UnmarshalJSON(value []byte) error {
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
+	if plain.Cpus != nil && 9007199254740991 < *plain.Cpus {
+		return fmt.Errorf("field %s: must be <= %v", "cpus", 9007199254740991)
+	}
 	if plain.Cpus != nil && 1 > *plain.Cpus {
 		return fmt.Errorf("field %s: must be >= %v", "cpus", 1)
+	}
+	if plain.MemoryMiB != nil && 9007199254740991 < *plain.MemoryMiB {
+		return fmt.Errorf("field %s: must be <= %v", "memoryMiB", 9007199254740991)
 	}
 	if plain.MemoryMiB != nil && 1 > *plain.MemoryMiB {
 		return fmt.Errorf("field %s: must be >= %v", "memoryMiB", 1)

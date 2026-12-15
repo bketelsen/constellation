@@ -1,0 +1,10 @@
+{
+  "name": "@constellation/sidecar",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The pi sidecar: speaks the sidecar protocol (schema/sidecar.schema.json) on stdio. Skeleton only.",
+  "dependencies": {
+    "@constellation/schema": "0.0.0"
+  }
+}

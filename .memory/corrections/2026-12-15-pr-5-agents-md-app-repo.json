@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "docs",
+  "correction": "AGENTS.md describes Constellation as an application repository: it no longer says that application code belongs elsewhere, that new template consumers copy main, or that the ADR dates are placeholders.",
+  "evidence": "bketelsen/constellation#5, cross-vendor reviewer, round 3 of head 0a87ac2",
+  "promoted_to": "test/agents-md.test.mjs"
+}

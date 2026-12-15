@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oklog/ulid/v2"
-
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
@@ -30,8 +28,9 @@ func TestPlaintextLoopbackTransportKeepsDefaultDialAndIdleLimits(t *testing.T) {
 		t.Errorf("dial keep-alive = %v, want 30s", dialer.KeepAlive)
 	}
 
+	const runnerID = events.Ulid("01JF8Z5Y0Q4M3V7K2N6P9R1T3W")
 	hello := runner.Hello{
-		RunnerID: events.Ulid(ulid.Make().String()),
+		RunnerID: runnerID,
 		Version:  "test",
 		Slots:    1,
 		Labels:   []project.Label{},

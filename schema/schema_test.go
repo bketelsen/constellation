@@ -41,6 +41,8 @@ var goTypes = map[string]func() any{
 	"plugin#Registration":      func() any { return new(plugin.Registration) },
 	"plugin#HookVerdict":       func() any { return new(plugin.HookVerdict) },
 	"plugin#Response":          func() any { return new(plugin.Response) },
+	"plugin#TasksGetParams":    func() any { return new(plugin.TasksGetParams) },
+	"plugin#TasksGetResult":    func() any { return new(plugin.TasksGetResult) },
 	"runner#":                  func() any { return new(runner.Message) },
 	"snapshot#":                func() any { return new(snapshot.Snapshot) },
 	"api#":                     func() any { return new(api.ProjectVersion) },

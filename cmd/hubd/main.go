@@ -1,5 +1,6 @@
 // Command hubd runs the Hub: event log, tasks, scheduler, runner connections
-// and event stream. It also issues and revokes the tokens for them.
+// and event stream, and the approved plugins. It also issues and revokes tokens,
+// and stores the user's approval of a plugin.
 package main
 
 import (
@@ -14,13 +15,16 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/extension"
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/internal/pluginhost"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 )
 
@@ -29,10 +33,17 @@ const usage = `usage:
   hubd token client [-db FILE] NAME
   hubd token runner [-db FILE] -isolation sandbox|host [-owners A,B] [-projects A,B] [-slots N] NAME
   hubd token revoke [-db FILE] client|runner NAME
+  hubd plugin approve [-db FILE] [-manifest DIGEST] DIR
+  hubd plugin list [-db FILE]
+  hubd plugin remove [-db FILE] ID
 
 A runner's trust (isolation, owners, projects and slot limit) is stored on the
 Hub at registration. A runner's labels, such as sandbox or isolation:sandbox,
-are hints for matching and are not trust.`
+are hints for matching and are not trust.
+
+hubd plugin approve shows what the plugin.yaml in DIR asks for. Only with the
+digest that it prints does it store the approval. Plugin commands count from the
+next start of hubd serve.`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -83,6 +94,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		})
 	case "token revoke":
 		return open(ctx, flags, args[2:], path, 2, func(db *store.Store) error { return db.Revoke(ctx, flags.Arg(0), flags.Arg(1)) })
+	case "plugin approve":
+		digest := flags.String("manifest", "", "`digest` of the manifest to approve")
+		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error { return approve(ctx, db, flags.Arg(0), *digest, stdout) })
+	case "plugin list":
+		return open(ctx, flags, args[2:], path, 0, func(db *store.Store) error { return plugins(ctx, db, stdout) })
+	case "plugin remove":
+		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error { return db.RemovePlugin(ctx, flags.Arg(0)) })
 	}
 	return usageError{"unknown command"}
 }
@@ -127,11 +145,22 @@ func serve(ctx context.Context, db *store.Store, listen, limitsFile string, hear
 	if err != nil {
 		return err
 	}
+	// Only now: hub.New makes sure that no other Hub runs the same plugins.
+	registry, err := extension.New(ctx, db, logger)
+	if err != nil {
+		return err
+	}
+	host, err := pluginhost.New(ctx, pluginhost.Config{Store: db, Registry: registry, Clock: clock.Real{}, Logger: logger})
+	if err != nil {
+		return err
+	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
 	}
 	ctx, stop := context.WithCancel(ctx)
+	var plugins sync.WaitGroup
+	defer plugins.Wait() // after stop; a plugin has limited time to end
 	defer stop()
 	srv := &http.Server{
 		Handler: h.Handler(), ReadHeaderTimeout: 10 * time.Second,
@@ -145,6 +174,7 @@ func serve(ctx context.Context, db *store.Store, listen, limitsFile string, hear
 		served <- srv.Serve(ln)
 	}()
 	logger.Info("listening", "address", ln.Addr().String())
+	plugins.Go(func() { host.Run(ctx) })
 	err = h.Run(ctx)
 
 	grace, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

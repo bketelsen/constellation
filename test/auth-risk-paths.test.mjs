@@ -43,3 +43,22 @@ test("the code that enforces identity, carries tokens or revokes them is L1", ()
   const list = JSON.parse(readFileSync(`${root}.github/risk-paths.json`, "utf8"));
   assert.deepEqual(files.filter((file) => levelOfFile(list, file).level !== "L1"), []);
 });
+
+// The Hub starts the programs that the user approved. What starts them, stores
+// or asks for the approval, or grants a permission is on the list too.
+const runsPlugins = /\bexec\.Command|\bApprovePlugin\b|\bpluginhost\.|\bplugin\.HubPermission\b|\bLookupEnv\(/;
+
+test("the code that starts, approves or grants something to a plugin is L1", () => {
+  const files = globSync(["cmd/hubd/**/*.go", "internal/{hub,pluginhost,extension}/**/*.{go,sql}"], { cwd: root })
+    .filter((file) => !file.endsWith("_test.go") && runsPlugins.test(code(file)));
+  for (const known of [
+    "cmd/hubd/plugin.go",
+    "internal/hub/store/plugins.go",
+    "internal/pluginhost/api.go",
+    "internal/pluginhost/process.go",
+  ]) {
+    assert.ok(files.includes(known), `the guard misses ${known}`);
+  }
+  const list = JSON.parse(readFileSync(`${root}.github/risk-paths.json`, "utf8"));
+  assert.deepEqual([...files, "internal/hub/store/plugins.sql"].filter((file) => levelOfFile(list, file).level !== "L1"), []);
+});

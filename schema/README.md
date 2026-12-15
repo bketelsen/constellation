@@ -6,7 +6,8 @@ TypeScript types are generated from them; never edit the generated files.
 The sidecar contract: [design: runner and sidecar](../docs/design/runner-sidecar.md).
 
 How the Hub uses them: [design: Hub core](../docs/design/hub-core.md). The client
-of its API: [design: command-line client](../docs/design/cli.md). Why the
+of its API: [design: command-line client](../docs/design/cli.md). What the Hub does
+with a plugin: [design: plugin host](../docs/design/plugin-host.md). Why the
 runner protocol is a versioned WebSocket with leases:
 [ADR-0008](../docs/adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md).
 
@@ -15,7 +16,7 @@ runner protocol is a versioned WebSocket with leases:
 | [events.schema.json](events.schema.json) | `Event` | The event log: envelope (`id`, `seq`, `stream`) and one payload per event type |
 | [sidecar.schema.json](sidecar.schema.json) | `Message` | Runner <-> sidecar JSON-RPC on stdio, protocol version 1 |
 | [project.schema.json](project.schema.json) | `ProjectSpec` | A project spec in the registry |
-| [plugin.schema.json](plugin.schema.json) | `Message` | Hub <-> plugin JSON-RPC on stdio, protocol version 1, and the `plugin.yaml` `Manifest` (experimental) |
+| [plugin.schema.json](plugin.schema.json) | `Message` | Hub <-> plugin JSON-RPC on stdio, protocol version 1, and the `plugin.yaml` `Manifest` (experimental; [ADR-0017](../docs/adr/0017-run-approved-plugins-as-unsandboxed-child-processes.md)) |
 | [runner.schema.json](runner.schema.json) | `Message` | Runner <-> Hub JSON messages on a WebSocket that the runner opens, protocol versions 1 and 2 |
 | [snapshot.schema.json](snapshot.schema.json) | `Snapshot` | Hub -> client: open tasks and the event-log cursor at one consistent read, for `GET /v1/snapshot` ([ADR-0010](../docs/adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)) |
 | [api.schema.json](api.schema.json) | `ProjectVersion` | Client <-> Hub HTTP API: the bodies `ApplyProject`, `NewTask` and `TaskCreated`, and a version of a project ([ADR-0016](../docs/adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)) |
@@ -137,7 +138,7 @@ the contract of the message that carried it:
 | `params` of `sidecar.Message` | `wire.Sidecar` | `sidecar.ParamsTypes[<method>]` |
 | `result` of `sidecar.Response` | `wire.Sidecar` | By the request's method: `InitializeResult`, `PromptResult`, `Verdict` (`tool.before`), `EmptyParams` (`shutdown`) |
 | `params` of `plugin.Message` | `wire.Plugin` | `plugin.ParamsTypes[<method>]` |
-| `result` of `plugin.Response` | `wire.Plugin` | By the request's method: `InitializeResult`, `Registration` (`register`), `HookVerdict` (`hook`), `EmptyParams` (`ping`, `shutdown`); a `hub.call` result has no definition yet |
+| `result` of `plugin.Response` | `wire.Plugin` | By the request's method: `InitializeResult`, `Registration` (`register`), `HookVerdict` (`hook`), `EmptyParams` (`ping`, `shutdown`), and for `hub.call` by its `api`: `TasksGetResult` (`tasks.get`) |
 | `data` of `runner.Message` | `wire.Runner` | `runner.DataTypes[<type>]` |
 
 - So a sidecar `event` notification takes three calls: the message and its

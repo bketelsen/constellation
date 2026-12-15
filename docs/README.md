@@ -29,6 +29,7 @@ Docs are split by the question they answer:
 - [0014 — Lock the session core limit with a seccomp filter](adr/0014-lock-the-session-core-limit-with-seccomp.md)
 - [0015 — Close the session's protocol pipes with socket pairs](adr/0015-close-session-protocol-pipes-with-sockets.md)
 - [0016 — Pin a task to its project version at the first lease](adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)
+- [0017 — Run approved plugins as unsandboxed child processes of the Hub](adr/0017-run-approved-plugins-as-unsandboxed-child-processes.md)
 
 ### Org-wide decisions
 
@@ -45,6 +46,7 @@ Docs are split by the question they answer:
 - [Hub core](design/hub-core.md) — event log, projects, tasks, scheduler, runner connections and event stream
 - [Runner and sidecar](design/runner-sidecar.md) — the runner program, its checkouts, the agent session and its limits
 - [Command-line client](design/cli.md) — the `hub` commands, how it follows a task, its output and exit codes
+- [Plugin host](design/plugin-host.md) — how a plugin is approved, started, watched and stopped, and what it may ask the Hub for
 
 ### Specs
 

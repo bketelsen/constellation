@@ -1,4 +1,4 @@
-# 0005 — Refuse duplicate keys and out-of-range whole numbers on the wire
+# 0005 — Refuse duplicate object members and out-of-range whole numbers on the wire
 
 - **Status:** Accepted
 - **Date:** 2026-12-15

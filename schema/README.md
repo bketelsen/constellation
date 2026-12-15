@@ -13,6 +13,8 @@ TypeScript types are generated from them; never edit the generated files.
 
 ## Rules the schemas enforce
 
+Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-of-range-whole-numbers.md).
+
 - Event ids are ULIDs. The runner stamps `id`, `seq` and `stream`; a sidecar
   `event` notification carries only `ts`, `type` and `data`.
 - `tool.finished` has status `ok`, `error` or `denied`; a call blocked by the

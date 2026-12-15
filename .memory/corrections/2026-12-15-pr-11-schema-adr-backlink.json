@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "docs",
+  "correction": "schema/README.md is a contract guide and links the ADR that motivates its reader rules; the ADR links schema/README.md back, and test/schema-adr-links.test.mjs fails when the link is missing or does not resolve.",
+  "evidence": "bketelsen/constellation#11, review of head bb0db30d6d4827a225efcaeb68a4fc485efc5108",
+  "promoted_to": "test/schema-adr-links.test.mjs"
+}

@@ -96,6 +96,23 @@ func TestTokensAndServe(t *testing.T) {
 	}
 }
 
+func TestRunnerTokenTrustNote(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "hub.db")
+	var out, notes bytes.Buffer
+	if err := run(context.Background(), []string{"token", "runner", "-db", db, "-isolation", "sandbox", "box"}, &out, &notes); err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Split(out.String(), "\n"); len(lines) != 3 || lines[2] != "" {
+		t.Errorf("stdout %q, want the id, the token and a newline", out.String())
+	}
+	note := notes.String()
+	for _, want := range []string{"stored on the Hub at registration", "labels", "not trust"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("stderr %q does not say %q", note, want)
+		}
+	}
+}
+
 func TestWrongCommands(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "hub.db")
 	for _, args := range [][]string{nil, {"token"}, {"run"}, {"token", "client", "-db", db}, {"serve", "-db", db, "x"},

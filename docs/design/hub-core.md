@@ -58,6 +58,11 @@ queued ──► leased ──► running ──► done | failed | cancelled
 
 ### Scheduler
 
+Runner trust is stored on the Hub at registration, from the `-isolation`,
+`-owners`, `-projects` and `-slots` of `hubd token runner`. A runner's labels
+are hints for matching only: a label such as `sandbox` or `isolation:sandbox`
+is never proof of trust and cannot change what the Hub stored.
+
 A task starts only when each of these has room, checked in this order: global,
 owner, project, the provider's starts per minute, and a runner. A runner fits
 when it is connected, `Config.Match` accepts it and it has a free slot. The
@@ -128,7 +133,10 @@ same URL again later.
 ## Operational notes
 
 - `hubd token client NAME` and `hubd token runner -isolation sandbox NAME` print
-  a token once. `hubd token revoke client|runner NAME` ends it.
+  a token once. The runner command prints the runner id and token on standard
+  output, and notes on standard error that trust is stored on the Hub at
+  registration and that runner labels are not trust. `hubd token revoke
+  client|runner NAME` ends the token.
 - `hubd serve` listens on `127.0.0.1:8484`. It has no TLS: put a proxy with TLS
   in front of any other address. `-limits FILE` reads the slot limits.
 - The database is `hub.db` with `-wal` and `-shm` beside it. `hubd serve`

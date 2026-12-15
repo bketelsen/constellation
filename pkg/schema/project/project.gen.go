@@ -388,7 +388,9 @@ type Runner struct {
 	// allows host runners.
 	Isolation RunnerIsolation `json:"isolation,omitzero"`
 
-	// All must match the labels in the runner's hello.
+	// All must match the labels in the runner's hello. Labels are hints for matching,
+	// not trust: a label such as sandbox or isolation:sandbox cannot replace the
+	// isolation trust stored on the Hub.
 	Labels []Label `json:"labels,omitzero"`
 
 	// Resources corresponds to the JSON schema field "resources".

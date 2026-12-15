@@ -59,11 +59,15 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
 - A project's `runner` block says what the machine must have, not what it is:
   every label in `labels` (lowercase `name` or `key:value`, such as `gpu` or
   `os:linux`), at least `isolation` trust (`sandbox`, the default, or `host`)
-  and the minimum free `resources`. Without the block, any sandbox runner fits.
+  and the minimum free `resources`. Labels are hints for matching, not trust:
+  a label such as `sandbox` or `isolation:sandbox` cannot replace the trust
+  stored on the Hub. Without the block, any sandbox runner fits.
 - A runner's `hello` says only what the machine is and has: `runnerId`,
   `version`, `slots`, `facts` and `labels`. Trust (isolation and the
-  allow-list) is stored on the Hub with the runner's token, and a `hello` that
-  carries any other field is refused.
+  allow-list) is stored on the Hub at registration with the runner's token,
+  and a `hello` that carries any other field is refused. A runner's labels,
+  including `sandbox` or `isolation:sandbox`, are never proof of trust and
+  cannot change what the Hub stored.
 - The runner protocol's version is its WebSocket subprotocol,
   `constellation.runner.v1`.
 - Each `lease.offer` has a new `leaseId`, and every later message about the

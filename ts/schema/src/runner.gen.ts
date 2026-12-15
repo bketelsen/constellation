@@ -94,7 +94,7 @@ export interface Hello {
   slots: number;
   facts: Facts;
   /**
-   * Labels from facts (os:linux, tool:go) and from the runner's config (gpu). Hints for matching, not trust.
+   * Labels from facts (os:linux, tool:go) and from the runner's config (gpu). Hints for matching, not trust: a label such as sandbox or isolation:sandbox is never proof of trust, which the Hub stores at registration.
    *
    * @maxItems 256
    */

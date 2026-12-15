@@ -74,7 +74,7 @@ export interface ProjectSpec {
  */
 export interface Runner {
   /**
-   * All must match the labels in the runner's hello.
+   * All must match the labels in the runner's hello. Labels are hints for matching, not trust: a label such as sandbox or isolation:sandbox cannot replace the isolation trust stored on the Hub.
    */
   labels?: Label[];
   /**
@@ -148,7 +148,7 @@ export interface Tools {
  */
 export interface Runner1 {
   /**
-   * All must match the labels in the runner's hello.
+   * All must match the labels in the runner's hello. Labels are hints for matching, not trust: a label such as sandbox or isolation:sandbox cannot replace the isolation trust stored on the Hub.
    */
   labels?: Label[];
   /**

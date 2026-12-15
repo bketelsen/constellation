@@ -57,12 +57,12 @@ func TestTokens(t *testing.T) {
 // Nothing that goes wrong shows a secret.
 func TestErrorsShowNoSecret(t *testing.T) {
 	s, app := newServer(t)
-	s.answers["GET /repos/acme/web/compare/main...b"] = answer{500, nil, "<html>"}
-	_, err := app.Diff(ctx, repo, "main", "b")
+	s.answers["PATCH /repos/acme/web/pulls/4"] = answer{500, nil, "<html>"}
+	err := app.DescribePull(ctx, repo, 4, "t", "b")
 	if err == nil || !strings.Contains(err.Error(), "500") || strings.Contains(err.Error(), "token") {
 		t.Errorf("error %v", err)
 	}
-	_, err = github.New(7, []byte("-----BEGIN RSA PRIVATE KEY-----\nc2VjcmV0\n-----END RSA PRIVATE KEY-----\n"), "", clock.Real{})
+	_, err = github.New(7, []byte("-----BEGIN RSA PRIVATE KEY-----\nc2VjcmV0\n-----END RSA PRIVATE KEY-----\n"), github.Owner{Login: "ann", ID: 1}, "", clock.Real{})
 	if err == nil || strings.Contains(err.Error(), "c2Vj") {
 		t.Errorf("error %v", err)
 	}
@@ -88,20 +88,21 @@ func TestReadKey(t *testing.T) {
 
 func TestRateLimit(t *testing.T) {
 	for name, a := range map[string]answer{
-		"asked to wait": {403, map[string]string{"Retry-After": "120"}, obj{"message": "You have exceeded a secondary rate limit"}},
-		"used up":       {200, map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": fmt.Sprint(time.Date(2026, 12, 15, 12, 2, 0, 0, time.UTC).Unix())}, obj{"total_commits": 0}},
-		"no time":       {429, nil, obj{"message": "Too many"}},
+		"asked to wait":        {403, map[string]string{"Retry-After": "120"}, obj{"message": "You have exceeded a secondary rate limit"}},
+		"used up":              {200, map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": fmt.Sprint(time.Date(2026, 12, 15, 12, 2, 0, 0, time.UTC).Unix())}, obj{}},
+		"asked without a time": {403, nil, obj{"message": "You have exceeded a secondary rate limit."}},
+		"no time":              {429, nil, obj{"message": "Too many"}},
 	} {
 		s, app := newServer(t)
-		const path = "GET /repos/acme/web/compare/main...b"
+		const path = "PATCH /repos/acme/web/pulls/4"
 		s.answers[path] = a
-		app.Diff(ctx, repo, "main", "b") //nolint:errcheck // the next one counts
-		if _, err := app.Diff(ctx, repo, "main", "b"); err == nil || !strings.Contains(err.Error(), "no more requests") || s.count(path) != 1 {
+		app.DescribePull(ctx, repo, 4, "t", "b") //nolint:errcheck // the next one counts
+		if err := app.DescribePull(ctx, repo, 4, "t", "b"); err == nil || !strings.Contains(err.Error(), "no more requests") || s.count(path) != 1 {
 			t.Errorf("%s: asked %d times, then %v", name, s.count(path), err)
 		}
 		s.clock.Advance(2 * time.Minute)
-		s.answers[path] = obj{"total_commits": 0}
-		if _, err := app.Diff(ctx, repo, "main", "b"); err != nil {
+		s.answers[path] = obj{}
+		if err := app.DescribePull(ctx, repo, 4, "t", "b"); err != nil {
 			t.Errorf("%s: after the wait: %v", name, err)
 		}
 	}
@@ -138,8 +139,15 @@ func names(list ...string) obj {
 	return obj{"nodes": nodes}
 }
 
-func person(login string) obj { return obj{"__typename": "User", "login": login} }
-func robot(login string) obj  { return obj{"__typename": "Bot", "login": login} }
+// person has the id 1 only as ann, who is the owner. Renamed, the owner keeps it.
+func person(login string) obj {
+	id := 2
+	if strings.EqualFold(login, "ann") || login == "ann-new" {
+		id = 1
+	}
+	return obj{"__typename": "User", "login": login, "databaseId": id}
+}
+func robot(login string) obj { return obj{"__typename": "Bot", "login": login} }
 
 func TestPull(t *testing.T) {
 	s, app := newServer(t)
@@ -186,7 +194,7 @@ func TestOpenAndDescribe(t *testing.T) {
 		return answer{201, nil, obj{"number": 4, "title": in["title"], "body": in["body"], "head": obj{"sha": sha}, "base": obj{"ref": "main"}}}
 	}
 	got, err := app.OpenPull(ctx, repo, delivery.NewPull{Branch: "b", Base: "main", Title: "t", Body: "x"})
-	if err != nil || *got != (delivery.Pull{Number: 4, State: delivery.PullOpen, Head: sha, Base: "main", Title: "t", Body: "x"}) {
+	if err != nil || *got != (delivery.Pull{Number: 4, State: delivery.PullOpen, Head: sha, Base: "main", Title: "t", Body: "x", Draft: true}) {
 		t.Errorf("got %+v, %v", got, err)
 	}
 	if _, err = app.OpenPull(ctx, repo, delivery.NewPull{Branch: "c", Base: "main"}); err == nil || !strings.Contains(err.Error(), "already exists") {
@@ -206,16 +214,12 @@ func TestOpenAndDescribe(t *testing.T) {
 func TestShowReady(t *testing.T) {
 	for _, pushed := range []string{"never", "before", "meanwhile"} {
 		s, app := newServer(t)
-		head, draft, labels := sha, true, names("x")
+		head, labels := sha, names("x")
 		if pushed == "before" {
 			head = strings.Repeat("a", 40)
 		}
-		s.graph = func(query string, vars obj) any {
-			if strings.Contains(query, "markPullRequestReadyForReview") && vars["id"] == "P" {
-				draft = false
-				return obj{"data": obj{}}
-			}
-			return repository(obj{"pullRequest": obj{"id": "P", "number": 4, "state": "OPEN", "isDraft": draft, "headRefOid": head, "labels": labels}})
+		s.graph = func(string, obj) any {
+			return repository(obj{"pullRequest": obj{"id": "P", "number": 4, "state": "OPEN", "headRefOid": head, "labels": labels}})
 		}
 		s.answers["POST /repos/acme/web/issues/4/labels"] = func(_ map[string][]string, in map[string]any) answer {
 			if fmt.Sprint(in["labels"]) == "[ready-for-human]" {
@@ -232,8 +236,26 @@ func TestShowReady(t *testing.T) {
 		}
 		err := app.ShowReady(ctx, repo, 4, sha)
 		shown := len(labels["nodes"].([]obj)) == 2
-		if want := pushed == "never"; (err == nil) != want || shown != want || draft != (pushed == "before") {
-			t.Errorf("pushed %s: label %t, draft %t, error %v", pushed, shown, draft, err)
+		if want := pushed == "never"; (err == nil) != want || shown != want {
+			t.Errorf("pushed %s: label %t, error %v", pushed, shown, err)
+		}
+	}
+}
+
+func TestEndDraft(t *testing.T) {
+	s, app := newServer(t)
+	draft, ended := true, 0
+	s.graph = func(query string, vars obj) any {
+		if strings.Contains(query, "markPullRequestReadyForReview") && vars["id"] == "P" {
+			draft = false
+			ended++
+			return obj{"data": obj{}}
+		}
+		return repository(obj{"pullRequest": obj{"id": "P", "number": 4, "isDraft": draft}})
+	}
+	for range 2 {
+		if err := app.EndDraft(ctx, repo, 4); err != nil || ended != 1 {
+			t.Errorf("ended %d times, %v", ended, err)
 		}
 	}
 }
@@ -258,25 +280,41 @@ func TestHideReady(t *testing.T) {
 
 func TestDiff(t *testing.T) {
 	s, app := newServer(t)
-	files := []obj{{"filename": "new.go", "previous_filename": "old.go", "additions": 2, "deletions": 1}}
-	total := 101
-	s.answers["GET /repos/acme/web/compare/release/1...b"] = func(url map[string][]string, _ map[string]any) answer {
-		n, commits := 100, []obj{}
+	base := strings.Repeat("b", 40)
+	s.graph = func(_ string, vars obj) any {
+		if vars["ref"] != "refs/heads/release/1" {
+			return repository(obj{"ref": nil})
+		}
+		return repository(obj{"ref": obj{"target": obj{"oid": base}}})
+	}
+	files, total, last := []obj{{"filename": "new.go", "previous_filename": "old.go", "additions": 2, "deletions": 1}}, 101, sha
+	s.answers["GET /repos/acme/web/compare/"+base+"..."+sha] = func(url map[string][]string, _ map[string]any) answer {
+		n, commits, listed := 100, []obj{}, files
 		if url["page"][0] == "2" {
-			n, files = 1, []obj{{"filename": "again.go"}}
+			n, listed = total-100, []obj{{"filename": "again.go"}}
 		}
 		for i := range n {
 			commits = append(commits, obj{"sha": fmt.Sprint(url["page"][0], "-", i), "commit": obj{"message": "fix: x"}})
 		}
-		return answer{200, nil, obj{"total_commits": total, "commits": commits, "files": files}}
+		if url["page"][0] == "2" && n > 0 {
+			commits[n-1]["sha"] = last
+		}
+		return answer{200, nil, obj{"total_commits": total, "commits": commits, "files": listed}}
 	}
-	d, err := app.Diff(ctx, repo, "release/1", "b")
-	if err != nil || len(d.Commits) != 101 || d.Commits[100].SHA != "2-0" || !slices.Equal(d.Files, []delivery.File{{Path: "new.go", Additions: 2, Removed: 1}, {Path: "old.go"}}) {
+	d, err := app.Diff(ctx, repo, "release/1", sha)
+	if err != nil || len(d.Commits) != 101 || d.Commits[100].SHA != sha || !slices.Equal(d.Files, []delivery.File{{Path: "new.go", Additions: 2, Removed: 1}, {Path: "old.go"}}) {
 		t.Errorf("%d commits, files %v, %v", len(d.Commits), d.Files, err)
 	}
-	files = slices.Repeat([]obj{{"filename": "f"}}, 300)
-	if _, err := app.Diff(ctx, repo, "release/1", "b"); err == nil {
+	last = "another"
+	if _, err := app.Diff(ctx, repo, "release/1", sha); err == nil {
+		t.Error("a list without the commit itself passes as the whole change")
+	}
+	last, files = sha, slices.Repeat([]obj{{"filename": "f"}}, 300)
+	if _, err := app.Diff(ctx, repo, "release/1", sha); err == nil {
 		t.Error("a list that GitHub cut off passes as the whole change")
+	}
+	if _, err := app.Diff(ctx, repo, "gone", sha); err == nil || !strings.Contains(err.Error(), "no branch gone") {
+		t.Errorf("without a base: %v", err)
 	}
 }
 
@@ -287,9 +325,11 @@ func TestLabelled(t *testing.T) {
 		return obj{"__typename": "LabeledEvent", "id": id, "createdAt": at(minute), "label": obj{"name": "Ready-For-Agent"}, "actor": who}
 	}
 	other := obj{"__typename": "LabeledEvent", "id": "x", "createdAt": at(50), "label": obj{"name": "bug"}, "actor": person("bob")}
-	renamed := func(minute int, who obj) obj {
-		return obj{"__typename": "RenamedTitleEvent", "createdAt": at(minute), "actor": who}
+	event := func(kind string, minute int, who obj) obj {
+		return obj{"__typename": kind, "createdAt": at(minute), "actor": who}
 	}
+	renamed := func(minute int, who obj) obj { return event("RenamedTitleEvent", minute, who) }
+	thief := obj{"__typename": "User", "login": "ann", "databaseId": 3}
 	issue := func(n int, edited any, editor any, events ...obj) obj {
 		return obj{"number": n, "title": "t", "body": "b", "lastEditedAt": edited, "editor": editor, "timelineItems": obj{"nodes": events}}
 	}
@@ -303,6 +343,12 @@ func TestLabelled(t *testing.T) {
 		issue(7, at(12), nil, set("h", 10, person("ann"))),
 		issue(8, nil, nil, other),
 		issue(9, at(12), robot("ann"), set("i", 10, person("ann"))),
+		issue(10, nil, nil, set("j", 10, thief)),
+		issue(11, nil, nil, set("k", 10, person("ann-new"))),
+		issue(12, nil, nil, set("l", 10, person("ann")), event("TransferredEvent", 10, person("ann"))),
+		issue(13, nil, nil, set("m", 10, person("ann")), event("ReopenedEvent", 11, person("bob"))),
+		issue(14, nil, nil, set("n", 10, person("ann")), event("ReopenedEvent", 11, person("ann"))),
+		issue(15, nil, nil, event("TransferredEvent", 9, person("bob")), event("ReopenedEvent", 9, person("bob")), set("o", 10, person("ann"))),
 	}
 	s.graph = func(_ string, vars obj) any {
 		page := all[:5]
@@ -316,14 +362,20 @@ func TestLabelled(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []delivery.Issue{
-		{Number: 1, Key: "github:b", By: "Ann"},
+		{Number: 1, Key: "github:b", By: "ann"},
 		{Number: 2, Key: "github:c", By: "ann"},
 		{Number: 3, Key: "github:d", By: "ann", ChangedBy: "bob"},
-		{Number: 4, Key: "github:e", By: "ann"},
-		{Number: 5, Key: "github:f", By: "ann", ChangedBy: "bob"},
+		{Number: 4, Key: "github:e", By: "ann", ChangedBy: "ann"}, // it can hide an edit by somebody else
+		{Number: 5, Key: "github:f", By: "ann", ChangedBy: "ann"},
 		{Number: 6, Key: "github:g", By: "ann[bot]"},
 		{Number: 7, Key: "github:h", By: "ann", ChangedBy: "a deleted account"},
 		{Number: 9, Key: "github:i", By: "ann", ChangedBy: "ann[bot]"},
+		{Number: 10, Key: "github:j", By: "ann (another account, 3)"},
+		{Number: 11, Key: "github:k", By: "ann"},
+		{Number: 12, Key: "github:l", By: "ann", ChangedBy: "ann"},
+		{Number: 13, Key: "github:m", By: "ann", ChangedBy: "bob"},
+		{Number: 14, Key: "github:n", By: "ann"},
+		{Number: 15, Key: "github:o", By: "ann"},
 	}
 	for i := range want {
 		want[i].Title, want[i].Body = "t", "b"
@@ -349,72 +401,134 @@ func TestRefuse(t *testing.T) {
 	}
 }
 
+var (
+	old    = time.Date(2026, 12, 15, 11, 50, 0, 0, time.UTC)
+	recent = time.Date(2026, 12, 15, 11, 59, 30, 0, time.UTC)
+)
+
+const merge = "1111111111111111111111111111111111111111"
+
 type ciWorld struct {
 	runs, checks, statuses []obj
+	merged                 []obj // the checks of what the merge would give
+	required               []string
+	// pull changes what GitHub says about the pull request 4, and others are more open
+	// ones of its branch.
+	pull   obj
+	others []obj
 }
 
 func (c ciWorld) on(s *server) {
-	s.answers["GET /repos/acme/web/actions/runs"] = obj{"total_count": len(c.runs), "workflow_runs": c.runs}
-	s.answers["GET /repos/acme/web/commits/"+sha+"/check-runs"] = obj{"total_count": len(c.checks), "check_runs": c.checks}
-	s.answers["GET /repos/acme/web/commits/"+sha+"/status"] = obj{"total_count": len(c.statuses), "statuses": c.statuses}
+	list := func(name string, items []obj) obj {
+		return obj{"total_count": len(items), name: append([]obj{}, items...)}
+	}
+	s.answers["GET /repos/acme/web/actions/runs"] = list("workflow_runs", c.runs)
+	s.answers["GET /repos/acme/web/commits/"+sha+"/check-runs"] = list("check_runs", c.checks)
+	s.answers["GET /repos/acme/web/commits/"+sha+"/status"] = list("statuses", c.statuses)
+	s.answers["GET /repos/acme/web/commits/"+merge+"/check-runs"] = list("check_runs", c.merged)
+	s.answers["GET /repos/acme/web/commits/"+merge+"/status"] = list("statuses", nil)
+	rules := []obj{{"type": "deletion"}}
+	for _, name := range c.required {
+		rules = append(rules, obj{"type": "required_status_checks", "parameters": obj{"required_status_checks": []obj{{"context": name}}}})
+	}
+	s.answers["GET /repos/acme/web/rules/branches/main"] = rules
+	pull := obj{"number": 4, "state": "OPEN", "headRefOid": sha, "baseRefName": "main", "headRefName": "b", "mergeable": "MERGEABLE", "createdAt": old, "potentialMergeCommit": obj{"oid": merge}}
+	for k, v := range c.pull {
+		pull[k] = v
+	}
+	s.graph = func(query string, _ obj) any {
+		if strings.Contains(query, "headRefName:$branch") {
+			return repository(obj{"pullRequests": obj{"nodes": append([]obj{pull}, c.others...)}})
+		}
+		return repository(obj{"pullRequest": pull})
+	}
+}
+
+func aRun(id, workflow int, status, conclusion string, more ...string) obj {
+	r := obj{"id": id, "workflow_id": workflow, "name": "Tests", "path": ".github/workflows/ci.yml", "event": "pull_request", "head_branch": "b", "status": status, "conclusion": conclusion, "created_at": old, "html_url": "https://run"}
+	for i := 0; i < len(more); i += 2 {
+		r[more[i]] = more[i+1]
+	}
+	return r
 }
 
 func TestCI(t *testing.T) {
-	old, now := time.Date(2026, 12, 15, 11, 50, 0, 0, time.UTC), time.Date(2026, 12, 15, 11, 59, 30, 0, time.UTC)
-	run := func(id, workflow int, status, conclusion string, more ...string) obj {
-		r := obj{"id": id, "workflow_id": workflow, "name": "Tests", "path": ".github/workflows/ci.yml", "event": "pull_request", "status": status, "conclusion": conclusion, "created_at": old, "html_url": "https://run"}
-		for i := 0; i < len(more); i += 2 {
-			r[more[i]] = more[i+1]
-		}
-		return r
-	}
 	check := func(app, status, conclusion string) obj {
 		return obj{"name": "lint", "app": obj{"slug": app}, "status": status, "conclusion": conclusion, "started_at": old, "output": obj{"title": "two errors", "summary": "here"}}
 	}
 	state := func(s string) obj {
 		return obj{"context": "deploy", "state": s, "description": "no space", "created_at": old}
 	}
-	passed := run(1, 1, "completed", "success")
+	triage := func(id int, status, conclusion string) obj {
+		return aRun(id, 9, status, conclusion, "event", "pull_request_target", "path", ".github/workflows/risk-paths.yml@main", "name", "PR triage")
+	}
+	passed := aRun(1, 1, "completed", "success")
 	for name, c := range map[string]struct {
 		ciWorld
 		pending bool
-		failed  string // a part of the only finding
+		failed  string // the title, and after | the begin of the detail, of the only finding
+		err     string
 	}{
-		"nothing":                        {pending: true},
-		"all passed":                     {ciWorld: ciWorld{[]obj{passed}, []obj{check("other", "completed", "neutral")}, []obj{state("success")}}},
-		"one that has only begun":        {ciWorld: ciWorld{runs: []obj{run(1, 1, "completed", "success", "created_at", now.Format(time.RFC3339))}}, pending: true},
-		"one runs":                       {ciWorld: ciWorld{runs: []obj{passed, run(2, 2, "queued", "")}}, pending: true},
-		"one needs an approval":          {ciWorld: ciWorld{runs: []obj{passed, run(2, 2, "waiting", "")}}, pending: true},
-		"another app runs":               {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("other", "in_progress", "")}}, pending: true},
-		"a status is pending":            {ciWorld: ciWorld{runs: []obj{passed}, statuses: []obj{state("pending")}}, pending: true},
-		"one failed and one still runs":  {ciWorld: ciWorld{runs: []obj{run(1, 1, "completed", "failure"), run(2, 2, "queued", "")}}, pending: true},
-		"a job failed":                   {ciWorld: ciWorld{runs: []obj{run(3, 1, "completed", "failure")}}, failed: "CI: Tests / unit|CI ended with failure: https://job\n\n##[group]Run tests\nrunning\nwant 1, got 2\n##[error]exit 1"},
-		"a workflow that did not start":  {ciWorld: ciWorld{runs: []obj{passed, run(2, 2, "completed", "startup_failure")}}, failed: "CI: Tests|CI ended with startup failure"},
-		"cancelled":                      {ciWorld: ciWorld{runs: []obj{run(2, 2, "completed", "cancelled")}}, failed: "cancelled"},
-		"cancelled for a newer one":      {ciWorld: ciWorld{runs: []obj{run(5, 1, "completed", "success"), run(2, 1, "completed", "cancelled")}}},
-		"another event failed":           {ciWorld: ciWorld{runs: []obj{run(5, 1, "completed", "success"), run(2, 1, "completed", "cancelled", "event", "push")}}, failed: "cancelled"},
-		"triage does not count":          {ciWorld: ciWorld{runs: []obj{passed, run(2, 2, "completed", "startup_failure", "path", ".github/workflows/risk-paths.yml@main")}}},
-		"only triage":                    {ciWorld: ciWorld{runs: []obj{run(2, 2, "completed", "success", "path", ".github/workflows/risk-paths.yml")}}, pending: true},
-		"another app failed":             {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("other", "completed", "timed_out")}}, failed: "CI: lint|CI ended with timed out\n\ntwo errors\nhere"},
-		"the checks of a run count once": {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("github-actions", "completed", "cancelled")}}},
-		"a status failed":                {ciWorld: ciWorld{statuses: []obj{state("error")}}, failed: "CI: deploy|CI ended with error\n\nno space"},
+		"nothing":                         {pending: true},
+		"all passed":                      {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("other", "completed", "neutral")}, statuses: []obj{state("success")}}},
+		"one that has only begun":         {ciWorld: ciWorld{runs: []obj{aRun(1, 1, "completed", "success", "created_at", recent.Format(time.RFC3339))}}, pending: true},
+		"one runs":                        {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "queued", "")}}, pending: true},
+		"one needs an approval":           {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "waiting", "")}}, pending: true},
+		"another app runs":                {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("other", "in_progress", "")}}, pending: true},
+		"a status is pending":             {ciWorld: ciWorld{runs: []obj{passed}, statuses: []obj{state("pending")}}, pending: true},
+		"one failed and one still runs":   {ciWorld: ciWorld{runs: []obj{aRun(1, 1, "completed", "failure"), aRun(2, 2, "queued", "")}}, pending: true},
+		"a job failed":                    {ciWorld: ciWorld{runs: []obj{aRun(3, 1, "completed", "failure")}}, failed: "CI: Tests / unit|CI ended with failure: https://job\n\n##[group]Run tests\nrunning\nwant 1, got 2\n##[error]exit 1"},
+		"a workflow that did not start":   {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "completed", "startup_failure")}}, failed: "CI: Tests|CI ended with startup failure"},
+		"cancelled":                       {ciWorld: ciWorld{runs: []obj{aRun(2, 2, "completed", "cancelled")}}, failed: "CI: Tests|CI ended with cancelled"},
+		"cancelled for a newer one":       {ciWorld: ciWorld{runs: []obj{aRun(5, 1, "completed", "success"), aRun(2, 1, "completed", "cancelled")}}},
+		"another event failed":            {ciWorld: ciWorld{runs: []obj{aRun(5, 1, "completed", "success"), aRun(2, 1, "completed", "cancelled", "event", "push")}}, failed: "CI: Tests|CI ended with cancelled"},
+		"another branch passed":           {ciWorld: ciWorld{runs: []obj{aRun(5, 1, "completed", "success", "head_branch", "c"), aRun(2, 1, "completed", "failure")}}, failed: "CI: Tests|CI ended with failure"},
+		"triage does not count":           {ciWorld: ciWorld{runs: []obj{passed, triage(2, "completed", "startup_failure")}}},
+		"only triage":                     {ciWorld: ciWorld{runs: []obj{triage(6, "completed", "success")}}, pending: true},
+		"a job beside triage failed":      {ciWorld: ciWorld{runs: []obj{passed, triage(6, "completed", "failure")}}, failed: "CI: own check|CI ended with failure"},
+		"a job beside triage runs":        {ciWorld: ciWorld{runs: []obj{passed, triage(7, "in_progress", "")}}, pending: true},
+		"a file with the name of triage":  {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "completed", "startup_failure", "path", ".github/workflows/risk-paths.yml")}}, failed: "CI: Tests|CI ended with startup failure"},
+		"another app failed":              {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("other", "completed", "timed_out")}}, failed: "CI: lint|CI ended with timed out\n\ntwo errors\nhere"},
+		"the merge failed":                {ciWorld: ciWorld{runs: []obj{passed}, merged: []obj{check("other", "completed", "failure")}}, failed: "CI: lint|CI ended with failure"},
+		"the checks of a run count once":  {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("github-actions", "completed", "cancelled")}}},
+		"a status failed":                 {ciWorld: ciWorld{statuses: []obj{state("error")}}, failed: "CI: deploy|CI ended with error\n\nno space"},
+		"what is required passed":         {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("github-actions", "completed", "cancelled"), check("github-actions", "completed", "success")}, statuses: []obj{state("success")}, required: []string{"lint", "deploy"}}},
+		"what is required did not start":  {ciWorld: ciWorld{runs: []obj{passed}, required: []string{"lint"}}, pending: true},
+		"a newer commit":                  {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"headRefOid": merge}}, pending: true},
+		"GitHub still tries the merge":    {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"mergeable": "UNKNOWN"}}, pending: true},
+		"a conflict":                      {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"mergeable": "CONFLICTING", "potentialMergeCommit": nil}}, failed: "The change conflicts with main|GitHub cannot merge it"},
+		"opened a moment ago":             {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"createdAt": recent}}, pending: true},
+		"the draft ended a moment ago":    {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"timelineItems": obj{"nodes": []obj{{"createdAt": recent}}}}}, pending: true},
+		"another one has the same branch": {ciWorld: ciWorld{runs: []obj{passed}, others: []obj{{"number": 5, "state": "OPEN"}}}, err: "pull request 5 has the same branch"},
+		"a closed one and one of a fork":  {ciWorld: ciWorld{runs: []obj{passed}, others: []obj{{"number": 5, "state": "CLOSED"}, {"number": 6, "state": "OPEN", "isCrossRepository": true}}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, app := newServer(t)
 			c.on(s)
-			s.answers["GET /repos/acme/web/actions/runs/3/jobs"] = obj{"total_count": 2, "jobs": []obj{{"id": 8, "name": "build", "conclusion": "success"}, {"id": 9, "name": "unit", "conclusion": "failure", "html_url": "https://job"}}}
+			done := func(id int, name, conclusion string) obj {
+				return obj{"id": id, "name": name, "status": "completed", "conclusion": conclusion, "html_url": "https://job"}
+			}
+			s.answers["GET /repos/acme/web/actions/runs/3/jobs"] = obj{"total_count": 2, "jobs": []obj{done(8, "build", "success"), done(9, "unit", "failure")}}
 			s.answers["GET /repos/acme/web/actions/runs/2/jobs"] = obj{"total_count": 0}
+			s.answers["GET /repos/acme/web/actions/runs/6/jobs"] = obj{"total_count": 2, "jobs": []obj{done(10, "pr-triage / pr-triage", "failure"), done(11, "own check", map[bool]string{true: "success", false: "failure"}[c.pending])}}
+			s.answers["GET /repos/acme/web/actions/runs/7/jobs"] = obj{"total_count": 1, "jobs": []obj{{"id": 12, "name": "own check", "status": "queued"}}}
 			s.answers["GET /repos/acme/web/actions/jobs/9/logs"] = answer{302, map[string]string{"Location": s.url + "/storage/log"}, ""}
 			s.answers["GET /storage/log"] = answer{200, nil, "\ufeff2026-12-15T11:50:00.1234567Z ##[group]Run setup\r\n2026-12-15T11:50:00.2Z ##[group]Run tests\r\n2026-12-15T11:50:00.3Z \x1b[36;1mrunning\x1b[0m\r\n2026-12-15T11:50:01.1Z want 1, got 2\r\n2026-12-15T11:50:01.2Z ##[error]exit 1\r\n2026-12-15T11:50:02.1Z cleaning up\r\n"}
-			got, err := app.CI(ctx, repo, sha)
+			got, err := app.CI(ctx, repo, 4, sha)
+			if c.err != "" {
+				if err == nil || !strings.Contains(err.Error(), c.err) {
+					t.Errorf("error %v, want %s", err, c.err)
+				}
+				return
+			}
 			if err != nil || got.Pending != c.pending {
 				t.Fatalf("pending %t, %v", got.Pending, err)
 			}
-			title, detail, both := strings.Cut(c.failed, "|")
+			title, detail, _ := strings.Cut(c.failed, "|")
 			switch {
 			case c.failed == "" && len(got.Failed) > 0, c.failed != "" && len(got.Failed) != 1:
 				t.Errorf("findings %+v", got.Failed)
-			case both && (got.Failed[0].Title != title || !strings.HasPrefix(got.Failed[0].Detail, detail)), !both && c.failed != "" && !strings.Contains(got.Failed[0].Detail, c.failed):
+			case c.failed != "" && (got.Failed[0].Title != title || !strings.HasPrefix(got.Failed[0].Detail, detail)):
 				t.Errorf("finding %+v", got.Failed[0])
 			}
 		})
@@ -423,30 +537,37 @@ func TestCI(t *testing.T) {
 
 // What cannot be read is no result.
 func TestCIOutOfReach(t *testing.T) {
-	for _, missing := range []string{"GET /repos/acme/web/actions/runs", "GET /repos/acme/web/commits/" + sha + "/check-runs", "GET /repos/acme/web/commits/" + sha + "/status"} {
+	passed := ciWorld{runs: []obj{aRun(1, 1, "completed", "success")}}
+	for _, missing := range []string{"actions/runs", "commits/" + sha + "/check-runs", "commits/" + sha + "/status", "commits/" + merge + "/check-runs", "rules/branches/main"} {
 		s, app := newServer(t)
-		ciWorld{runs: []obj{{"id": 1, "status": "completed", "conclusion": "success", "created_at": "2026-12-15T11:00:00Z"}}}.on(s)
-		s.answers[missing] = answer{http.StatusForbidden, nil, obj{"message": "Resource not accessible by integration"}}
-		if got, err := app.CI(ctx, repo, sha); err == nil {
+		passed.on(s)
+		s.answers["GET /repos/acme/web/"+missing] = answer{http.StatusForbidden, nil, obj{"message": "Resource not accessible by integration"}}
+		if got, err := app.CI(ctx, repo, 4, sha); err == nil {
 			t.Errorf("without %s: %+v", missing, got)
 		}
 	}
 	// GitHub says that there are more than it lists.
 	s, app := newServer(t)
-	ciWorld{}.on(s)
+	passed.on(s)
 	s.answers["GET /repos/acme/web/actions/runs"] = obj{"total_count": 3}
-	if got, err := app.CI(ctx, repo, sha); err == nil {
+	if got, err := app.CI(ctx, repo, 4, sha); err == nil {
 		t.Errorf("with a cut list: %+v", got)
+	}
+	// This plan has no rules, so nothing is required.
+	s.answers["GET /repos/acme/web/rules/branches/main"] = answer{http.StatusForbidden, nil, obj{"message": "Upgrade to GitHub Pro or make this repository public to enable this feature."}}
+	s.answers["GET /repos/acme/web/actions/runs"] = obj{"total_count": 1, "workflow_runs": passed.runs}
+	if got, err := app.CI(ctx, repo, 4, sha); err != nil || got.Pending || len(got.Failed) > 0 {
+		t.Errorf("without rules: %+v, %v", got, err)
 	}
 }
 
 func TestALongLogIsCut(t *testing.T) {
 	s, app := newServer(t)
-	ciWorld{runs: []obj{{"id": 3, "name": "Tests", "status": "completed", "conclusion": "failure", "created_at": "2026-12-15T11:00:00Z"}}}.on(s)
-	s.answers["GET /repos/acme/web/actions/runs/3/jobs"] = obj{"total_count": 2, "jobs": []obj{{"id": 9, "name": "a", "conclusion": "failure"}, {"id": 10, "name": "b", "conclusion": "failure"}}}
+	ciWorld{runs: []obj{aRun(3, 1, "completed", "failure")}}.on(s)
+	s.answers["GET /repos/acme/web/actions/runs/3/jobs"] = obj{"total_count": 2, "jobs": []obj{{"id": 9, "name": "a", "status": "completed", "conclusion": "failure"}, {"id": 10, "name": "b", "status": "completed", "conclusion": "failure"}}}
 	s.answers["GET /repos/acme/web/actions/jobs/9/logs"] = answer{302, map[string]string{"Location": s.url + "/storage/log"}, ""}
 	s.answers["GET /storage/log"] = answer{200, nil, strings.Repeat("é line\n", 5000) + "##[error]the end"}
-	got, err := app.CI(ctx, repo, sha)
+	got, err := app.CI(ctx, repo, 4, sha)
 	if err != nil || len(got.Failed) != 2 {
 		t.Fatalf("%d findings, %v", len(got.Failed), err)
 	}
@@ -455,5 +576,19 @@ func TestALongLogIsCut(t *testing.T) {
 	}
 	if d := got.Failed[1].Detail; d != "CI ended with failure" { // its log is gone
 		t.Errorf("detail %q", d)
+	}
+}
+
+// A limit that GitHub sets while a log is read holds for everything else too.
+func TestALogCanReachTheLimit(t *testing.T) {
+	s, app := newServer(t)
+	ciWorld{runs: []obj{aRun(3, 1, "completed", "failure")}}.on(s)
+	s.answers["GET /repos/acme/web/actions/runs/3/jobs"] = obj{"total_count": 1, "jobs": []obj{{"id": 9, "name": "a", "status": "completed", "conclusion": "failure"}}}
+	s.answers["GET /repos/acme/web/actions/jobs/9/logs"] = answer{403, map[string]string{"Retry-After": "60"}, ""}
+	if got, err := app.CI(ctx, repo, 4, sha); err != nil || len(got.Failed) != 1 {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if err := app.DescribePull(ctx, repo, 4, "t", "b"); err == nil || !strings.Contains(err.Error(), "no more requests") {
+		t.Errorf("error %v", err)
 	}
 }

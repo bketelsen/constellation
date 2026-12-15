@@ -22,7 +22,7 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/project"
 )
 
-const goodSettings = `{"owner": "ann", "app": {"id": 7, "key": "app.pem"}, "models": {
+const goodSettings = `{"owner": {"login": "ann", "id": 1}, "app": {"id": 7, "key": "app.pem"}, "models": {
 	"plan": [{"vendor": "one", "provider": "a", "id": "m"}], "code": [{"vendor": "one", "provider": "a", "id": "m"}],
 	"review": [{"vendor": "two", "provider": "b", "id": "n"}], "accept": [{"vendor": "one", "provider": "a", "id": "m"}]}}`
 
@@ -53,13 +53,14 @@ func TestDeliverySettings(t *testing.T) {
 		mode     os.FileMode
 		want     string
 	}{
-		"a misspelled name":     {strings.Replace(goodSettings, `"owner"`, `"owners"`, 1), 0o600, "owners"},
-		"no owner":              {strings.Replace(goodSettings, `"ann"`, `""`, 1), 0o600, "required"},
-		"no models":             {`{"owner": "ann", "app": {"id": 7, "key": "app.pem"}}`, 0o600, "no model for plan"},
-		"an unknown step":       {strings.Replace(goodSettings, `"accept"`, `"merge"`, 1), 0o600, `no step "merge"`},
-		"a reviewer that coded": {strings.Replace(goodSettings, `"two"`, `"one"`, 1), 0o600, "another vendor"},
-		"a model without an id": {strings.Replace(goodSettings, `"n"`, `""`, 1), 0o600, "needs a provider and an id"},
-		"a key for everybody":   {goodSettings, 0o644, "chmod 600"},
+		"a misspelled name":      {strings.Replace(goodSettings, `"owner"`, `"owners"`, 1), 0o600, "owners"},
+		"no owner":               {strings.Replace(goodSettings, `"ann"`, `""`, 1), 0o600, "required"},
+		"an owner without an id": {strings.Replace(goodSettings, `, "id": 1`, ``, 1), 0o600, "required"},
+		"no models":              {`{"owner": {"login": "ann", "id": 1}, "app": {"id": 7, "key": "app.pem"}}`, 0o600, "no model for plan"},
+		"an unknown step":        {strings.Replace(goodSettings, `"accept"`, `"merge"`, 1), 0o600, `no step "merge"`},
+		"a reviewer that coded":  {strings.Replace(goodSettings, `"two"`, `"one"`, 1), 0o600, "another vendor"},
+		"a model without an id":  {strings.Replace(goodSettings, `"n"`, `""`, 1), 0o600, "needs a provider and an id"},
+		"a key for everybody":    {goodSettings, 0o644, "chmod 600"},
 	} {
 		path := writeSettings(t, c.settings, c.mode)
 		err := run(context.Background(), []string{"serve", "-db", filepath.Join(t.TempDir(), "hub.db"), "-listen", "127.0.0.1:0", "-deliveries", path}, io.Discard, io.Discard)
@@ -80,7 +81,7 @@ func TestFromLabelToTask(t *testing.T) {
 		case "/graphql":
 			//nolint:errcheck // the client sees it
 			io.WriteString(w, `{"data": {"repository": {"issues": {"pageInfo": {}, "nodes": [{"number": 5, "title": "Fix it", "body": "Please.", "timelineItems": {"nodes": [
-				{"__typename": "LabeledEvent", "id": "e", "createdAt": "2026-12-15T12:00:00Z", "label": {"name": "ready-for-agent"}, "actor": {"__typename": "User", "login": "ann"}}]}}]}}}}`)
+				{"__typename": "LabeledEvent", "id": "e", "createdAt": "2026-12-15T12:00:00Z", "label": {"name": "ready-for-agent"}, "actor": {"__typename": "User", "login": "ann", "databaseId": 1}}]}}]}}}}`)
 		default:
 			t.Errorf("asked for %s", r.URL.Path)
 		}

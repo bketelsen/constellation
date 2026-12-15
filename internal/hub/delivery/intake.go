@@ -29,7 +29,7 @@ type Issue struct {
 	// Key names the last setting of the label, and By is the login of who did it. An app
 	// ends with [bot], which no login of a person can.
 	Key, By string
-	// ChangedBy is who changed the title or the text since then, if it was not By.
+	// ChangedBy is who changed the issue since then, also when it was By.
 	ChangedBy string
 }
 

@@ -38,7 +38,7 @@ the App, the label that starts a delivery, pull requests and CI. `hubd` starts t
 | `planning` | A steward returns a plan | its task | `coding` |
 | `coding` | A coder commits, and the runner pushes | its task | `checking` |
 | `checking` | The Hub reads the diff: the risk level, and what is wrong | GitHub | `verifying`, or `coding` with findings |
-| `verifying` | A draft pull request opens. CI and the review run, for the same commit. For `L1` and `L2` a steward then checks the change against the issue | the task of the review, then CI | `ready`, or `coding` with all findings |
+| `verifying` | A draft pull request opens. CI and the review run, for the same commit, and then the draft ends. For `L1` and `L2` a steward then checks the change against the issue | the task of the review, then CI | `ready`, or `coding` with all findings |
 | `ready` | The pull request has `ready-for-human` | the owner | `merged`, `closed` or `coding` |
 | `needs_owner` | Nothing, and the reason says why | the owner | where it stopped |
 | `merged`, `closed`, `cancelled` | The end | nothing | |
@@ -98,12 +98,14 @@ The other ways to `needs_owner`:
   delivery.
 - **The label.** The owner sets `ready-for-agent` on an open issue. The Hub reads each
   project's repository once a minute, and asks GitHub who set the label last. A label by
-  anybody else starts nothing. An app can have the same login as a person, so the Hub also
-  looks at the kind of account. To start again after a delivery has ended, the owner takes
+  anybody else starts nothing. The settings have the id of the owner's account, because a
+  login can change hands, and an app can have the same one as a person. To start again after a delivery has ended, the owner takes
   the label away and sets it again.
-- **Changed after the label.** When somebody else changed the title or the text after the
-  owner set the label, nothing starts: the Hub takes the label away and says why in a
-  comment. A change in the same second counts as later. What the Hub cannot see is a change
+- **Changed after the label.** When the title or the text changed after the owner set the
+  label, nothing starts: the Hub takes the label away and says why in a comment. This also
+  holds for a change by the owner, which can hide an earlier one by somebody else, for an
+  issue that came from another repository, and for one that somebody else opened again. A
+  change in the same second counts as later. What the Hub cannot see is a change
   that came shortly before the label, while the owner still looked at the old text.
 - **What was approved never changes:** the title and the text of the issue are stored,
   and the database refuses an update of them. Agents get these, not the issue as it
@@ -122,12 +124,21 @@ The other ways to `needs_owner`:
 - **Sign-in.** The App signs a proof with its private key and gets a token for one
   repository that ends after an hour. This token can read code and cannot push any.
 - **CI** counts the newest run of each workflow for each kind of event, the checks of other
-  apps and the commit statuses. A workflow that could not start has no check, so the runs
-  count and not only the checks. CI is over when all have ended, there is at least one, and
-  the first one began at least a minute ago, because GitHub starts them one after the other.
-  Core's triage workflows are no part of CI: they judge it. A coder gets each failed job as
-  a finding, with the log of the failed step.
-- **The diff** must be complete. GitHub lists at most 300 files for a comparison, so a
+  apps and the commit statuses, also those for what the merge would give. A workflow that
+  could not start has no check, so the runs count and not only the checks. A coder gets
+  each failed job as a finding, with the log of the failed step.
+- **When CI is over.** All have ended and there is at least one. A minute has passed since
+  the first one began, since the pull request opened and since its draft ended, because
+  GitHub starts them one after the other. And each check that the rules of the base branch
+  require has passed. The App cannot read an old branch protection: there, a check that
+  never starts is not missed.
+- **Not CI:** the job `pr-triage` of frostyard/core, which judges CI.
+- **The draft ends** when the reviews have spoken and before the last look at CI, because
+  some workflows start only then.
+- **A conflict with the base branch** goes to the coder, since GitHub then starts no CI.
+- **In `ready`** the Hub no longer reads CI. A check that fails later, for example because
+  somebody ran it again, shows on the pull request only.
+- **The diff** must be complete, and all its parts are about one commit of the base. GitHub lists at most 300 files for a comparison, so a
   larger change needs the owner.
 - **Limits.** When GitHub asks for a pause, the Hub sends nothing more for that account's
   repositories until it is over, at most an hour.
@@ -193,7 +204,7 @@ each step. Each ends the same, with one pull request.
 
 ```json
 {
-  "owner": "the login of the one person whose label counts",
+  "owner": { "login": "ann", "id": 1234567 },
   "label": "ready-for-agent",
   "app": { "id": 1234567, "key": "app.private-key.pem" },
   "models": {
@@ -205,6 +216,7 @@ each step. Each ends the same, with one pull request.
 }
 ```
 
+- `owner` is the one person whose label counts. `gh api user --jq .id` prints the id.
 - `label` can be left out. A relative `key` counts from the folder of the file. The Hub
   refuses a key that other accounts of the machine can read.
 - **The App** needs these permissions for repositories: read and write for contents, issues,

@@ -352,7 +352,7 @@ func (g *github) OpenPull(_ context.Context, _ string, n delivery.NewPull) (p *d
 		if n.Base != "trunk" || g.heads[n.Branch] == "" {
 			return fmt.Errorf("cannot open %s on %s", n.Branch, n.Base)
 		}
-		g.pulls = append(g.pulls, &delivery.Pull{Number: 40 + len(g.pulls), State: delivery.PullOpen, Head: g.heads[n.Branch], Base: n.Base, Title: n.Title, Body: n.Body})
+		g.pulls = append(g.pulls, &delivery.Pull{Number: 40 + len(g.pulls), State: delivery.PullOpen, Head: g.heads[n.Branch], Base: n.Base, Title: n.Title, Body: n.Body, Draft: true})
 		g.branches = append(g.branches, n.Branch)
 		return nil
 	})
@@ -370,6 +370,13 @@ func (g *github) pull(number int) *delivery.Pull {
 func (g *github) DescribePull(_ context.Context, _ string, number int, title, body string) error {
 	return g.act("describe", func() error {
 		g.pull(number).Title, g.pull(number).Body = title, body
+		return nil
+	})
+}
+
+func (g *github) EndDraft(_ context.Context, _ string, number int) error {
+	return g.act("end draft", func() error {
+		g.pull(number).Draft = false
 		return nil
 	})
 }
@@ -405,7 +412,10 @@ func (g *github) Head(_ context.Context, _, branch string) (string, error) {
 	return g.heads[branch], nil
 }
 
-func (g *github) CI(_ context.Context, _, commit string) (delivery.CI, error) {
+func (g *github) CI(_ context.Context, _ string, number int, commit string) (delivery.CI, error) {
+	if g.pull(number).Draft {
+		g.w.t.Error("CI counts before the draft has ended")
+	}
 	if g.down {
 		return delivery.CI{}, errDown
 	}

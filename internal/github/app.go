@@ -28,9 +28,17 @@ import (
 	"github.com/bketelsen/constellation/internal/clock"
 )
 
+// Owner is the person whose label and whose changes count. A login can be changed, and
+// somebody else can then take it. The id stays.
+type Owner struct {
+	Login string
+	ID    int64
+}
+
 // App is a GitHub App that is signed in with its private key.
 type App struct {
 	id    int64
+	owner Owner
 	key   *rsa.PrivateKey
 	url   string
 	http  *http.Client
@@ -52,7 +60,10 @@ var hubPermissions = map[string]string{"actions": "read", "checks": "read", "con
 
 // New signs in as the App with this id. The key is the PEM file that GitHub made. url is
 // the address of the API, "" for github.com.
-func New(id int64, key []byte, url string, c clock.Clock) (*App, error) {
+func New(id int64, key []byte, owner Owner, url string, c clock.Clock) (*App, error) {
+	if owner.Login == "" || owner.ID <= 0 {
+		return nil, errors.New("github: the owner needs a login and an id")
+	}
 	block, _ := pem.Decode(key)
 	if id <= 0 || block == nil {
 		return nil, errors.New("github: an App needs its id and its private key in PEM form")
@@ -65,7 +76,7 @@ func New(id int64, key []byte, url string, c clock.Clock) (*App, error) {
 			return nil, errors.New("github: the App's key is not an RSA private key")
 		}
 	}
-	return &App{id: id, key: parsed, url: cmp.Or(strings.TrimSuffix(url, "/"), "https://api.github.com"), clock: c,
+	return &App{id: id, owner: owner, key: parsed, url: cmp.Or(strings.TrimSuffix(url, "/"), "https://api.github.com"), clock: c,
 		// Without redirects: a repository that was renamed must not be followed to a name
 		// that nobody registered.
 		http:   &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
@@ -203,12 +214,8 @@ func (a *App) query(ctx context.Context, repo, text string, variables map[string
 const maxAnswer = 32 << 20
 
 func (a *App) send(ctx context.Context, secret, repo, method, path string, in, out any) error {
-	owner, _, _ := strings.Cut(strings.ToLower(repo), "/")
-	a.mu.Lock()
-	pause := a.pauses[owner]
-	a.mu.Unlock()
-	if a.clock.Now().Before(pause) {
-		return fmt.Errorf("GitHub takes no more requests before %s", pause.UTC().Format(time.RFC3339))
+	if err := a.paused(repo); err != nil {
+		return err
 	}
 	var body io.Reader
 	if in != nil {
@@ -241,7 +248,6 @@ func (a *App) send(ctx context.Context, secret, repo, method, path string, in, o
 	if len(raw) > maxAnswer {
 		return fmt.Errorf("%s %s: the answer is too long", method, path)
 	}
-	a.slowDown(owner, resp)
 	if resp.StatusCode/100 != 2 {
 		var said struct {
 			Message string `json:"message"`
@@ -255,8 +261,10 @@ func (a *App) send(ctx context.Context, secret, repo, method, path string, in, o
 				said.Message += ": " + e.Message
 			}
 		}
+		a.slowDown(repo, resp, said.Message)
 		return fmt.Errorf("%s %s: %w", method, path, &Error{resp.StatusCode, cmp.Or(said.Message, http.StatusText(resp.StatusCode))})
 	}
+	a.slowDown(repo, resp, "")
 	if out == nil {
 		return nil
 	}
@@ -266,15 +274,31 @@ func (a *App) send(ctx context.Context, secret, repo, method, path string, in, o
 	return nil
 }
 
-// slowDown stops the requests for an owner's repositories for as long as GitHub asks.
-func (a *App) slowDown(owner string, resp *http.Response) {
+// account is whose repositories share one limit with this one.
+func account(repo string) string {
+	owner, _, _ := strings.Cut(strings.ToLower(repo), "/")
+	return owner
+}
+
+func (a *App) paused(repo string) error {
+	a.mu.Lock()
+	pause := a.pauses[account(repo)]
+	a.mu.Unlock()
+	if a.clock.Now().Before(pause) {
+		return fmt.Errorf("GitHub takes no more requests before %s", pause.UTC().Format(time.RFC3339))
+	}
+	return nil
+}
+
+// slowDown stops the requests for an account's repositories for as long as GitHub asks.
+func (a *App) slowDown(repo string, resp *http.Response, said string) {
 	var until time.Time
 	now := a.clock.Now()
 	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil {
 		until = now.Add(time.Duration(s) * time.Second)
 	} else if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && resp.Header.Get("X-RateLimit-Remaining") == "0" {
 		until = time.Unix(reset, 0)
-	} else if resp.StatusCode == http.StatusTooManyRequests {
+	} else if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(said), "rate limit") {
 		until = now.Add(time.Minute)
 	}
 	if latest := now.Add(time.Hour); until.After(latest) {
@@ -282,7 +306,7 @@ func (a *App) slowDown(owner string, resp *http.Response) {
 	}
 	if until.After(now) {
 		a.mu.Lock()
-		a.pauses[owner] = until
+		a.pauses[account(repo)] = until
 		a.mu.Unlock()
 	}
 }

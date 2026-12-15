@@ -68,7 +68,7 @@ func newServer(t *testing.T) (*server, *github.App) {
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
 	s.url = srv.URL
-	app, err := github.New(7, keyPEM(), s.url, s.clock)
+	app, err := github.New(7, keyPEM(), github.Owner{Login: "ann", ID: 1}, s.url, s.clock)
 	if err != nil {
 		t.Fatal(err)
 	}

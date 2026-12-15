@@ -348,7 +348,11 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 		}
 	}
 
-	ci, err := e.GitHub.CI(ctx, d.Approval.Repo, d.Head)
+	// Before the last look at CI, because some workflows start only now.
+	if pull.Draft {
+		return nil, e.GitHub.EndDraft(ctx, d.Approval.Repo, d.Pull)
+	}
+	ci, err := e.GitHub.CI(ctx, d.Approval.Repo, d.Pull, d.Head)
 	if err != nil {
 		return nil, err
 	}

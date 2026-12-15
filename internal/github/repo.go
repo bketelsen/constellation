@@ -39,14 +39,24 @@ func variables(repo string, more map[string]any) (map[string]any, error) {
 type actor struct {
 	Type  string `json:"__typename"`
 	Login string `json:"login"`
+	ID    int64  `json:"databaseId"`
 }
 
-func (a *actor) name() string {
+// who has the fields of an actor.
+const who = `{__typename login ...on User{databaseId}}`
+
+// name returns the login, and for the owner always the one of the settings. So whoever
+// has that login and is not the owner gets another name.
+func (o Owner) name(a *actor) string {
 	switch {
 	case a == nil:
 		return "a deleted account"
 	case a.Type != "User":
 		return a.Login + "[bot]"
+	case a.ID == o.ID:
+		return o.Login
+	case strings.EqualFold(a.Login, o.Login):
+		return fmt.Sprintf("%s (another account, %d)", a.Login, a.ID)
 	}
 	return a.Login
 }
@@ -80,7 +90,7 @@ func (a *App) Head(ctx context.Context, repo, branch string) (string, error) {
 
 const pullFields = `fragment pull on PullRequest{id number state isDraft isCrossRepository title body headRefOid baseRefName
 	labels(first:100){nodes{name}}
-	timelineItems(itemTypes:[UNLABELED_EVENT],last:50){nodes{...on UnlabeledEvent{label{name} actor{__typename login}}}}}`
+	timelineItems(itemTypes:[UNLABELED_EVENT],last:100){nodes{...on UnlabeledEvent{label{name} actor` + who + `}}}}`
 
 type pull struct {
 	ID                string `json:"id"`
@@ -113,12 +123,12 @@ func (p pull) ready() bool {
 	return slices.ContainsFunc(p.Labels.Nodes, func(l label) bool { return l.is(readyLabel) })
 }
 
-func (p pull) seen() *delivery.Pull {
+func (p pull) seen(o Owner) *delivery.Pull {
 	out := &delivery.Pull{Number: p.Number, State: delivery.PullState(strings.ToLower(p.State)), Head: p.HeadRefOID, Base: p.BaseRefName,
-		Title: p.Title, Body: p.Body, Ready: p.ready()}
+		Title: p.Title, Body: p.Body, Draft: p.IsDraft, Ready: p.ready()}
 	for _, e := range slices.Backward(p.TimelineItems.Nodes) {
 		if !out.Ready && e.Label.is(readyLabel) {
-			out.HiddenBy = e.Actor.name()
+			out.HiddenBy = o.name(e.Actor)
 			break
 		}
 	}
@@ -132,8 +142,17 @@ func (a *App) Pull(ctx context.Context, repo, branch string, number int) (*deliv
 		if err != nil {
 			return nil, err
 		}
-		return p.seen(), nil
+		return p.seen(a.owner), nil
 	}
+	pulls, err := a.pulls(ctx, repo, branch)
+	if err != nil || len(pulls) == 0 {
+		return nil, err
+	}
+	return pulls[max(0, slices.IndexFunc(pulls, func(p pull) bool { return p.State == "OPEN" }))].seen(a.owner), nil
+}
+
+// pulls returns the pull requests of a branch, the newest one first.
+func (a *App) pulls(ctx context.Context, repo, branch string) ([]pull, error) {
 	vars, err := variables(repo, map[string]any{"branch": branch})
 	if err != nil {
 		return nil, err
@@ -153,11 +172,7 @@ func (a *App) Pull(ctx context.Context, repo, branch string, number int) (*deliv
 		return nil, fmt.Errorf("GitHub shows no repository %s", repo)
 	}
 	// A fork can have a branch of the same name.
-	pulls := slices.DeleteFunc(data.Repository.PullRequests.Nodes, func(p pull) bool { return p.IsCrossRepository })
-	if len(pulls) == 0 {
-		return nil, nil
-	}
-	return pulls[max(0, slices.IndexFunc(pulls, func(p pull) bool { return p.State == "OPEN" }))].seen(), nil
+	return slices.DeleteFunc(data.Repository.PullRequests.Nodes, func(p pull) bool { return p.IsCrossRepository }), nil
 }
 
 func (a *App) pull(ctx context.Context, repo string, number int) (p pull, err error) {
@@ -197,7 +212,7 @@ func (a *App) OpenPull(ctx context.Context, repo string, n delivery.NewPull) (*d
 	if err != nil {
 		return nil, err
 	}
-	return &delivery.Pull{Number: made.Number, State: delivery.PullOpen, Head: made.Head.SHA, Base: made.Base.Ref, Title: made.Title, Body: made.Body}, nil
+	return &delivery.Pull{Number: made.Number, State: delivery.PullOpen, Head: made.Head.SHA, Base: made.Base.Ref, Title: made.Title, Body: made.Body, Draft: true}, nil
 }
 
 // DescribePull changes the title and the text.
@@ -205,7 +220,16 @@ func (a *App) DescribePull(ctx context.Context, repo string, number int, title, 
 	return a.call(ctx, repo, "PATCH", fmt.Sprintf("/repos/%s/pulls/%d", repo, number), map[string]any{"title": title, "body": body}, nil)
 }
 
-// ShowReady makes the pull request ready for a decision, if it is at this commit before
+// EndDraft makes a draft an ordinary pull request.
+func (a *App) EndDraft(ctx context.Context, repo string, number int) error {
+	p, err := a.pull(ctx, repo, number)
+	if err != nil || !p.IsDraft {
+		return err
+	}
+	return a.query(ctx, repo, `mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){clientMutationId}}`, map[string]any{"id": p.ID}, &struct{}{})
+}
+
+// ShowReady sets the label for the owner, if the pull request is at this commit before
 // and after.
 func (a *App) ShowReady(ctx context.Context, repo string, number int, commit string) error {
 	p, err := a.pull(ctx, repo, number)
@@ -214,11 +238,6 @@ func (a *App) ShowReady(ctx context.Context, repo string, number int, commit str
 	}
 	if p.HeadRefOID != commit {
 		return fmt.Errorf("pull request %d is at %s and not at %s", number, p.HeadRefOID, commit)
-	}
-	if p.IsDraft {
-		if err := a.query(ctx, repo, `mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){clientMutationId}}`, map[string]any{"id": p.ID}, &struct{}{}); err != nil {
-			return err
-		}
 	}
 	if err := a.call(ctx, repo, "POST", fmt.Sprintf("/repos/%s/issues/%d/labels", repo, number), map[string]any{"labels": []string{readyLabel}}, nil); err != nil {
 		return err
@@ -261,6 +280,14 @@ const maxFiles = 300
 // Diff returns what a commit changes, seen from a base branch. It fails for a change that
 // GitHub does not list in full, because nothing can check what is left out.
 func (a *App) Diff(ctx context.Context, repo, base, commit string) (d delivery.Diff, err error) {
+	// The base can move between two pages.
+	from, err := a.Head(ctx, repo, base)
+	if err != nil {
+		return d, err
+	}
+	if from == "" {
+		return d, fmt.Errorf("%s has no branch %s", repo, base)
+	}
 	for page := 1; ; page++ {
 		var answer struct {
 			TotalCommits int `json:"total_commits"`
@@ -277,7 +304,7 @@ func (a *App) Diff(ctx context.Context, repo, base, commit string) (d delivery.D
 				Deletions        int    `json:"deletions"`
 			} `json:"files"`
 		}
-		if err := a.call(ctx, repo, "GET", fmt.Sprintf("/repos/%s/compare/%s...%s?per_page=100&page=%d", repo, url.PathEscape(base), url.PathEscape(commit), page), nil, &answer); err != nil {
+		if err := a.call(ctx, repo, "GET", fmt.Sprintf("/repos/%s/compare/%s...%s?per_page=100&page=%d", repo, from, url.PathEscape(commit), page), nil, &answer); err != nil {
 			return delivery.Diff{}, err
 		}
 		if page == 1 { // the other pages have only commits
@@ -295,6 +322,9 @@ func (a *App) Diff(ctx context.Context, repo, base, commit string) (d delivery.D
 			d.Commits = append(d.Commits, delivery.Commit{SHA: c.SHA, Message: c.Commit.Message})
 		}
 		if len(d.Commits) >= answer.TotalCommits {
+			if n := len(d.Commits); n != answer.TotalCommits || n > 0 && d.Commits[n-1].SHA != commit {
+				return delivery.Diff{}, fmt.Errorf("the list of commits does not end with %s", commit)
+			}
 			return d, nil
 		}
 		if len(answer.Commits) == 0 {
@@ -323,17 +353,19 @@ func (a *App) Labelled(ctx context.Context, repo, name string) (issues []deliver
 			} `json:"repository"`
 		}
 		if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,name:$name,followRenames:false){
-			issues(labels:[$label],states:OPEN,first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{number title body lastEditedAt editor{__typename login}
-			timelineItems(itemTypes:[LABELED_EVENT,RENAMED_TITLE_EVENT],last:100){nodes{__typename
-				...on LabeledEvent{id createdAt label{name} actor{__typename login}}
-				...on RenamedTitleEvent{createdAt actor{__typename login}}}}}}}}`, vars, &data); err != nil {
+			issues(labels:[$label],states:OPEN,first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{number title body lastEditedAt editor`+who+`
+			timelineItems(itemTypes:[LABELED_EVENT,RENAMED_TITLE_EVENT,TRANSFERRED_EVENT,REOPENED_EVENT],last:100){nodes{__typename
+				...on LabeledEvent{id createdAt label{name} actor`+who+`}
+				...on RenamedTitleEvent{createdAt actor`+who+`}
+				...on TransferredEvent{createdAt actor`+who+`}
+				...on ReopenedEvent{createdAt actor`+who+`}}}}}}}`, vars, &data); err != nil {
 			return nil, err
 		}
 		if data.Repository == nil {
 			return nil, fmt.Errorf("GitHub shows no repository %s", repo)
 		}
 		for _, i := range data.Repository.Issues.Nodes {
-			if seen, ok := i.seen(name); ok {
+			if seen, ok := i.seen(a.owner, name); ok {
 				issues = append(issues, seen)
 			}
 		}
@@ -361,27 +393,29 @@ type issue struct {
 	} `json:"timelineItems"`
 }
 
-// seen finds who set the label last, and whether somebody else changed the issue since.
-func (i issue) seen(name string) (delivery.Issue, bool) {
+// seen finds who set the label last, and who changed the issue since.
+func (i issue) seen(o Owner, name string) (delivery.Issue, bool) {
 	out := delivery.Issue{Number: i.Number, Title: i.Title, Body: i.Body}
 	var set time.Time
 	for _, e := range slices.Backward(i.TimelineItems.Nodes) {
 		if e.Type == "LabeledEvent" && e.Label.is(name) {
-			out.Key, out.By, set = "github:"+e.ID, e.Actor.name(), e.CreatedAt
+			out.Key, out.By, set = "github:"+e.ID, o.name(e.Actor), e.CreatedAt
 			break
 		}
 	}
 	if out.Key == "" {
 		return out, false // nobody knows who set it
 	}
-	// GitHub's times are whole seconds, so the same second counts as later.
-	if i.LastEditedAt != nil && !i.LastEditedAt.Before(set) && !strings.EqualFold(i.Editor.name(), out.By) {
-		out.ChangedBy = i.Editor.name()
+	// GitHub's times are whole seconds, so the same second counts as later. An edit counts
+	// also when it is by who set the label: it can hide an earlier one by somebody else.
+	if i.LastEditedAt != nil && !i.LastEditedAt.Before(set) {
+		out.ChangedBy = o.name(i.Editor)
 	}
 	for _, e := range i.TimelineItems.Nodes {
-		if e.Type == "RenamedTitleEvent" && !e.CreatedAt.Before(set) && !strings.EqualFold(e.Actor.name(), out.By) {
-			out.ChangedBy = e.Actor.name()
+		if e.Type == "LabeledEvent" || e.CreatedAt.Before(set) || e.Type == "ReopenedEvent" && o.name(e.Actor) == out.By {
+			continue
 		}
+		out.ChangedBy = o.name(e.Actor)
 	}
 	return out, true
 }

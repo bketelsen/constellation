@@ -12,8 +12,12 @@ import (
 
 // deliverySettings is the file of hubd serve -deliveries.
 type deliverySettings struct {
-	// Owner is the login on GitHub of the one person whose label starts work.
-	Owner string `json:"owner"`
+	// Owner is the one person whose label starts work, with the login and the id of the
+	// account at GitHub. The login can change hands, the id cannot.
+	Owner struct {
+		Login string `json:"login"`
+		ID    int64  `json:"id"`
+	} `json:"owner"`
 	// Label is the label that starts work, ready-for-agent by default.
 	Label string `json:"label"`
 	App   struct {
@@ -43,8 +47,8 @@ func readDeliverySettings(path string) (s deliverySettings, err error) {
 	if err := dec.Decode(&s); err != nil {
 		return s, fmt.Errorf("%s: %w", path, err)
 	}
-	if s.Owner == "" || s.App.ID == 0 || s.App.Key == "" {
-		return s, fmt.Errorf("%s: %w", path, errors.New("owner, app.id and app.key are required"))
+	if s.Owner.Login == "" || s.Owner.ID == 0 || s.App.ID == 0 || s.App.Key == "" {
+		return s, fmt.Errorf("%s: %w", path, errors.New("owner.login, owner.id, app.id and app.key are required"))
 	}
 	s.Label = cmp.Or(s.Label, "ready-for-agent")
 	if !filepath.IsAbs(s.App.Key) {

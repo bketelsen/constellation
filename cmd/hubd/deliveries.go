@@ -32,7 +32,7 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 	if err != nil {
 		return nil, err
 	}
-	app, err := github.New(s.App.ID, key, api, clock.Real{})
+	app, err := github.New(s.App.ID, key, github.Owner{Login: s.Owner.Login, ID: s.Owner.ID}, api, clock.Real{})
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 				delivery.Model{Vendor: m.Vendor, Model: sidecar.Model{Kind: sidecar.ModelKindPi, Provider: &m.Provider, ID: &m.ID}})
 		}
 	}
-	engine, err := delivery.New(delivery.Config{Store: db, GitHub: app, Clock: clock.Real{}, Logger: logger, Owner: s.Owner, Check: noCheck, Models: models, Wake: wake})
+	engine, err := delivery.New(delivery.Config{Store: db, GitHub: app, Clock: clock.Real{}, Logger: logger, Owner: s.Owner.Login, Check: noCheck, Models: models, Wake: wake})
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}

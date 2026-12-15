@@ -52,7 +52,7 @@ var payloads = map[string]struct {
 }
 
 // contracts are the decoders of wire input, by schema.
-var contracts = map[string]wire.Contract{"events": wire.Events, "sidecar": wire.Sidecar, "project": wire.Project}
+var contracts = map[string]wire.Contract{"events": wire.Events, "sidecar": wire.Sidecar, "project": wire.Project, "plugin": wire.Plugin}
 
 // GoRejects marks an invalid fixture that the Go types must refuse too.
 type fixture struct {

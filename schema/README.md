@@ -56,6 +56,7 @@ it**, before any other code reads the data:
 | Events from a runner or the event log | `wire.Events.Decode` |
 | Sidecar JSON-RPC, both directions | `wire.Sidecar.Decode` |
 | Project specs, also in `project apply` | `wire.Project.Decode` |
+| Plugin JSON-RPC, both directions, and the manifest (as JSON) | `wire.Plugin.Decode` |
 
 - `Decode` applies the number rule, validates against the schema, then decodes
   into the generated type. The number rule comes first because the validator

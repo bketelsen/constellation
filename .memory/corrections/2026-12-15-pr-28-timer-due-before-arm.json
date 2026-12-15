@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "When arming a wall-clock timer, re-check the clock and fire every waiter that is already due under the same lock, so a deadline that passes before timer setup cannot leave a waiter queued behind a disarmed timer.",
+  "evidence": "bketelsen/constellation#28, cross-vendor reviewer, review of head c7b982b996fd1c1c45a7f13a9221dd69ed6fa770",
+  "promoted_to": "internal/clock/clock_linux_test.go"
+}

@@ -108,8 +108,11 @@ the task again. The runner's client keeps unacknowledged
 events per lease up to `Config.MaxBufferedBytes` (16 MiB by default); an event
 past the cap fails with `ErrBufferFull` without taking a sequence number. It
 tracks the lease time from the last heartbeat it sent on the wall clock, which
-counts suspend time, and, after a connection drops or a machine sleeps past
-it, cancels the task with `ErrLeaseLost` and drops the lease locally. Reconnect
+counts suspend time. A timer that counts suspend time itself (`CLOCK_BOOTTIME`
+on Linux) wakes its wait after a machine sleep, and a goroutine of its own
+checks lease expiry independently of the connection and of a reconnect dial in
+progress. After a connection drops or a machine sleeps past the deadline, it
+cancels the task with `ErrLeaseLost` and drops the lease locally. Reconnect
 waits are jittered between half and all of the current backoff (1 s to 30 s).
 
 ### Event stream

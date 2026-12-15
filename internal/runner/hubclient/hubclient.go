@@ -104,10 +104,11 @@ const (
 
 // Client is one runner's connection to its Hub.
 type Client struct {
-	cfg  Config
-	url  string
-	http *http.Client
-	wake chan struct{} // there may be something to send
+	cfg          Config
+	url          string
+	http         *http.Client
+	wake         chan struct{} // there may be something to send
+	leaseChanged chan struct{} // a lease was taken or dropped
 
 	mu      sync.Mutex
 	leases  []*lease // held, oldest first
@@ -174,7 +175,8 @@ func New(cfg Config) (*Client, error) {
 		httpClient.Transport = newLoopbackTransport()
 	}
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient, wake: make(chan struct{}, 1),
+	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient,
+		wake: make(chan struct{}, 1), leaseChanged: make(chan struct{}, 1),
 		running: map[string]bool{}, seen: map[string]struct{}{}, cancelled: map[string]struct{}{}}, nil
 }
 
@@ -200,8 +202,16 @@ func (p permanent) Unwrap() error { return p.error }
 // the Hub refuses this runner. It returns when every Executor has.
 func (c *Client) Run(ctx context.Context) error {
 	ctx, stop := context.WithCancel(ctx)
-	defer c.tasks.Wait()
-	defer stop()
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		c.watchLeases(ctx)
+	}()
+	defer func() {
+		stop()
+		<-watched
+		c.tasks.Wait()
+	}()
 	backoff := minBackoff
 	for {
 		c.expireLeases(c.cfg.Clock.Now())

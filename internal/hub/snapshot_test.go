@@ -96,10 +96,6 @@ func TestSnapshot(t *testing.T) {
 	if got := stream.event(); got.Stream != "task-state/"+next || got.Type != events.EventTypeTaskState {
 		t.Errorf("event after the snapshot is %+v, want the new task's queued state", got)
 	}
-
-	// A queued task could take the freed slot, and its offer could come before the ack.
-	f.ok(f.hub.CancelTask(context.Background(), queued))
-	f.ok(f.hub.CancelTask(context.Background(), next))
 	m.finish(lease, "ok")
 }
 

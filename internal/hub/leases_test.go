@@ -257,8 +257,7 @@ func TestCancel(t *testing.T) {
 	expect[runner.TaskCancel](m)
 	m.send(runner.LeaseAccept{LeaseID: lease})
 	expect[runner.TaskCancel](m)
-	m.send(runner.TaskDone{LeaseID: lease, Status: runner.TaskDoneStatusCancelled, Artifacts: []string{}})
-	expect[runner.TaskAck](m)
+	m.end(lease, runner.TaskDoneStatusCancelled, "")
 	f.untilState(running, events.TaskStateCancelled, "")
 
 	// A cancelled task of a dead runner ends with its lease and does not run again.

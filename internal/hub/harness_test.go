@@ -197,6 +197,8 @@ type machine struct {
 	labels    []project.Label
 	facts     runner.Facts
 	ws        *websocket.Conn
+	early     []*runner.LeaseOffer // read by end, before the ack that it waited for
+	offered   map[events.Ulid]bool // the leases that this connection was offered
 }
 
 func (f *fixture) register(name string, slots int, trust store.Trust) *machine {
@@ -245,7 +247,7 @@ func (m *machine) connectWith(protocols ...string) runner.Config {
 	ws, _, err := m.f.dial(m.token, protocols...)
 	m.f.ok(err)
 	m.f.t.Cleanup(func() { _ = ws.CloseNow() })
-	m.ws = ws
+	m.ws, m.offered = ws, map[events.Ulid]bool{}
 	m.send(m.hello())
 	return expect[runner.Welcome](m).Config
 }
@@ -260,13 +262,33 @@ func (m *machine) send(data any) {
 }
 
 func (m *machine) read() (any, error) {
+	if len(m.early) > 0 {
+		offer := m.early[0]
+		m.early = m.early[1:]
+		return offer, nil
+	}
+	return m.receive()
+}
+
+// receive skips a repeated offer, as the real runner does: the Hub sends one twice
+// when it leases a task while the runner connects.
+func (m *machine) receive() (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
-	_, raw, err := m.ws.Read(ctx)
-	if err != nil {
-		return nil, err
+	for {
+		_, raw, err := m.ws.Read(ctx)
+		if err != nil {
+			return nil, err
+		}
+		data, err := runnerproto.Decode(raw)
+		if offer, ok := data.(*runner.LeaseOffer); ok {
+			if m.offered[offer.LeaseID] {
+				continue
+			}
+			m.offered[offer.LeaseID] = true
+		}
+		return data, err
 	}
-	return runnerproto.Decode(raw)
 }
 
 // expect reads the next message, which must be a T.
@@ -320,9 +342,31 @@ func (m *machine) accept(taskID string) runner.LeaseOffer {
 
 func (m *machine) finish(lease events.Ulid, summary string) {
 	m.f.t.Helper()
-	m.send(runner.TaskDone{LeaseID: lease, Status: runner.TaskDoneStatusDone, Summary: summary, Artifacts: []string{}})
-	if got := expect[runner.TaskAck](m); got.LeaseID != lease {
-		m.f.t.Fatalf("ack for %s, want %s", got.LeaseID, lease)
+	m.end(lease, runner.TaskDoneStatusDone, summary)
+}
+
+// end ends a task and waits for the ack. The slot is free before the Hub sends
+// the ack, so offers can come first: they stay the next messages to read.
+func (m *machine) end(lease events.Ulid, status runner.TaskDoneStatus, summary string) {
+	m.f.t.Helper()
+	m.send(runner.TaskDone{LeaseID: lease, Status: status, Summary: summary, Artifacts: []string{}})
+	for {
+		data, err := m.receive()
+		if err != nil {
+			m.f.t.Fatalf("want the ack for %s: %v", lease, err)
+		}
+		switch got := data.(type) {
+		case *runner.LeaseOffer:
+			m.early = append(m.early, got)
+			continue
+		case *runner.TaskAck:
+			if got.LeaseID != lease {
+				m.f.t.Fatalf("ack for %s, want %s", got.LeaseID, lease)
+			}
+		default:
+			m.f.t.Fatalf("got %T, want the ack for %s", data, lease)
+		}
+		return
 	}
 }
 

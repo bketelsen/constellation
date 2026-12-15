@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -42,6 +44,11 @@ func TestMain(m *testing.M) {
 				}
 				defer func() { _ = w.Close() }()
 				_, _ = io.Copy(io.Discard, r)
+			case "KILLSUPERVISOR":
+				if err := leaveStdoutOpen(); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(5)
+				}
 			default:
 				fmt.Println(answer)
 			}
@@ -201,4 +208,31 @@ func TestLineLimit(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "too long") {
 		t.Errorf("read: %v, want a limit", err)
 	}
+}
+
+// leaveStdoutOpen starts a process in a session of its own that holds this
+// process's stdout open, waits until it holds the lifeline in TMPDIR, and then
+// kills the supervisor. The runner must not wait for the stdout EOF.
+func leaveStdoutOpen() error {
+	dir := os.Getenv("TMPDIR")
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Close() }()
+	cmd := exec.Command("sh", "-c", `exec 4>alive; echo $$ >pid; echo >&3; exec sleep 600`)
+	cmd.Dir = dir
+	cmd.Stdout = os.Stdout
+	cmd.ExtraFiles = []*os.File{w}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		_ = w.Close()
+		return err
+	}
+	_ = w.Close()
+	var ready [1]byte
+	if _, err := io.ReadFull(r, ready[:]); err != nil {
+		return err
+	}
+	return syscall.Kill(os.Getppid(), syscall.SIGKILL)
 }

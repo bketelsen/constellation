@@ -87,7 +87,9 @@ a session are socket pairs, which `/proc` does not open (ADR-0015).
   then the waiting calls return. `Close` gives the sidecar 5 seconds to exit by
   itself. A cancelled context gives no time: the processes get SIGKILL (ADR-0012). Each supervisor sees only its own descendants, so other sessions go
   on. If the runner dies, the supervisor does the same. If the supervisor dies
-  without its report, the runner kills the process group that it led. If
+  without its report, the runner kills the process group that it led before
+  reaping the supervisor, so its pid cannot belong to another group, and stops
+  reading its stdout rather than let a surviving descendant hold it open. If
   processes may still be left, the error is `ErrLeftover`, and the task must not
   be tried again on this host before somebody has looked.
 - **Scripted model.** `model.kind: "scripted"` replays steps through pi's fake

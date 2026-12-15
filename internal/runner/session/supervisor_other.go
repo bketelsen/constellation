@@ -10,7 +10,11 @@ import (
 
 // supervisor exists only on Linux: no other system here has a way to find
 // every process that a session has left behind.
-type supervisor struct{ *exec.Cmd }
+type supervisor struct {
+	*exec.Cmd
+	stopping, report *os.File
+	theirs           []*os.File
+}
 
 var errNeedsLinux = errors.New("sessions need Linux, where the runner can stop every process that the agent started")
 

@@ -695,11 +695,23 @@ func TestSupervisorCrashKillsProcessGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+	var unreaped bool
+	s.beforeGroupKill = func(pid int) {
+		raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+		if err != nil {
+			return
+		}
+		fields := bytes.Fields(raw[bytes.LastIndexByte(raw, ')')+1:])
+		unreaped = len(fields) > 0 && string(fields[0]) == "Z"
+	}
 	if err := syscall.Kill(s.Process.Pid, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
 	if state, err := s.wait(); !errors.Is(err, ErrLeftover) || state != "" {
 		t.Fatalf("wait: %q, %v, want ErrLeftover", state, err)
+	}
+	if !unreaped {
+		t.Fatal("the supervisor was reaped before its process group was signaled")
 	}
 	for range 1_000_000 {
 		if !alive.held(t) {
@@ -708,6 +720,38 @@ func TestSupervisorCrashKillsProcessGroup(t *testing.T) {
 		runtime.Gosched()
 	}
 	t.Fatal("the process in the supervisor's process group survived")
+}
+
+// When the supervisor dies, a process in a session of its own can hold stdout
+// open. The session still ends, reports ErrLeftover and leaves that process.
+func TestSupervisorKilledHeldStdoutEnds(t *testing.T) {
+	tmp := t.TempDir()
+	alive := newLifeline(t, tmp)
+	t.Cleanup(func() {
+		raw, err := os.ReadFile(filepath.Join(tmp, "pid"))
+		if err != nil {
+			return
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err == nil {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	s, _ := start(t, Config{
+		Command: []string{os.Args[0]},
+		Dir:     checkout(t),
+		Env:     []string{"TMPDIR=" + tmp, "FAKE_SIDECAR=" + fakeReady + "prompt KILLSUPERVISOR"},
+		Model:   scripted(),
+	})
+	if _, err := s.Prompt("go"); !errors.Is(err, ErrLeftover) {
+		t.Errorf("Prompt: %v, want ErrLeftover", err)
+	}
+	if !alive.held(t) {
+		t.Error("the detached process that holds stdout is gone")
+	}
+	if err := s.Close(); !errors.Is(err, ErrLeftover) {
+		t.Errorf("Close: %v, want ErrLeftover", err)
+	}
 }
 
 // Without its supervisor, a session cannot know what is left, and says so.

@@ -11,7 +11,8 @@
     {"name": "full manifest", "def": "Manifest", "value": {"id": "guard", "version": "0.1.0-rc.1", "protocolVersion": 1, "command": "guard --stdio", "provides": ["subscriber", "hook"], "subscribes": ["task.state", "tool.finished"], "hooks": ["tool.before"], "permissions": {"hub": ["tasks.read", "approvals.write"], "secrets": ["GUARD_KEY"]}}},
     {"name": "registration", "def": "Registration", "value": {"subscriptions": ["task.state"], "hooks": [{"on": "tool.before", "timeoutMs": 2000}, {"on": "task.gate"}]}},
     {"name": "hook verdict modify", "def": "HookVerdict", "value": {"verdict": "modify", "patch": {"args": {"command": "ls"}}}},
-    {"name": "response PermissionDenied", "def": "Response", "value": {"jsonrpc": "2.0", "id": 5, "error": {"code": -32003, "message": "tasks.write not granted"}}}
+    {"name": "response PermissionDenied", "def": "Response", "value": {"jsonrpc": "2.0", "id": 5, "error": {"code": -32003, "message": "tasks.write not granted"}}},
+    {"name": "response with null result", "def": "Response", "value": {"jsonrpc": "2.0", "id": 6, "result": null}}
   ],
   "invalid": [
     {"name": "event without envelope", "value": {"jsonrpc": "2.0", "method": "event", "params": {"ts": "2026-12-14T10:00:00Z", "type": "task.state", "data": {"state": "done"}}}},

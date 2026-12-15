@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "testing",
+  "correction": "A test that proves a variable is absent must not wait for a marker that another variable can contain, nor read values that the Hub clips. Let the child compute the fact and report it on one short line.",
+  "evidence": "bketelsen/constellation#65, cross-vendor review of head c064448 before the pull request was opened",
+  "promoted_to": "internal/pluginhost/host_test.go"
+}

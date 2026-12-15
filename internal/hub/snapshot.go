@@ -16,9 +16,14 @@ func (h *Hub) serveSnapshot(w http.ResponseWriter, r *http.Request, token store.
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	h.writeJSON(w, http.StatusOK, token, snap)
+}
+
+func (h *Hub) writeJSON(w http.ResponseWriter, status int, token store.Token, answer any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	if err := json.NewEncoder(w).Encode(snap); err != nil {
-		h.Logger.Warn("snapshot write failed", "client", token.Name, "error", err)
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(answer); err != nil {
+		h.Logger.Warn("answer not written", "client", token.Name, "error", err)
 	}
 }

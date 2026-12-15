@@ -90,12 +90,14 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	return &Hub{Config: cfg, ttl: ttl, wake: make(chan struct{}, 1), limits: cfg.Limits, conns: map[string]*conn{}}, nil
 }
 
-// Handler serves the runner connection and the event stream.
+// Handler serves the runner connection, and to clients the event stream, the
+// snapshot and the creation of tasks.
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+runnerproto.Path, h.guard(auth.Runner, h.serveRunner))
 	mux.HandleFunc("GET /v1/events", h.guard(auth.Client, h.serveEvents))
 	mux.HandleFunc("GET /v1/snapshot", h.guard(auth.Client, h.serveSnapshot))
+	mux.HandleFunc("POST /v1/tasks", h.guard(auth.Client, h.serveNewTask))
 	return mux
 }
 

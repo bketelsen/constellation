@@ -5,7 +5,7 @@
 
 ## Context
 
-A template repository needs one local gate for canonical instruction surfaces,
+The repository needs one local gate for canonical instruction surfaces,
 documentation links, policy files, an append-only knowledge inbox and copied
 implementation code. Pull requests that touch governance or CI files need an
 explicit risk label. Blocking reviews need one durable route into a future
@@ -14,9 +14,10 @@ guard.
 ## Decision
 
 The repository exposes the `make verify`/`check`/`ci` triad. The CI job `verify`
-is the required status check. `make verify` checks the template with Node.js
-and `make`; `make check` runs the verify gate; `make ci` runs verify and, with
-`BASE` set, the corrections append-only check.
+is the required status check. `make verify` checks the template gate with
+Node.js and `make`, then checks the generated code and runs `go vet`, `go test`,
+`tsc` and the TypeScript tests; `make check` runs the verify gate; `make ci`
+runs verify and, with `BASE` set, the corrections append-only check.
 
 The repository stores a strict `.github/risk-paths.json` list and runs the
 pinned frostyard/core caller workflow. A matched pull request receives the
@@ -32,11 +33,15 @@ file. A core update is a copy from the pinned core commit, not a manual edit.
 
 ## Consequences
 
-- Node.js 22 or later and `make` are required for local verification.
-- `make verify` has no package install, `package.json` or third-party runtime dependency.
-- A repository made from this template needs 2 manual steps: create the
-  `risk:high` label and add a branch ruleset that requires `verify`. The template
-  does not copy rulesets or labels.
+- Node.js 22 or later, `make`, the Go toolchain pinned in `mise.toml` and the
+  npm packages installed with `npm ci --ignore-scripts` are required for local
+  verification.
+- `make verify` needs that package install and the pinned tools; it has no
+  third-party runtime dependency outside `mise.toml`, `mise.lock` and
+  `package-lock.json`.
+- The repository's GitHub settings are not files in git: it needs the 5 labels
+  and a branch ruleset that requires `verify`, as listed in
+  [repository settings](new-repository.md).
 - The vendored core files stay independent of project dependencies. Updates
   require a copy from core and a hash-pin update.
 - A risk:high pull request declares tier 3 and waits for the repository's owner
@@ -49,8 +54,8 @@ file. A core update is a copy from the pinned core commit, not a manual edit.
 
 ## Alternatives considered
 
-- **Unpinned shell or package-manager setup:** rejected because the template
-  must be language-neutral and must need only Node.js 22 and `make`.
+- **Unpinned shell or package-manager setup:** rejected because the gate must
+  run the tool versions pinned in `mise.toml` and `mise.lock`.
 - **No risk-path list:** rejected because CI and policy files are not protected
   without an explicit high-risk path gate.
 - **Local corrections without append-only validation:** rejected because
@@ -71,3 +76,6 @@ file. A core update is a copy from the pinned core commit, not a manual edit.
   line of `.memory/corrections.jsonl`)
 - Note, 2026-12-12: the pull request template names the risk tiers low, medium
   and high; "tier 3" above is the high tier
+- Note, 2026-12-15: the schema contracts added `package.json`, the
+  generated-code check and the Go and TypeScript tests, so `make verify` now
+  needs `npm ci --ignore-scripts` and the pinned Go toolchain, as stated above.

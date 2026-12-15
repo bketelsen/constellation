@@ -1,7 +1,7 @@
 // The model's credentials. They come from the runner through a pipe and stay in
 // this process's memory: the agent's commands get this process's environment
 // and can read its command line.
-import { closeSync, readFileSync } from "node:fs";
+import { closeSync, readFileSync, statSync } from "node:fs";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type * as wire from "@constellation/schema/sidecar";
@@ -13,14 +13,37 @@ import { scriptedModel } from "./scripted.ts";
 export type ModelAuth = ReadonlyMap<string, string>;
 
 /**
- * Reads the keys from the file descriptor in --model-auth-fd=<number>, to the
- * end, and closes it. Call it before anything can start a command.
+ * Reads the keys from the file descriptor in --model-auth-fd=<number>, which
+ * the runner gives only when there are keys. Call it before anything can start
+ * a command.
  */
 export function readModelAuth(args: string[]): ModelAuth {
   const option = "--model-auth-fd=";
   const given = args.find((arg) => arg.startsWith(option));
   if (given === undefined) return new Map();
-  const fd = Number(given.slice(option.length));
+  requireClosedMemory();
+  return readKeys(Number(given.slice(option.length)));
+}
+
+/**
+ * Throws when a command of the agent, which runs as the same user, could read
+ * this process's memory or bring it into a core dump. Linux closes a process
+ * when its user may not read the program that it starts with. It then also
+ * gives the process's files in /proc to root, which is how this sees it.
+ */
+function requireClosedMemory() {
+  const filter = "/proc/self/coredump_filter";
+  if (statSync(filter).uid === process.getuid!()) {
+    throw new Error("refusing the model keys: other programs of this user can read this process's memory. The sidecar's executable (or node) must not be readable by the user that runs it, such as mode 0711 with another owner, and that user must not be root");
+  }
+  // Nobody but root can change the filter from here on.
+  if (Number.parseInt(readFileSync(filter, "utf8"), 16) !== 0) {
+    throw new Error(`refusing the model keys: a core dump could have them, because ${filter} is not 0`);
+  }
+}
+
+/** Reads the keys from a file descriptor to the end and closes it. */
+export function readKeys(fd: number): ModelAuth {
   const text = readFileSync(fd, "utf8");
   closeSync(fd);
   let keys: unknown;

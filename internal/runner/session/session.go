@@ -44,8 +44,11 @@ type Config struct {
 	// them, so a credential must not be here.
 	Env []string
 	// ModelAuth has an API key for each model provider, by pi's provider id.
-	// The sidecar receives them through a pipe and keeps them in memory. Without
-	// any, a model of kind pi uses pi's own sign-in on this machine.
+	// The sidecar receives them through a pipe and keeps them in memory. It
+	// refuses them, and Start fails, when this process's user can read the
+	// program in Command or is root: other programs of the user could then read
+	// that memory. Without keys, a model of kind pi uses pi's own sign-in on
+	// this machine.
 	ModelAuth map[string]string
 	// Stderr receives the sidecar's log. Nil discards it.
 	Stderr io.Writer
@@ -116,12 +119,11 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		cfg.grace = stopGrace
 	}
 
-	if cfg.ModelAuth == nil {
-		cfg.ModelAuth = map[string]string{} // {}, not null
-	}
-	modelAuth, err := json.Marshal(cfg.ModelAuth)
-	if err != nil {
-		return nil, fmt.Errorf("session: %w", err)
+	var modelAuth []byte
+	if len(cfg.ModelAuth) > 0 {
+		if modelAuth, err = json.Marshal(cfg.ModelAuth); err != nil {
+			return nil, fmt.Errorf("session: %w", err)
+		}
 	}
 	cmd, err := newSupervisor(cfg.Command, cfg.grace, modelAuth)
 	if err != nil {

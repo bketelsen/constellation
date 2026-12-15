@@ -3,16 +3,16 @@ import { fstatSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chooseModel, readModelAuth } from "../src/auth.ts";
+import { chooseModel, readKeys, readModelAuth } from "../src/auth.ts";
 
-/** readModelAuth on a file descriptor that holds text. */
+/** readKeys on a file descriptor that holds text. */
 function read(text: string) {
   const dir = mkdtempSync(join(tmpdir(), "auth-test-"));
   try {
     writeFileSync(join(dir, "auth"), text);
     const fd = openSync(join(dir, "auth"), "r");
     try {
-      return readModelAuth(["node", "main.ts", `--model-auth-fd=${fd}`]);
+      return readKeys(fd);
     } finally {
       assert.throws(() => fstatSync(fd), /EBADF/, "the descriptor stays open for the agent's commands");
     }

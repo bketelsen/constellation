@@ -53,6 +53,8 @@ execFileSync(process.execPath, ["--experimental-sea-config", config], { stdio: "
 
 const executable = `${dist}/constellation-sidecar`;
 copyFileSync(process.execPath, executable);
+// Readable, so that it can be copied. It takes model keys only where it is
+// installed with a mode that its user cannot read, see the design doc.
 chmodSync(executable, 0o755);
 // The fuse is Node's fixed marker for "this binary has an application".
 await postject.inject(executable, "NODE_SEA_BLOB", readFileSync(blob), { sentinelFuse: "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2" });

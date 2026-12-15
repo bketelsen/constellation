@@ -36,6 +36,31 @@ func sidecarCommand(t *testing.T) []string {
 	return []string{"node", "--disable-sigusr1", source}
 }
 
+// closedCommand is sidecarCommand with a copy of its program that this user
+// cannot read, without which the sidecar refuses model keys.
+func closedCommand(t *testing.T) []string {
+	t.Helper()
+	command := slices.Clone(sidecarCommand(t))
+	if command[0] == "node" { // can be a script or a link of a version manager
+		path, err := exec.Command("node", "-p", "process.execPath").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		command[0] = strings.TrimSpace(string(path))
+	}
+	program := filepath.Join(t.TempDir(), "sidecar")
+	// Not written by this process: a child that another test starts in the
+	// meantime would hold the file open, and Linux runs no file that is open for writing.
+	if out, err := exec.Command("cp", command[0], program).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if err := os.Chmod(program, 0o111); err != nil {
+		t.Fatal(err)
+	}
+	command[0] = program
+	return command
+}
+
 // checkout makes a git repository with one committed file, src/keep.txt.
 func checkout(t *testing.T) string {
 	t.Helper()
@@ -99,7 +124,10 @@ type record struct {
 func start(t *testing.T, cfg Config) (*Session, *record) {
 	t.Helper()
 	got := &record{}
-	cfg.Command, cfg.Stderr = sidecarCommand(t), t.Output()
+	if cfg.Command == nil {
+		cfg.Command = sidecarCommand(t)
+	}
+	cfg.Stderr = t.Output()
 	cfg.TaskID, cfg.AgentID = taskID, "agent"
 	cfg.Env = append(cfg.Env, "TMPDIR="+t.TempDir())
 	onEvent := cfg.OnEvent

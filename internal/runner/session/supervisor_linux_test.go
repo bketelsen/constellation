@@ -42,7 +42,7 @@ func TestCommandsSeeNoCredentials(t *testing.T) {
 			t.Fatal(err)
 		}
 		s, err := Start(t.Context(), Config{ // no Env: the default launch
-			Command: sidecarCommand(t), Dir: dir, Stderr: t.Output(), TaskID: taskID, AgentID: "agent",
+			Command: closedCommand(t), Dir: dir, Stderr: t.Output(), TaskID: taskID, AgentID: "agent",
 			ModelAuth: map[string]string{"anthropic": string(modelKey[:n])},
 			Model: scripted(calls(bash(`env >seen; pid=$$
 				while :; do
@@ -94,15 +94,18 @@ func TestCommandsSeeNoCredentials(t *testing.T) {
 	}
 }
 
-// A crash of the sidecar, which holds the model keys, leaves no core dump. The
-// limits are read from the running sidecar, because some hosts give core dumps
-// to a program or a socket, where this test cannot see them.
-func TestSidecarDumpsNoCore(t *testing.T) {
-	var limit syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
-		t.Fatal(err)
-	}
-	if dir := os.Getenv("TEST_RUNNER_DIR"); dir != "" { // the runner, on a host that collects core dumps
+// crashSidecar runs a runner whose core limit is as high as it can be, and in
+// it a session with a model key and a command that runs script in the sidecar's
+// directory in /proc, with the sidecar's program as $0, and then crashes the
+// sidecar. It returns the output of script and fails the test when a core dump
+// is left. In the runner, it calls later with the same session and returns false.
+func crashSidecar(t *testing.T, script string, later func(Config)) (string, bool) {
+	t.Helper()
+	if dir := os.Getenv("TEST_RUNNER_DIR"); dir != "" { // the runner
+		var limit syscall.Rlimit
+		if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
+			t.Fatal(err)
+		}
 		limit.Cur = limit.Max
 		if err := syscall.Setrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
 			t.Fatal(err)
@@ -111,27 +114,31 @@ func TestSidecarDumpsNoCore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, _ := start(t, Config{Dir: dir, ModelAuth: map[string]string{"anthropic": string(key)}, Model: scripted(calls(bash(
-			`cd /proc/$PPID && { tr '\0' ' ' <cmdline; echo; grep core limits; cat coredump_filter; } >"$OLDPWD/seen"; kill -ABRT $PPID`)), text("never"))})
+		if err := os.WriteFile(filepath.Join(dir, "script"), []byte(script), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		command := closedCommand(t)
+		cfg := Config{
+			Command: command, Dir: dir, ModelAuth: map[string]string{"anthropic": string(key)},
+			Model: scripted(calls(bash(`dir=$PWD pid=$PPID; cd /proc/$pid
+				bash -c "$(cat "$dir/script")" `+command[0]+` $pid >>"$dir/seen" 2>"$dir/errors"
+				kill -ABRT $pid`)), text("never")),
+		}
+		s, _ := start(t, cfg)
 		if _, err := s.Prompt("go"); err == nil || !strings.Contains(err.Error(), "signal: aborted") {
 			t.Errorf("Prompt: %v, want the signal", err)
 		}
-		return
+		later(cfg)
+		return "", false
 	}
 
 	dir, key := checkout(t), rand.Text()
 	if out, err := asRunner(t, key, "TEST_RUNNER_DIR="+dir); err != nil {
 		t.Errorf("%v\n%s", err, out)
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "seen"))
+	seen, err := os.ReadFile(filepath.Join(dir, "seen"))
 	if err != nil {
 		t.Fatal(err)
-	}
-	seen := strings.Join(strings.Fields(string(raw)), " ")
-	most := min(limit.Max, 1)
-	want := fmt.Sprintf("Max core file size %d %d bytes 00000000", most, most)
-	if !strings.HasPrefix(seen, strings.Join(sidecarCommand(t), " ")) || !strings.HasSuffix(seen, want) {
-		t.Errorf("the sidecar runs with %q, want %q", seen, want)
 	}
 	cores, err := filepath.Glob(filepath.Join(dir, "core*"))
 	if err != nil {
@@ -143,6 +150,53 @@ func TestSidecarDumpsNoCore(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Errorf("%s has %d bytes, with the model key: %t", filepath.Base(path), len(core), bytes.Contains(core, []byte(key)))
+	}
+	return strings.Join(strings.Fields(string(seen)), " "), true
+}
+
+// A crash of the sidecar, which holds the model keys, leaves no core dump. The
+// limits are read from the running sidecar, because some hosts give core dumps
+// to a program or a socket, where this test cannot see them.
+func TestSidecarDumpsNoCore(t *testing.T) {
+	seen, ok := crashSidecar(t, `tr '\0' ' ' <cmdline; echo; grep core limits; cat coredump_filter`, func(Config) {})
+	if !ok {
+		return
+	}
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
+		t.Fatal(err)
+	}
+	most := min(limit.Max, 1)
+	if want := fmt.Sprintf(" --model-auth-fd=3 Max core file size %d %d bytes 00000000", most, most); !strings.HasSuffix(seen, want) {
+		t.Errorf("the sidecar runs with %q, want %q", seen, want)
+	}
+}
+
+// A command cannot bring the memory of a sidecar with model keys into a core
+// dump and cannot read it, also after it has made the sidecar's program
+// readable. It can lower the core limit, which does not help it. A later
+// sidecar, which would be open to all this, refuses the keys.
+func TestCommandsCannotOpenSidecar(t *testing.T) {
+	seen, ok := crashSidecar(t, `
+		chmod 755 $0 && echo program readable
+		echo 0x33 >coredump_filter && echo filter written
+		for file in environ maps mem; do head -c0 $file && echo $file open; done
+		ls fd/ >/dev/null && echo fd open
+		prlimit --pid $1 --core=0:0 && echo limit lowered
+		grep core limits; cat coredump_filter`, func(cfg Config) {
+		var log bytes.Buffer
+		cfg.TaskID, cfg.AgentID, cfg.Stderr = taskID, "agent", &log
+		cfg.Gate = func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil }
+		s, err := Start(t.Context(), cfg)
+		if err == nil {
+			_, err = s.Prompt("go") // the same attack
+			t.Errorf("a sidecar with a readable program took the keys; then: %v", err)
+		} else if !strings.Contains(log.String(), "refusing the model keys: other programs") {
+			t.Errorf("Start: %v, and the sidecar said: %s", err, &log)
+		}
+	})
+	if want := "program readable limit lowered Max core file size 0 0 bytes 00000000"; ok && seen != want {
+		t.Errorf("the commands got %q, want %q", seen, want)
 	}
 }
 

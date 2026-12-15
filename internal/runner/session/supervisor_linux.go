@@ -46,7 +46,8 @@ type supervisor struct {
 }
 
 // newSupervisor prepares a supervisor for the sidecar command. The caller sets
-// the directory, the environment and the standard files.
+// the directory, the environment and the standard files. modelAuth is empty when
+// there are no keys.
 func newSupervisor(command []string, grace time.Duration, modelAuth []byte) (*supervisor, error) {
 	// A command of the agent runs as the same user as this process and could
 	// read the environment it started with, and its memory, through /proc.
@@ -65,7 +66,9 @@ func newSupervisor(command []string, grace time.Duration, modelAuth []byte) (*su
 	}()
 	s := &supervisor{Cmd: exec.Command("/proc/self/exe"), stopping: stopOurs, report: reportOurs}
 	s.Args = append([]string{supervisorName, grace.String()}, command...)
-	s.Args = append(s.Args, fmt.Sprintf("--model-auth-fd=%d", sidecarModelAuthFD))
+	if len(modelAuth) > 0 {
+		s.Args = append(s.Args, fmt.Sprintf("--model-auth-fd=%d", sidecarModelAuthFD))
+	}
 	s.theirs = []*os.File{stopTheirs, reportTheirs, authTheirs}
 	s.ExtraFiles = s.theirs
 	return s, nil
@@ -184,8 +187,8 @@ func supervise(grace string, command []string) string {
 }
 
 // forbidCoreDumps keeps the memory of this process, and of all that it starts,
-// out of core dumps: the sidecar has the model keys in its memory. Not being
-// dumpable would not do, because Linux resets that when a program starts.
+// out of core dumps: the sidecar has the model keys in its memory. The sidecar
+// takes the keys only when no command can change this filter, see auth.ts.
 func forbidCoreDumps() error {
 	var limit syscall.Rlimit
 	if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &limit); err != nil {

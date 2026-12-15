@@ -34,7 +34,8 @@ sidecar:
 	node sidecar/build/sea.mjs
 
 # Runs the session tests against a copy of that executable outside the
-# repository, with no Node in the PATH and no node_modules in reach.
+# repository, with no Node in the PATH and no node_modules in reach. That copy
+# is readable: tests with model keys make one from it that is not.
 test-sidecar: sidecar
 	go test -c -o sidecar/dist/session.test ./internal/runner/session
 	@dir=$$(mktemp -d) && trap 'rm -rf "$$dir"' EXIT && cp sidecar/dist/constellation-sidecar "$$dir" && \

@@ -35,8 +35,19 @@ type Store struct {
 
 	lock *os.File // <path>.lock while a Hub owns the database
 
+	writeMu sync.Mutex // serializes write transactions, including event batches
+
+	appendMu sync.Mutex
+	pending  []*eventRequest
+	batching bool
+	// enqueueHook lets a test wait for an explicit signal that a request has
+	// joined the batch queue instead of polling on wall-clock time.
+	enqueueHook func(*eventRequest)
+
 	mu      sync.Mutex
 	changed chan struct{}
+
+	specs specCache
 }
 
 // Open opens or creates the database file.
@@ -142,6 +153,12 @@ type tx struct {
 }
 
 func (s *Store) tx(ctx context.Context, f func(*tx) error) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.txLocked(ctx, f)
+}
+
+func (s *Store) txLocked(ctx context.Context, f func(*tx) error) error {
 	t, err := s.write.BeginTx(ctx, nil)
 	if err != nil {
 		return err

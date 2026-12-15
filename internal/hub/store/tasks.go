@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -42,6 +43,48 @@ var (
 
 // maxSpecBytes leaves room for the rest of the offer that carries the spec.
 const maxSpecBytes = runnerproto.MaxMessageBytes - 1<<10
+
+const specCacheLimit = 1024
+
+// specCache keeps decoded task specs by task id and the exact stored JSON they
+// came from. A stored row that changed (including a corrupt edit) misses and is
+// decoded again, so the cache never hides an unreadable task. The limit bounds
+// memory; the whole map is dropped when it fills.
+type specCache struct {
+	mu      sync.Mutex
+	entries map[string]specCacheEntry
+}
+
+type specCacheEntry struct {
+	raw  string
+	spec runner.TaskSpec
+}
+
+func (s *Store) decodeSpec(id, raw string) (runner.TaskSpec, error) {
+	s.specs.mu.Lock()
+	if e, ok := s.specs.entries[id]; ok && e.raw == raw {
+		s.specs.mu.Unlock()
+		return e.spec, nil
+	}
+	s.specs.mu.Unlock()
+	var spec runner.TaskSpec
+	if err := wire.Runner.Decode([]byte(raw), &spec); err != nil {
+		s.specs.mu.Lock()
+		delete(s.specs.entries, id)
+		s.specs.mu.Unlock()
+		return runner.TaskSpec{}, err
+	}
+	s.specs.mu.Lock()
+	if s.specs.entries == nil {
+		s.specs.entries = map[string]specCacheEntry{}
+	}
+	if len(s.specs.entries) >= specCacheLimit {
+		clear(s.specs.entries)
+	}
+	s.specs.entries[id] = specCacheEntry{raw: raw, spec: spec}
+	s.specs.mu.Unlock()
+	return spec, nil
+}
 
 // Task is one row of the task table.
 type Task struct {
@@ -111,7 +154,8 @@ func (s *Store) report(ctx context.Context, tx *tx, taskID string, state events.
 	return err
 }
 
-// Task returns one task.
+// Task returns one task. The returned Spec shares its slices with the spec
+// cache; callers must not modify it.
 func (s *Store) Task(ctx context.Context, id string) (Task, error) {
 	tasks, err := s.tasks(ctx, "WHERE id = ?", id)
 	if err == nil && len(tasks) == 0 {
@@ -145,7 +189,8 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 			&t.LeaseID, &until, &t.Summary, &artifacts, &created); err != nil {
 			return nil, err
 		}
-		if err := wire.Runner.Decode([]byte(spec), &t.Spec); err != nil {
+		var err error
+		if t.Spec, err = s.decodeSpec(t.ID, spec); err != nil {
 			return nil, fmt.Errorf("%w: task %s: %v", ErrUnreadable, t.ID, err)
 		}
 		if t.Artifacts, err = parseList(artifacts); err != nil {

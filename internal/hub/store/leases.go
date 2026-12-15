@@ -12,7 +12,6 @@ import (
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
-	"github.com/bketelsen/constellation/pkg/wire"
 )
 
 var (
@@ -168,8 +167,8 @@ func (s *Store) Offers(ctx context.Context, runnerID string, now time.Time) ([]r
 		if err := rows.Scan(&taskID, &leaseID, &attempts, &spec, &until, &lastSeq); err != nil {
 			return nil, err
 		}
-		var taskSpec runner.TaskSpec
-		if err := wire.Runner.Decode([]byte(spec), &taskSpec); err != nil {
+		taskSpec, err := s.decodeSpec(taskID, spec)
+		if err != nil {
 			return nil, fmt.Errorf("%w: task %s: %v", ErrUnreadable, taskID, err)
 		}
 		offers = append(offers, runner.LeaseOffer{
@@ -276,42 +275,145 @@ func (s *Store) Heartbeat(ctx context.Context, runnerID string, leaseIDs []event
 	return lost, cancelling, err
 }
 
+// eventRequest is one AppendTaskEvent waiting for the batch transaction.
+type eventRequest struct {
+	ctx               context.Context
+	runnerID, leaseID string
+	ev                events.Event
+	done              chan error
+	err               error
+}
+
 // AppendTaskEvent stores one event of a runner under its lease. The seq must be
 // the next one; a repeat of a stored event changes nothing. A runner may
 // write only the types that runnerproto.RunnerMayWrite names.
+//
+// Concurrent calls share one transaction and one disk sync, so a burst of
+// events from several runners costs one commit. Each request keeps its own
+// result: an event the store refuses does not roll back the others. The batch
+// drain runs in its own goroutine, so a caller returns when its own batch
+// commits and does not wait for later batches.
 func (s *Store) AppendTaskEvent(ctx context.Context, runnerID, leaseID string, ev *events.Event) error {
-	return s.tx(ctx, func(tx *tx) error {
-		h, err := s.find(ctx, tx, runnerID, leaseID)
-		if err != nil {
-			return err
+	req := &eventRequest{ctx: ctx, runnerID: runnerID, leaseID: leaseID, ev: *ev, done: make(chan error, 1)}
+	s.appendMu.Lock()
+	s.pending = append(s.pending, req)
+	leader := !s.batching
+	if leader {
+		s.batching = true
+	}
+	s.appendMu.Unlock()
+	if s.enqueueHook != nil {
+		s.enqueueHook(req)
+	}
+	if leader {
+		go s.runEventBatches()
+	}
+	return <-req.done
+}
+
+// runEventBatches drains the calls that arrived while the previous transaction
+// ran into one transaction, until none is waiting. It runs apart from every
+// caller's handler, so a busy queue cannot hold up one runner's ack or
+// heartbeat.
+func (s *Store) runEventBatches() {
+	for {
+		s.appendMu.Lock()
+		batch := s.pending
+		s.pending = nil
+		if len(batch) == 0 {
+			s.batching = false
+			s.appendMu.Unlock()
+			return
 		}
-		if ev.Stream != taskStream+h.taskID {
-			return fmt.Errorf("%w: stream %s is not the task's", ErrBadEvent, ev.Stream)
+		s.appendMu.Unlock()
+		s.commitEventBatch(batch)
+		for _, req := range batch {
+			req.done <- req.err
 		}
-		if !runnerproto.RunnerMayWrite(ev.Type) {
-			return fmt.Errorf("%w: a runner may not write %s", ErrBadEvent, ev.Type)
+	}
+}
+
+func (s *Store) commitEventBatch(batch []*eventRequest) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	err := s.txLocked(context.Background(), func(tx *tx) error {
+		for _, req := range batch {
+			if err := req.ctx.Err(); err != nil {
+				req.err = err
+				continue
+			}
+			if _, err := tx.ExecContext(context.Background(), "SAVEPOINT event"); err != nil {
+				return fmt.Errorf("open event savepoint: %w", err)
+			}
+			req.err = s.appendTaskEvent(context.Background(), tx, req.runnerID, req.leaseID, &req.ev)
+			if req.err != nil {
+				if _, err := tx.ExecContext(context.Background(), "ROLLBACK TO event"); err != nil {
+					return fmt.Errorf("roll back event savepoint: %w", err)
+				}
+			}
+			if _, err := tx.ExecContext(context.Background(), "RELEASE event"); err != nil {
+				return fmt.Errorf("release event savepoint: %w", err)
+			}
 		}
-		last, err := lastSeq(ctx, tx, ev.Stream)
-		if err != nil {
-			return err
-		}
-		var known string // where this id is in the log
-		err = tx.QueryRowContext(ctx, "SELECT stream || ' ' || seq FROM events WHERE id = ?", string(ev.ID)).Scan(&known)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		switch {
-		case known == fmt.Sprintf("%s %d", ev.Stream, ev.Seq):
-			return nil
-		case known != "":
-			return fmt.Errorf("%w: id %s is already at %s", ErrBadEvent, ev.ID, known)
-		case !h.live:
-			return ErrLeaseLost
-		case ev.Seq != last+1:
-			return fmt.Errorf("%w: seq %d, want %d", ErrBadEvent, ev.Seq, last+1)
-		}
-		return insert(ctx, tx, ev)
+		return nil
 	})
+	if err != nil {
+		for _, req := range batch {
+			if req.err == nil {
+				req.err = err
+			}
+		}
+	}
+}
+
+// AppendTaskEvents stores a batch of events of one lease in one transaction:
+// either all are stored or none is. A repeat of a stored event changes
+// nothing. The events are applied in order, so each seq must be the next one.
+func (s *Store) AppendTaskEvents(ctx context.Context, runnerID, leaseID string, evs []events.Event) error {
+	if len(evs) == 0 {
+		return nil
+	}
+	return s.tx(ctx, func(tx *tx) error {
+		for i := range evs {
+			if err := s.appendTaskEvent(ctx, tx, runnerID, leaseID, &evs[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Store) appendTaskEvent(ctx context.Context, tx *tx, runnerID, leaseID string, ev *events.Event) error {
+	h, err := s.find(ctx, tx, runnerID, leaseID)
+	if err != nil {
+		return err
+	}
+	if ev.Stream != taskStream+h.taskID {
+		return fmt.Errorf("%w: stream %s is not the task's", ErrBadEvent, ev.Stream)
+	}
+	if !runnerproto.RunnerMayWrite(ev.Type) {
+		return fmt.Errorf("%w: a runner may not write %s", ErrBadEvent, ev.Type)
+	}
+	last, err := lastSeq(ctx, tx, ev.Stream)
+	if err != nil {
+		return err
+	}
+	var known string // where this id is in the log
+	err = tx.QueryRowContext(ctx, "SELECT stream || ' ' || seq FROM events WHERE id = ?", string(ev.ID)).Scan(&known)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	switch {
+	case known == fmt.Sprintf("%s %d", ev.Stream, ev.Seq):
+		return nil
+	case known != "":
+		return fmt.Errorf("%w: id %s is already at %s", ErrBadEvent, ev.ID, known)
+	case !h.live:
+		return ErrLeaseLost
+	case ev.Seq != last+1:
+		return fmt.Errorf("%w: seq %d, want %d", ErrBadEvent, ev.Seq, last+1)
+	}
+	return insert(ctx, tx, ev)
 }
 
 // CheckLease returns ErrLeaseLost unless the runner holds the lease.

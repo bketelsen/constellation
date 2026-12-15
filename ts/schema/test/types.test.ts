@@ -8,6 +8,7 @@ import type { Message, Verdict, InitializeParams } from "@constellation/schema/s
 import type { ProjectSpec } from "@constellation/schema/project";
 import type { Manifest } from "@constellation/schema/plugin";
 import type { Hello, Message as RunnerMessage } from "@constellation/schema/runner";
+import type { Snapshot } from "@constellation/schema/snapshot";
 
 const denied: ToolFinished = { callId: "c1", status: "denied", summary: "gate timed out", durationMs: 0 };
 // @ts-expect-error "blocked" is not a tool.finished status.
@@ -60,8 +61,12 @@ const trusted: Hello = { ...hello, isolation: "sandbox" };
 // @ts-expect-error data must match type.
 const badAck: RunnerMessage = { type: "task.ack", id: "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", data: { seq: 1 } };
 
+const snapshot: Snapshot = { cursor: null, tasks: [] };
+// @ts-expect-error cursor must be a ULID or null.
+const badSnapshot: Snapshot = { cursor: 42, tasks: [] };
+
 test("generated types are usable values", () => {
-  for (const v of [event, mismatched, blocked, deny, decision, init, noVersion, prompt, badPrompt, spec, anyRunner, kinded, manifest, hello, trusted, badAck]) {
+  for (const v of [event, mismatched, blocked, deny, decision, init, noVersion, prompt, badPrompt, spec, anyRunner, kinded, manifest, hello, trusted, badAck, snapshot, badSnapshot]) {
     assert.equal(typeof v, "object");
   }
 });

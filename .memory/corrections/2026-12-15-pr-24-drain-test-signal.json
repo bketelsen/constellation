@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "tests",
+  "correction": "Wait for an explicit enqueue signal in a concurrent test instead of polling wall-clock time or sleeping until the condition appears.",
+  "evidence": "bketelsen/constellation#24, cross-vendor review of head 91a3290",
+  "promoted_to": "internal/hub/store/batch_drain_test.go"
+}

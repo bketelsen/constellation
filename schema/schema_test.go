@@ -21,6 +21,7 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
+	"github.com/bketelsen/constellation/pkg/schema/snapshot"
 	"github.com/bketelsen/constellation/pkg/wire"
 	"github.com/bketelsen/constellation/schema"
 )
@@ -40,6 +41,7 @@ var goTypes = map[string]func() any{
 	"plugin#HookVerdict":       func() any { return new(plugin.HookVerdict) },
 	"plugin#Response":          func() any { return new(plugin.Response) },
 	"runner#":                  func() any { return new(runner.Message) },
+	"snapshot#":                func() any { return new(snapshot.Snapshot) },
 }
 
 // payloads names, per schema, the tag and payload fields of the root union
@@ -55,7 +57,7 @@ var payloads = map[string]struct {
 }
 
 // contracts are the decoders of wire input, by schema.
-var contracts = map[string]wire.Contract{"events": wire.Events, "sidecar": wire.Sidecar, "project": wire.Project, "plugin": wire.Plugin, "runner": wire.Runner}
+var contracts = map[string]wire.Contract{"events": wire.Events, "sidecar": wire.Sidecar, "project": wire.Project, "plugin": wire.Plugin, "runner": wire.Runner, "snapshot": wire.Snapshot}
 
 // GoRejects marks an invalid fixture that the Go types must refuse too.
 type fixture struct {

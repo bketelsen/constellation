@@ -79,12 +79,26 @@ func (h *Hub) serveEvents(w http.ResponseWriter, r *http.Request, token store.To
 		if err != nil || len(entries) == batch {
 			continue
 		}
-		select {
-		case <-ctx.Done():
-			err = ctx.Err()
-		case <-changed:
-		case <-h.Clock.At(h.Clock.Now().Add(keepalive)):
-			err = send(": keepalive\n\n")
+		// Wait on the same changed channel across keepalives, so an idle
+		// stream does not rescan the log just to send a keepalive.
+		next := h.Clock.Now().Add(keepalive)
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				err = ctx.Err()
+				break wait
+			case <-changed:
+				break wait
+			case <-h.Clock.At(next):
+				if err = auth.Active(ctx, h.Store, token.ID); err != nil {
+					break wait
+				}
+				if err = send(": keepalive\n\n"); err != nil {
+					break wait
+				}
+				next = h.Clock.Now().Add(keepalive)
+			}
 		}
 	}
 	if ctx.Err() == nil {

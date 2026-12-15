@@ -2,7 +2,8 @@
 
 Living document. Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md),
 [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md),
-[ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md).
+[ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md),
+[ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
@@ -29,6 +30,11 @@ client ◄── SSE /v1/events ──── Hub ◄──── WebSocket /v1/r
   refuses all others, so `task.state`, `plugin.state`, `project.changed` and
   `approval.resolved` can only come from the Hub. A type that the schema gets
   later is refused until the change that makes a runner produce it adds it.
+  Concurrent `AppendTaskEvent` calls share one transaction and disk sync, each
+  in its own savepoint; `AppendTaskEvents` stores an explicit batch atomically.
+  Decoded task specs are cached by task id and exact stored JSON, so an
+  unchanged row is not decoded again on every scheduler pass; a changed or
+  corrupt row misses the cache and is checked again.
 - **[`internal/hub`](../../internal/hub/hub.go)** has the scheduler, the runner
   connections and the event stream. `CreateTask` and `CancelTask` are its Go
   interface; there is no HTTP API for them yet.
@@ -111,7 +117,20 @@ waits are jittered between half and all of the current backoff (1 s to 30 s).
 `GET /v1/events`, with `?stream=` (repeatable) for only some streams. The SSE
 `id` is the event's id. With `Last-Event-ID` the stream goes on after that
 event. Without it, it starts at the first event. For an id that the log does
-not have, the Hub sends an SSE event `reset` and starts at the first event.
+not have, the Hub sends an SSE event `reset` and starts at the first event. An
+idle stream waits on the log's changed signal across keepalives instead of
+re-reading the log for every keepalive.
+
+### Snapshot
+
+`GET /v1/snapshot` returns the open tasks and the newest event id at one
+consistent read, in the shape of
+[`snapshot.schema.json`](../../schema/snapshot.schema.json)
+([ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)).
+The tasks are first those holding a slot, then the queue in run order; finished
+tasks are left out. A client continues with `Last-Event-ID` set to the snapshot
+`cursor` (nil while the log is empty). If that id is not in the log, the stream
+sends `reset` as for any unknown id.
 
 ### Tokens
 
@@ -152,5 +171,5 @@ same URL again later.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)
 - Contracts: [schema/README.md](../../schema/README.md), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)

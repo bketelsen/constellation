@@ -101,9 +101,10 @@ func TestCommandsSeeNoCredentials(t *testing.T) {
 
 // A command cannot bring the memory of a sidecar with model keys into a core
 // dump and cannot read it, also after a chmod of the sidecar's program, which
-// an installed one refuses. It can lower the core limit, which does not help it.
-// The crash leaves no dump. The limits are read from the running sidecar too:
-// some hosts give dumps to a program or a socket, where no test sees them.
+// an installed one refuses. It cannot lower the sidecar's core limit or change
+// its filter, and the crash leaves no dump. The limits are read from the
+// running sidecar too: some hosts give dumps to a program or a socket, where no
+// test sees them.
 func TestCommandsCannotOpenSidecar(t *testing.T) {
 	var limit syscall.Rlimit
 	if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
@@ -125,7 +126,7 @@ func TestCommandsCannotOpenSidecar(t *testing.T) {
 			(echo 0x33 >coredump_filter) && echo filter written
 			for file in environ maps mem; do head -c0 $file && echo $file open; done
 			ls fd/ >/dev/null && echo fd open
-			prlimit --pid $pid --core=0:0 && echo limit lowered
+			(prlimit --pid $pid --core=0:0 2>/dev/null && echo limit lowered) || echo limit locked
 			grep core limits; cat coredump_filter
 			kill -ABRT $pid; exec sleep 600`)), text("never")) // it can take the signal late
 		s, _ := start(t, cfg)
@@ -144,7 +145,7 @@ func TestCommandsCannotOpenSidecar(t *testing.T) {
 		t.Fatal(err)
 	}
 	most := min(limit.Max, 1)
-	want := fmt.Sprintf(" --model-auth-fd=3 Max core file size %d %d bytes 00000000 limit lowered Max core file size 0 0 bytes 00000000", most, most)
+	want := fmt.Sprintf(" --model-auth-fd=3 Max core file size %d %d bytes 00000000 limit locked Max core file size %d %d bytes 00000000", most, most, most, most)
 	if seen := strings.Join(strings.Fields(string(raw)), " "); !strings.HasSuffix(seen, want) {
 		t.Errorf("the command got %q, want %q", seen, want)
 	}
@@ -158,6 +159,45 @@ func TestCommandsCannotOpenSidecar(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Errorf("%s has %d bytes, with the model key: %t", filepath.Base(path), len(core), bytes.Contains(core, []byte(key)))
+	}
+}
+
+//go:noinline
+func growTestStack(depth int) byte {
+	var pad [1024]byte
+	pad[depth&1023] = byte(depth)
+	if depth == 0 {
+		return pad[0]
+	}
+	return growTestStack(depth-1) ^ pad[0]
+}
+
+func forceStackGrowth() { _ = growTestStack(1024) }
+
+// The kernel reads the filter descriptor and program while the syscall runs.
+// Grow the stack between preparing the pointer and the syscall so a stack copy
+// would move it if either lived on the stack.
+func TestLockProcessLimitsSurvivesStackGrowth(t *testing.T) {
+	if os.Getenv("TEST_STACK_GROWTH") != "" {
+		// Seccomp is per thread; keep the install and the check on the same one.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		if err := lockProcessLimitsAround(forceStackGrowth); err != nil {
+			t.Fatal(err)
+		}
+		status, err := os.ReadFile("/proc/thread-self/status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(status), "Seccomp:\t2") {
+			t.Fatalf("seccomp filter not installed:\n%s", status)
+		}
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+	cmd.Env = append(os.Environ(), "TEST_STACK_GROWTH=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }
 

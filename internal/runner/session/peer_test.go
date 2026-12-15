@@ -3,18 +3,45 @@ package session
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
+
+const fakeStallSignal = "FAKE_SIDECAR_STALLED\n"
+
+// fakeStall tells a test that the fake sidecar has reached the stall it waits
+// for, when the test asked for the signal.
+func fakeStall() {
+	if os.Getenv("FAKE_SIDECAR_SIGNAL") == "1" {
+		fmt.Fprint(os.Stderr, fakeStallSignal)
+	}
+}
+
+// fakeBlock blocks without a timer on every platform until the supervisor
+// kills the process.
+func fakeBlock() {
+	r, w, err := os.Pipe()
+	if err != nil {
+		os.Exit(4)
+	}
+	defer func() { _ = w.Close() }()
+	_, _ = io.Copy(io.Discard, r)
+}
 
 // TestMain makes the test binary a fake sidecar when FAKE_SIDECAR is set. The
 // fake answers each request with the lines that FAKE_SIDECAR gives for its
@@ -23,6 +50,10 @@ func TestMain(m *testing.M) {
 	script := os.Getenv("FAKE_SIDECAR")
 	if script == "" {
 		os.Exit(m.Run())
+	}
+	if script == "NEVER_READ" {
+		fakeStall()
+		fakeBlock()
 	}
 	lines := bufio.NewScanner(os.Stdin)
 	for lines.Scan() {
@@ -35,15 +66,17 @@ func TestMain(m *testing.M) {
 			case "DIE":
 				os.Exit(3)
 			case "HANG":
+				fakeStall()
 				_ = os.Stdin.Close()
-				// A pipe with its writer kept open blocks without a timer on
-				// every platform until the supervisor kills the process.
-				r, w, err := os.Pipe()
-				if err != nil {
-					os.Exit(4)
+				fakeBlock()
+			case "LEFTOVER":
+				signal.Ignore(syscall.SIGTERM)
+				if process, err := os.FindProcess(os.Getppid()); err != nil || process.Kill() != nil {
+					os.Exit(5)
 				}
-				defer func() { _ = w.Close() }()
-				_, _ = io.Copy(io.Discard, r)
+				fakeStall()
+				_, _ = io.Copy(io.Discard, os.Stdin)
+				os.Exit(0)
 			case "KILLSUPERVISOR":
 				if err := leaveStdoutOpen(); err != nil {
 					fmt.Fprintln(os.Stderr, err)
@@ -80,15 +113,16 @@ func startFake(t *testing.T, script string, change func(*Config)) (*Session, err
 func TestProtocolViolations(t *testing.T) {
 	good := `prompt {"jsonrpc":"2.0","method":"event","params":{` + delta + `}}` + "\n"
 	for name, c := range map[string]struct{ line, want string }{
-		"event with id":             {`{"jsonrpc":"2.0","method":"event","params":{"id":"` + taskID + `",` + delta + `}}`, "'id'"},
-		"event with seq":            {`{"jsonrpc":"2.0","method":"event","params":{"seq":1,` + delta + `}}`, "'seq'"},
-		"event with stream":         {`{"jsonrpc":"2.0","method":"event","params":{"stream":"task/x",` + delta + `}}`, "'stream'"},
-		"event of an unknown type":  {`{"jsonrpc":"2.0","method":"event","params":{"ts":"2026-01-02T03:04:05Z","type":"x","data":{}}}`, "protocol"},
-		"not JSON":                  {`hello`, "protocol"},
-		"answer to unknown request": {`{"jsonrpc":"2.0","id":77,"result":{}}`, "unknown request 77"},
-		"refused message":           {`{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"bad"}}`, "-32700"},
-		"result and error":          {`{"jsonrpc":"2.0","id":2,"result":{"text":"x"},"error":{"code":-32000,"message":"bad"}}`, "protocol"},
-		"gate call without id":      {`{"jsonrpc":"2.0","method":"tool.before","params":{"callId":"c","name":"bash","args":{}}}`, "'id'"},
+		"event with id":                  {`{"jsonrpc":"2.0","method":"event","params":{"id":"` + taskID + `",` + delta + `}}`, "'id'"},
+		"event with seq":                 {`{"jsonrpc":"2.0","method":"event","params":{"seq":1,` + delta + `}}`, "'seq'"},
+		"event with stream":              {`{"jsonrpc":"2.0","method":"event","params":{"stream":"task/x",` + delta + `}}`, "'stream'"},
+		"event of an unknown type":       {`{"jsonrpc":"2.0","method":"event","params":{"ts":"2026-01-02T03:04:05Z","type":"x","data":{}}}`, "protocol"},
+		"event the sidecar may not emit": {`{"jsonrpc":"2.0","method":"event","params":{"ts":"2026-01-02T03:04:05Z","type":"task.state","data":{"state":"gated","reason":"tests failed"}}}`, "may not emit task.state"},
+		"not JSON":                       {`hello`, "protocol"},
+		"answer to unknown request":      {`{"jsonrpc":"2.0","id":77,"result":{}}`, "unknown request 77"},
+		"refused message":                {`{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"bad"}}`, "-32700"},
+		"result and error":               {`{"jsonrpc":"2.0","id":2,"result":{"text":"x"},"error":{"code":-32000,"message":"bad"}}`, "protocol"},
+		"gate call without id":           {`{"jsonrpc":"2.0","method":"tool.before","params":{"callId":"c","name":"bash","args":{}}}`, "'id'"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -148,6 +182,130 @@ func TestHandshake(t *testing.T) {
 				t.Errorf("Start: %v, want %q", err, c.want)
 			}
 		})
+	}
+}
+
+// registeringClock is a fake clock that signals when its deadline timer is
+// registered, so that a test advances it only after Start is waiting on it.
+type registeringClock struct {
+	*clock.Fake
+	once       sync.Once
+	registered chan struct{}
+}
+
+func (c *registeringClock) At(t time.Time) <-chan time.Time {
+	ch := c.Fake.At(t)
+	c.once.Do(func() { close(c.registered) })
+	return ch
+}
+
+// startPastStall starts a fake sidecar and waits for its explicit signal that it
+// reached the stall and for the registered deadline timer, then advances a fake
+// clock past StartTimeout and returns Start's error. No wall clock or sleep is
+// involved.
+func startPastStall(t *testing.T, script string, cfg Config, timeout time.Duration) error {
+	t.Helper()
+	pipeR, pipeW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = pipeR.Close()
+		_ = pipeW.Close()
+	}()
+	fake := clock.NewFake(time.Unix(0, 0))
+	cfg.Command = []string{os.Args[0]}
+	cfg.Dir = t.TempDir()
+	cfg.Env = append(cfg.Env, "FAKE_SIDECAR="+script, "FAKE_SIDECAR_SIGNAL=1")
+	cfg.Stderr = pipeW
+	cfg.TaskID, cfg.AgentID = taskID, "agent"
+	if cfg.Model.Kind == "" {
+		cfg.Model = scripted()
+	}
+	if cfg.Gate == nil {
+		cfg.Gate = allowAll
+	}
+	cfg.StartTimeout = timeout
+	registered := make(chan struct{})
+	cfg.startClock = &registeringClock{Fake: fake, registered: registered}
+	result := make(chan error, 1)
+	go func() {
+		_, err := Start(t.Context(), cfg)
+		result <- err
+	}()
+	ready := make(chan string, 1)
+	go func() {
+		line, _ := bufio.NewReader(pipeR).ReadString('\n')
+		ready <- line
+	}()
+	select {
+	case err := <-result:
+		t.Fatalf("Start returned before the sidecar stalled: %v", err)
+	case line := <-ready:
+		if line != fakeStallSignal {
+			t.Fatalf("sidecar signal %q, want %q", line, fakeStallSignal)
+		}
+	}
+	select {
+	case <-registered:
+	case err := <-result:
+		t.Fatalf("Start returned before the deadline was registered: %v", err)
+	}
+	fake.Advance(timeout)
+	return <-result
+}
+
+// A message that was waiting for the write lock is not written once its call
+// was cancelled.
+func TestCanceledSendDoesNotWriteQueued(t *testing.T) {
+	var buf bytes.Buffer
+	p := newPeer(&buf, handlers{})
+	p.writing.Lock()
+	ctx, cancel := context.WithCancel(t.Context())
+	started := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		close(started)
+		done <- p.sendContext(ctx, sidecar.Message{Jsonrpc: "2.0", ID: json.RawMessage("1"), Method: sidecar.MethodInitialize})
+	}()
+	<-started
+	cancel()
+	p.writing.Unlock()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("sendContext: %v, want context.Canceled", err)
+	}
+	if buf.Len() != 0 {
+		t.Errorf("wrote %q after cancellation", buf.String())
+	}
+}
+
+// A sidecar that never answers initialize, or never reads its stdin, is stopped
+// when the handshake ends, and Start gives the reason.
+func TestStartHandshakeTimeout(t *testing.T) {
+	const timeout = time.Minute
+	for name, c := range map[string]struct {
+		script string
+		model  sidecar.Model
+	}{
+		"no answer":         {script: "initialize HANG"},
+		"never reads stdin": {script: "NEVER_READ", model: scripted(step{"blob": strings.Repeat("x", 1<<20)})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := startPastStall(t, c.script, Config{Model: c.model}, timeout)
+			if err == nil || !strings.Contains(err.Error(), "no answer from the sidecar within "+timeout.String()) {
+				t.Errorf("Start: %v, want the handshake timeout", err)
+			}
+		})
+	}
+}
+
+// A timeout whose cleanup cannot prove that every process is gone keeps
+// ErrLeftover for the caller.
+func TestStartTimeoutKeepsLeftover(t *testing.T) {
+	const timeout = time.Minute
+	err := startPastStall(t, "initialize LEFTOVER", Config{}, timeout)
+	if err == nil || !strings.Contains(err.Error(), "no answer from the sidecar within "+timeout.String()) || !errors.Is(err, ErrLeftover) {
+		t.Errorf("Start: %v, want the handshake timeout and ErrLeftover", err)
 	}
 }
 

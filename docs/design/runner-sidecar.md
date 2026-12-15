@@ -4,6 +4,7 @@ Living document. Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-si
 [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md),
 [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md),
 [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md),
+[ADR-0014](../adr/0014-lock-the-session-core-limit-with-seccomp.md),
 [ADR-0015](../adr/0015-close-session-protocol-pipes-with-sockets.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
@@ -34,10 +35,13 @@ a session are socket pairs, which `/proc` does not open (ADR-0015).
   ([Hub core](hub-core.md)) calls it.
 - **[`internal/runner/session`](../../internal/runner/session/session.go)** is
   the runner's side. `Start` starts the process and does the `initialize`
-  handshake, `Prompt` runs one turn and `Close` shuts down. It does not talk to
-  the Hub and starts no containers: the executor gives it a checkout, a `Gate`
-  and an event callback. `Run` runs one other program, `git clone`, with the
-  same supervisor.
+  handshake within `Config.StartTimeout` (30 seconds by default), including the
+  write to the sidecar; a sidecar that does not take the request and answer in
+  time is stopped and the error says so, with `ErrLeftover` when cleanup cannot
+  prove that all its processes are gone. `Prompt` runs one turn and `Close`
+  shuts down. It does not talk to the Hub and starts no
+  containers: the executor gives it a checkout, a `Gate` and an event callback.
+  `Run` runs one other program, `git clone`, with the same supervisor.
 - **[`sidecar/`](../../sidecar/src/main.ts)** is the other side. pi reads no
   settings, extensions, skills or context files of the host.
 - **Gate.** The sidecar holds each tool call until the runner answers `allow`,
@@ -54,10 +58,18 @@ a session are socket pairs, which `/proc` does not open (ADR-0015).
   model sees the reason, `tool.finished` says `error` and the session goes on.
   `tool.started` shows each refused number as text
   ([`args.ts`](../../sidecar/src/args.ts)).
-- **Events.** The sidecar sends event bodies, and the session hands them on. Only
-  the Hub client adds `id`, `seq` and `stream` (ADR-0013). When it does not take
-  an event, because its buffer is full, the type is not allowed or the lease is
-  lost, the session ends.
+- **Events.** The sidecar sends event bodies, and the session hands them on.
+  The sidecar may emit only the types in
+  [`SidecarMayEmit`](../../internal/runner/session/events.go): `turn.started`,
+  `turn.finished`, `text.delta`, `thinking.delta`, `message.completed`,
+  `tool.started`, `tool.output` and `tool.finished`. The session ends on any
+  other type, also one that the schema gets later. Only the Hub client adds
+  `id`, `seq` and `stream` (ADR-0013). Usage counts and durations from pi are
+  clamped to non-negative safe integers up to `2^53-1`, and a turn's sums
+  saturate there, so an absurd provider value such as `1e300` does not end the
+  session. Costs are clamped to the same finite upper bound that the wire reader
+  accepts. When the session does not take an event, because its buffer is full,
+  the type is not allowed or the lease is lost, the session ends.
 - **Wire input.** Each side validates all that it reads against `schema/`: the
   runner through `pkg/wire`, the sidecar through `ts/schema/lib/wire.ts`. The
   runner ends the session on the first invalid message, for example an event
@@ -78,9 +90,12 @@ a session are socket pairs, which `/proc` does not open (ADR-0015).
   says what to change, unless no other program of the user can take them.
   Conditions: ADR-0006 and [Installing the sidecar](#installing-the-sidecar).
 - **Core dumps and Node options.** The supervisor sets the core limit and the
-  `coredump_filter` for all that it starts, and the sidecar stops without its
-  two Node options (ADR-0006). A command can lower a sidecar's core limit to 0.
-  That brings no memory into a dump, because the filter stays.
+  `coredump_filter` for all that it starts, installs a seccomp filter that
+  refuses `prlimit` changes to another process's limits, and the sidecar stops
+  without its two Node options (ADR-0006, ADR-0014). A command can lower its own
+  core limit but not the sidecar's, and it cannot change the sidecar's
+  `coredump_filter` while the sidecar is not dumpable, because those `/proc`
+  files belong to root. That keeps memory, and the model keys, out of a dump.
 - **End of a session.** `Close`, a cancelled context, a lost connection, an
   invalid message, an event that was not taken, a crash and SIGKILL of the sidecar
   all end the same way: the supervisor kills all that the session has left, and
@@ -246,5 +261,5 @@ one that waits for a dead disk, holds the session open.
 
 ## References
 
-- Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md), [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0015](../adr/0015-close-session-protocol-pipes-with-sockets.md)
+- Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md), [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0014](../adr/0014-lock-the-session-core-limit-with-seccomp.md), [ADR-0015](../adr/0015-close-session-protocol-pipes-with-sockets.md)
 - Contracts: [schema/README.md](../../schema/README.md), [sidecar.schema.json](../../schema/sidecar.schema.json), [events.schema.json](../../schema/events.schema.json)

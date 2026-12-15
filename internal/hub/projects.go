@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/internal/repourl"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
@@ -18,6 +19,10 @@ import (
 func (h *Hub) serveApplyProject(w http.ResponseWriter, r *http.Request, token store.Token) {
 	var apply api.ApplyProject
 	if !readBody(w, r, 2*store.MaxProjectBytes, &apply) {
+		return
+	}
+	if err := repourl.Check(apply.Spec.Repo); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	v, created, err := h.ApplyProject(r.Context(), apply.Spec, token.Name, apply.Reason)

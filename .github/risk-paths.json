@@ -100,7 +100,7 @@
     {
       "glob": "internal/runner/executor/**",
       "level": "L1",
-      "why": "secrets and credentials: the clone with the sign-in of the runner's user, the repository URLs it accepts, and the gate of the lease"
+      "why": "secrets and credentials: the clone with the sign-in of the runner's user and the gate of the lease"
     },
     {
       "glob": "internal/runner/hubclient/hubclient.go",
@@ -110,7 +110,22 @@
     {
       "glob": "internal/huburl/**",
       "level": "L1",
-      "why": "auth: decides where the runner's token may travel and refuses plaintext to non-loopback hosts"
+      "why": "auth: decides where the tokens of runners and clients may travel and refuses plaintext to non-loopback hosts"
+    },
+    {
+      "glob": "internal/repourl/**",
+      "level": "L1",
+      "why": "secrets and credentials: the repository URLs that a runner clones and the registry keeps"
+    },
+    {
+      "glob": "internal/client/**",
+      "level": "L1",
+      "why": "auth: sends the client's token to the Hub"
+    },
+    {
+      "glob": "cmd/hub/**",
+      "level": "L1",
+      "why": "secrets and credentials: takes the client's token, keeps it out of the output and makes agent text safe to print"
     },
     {
       "glob": "cmd/hubd/main.go",

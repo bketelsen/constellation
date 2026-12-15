@@ -9,17 +9,19 @@ import { levelOfFile } from "../scripts/lib/risk-paths.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 // The auth package and its tokens, the trust that the Hub stored with them, the
-// header that carries one, and the database table that keeps and revokes them;
+// header and the variables that carry one, and the database table that keeps and revokes them;
 // also what a runner or the sidecar may write.
-const handlesIdentity = /\bauth\.\w|\bToken\b|\bAuthorization\b|\bBearer\b|\.Revoke\(|\btokens\b|\bTrust\b|\brevoked_at\b|\bfunc (?:RunnerMayWrite|SidecarMayEmit)\b|\bplaintext\b/;
+const handlesIdentity = /\bauth\.\w|\bToken\b|_TOKEN\b|\bAuthorization\b|\bBearer\b|\.Revoke\(|\btokens\b|\bTrust\b|\brevoked_at\b|\bfunc (?:RunnerMayWrite|SidecarMayEmit)\b|\bplaintext\b/;
 const code = (file) => readFileSync(root + file, "utf8").replace(/(\/\/|--).*/g, "");
 
 test("the code that enforces identity, carries tokens or revokes them is L1", () => {
   const files = globSync(["cmd/**/*.go", "internal/**/*.{go,sql}"], { cwd: root })
     .filter((file) => !file.endsWith("_test.go") && handlesIdentity.test(code(file)));
   for (const known of [
+    "cmd/hub/main.go",
     "cmd/hubd/main.go",
     "cmd/runner/main.go",
+    "internal/client/client.go",
     "internal/hub/auth/auth.go",
     "internal/hub/guard.go",
     "internal/hub/hub.go",

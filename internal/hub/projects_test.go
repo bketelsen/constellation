@@ -67,9 +67,10 @@ func TestApplyProject(t *testing.T) {
 		"a missing field":   {client, f.once(body, `"owner":"acme",`, ""), 400, "owner"},
 		"a secret's value":  {client, f.once(body, `"owner"`, `"secrets":{"NPM_TOKEN":"x"},"owner"`), 400, "/spec/secrets"},
 		"its own author":    {client, f.once(body, `"reason"`, `"author":"x","reason"`), 400, "author"},
+		"a credential":      {client, f.once(body, "https://", "https://user:hunter2@"), 400, "must have no credential"},
 		"another owner":     {client, f.once(body, `"acme"`, `"other"`), 409, "another owner"},
 		"too large":         {client, f.once(body, "first", strings.Repeat("x", 2*store.MaxProjectBytes)), 413, "too large"},
-		"a spec too large":  {client, f.once(body, "https", strings.Repeat("x", store.MaxProjectBytes)), 413, "spec is too large"},
+		"a spec too large":  {client, f.once(body, "r.git", strings.Repeat("x", store.MaxProjectBytes)), 413, "spec is too large"},
 		"a reason too long": {client, f.once(body, "first", strings.Repeat("x", 1001)), 400, "/reason"},
 	})
 	for path, want := range map[string]api.ProjectVersion{

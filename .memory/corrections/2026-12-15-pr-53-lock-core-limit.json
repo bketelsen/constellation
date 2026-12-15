@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "security",
+  "correction": "A same-user process can change another process's limits with prlimit(2), so the session supervisor installs a seccomp filter before starting the sidecar. The filter refuses prlimit64 changes to another process while allowing the caller's own limits and read-only queries. A test lowers the sidecar's core limit and writes its coredump_filter from a command, expects both refused, crashes it and finds no dump.",
+  "evidence": "bketelsen/constellation#53, review of #9; issue #42",
+  "promoted_to": "internal/runner/session/supervisor_linux_test.go"
+}

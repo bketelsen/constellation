@@ -2,6 +2,7 @@ package session
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,6 +73,11 @@ func (p *peer) fail(err error) {
 
 // call sends a request and decodes its result into result.
 func (p *peer) call(method sidecar.Method, params, result any) error {
+	return p.callContext(context.Background(), method, params, result)
+}
+
+// callContext is call, ending with ctx.
+func (p *peer) callContext(ctx context.Context, method sidecar.Method, params, result any) error {
 	answer := make(chan sidecar.Response, 1)
 	p.mu.Lock()
 	p.lastID++
@@ -101,6 +107,8 @@ func (p *peer) call(method sidecar.Method, params, result any) error {
 		default:
 			return p.failure
 		}
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 	if resp.Error != nil {
 		return &Error{Code: resp.Error.Code, Message: resp.Error.Message}
@@ -199,6 +207,9 @@ func (p *peer) serve(message sidecar.Message) error {
 		var body events.Body
 		if err := wire.Sidecar.Decode(*message.Params, &body); err != nil {
 			return err
+		}
+		if !SidecarMayEmit(body.Type) {
+			return fmt.Errorf("the sidecar may not emit %s", body.Type)
 		}
 		return p.handlers.event(body)
 	case sidecar.MethodToolAfter:

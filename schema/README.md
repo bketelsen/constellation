@@ -89,7 +89,10 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
   `tool.started`, `tool.output` and `tool.finished`. The Hub refuses every other
   type from a runner, also one that the schema gets later. The schema cannot say
   this, because it has one `event` type for both writers. The list is
-  [`RunnerMayWrite`](../internal/runnerproto/events.go).
+  [`RunnerMayWrite`](../internal/runnerproto/events.go). The sidecar may emit
+  only the same types, in
+  [`SidecarMayEmit`](../internal/runner/session/events.go); the runner refuses
+  every other type from the sidecar, also one that the schema gets later.
 
 ## Read wire input only through `pkg/wire`
 

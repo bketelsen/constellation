@@ -3,6 +3,7 @@ package session
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -40,7 +41,7 @@ func TestMain(m *testing.M) {
 				if err != nil {
 					os.Exit(4)
 				}
-				defer w.Close()
+				defer func() { _ = w.Close() }()
 				_, _ = io.Copy(io.Discard, r)
 			default:
 				fmt.Println(answer)
@@ -73,15 +74,16 @@ func startFake(t *testing.T, script string, change func(*Config)) (*Session, err
 func TestProtocolViolations(t *testing.T) {
 	good := `prompt {"jsonrpc":"2.0","method":"event","params":{` + delta + `}}` + "\n"
 	for name, c := range map[string]struct{ line, want string }{
-		"event with id":             {`{"jsonrpc":"2.0","method":"event","params":{"id":"` + taskID + `",` + delta + `}}`, "'id'"},
-		"event with seq":            {`{"jsonrpc":"2.0","method":"event","params":{"seq":1,` + delta + `}}`, "'seq'"},
-		"event with stream":         {`{"jsonrpc":"2.0","method":"event","params":{"stream":"task/x",` + delta + `}}`, "'stream'"},
-		"event of an unknown type":  {`{"jsonrpc":"2.0","method":"event","params":{"ts":"2026-01-02T03:04:05Z","type":"x","data":{}}}`, "protocol"},
-		"not JSON":                  {`hello`, "protocol"},
-		"answer to unknown request": {`{"jsonrpc":"2.0","id":77,"result":{}}`, "unknown request 77"},
-		"refused message":           {`{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"bad"}}`, "-32700"},
-		"result and error":          {`{"jsonrpc":"2.0","id":2,"result":{"text":"x"},"error":{"code":-32000,"message":"bad"}}`, "protocol"},
-		"gate call without id":      {`{"jsonrpc":"2.0","method":"tool.before","params":{"callId":"c","name":"bash","args":{}}}`, "'id'"},
+		"event with id":                  {`{"jsonrpc":"2.0","method":"event","params":{"id":"` + taskID + `",` + delta + `}}`, "'id'"},
+		"event with seq":                 {`{"jsonrpc":"2.0","method":"event","params":{"seq":1,` + delta + `}}`, "'seq'"},
+		"event with stream":              {`{"jsonrpc":"2.0","method":"event","params":{"stream":"task/x",` + delta + `}}`, "'stream'"},
+		"event of an unknown type":       {`{"jsonrpc":"2.0","method":"event","params":{"ts":"2026-01-02T03:04:05Z","type":"x","data":{}}}`, "protocol"},
+		"event the sidecar may not emit": {`{"jsonrpc":"2.0","method":"event","params":{"ts":"2026-01-02T03:04:05Z","type":"task.state","data":{"state":"gated","reason":"tests failed"}}}`, "may not emit task.state"},
+		"not JSON":                       {`hello`, "protocol"},
+		"answer to unknown request":      {`{"jsonrpc":"2.0","id":77,"result":{}}`, "unknown request 77"},
+		"refused message":                {`{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"bad"}}`, "-32700"},
+		"result and error":               {`{"jsonrpc":"2.0","id":2,"result":{"text":"x"},"error":{"code":-32000,"message":"bad"}}`, "protocol"},
+		"gate call without id":           {`{"jsonrpc":"2.0","method":"tool.before","params":{"callId":"c","name":"bash","args":{}}}`, "'id'"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -141,6 +143,23 @@ func TestHandshake(t *testing.T) {
 				t.Errorf("Start: %v, want %q", err, c.want)
 			}
 		})
+	}
+}
+
+// A sidecar that never answers initialize is stopped when the handshake ends,
+// and Start gives the reason. The fake reads initialize, closes its stdin and
+// blocks on a pipe until the supervisor kills it.
+func TestStartHandshakeTimeout(t *testing.T) {
+	const timeout = 100 * time.Millisecond
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err := Start(ctx, Config{
+		Command: []string{os.Args[0]}, Dir: t.TempDir(), Env: []string{"FAKE_SIDECAR=initialize HANG"},
+		Stderr: os.Stderr, TaskID: taskID, AgentID: "agent", Model: scripted(), Gate: allowAll,
+		StartTimeout: timeout,
+	})
+	if err == nil || !strings.Contains(err.Error(), "no answer from the sidecar within "+timeout.String()) {
+		t.Errorf("Start: %v, want the handshake timeout", err)
 	}
 }
 

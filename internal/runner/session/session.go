@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	protocolVersion    = 1
-	defaultGateTimeout = 30 * time.Second // the schema's default
+	protocolVersion     = 1
+	defaultGateTimeout  = 30 * time.Second // the schema's default
+	defaultStartTimeout = 30 * time.Second
 	// stopGrace is how long the sidecar has to exit by itself before it is killed,
 	// after Close asked it to or after it has closed its output.
 	stopGrace = 5 * time.Second
@@ -60,6 +61,9 @@ type Config struct {
 	Gate Gate // required
 	// GateTimeout is how long a call waits for Gate. Zero means 30 seconds.
 	GateTimeout time.Duration
+	// StartTimeout is how long Start waits for the sidecar's initialize answer.
+	// Zero means 30 seconds.
+	StartTimeout time.Duration
 
 	// OnEvent receives each event and OnToolAfter each call that ran, in order
 	// and one at a time. They must not call the session's methods. An event has
@@ -112,6 +116,9 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	if cfg.GateTimeout == 0 {
 		cfg.GateTimeout = defaultGateTimeout
 	}
+	if cfg.StartTimeout == 0 {
+		cfg.StartTimeout = defaultStartTimeout
+	}
 	if cfg.grace == 0 {
 		cfg.grace = stopGrace
 	}
@@ -147,20 +154,27 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	if err := cmd.start(); err != nil {
 		return nil, fmt.Errorf("session: start the sidecar: %w", err)
 	}
-	ctx, stop := context.WithCancel(ctx)
+	parent := ctx
+	ctx, stop := context.WithCancel(parent)
 	context.AfterFunc(ctx, cmd.stop)
 	s := &Session{cfg: cfg, stdin: stdin, stop: stop, done: make(chan struct{})}
 	s.peer = newPeer(stdin, s.serve(ctx))
 	go s.run(ctx, cmd, stdout)
 
-	err = s.peer.call(sidecar.MethodInitialize, sidecar.InitializeParams{
+	handshake, cancelHandshake := context.WithTimeout(parent, cfg.StartTimeout)
+	defer cancelHandshake()
+	err = s.peer.callContext(handshake, sidecar.MethodInitialize, sidecar.InitializeParams{
 		ProtocolVersion: protocolVersion, Cwd: dir, TaskID: cfg.TaskID, AgentID: cfg.AgentID, Model: cfg.Model, Tools: cfg.Tools,
 		// Rounded up, so that a short timeout does not become 0, the default.
 		GateTimeoutMs: int((cfg.GateTimeout + time.Millisecond - 1) / time.Millisecond),
 	}, &s.info)
 	if err != nil {
+		parentErr := parent.Err()
 		stop()
 		<-s.done
+		if errors.Is(err, context.DeadlineExceeded) && parentErr == nil {
+			return nil, fmt.Errorf("session: initialize: no answer from the sidecar within %s", cfg.StartTimeout)
+		}
 		return nil, fmt.Errorf("session: initialize: %w", err)
 	}
 	return s, nil

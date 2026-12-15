@@ -118,6 +118,11 @@
       "why": "auth: the event types that a runner may write to the Hub's log"
     },
     {
+      "glob": "internal/runner/session/events.go",
+      "level": "L1",
+      "why": "auth: the event types that the sidecar may emit"
+    },
+    {
       "glob": "internal/hub/store/schema.sql",
       "level": "L1",
       "why": "auth: the tables of token hashes, revocations and runner trust"

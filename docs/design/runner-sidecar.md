@@ -32,10 +32,11 @@ touch the messages.
   ([Hub core](hub-core.md)) calls it.
 - **[`internal/runner/session`](../../internal/runner/session/session.go)** is
   the runner's side. `Start` starts the process and does the `initialize`
-  handshake, `Prompt` runs one turn and `Close` shuts down. It does not talk to
-  the Hub and starts no containers: the executor gives it a checkout, a `Gate`
-  and an event callback. `Run` runs one other program, `git clone`, with the
-  same supervisor.
+  handshake within `Config.StartTimeout` (30 seconds by default); a sidecar that
+  does not answer in time is stopped and the error says so. `Prompt` runs one
+  turn and `Close` shuts down. It does not talk to the Hub and starts no
+  containers: the executor gives it a checkout, a `Gate` and an event callback.
+  `Run` runs one other program, `git clone`, with the same supervisor.
 - **[`sidecar/`](../../sidecar/src/main.ts)** is the other side. pi reads no
   settings, extensions, skills or context files of the host.
 - **Gate.** The sidecar holds each tool call until the runner answers `allow`,
@@ -52,10 +53,15 @@ touch the messages.
   model sees the reason, `tool.finished` says `error` and the session goes on.
   `tool.started` shows each refused number as text
   ([`args.ts`](../../sidecar/src/args.ts)).
-- **Events.** The sidecar sends event bodies, and the session hands them on. Only
-  the Hub client adds `id`, `seq` and `stream` (ADR-0013). When it does not take
-  an event, because its buffer is full, the type is not allowed or the lease is
-  lost, the session ends.
+- **Events.** The sidecar sends event bodies, and the session hands them on.
+  The sidecar may emit only the types in
+  [`SidecarMayEmit`](../../internal/runner/session/events.go): `turn.started`,
+  `turn.finished`, `text.delta`, `thinking.delta`, `message.completed`,
+  `tool.started`, `tool.output` and `tool.finished`. The session ends on any
+  other type, also one that the schema gets later. Only the Hub client adds
+  `id`, `seq` and `stream` (ADR-0013). When it does not take an event, because
+  its buffer is full, the type is not allowed or the lease is lost, the session
+  ends.
 - **Wire input.** Each side validates all that it reads against `schema/`: the
   runner through `pkg/wire`, the sidecar through `ts/schema/lib/wire.ts`. The
   runner ends the session on the first invalid message, for example an event

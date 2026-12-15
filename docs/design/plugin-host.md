@@ -56,7 +56,8 @@ It refuses the rest by name, at the approval and again at each start:
 | --- | --- |
 | `provides: [subscriber]` with `subscribes` | works |
 | `permissions.hub: [tasks.read]` | works |
-| another extension point, also `hook` | refused |
+| `hook` in `provides`, with any `hooks` | refused: no hook is built yet |
+| another extension point | refused |
 | another name in `permissions.hub` | refused: the Hub has no API for it |
 | `permissions.secrets` | refused: the Hub has no safe source for the values yet |
 
@@ -91,7 +92,7 @@ for `crashed` and `disabled`. The stop of the Hub itself writes none.
 2. **`initialize`.** The Hub sends the granted permissions. The answer must have
    the id and the version of the manifest.
 3. **`register`.** The plugin names the events that it wants now. One that the
-   manifest does not declare disables the plugin.
+   manifest does not declare disables the plugin, and so does any hook.
 4. **Ready.** The Hub sends `event` for each event, and a `ping` from time to time.
 5. **`shutdown`.** When the Hub stops, the plugin gets time to answer and exit.
 
@@ -144,6 +145,14 @@ Reasons, names and stderr are cut to a limit, and their control characters becom
 escapes ([`internal/cleantext`](../../internal/cleantext/cleantext.go)) before they reach
 an event, the Hub's log or a terminal.
 
+### Still to come
+
+- The `task.queued` hook, with which a plugin can refuse a task before it runs. The
+  contract has the messages for it; the Hub does not send them, and does not start
+  a plugin that asks for a hook.
+- The Go SDK. [`pkg/pluginsdk`](../../pkg/pluginsdk/doc.go) is an empty package.
+- An example plugin.
+
 ## Operational notes
 
 - The log of `hubd serve` says why a plugin does not run, and has its stderr, as
@@ -151,6 +160,9 @@ an event, the Hub's log or a terminal.
   reasons.
 - The stop of the Hub can take 8 s longer with a plugin that hangs: 3 s for its
   `shutdown`, and 5 s in which the killed process must be gone.
+- A Hub that is killed, or that crashes, cannot stop its plugins. Each plugin's
+  stdin ends then, and a plugin should exit when that happens. One that does not
+  goes on beside the one that the next `hubd serve` starts.
 - On a system without process groups the plugin host does not start plugins.
 
 ## References

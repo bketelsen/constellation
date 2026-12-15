@@ -206,7 +206,7 @@ func (l *life) serve(ctx context.Context, p Package, granted plugin.Permissions,
 			return refuse("it registers for the event %s, which its manifest does not declare", event)
 		}
 	}
-	for _, hook := range wants.Hooks {
+	for _, hook := range wants.Hooks { // Read approves no manifest that declares one
 		return refuse("it registers the hook %s, which its manifest does not declare", hook.On)
 	}
 	remove, err := l.host.cfg.Registry.Subscribe(subscriber{"plugin/" + l.id, wants.Subscriptions, c})

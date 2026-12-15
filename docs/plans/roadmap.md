@@ -17,7 +17,9 @@ There is no graphical client in this phase.
   [Command-line client](../design/cli.md).
 - The plugin host, which speaks
   [plugin.schema.json](../../schema/plugin.schema.json):
-  [Plugin host](../design/plugin-host.md).
+  [Plugin host](../design/plugin-host.md). It starts approved plugins and sends
+  them events. Still to come: the `task.queued` hook, the Go SDK and an example
+  plugin.
 - **Done when:** a task that `hub task new` starts runs on a registered runner
   with a real model, `hub tail` prints its events until it ends, and a plugin can
   refuse a task before it runs.

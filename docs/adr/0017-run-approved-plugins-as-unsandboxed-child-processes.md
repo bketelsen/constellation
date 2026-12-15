@@ -6,7 +6,7 @@
 ## Context
 
 The Hub must be extensible in any language: a plugin follows the event log, or
-decides about a task before it runs. The contract for this is JSON-RPC over stdio
+decides about a task. The contract for this is JSON-RPC over stdio
 ([plugin.schema.json](../../schema/plugin.schema.json)) with a manifest that says
 what a plugin does and needs.
 
@@ -36,10 +36,6 @@ as the Hub's user and is not sandboxed.
   A plugin that breaks the protocol, or that does not answer in time, is
   stopped and started again with a growing pause. After 5 crashes in a row it is
   disabled until the Hub starts again.
-- **A hook that cannot answer denies.** A timeout, an error and an invalid verdict
-  are a deny. While its plugin starts again, the task waits, and it fails when the
-  plugin is disabled. A change by a hook is limited to the agent, the model and the
-  prompt of a task.
 
 ## Consequences
 
@@ -54,8 +50,10 @@ as the Hub's user and is not sandboxed.
 - A process that leaves the plugin's process group survives its plugin.
 - An event reaches a plugin at most once. One that was on its way when the plugin
   crashed is lost for it, and so are the events from before the Hub's start.
-- A broken hook plugin stops new tasks from running. This is the price of a hook
-  that cannot be skipped.
+- The Hub has no hooks with this decision. What a hook may change, and what
+  happens to a task whose hook does not answer, needs a decision of its own.
+- A Hub that is killed cannot stop its plugins. Their input ends, and one that
+  ignores this goes on beside the one that the next Hub starts.
 - Credentials of providers need a channel of their own. No `hub.call` and no event
   may carry one, whatever a manifest asks for.
 
@@ -69,8 +67,6 @@ as the Hub's user and is not sandboxed.
   container runtime on each machine.
 - **An approval by version or by name:** rejected because the plugin's author could
   then change the permissions after the user saw them.
-- **Allow when a hook does not answer:** rejected because a plugin that a task can
-  crash would then be no barrier.
 
 ## References
 

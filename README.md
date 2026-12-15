@@ -3,7 +3,7 @@
 
 Constellation is a Hub server, runners and a command-line client for running agent tasks. The Hub keeps the event log, the tasks and the schedule; a runner leases a task from the Hub and runs the agent loop next to the code through a sidecar process.
 
-**Status:** pre-release. The `hub` command saves project specs, starts tasks and follows them; a runner runs each in a fresh checkout. Approved plugins can follow the event log. Project hooks, gates, secrets and model keys do not work yet.
+**Status:** pre-release. The `hub` command saves project specs, starts tasks and follows them; a runner runs each in a fresh checkout. Approved plugins can follow the event log. Hooks, gates, secrets and model keys do not work yet.
 
 **Documentation:** [docs/README.md](docs/README.md)
 
@@ -15,7 +15,7 @@ Constellation is a Hub server, runners and a command-line client for running age
 | CLI | `cmd/hub`, `internal/client` | The command-line client for the Hub, for example `hub task new` and `hub tail` |
 | Runner | `cmd/runner`, `internal/runner` | Leases tasks from the Hub and handles heartbeats, workspace setup and the sidecar process |
 | Sidecar | `sidecar/` | A TypeScript process per task that speaks the sidecar protocol as newline-delimited JSON-RPC on stdio |
-| Plugin host | `internal/pluginhost`, `pkg/pluginsdk` | Starts plugins and speaks the plugin protocol over stdio; the SDK helps write plugins in Go |
+| Plugin host | `internal/pluginhost`, `pkg/pluginsdk` | Starts the approved plugins and speaks the plugin protocol over stdio; the SDK for plugins in Go is still empty |
 | Project registry | `internal/hub`, `internal/hub/store` | Versioned project specs: where a project's tasks run and what must pass before they count as done |
 | Contracts | `schema/`, `pkg/schema`, `ts/schema` | JSON Schemas (draft 2020-12) for events, the sidecar protocol, project specs, the plugin protocol and manifest, the runner protocol and the client API, with Go and TypeScript types generated from them |
 

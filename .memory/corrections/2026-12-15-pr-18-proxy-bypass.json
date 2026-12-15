@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub",
+  "correction": "A plaintext loopback Hub connection must bypass any configured HTTP proxy, so the bearer token cannot go to a non-local proxy.",
+  "evidence": "bketelsen/constellation#18, cross-vendor reviewer, review of head 8300be7c44c702f25b8aa7c5a11680db5312bf3f",
+  "promoted_to": "internal/runner/hubclient/url_test.go"
+}

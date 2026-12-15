@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { matches, mismatch, parseExact } from "../lib/wire.ts";
 
 // The TypeScript counterpart of TestOnlyDecoder in pkg/wire: a program that
-// parses by itself skips the number rule and the schema.
+// parses by itself skips the reader rules and the schema.
 test("only json.ts parses JSON", () => {
   const root = fileURLToPath(new URL("../../../", import.meta.url));
   const files = globSync(["sidecar/src/**/*.ts", "ts/schema/lib/**/*.ts"], { cwd: root });

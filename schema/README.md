@@ -3,6 +3,8 @@
 The JSON Schemas (draft 2020-12) in this directory are the single source of
 the wire formats between the Hub, runners, the pi sidecar and plugins. Go and
 TypeScript types are generated from them; never edit the generated files.
+Where the sidecar contract fits in: [design: runner and
+sidecar](../docs/design/runner-sidecar.md).
 
 How the Hub uses them: [design: Hub core](../docs/design/hub-core.md). Why the
 runner protocol is a versioned WebSocket with leases:
@@ -42,10 +44,7 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
 - A JSON object may not repeat a key anywhere in a document, including two
   spellings that decode to the same name (for example `a` and `\u0061`).
   Both readers refuse duplicate keys rather than keep the last one: Go in
-  `pkg/jsonint`, TypeScript in `parseExact` of `ts/schema/lib/json.ts`. The
-  first TypeScript wire reader must parse with `parseExact` and validate with
-  Ajv in one place, like the tests, so every TypeScript message gets these
-  rules.
+  `pkg/jsonint`, TypeScript in `parseExact` of `ts/schema/lib/json.ts`.
 - A JSON-RPC response has exactly one of `result` and `error`. Its `id` is
   `null` only in an error reply with code `-32700` (parse error) or `-32600`
   (invalid request); a `result` needs a non-null `id`.
@@ -107,7 +106,7 @@ it**, before any other code reads the data:
   because the validator panics on a number such as `1e9999999`.
 - A test fails when a Go file that imports `pkg/schema` decodes by itself.
 - TypeScript reads wire input only with `ts/schema/lib/wire.ts`: `parseExact`
-  applies the number rule and `matches` validates against the schema. A test
+  applies the number and duplicate-key rules and `matches` validates against the schema. A test
   fails when the sidecar parses JSON by itself. The reader parses a whole
   message at once, so validating the message also checks its `params` and an
   event's `data`; only a `result` needs a second validation, against its

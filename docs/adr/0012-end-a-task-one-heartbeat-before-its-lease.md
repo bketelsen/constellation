@@ -66,5 +66,5 @@ The Hub, the protocol and the lease time do not change.
 
 ## References
 
-- Shapes: [design: Hub core](../design/hub-core.md), [design: runner and sidecar](../design/runner-sidecar.md)
+- Shapes: [design: Hub core](../design/hub-core.md), [design: runner and sidecar](../design/runner-sidecar.md), [design: Task sandbox](../design/task-sandbox.md)
 - Builds on: [ADR-0006](0006-supervise-each-session-and-keep-credentials-out-of-it.md), [ADR-0008](0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](0009-harden-the-hub-against-runner-loss-and-restarts.md)

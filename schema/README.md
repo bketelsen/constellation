@@ -73,6 +73,12 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
   names, never values. The schema cannot say which `repo` URLs are allowed: the
   Hub and the runner check that with
   [`internal/repourl`](../internal/repourl/repourl.go).
+- A project's `sandbox` block adds to what a task has in its
+  [sandbox](../docs/design/task-sandbox.md): `hosts` that it can reach, and the script
+  `prepare`, which fills the tool cache.
+- `GitAccessRequest` and `GitAccess` are no messages of the runner's WebSocket but the bodies
+  of `POST /v1/runner/git-access`
+  ([ADR-0020](../docs/adr/0020-give-a-runner-github-access-for-one-lease.md)).
 - A runner's `hello` says only what the machine is and has: `runnerId`,
   `version`, `slots`, `facts` and `labels`. Trust (isolation and the
   allow-list) is stored on the Hub at registration with the runner's token,
@@ -126,6 +132,7 @@ it**, before any other code reads the data:
 | Bodies of the client API, with the spec of `project apply` | `wire.API.Decode` |
 | Plugin JSON-RPC, both directions, and the manifest (as JSON) | `wire.Plugin.Decode` |
 | Runner protocol messages, both directions | `wire.Runner.Decode`, through `internal/runnerproto` |
+| The bodies of `POST /v1/runner/git-access` | `wire.Runner.Decode` |
 
 - `Decode` applies the number and duplicate-key rules, validates against the
   schema, then decodes into the generated type. The reader rules come first

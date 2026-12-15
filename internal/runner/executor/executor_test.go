@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
 	"github.com/bketelsen/constellation/internal/runner/sidecartest"
 	"github.com/bketelsen/constellation/pkg/schema/events"
@@ -21,7 +23,7 @@ import (
 
 func newExecutor(t *testing.T, dir string) *Executor {
 	t.Helper()
-	e, err := New(Config{Dir: dir, Sidecar: sidecartest.Command(t), Stderr: t.Output(), Logger: slog.New(slog.NewTextHandler(t.Output(), nil))})
+	e, err := New(Config{Dir: dir, Sidecar: sidecartest.Command(t), Stderr: t.Output(), Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), Clock: clock.Real{}, TaskTime: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,5 +220,14 @@ func TestTail(t *testing.T) {
 	}
 	if len(got) != 2000 || !bytes.HasSuffix(got, []byte("xthe reason")) {
 		t.Errorf("%d bytes, %q", len(got), got)
+	}
+}
+
+// record writes all that happens in a session into b.
+func record(b *strings.Builder) func(events.Body) error {
+	return func(body events.Body) error {
+		b.Write(body.Data)
+		b.WriteByte('\n')
+		return nil
 	}
 }

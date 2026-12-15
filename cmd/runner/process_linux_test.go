@@ -138,10 +138,11 @@ func wait[T any](t *testing.T, done <-chan T, what string) {
 // system is a Hub with a client token.
 type system struct {
 	t       *testing.T
-	dir, db string // dir has the programs
-	client  string // the token
-	address string // of the Hub
-	logs    *logs  // of the Hub
+	dir, db string       // dir has the programs
+	client  string       // the token
+	address string       // of the Hub
+	logs    *logs        // of the Hub
+	store   *store.Store // of a Hub in this process
 }
 
 // newSystem starts a Hub. Its arguments add to those of hubd serve.
@@ -158,7 +159,7 @@ func newSystem(t *testing.T, args ...string) (*system, *program) {
 // test advances it, so no lease ends before that, however long the test takes.
 // left gets the name of the first runner whose connection has ended: the Hub has
 // then handled all that came from it.
-func newStoppedSystem(t *testing.T, heartbeat time.Duration) (s *system, now *clock.Fake, left <-chan string) {
+func newStoppedSystem(t *testing.T, heartbeat time.Duration, options ...func(*hub.Hub)) (s *system, now *clock.Fake, left <-chan string) {
 	t.Helper()
 	s, now = prepare(t), clock.NewFake(time.Now())
 	db, err := store.Open(t.Context(), s.db, now)
@@ -171,6 +172,10 @@ func newStoppedSystem(t *testing.T, heartbeat time.Duration) (s *system, now *cl
 		Limits: hub.Limits{Global: 4, Owner: 2, Project: 1}, Match: hub.MatchProject, Heartbeat: heartbeat})
 	if err != nil {
 		t.Fatal(err)
+	}
+	s.store = db
+	for _, o := range options {
+		o(h)
 	}
 	srv := httptest.NewServer(h.Handler())
 	s.address = srv.Listener.Addr().String()
@@ -227,9 +232,9 @@ func (s *system) register(name string) string {
 }
 
 // runner starts a runner with two slots and waits until the Hub has accepted it.
-func (s *system) runner(token, hub, work string) *program {
+func (s *system) runner(token, hub, work string, flags ...string) *program {
 	s.t.Helper()
-	args := append([]string{"-hub", "http://" + hub, "-work", work, "-slots", "2"}, sidecartest.Command(s.t)...)
+	args := append([]string{"-hub", "http://" + hub, "-work", work, "-slots", "2"}, append(flags, sidecartest.Command(s.t)...)...)
 	p := launch(s.t, `msg="(connected) to the Hub"`, append(os.Environ(), tokenVariable+"="+token), filepath.Join(s.dir, "runner"), args...)
 	s.t.Cleanup(func() {
 		if secret := strings.SplitN(token, "_", 4)[3]; strings.Contains(p.logs.String()+s.logs.String(), secret) {

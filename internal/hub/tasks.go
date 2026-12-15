@@ -9,6 +9,7 @@ import (
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/wire"
 )
 
 // serveNewTask queues a task. The body is a NewTask of schema/api.schema.json: it
@@ -18,7 +19,7 @@ import (
 func (h *Hub) serveNewTask(w http.ResponseWriter, r *http.Request, token store.Token) {
 	var n api.NewTask
 	// A task must also fit into the message that offers it to a runner.
-	if !readBody(w, r, runnerproto.MaxMessageBytes, &n) {
+	if !readBody(w, r, wire.API, runnerproto.MaxMessageBytes, &n) {
 		return
 	}
 	task, err := h.CreateTask(r.Context(), n, store.UserStarted)

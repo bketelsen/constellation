@@ -47,6 +47,10 @@ type Config struct {
 	Heartbeat time.Duration
 	// MaxAttempts is the number of leases that a task may lose, 3 by default.
 	MaxAttempts int
+	// GitAccess gives access to a repository at GitHub, owner/name, to read it or also
+	// to push to it. It is nil for a Hub without deliveries. It can be set until Handler
+	// is served.
+	GitAccess func(ctx context.Context, repo string, push bool) (runner.GitAccess, error)
 }
 
 // Hub runs tasks on runners. Create it with New, serve Handler and call Run.
@@ -94,11 +98,12 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	return &Hub{Config: cfg, ttl: ttl, wake: make(chan struct{}, 1), limits: cfg.Limits, conns: map[string]*conn{}}, nil
 }
 
-// Handler serves the runner connection, and to clients the event stream, the
+// Handler serves to runners their connection and the access to repositories, and to clients the event stream, the
 // snapshot, the projects and the creation of tasks.
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+runnerproto.Path, h.guard(auth.Runner, h.serveRunner))
+	mux.HandleFunc("POST "+runnerproto.GitAccessPath, h.guard(auth.Runner, h.serveGitAccess))
 	mux.HandleFunc("GET /v1/events", h.guard(auth.Client, h.serveEvents))
 	mux.HandleFunc("GET /v1/snapshot", h.guard(auth.Client, h.serveSnapshot))
 	mux.HandleFunc("POST /v1/tasks", h.guard(auth.Client, h.serveNewTask))

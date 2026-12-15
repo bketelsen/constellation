@@ -1298,3 +1298,92 @@ func TestAnotherPullRequestOfTheBranch(t *testing.T) {
 		t.Error("the label stays on the first pull request")
 	}
 }
+
+// A runner names a commit whose push it did not see the end of. Only what GitHub shows
+// counts, at once or later.
+func TestACommitThatMayBePushed(t *testing.T) {
+	missing := strings.Repeat("e", 40)
+	names := func(s runner.Step) *runner.TaskDone {
+		return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Summary: "nobody answered", Artifacts: []string{}, Result: &runner.StepResult{Kind: s.Kind, Head: new(runner.Commit(missing))}}
+	}
+	w := newWorld(t)
+	id := w.admit()
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if n == 1 {
+			return names(s)
+		}
+		return w.good(n, s)
+	}
+	if d := w.run(id, ready); d.Head == missing || w.asked[1].Head != nil {
+		t.Errorf("ready at %s, the second coder started at %v", d.Head, w.asked[1].Head)
+	}
+
+	// The push arrives when the delivery already waits for the owner.
+	w = newWorld(t)
+	id = w.admit()
+	w.agents = func(_ int, s runner.Step) *runner.TaskDone { return names(s) }
+	if d := w.run(id, needsOwner); d.Head != "" {
+		t.Errorf("it goes on from %s, which is nowhere", d.Head)
+	}
+	w.gh.push(delivery.Branch(w.get(id)), missing)
+	w.clock.Advance(time.Minute)
+	w.pass()
+	if d := w.get(id); d.State != needsOwner || d.Head != missing {
+		t.Errorf("%s at %q", d.State, d.Head)
+	}
+	w.agents = w.good
+	_, err := w.engine.Retry(ctx, id, "")
+	w.ok(err)
+	w.run(id, ready)
+	if got := w.asked[2].Head; got == nil || string(*got) != missing {
+		t.Errorf("the next coder starts at %v", got)
+	}
+}
+
+// The runner dies after its push. The next attempt finds the branch moved and does not
+// work, and the delivery goes on from the commit.
+func TestRunnerDiesAfterItsPush(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	pushed := ""
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		switch {
+		case pushed == "":
+			tasks, err := w.db.OpenTasks(ctx)
+			w.ok(err)
+			w.take(tasks[0])
+			pushed = w.push(s.Branch)
+			w.clock.Advance(lease)
+			_, err = w.db.Expire(ctx, 3)
+			w.ok(err)
+			return nil
+		case s.Kind == code && s.Head == nil:
+			return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Summary: "somebody else changed the branch", Artifacts: []string{}}
+		}
+		return w.good(n, s)
+	}
+	w.run(id, ready)
+	w.wantKinds(code, code, review)
+	if got := w.asked[1].Head; got == nil || string(*got) != pushed {
+		t.Errorf("the next coder starts at %v, want %s", got, pushed)
+	}
+}
+
+// Somebody else pushes while the first coder works. That coder names no commit, and the
+// next one goes on from what is there.
+func TestAnotherCommitOnANewBranch(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	other := ""
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if n == 1 {
+			other = w.push(s.Branch)
+			return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Summary: "somebody else changed the branch", Artifacts: []string{}}
+		}
+		return w.good(n, s)
+	}
+	w.run(id, ready)
+	if got := w.asked[1].Head; got == nil || string(*got) != other {
+		t.Errorf("the next coder starts at %v, want %s", got, other)
+	}
+}

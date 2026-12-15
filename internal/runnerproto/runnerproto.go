@@ -19,6 +19,8 @@ import (
 const (
 	// Path is where the Hub serves runner connections.
 	Path = "/v1/runner"
+	// GitAccessPath is where a runner asks for access to the repository of a step.
+	GitAccessPath = Path + "/git-access"
 	// SubprotocolV1 is the first WebSocket subprotocol version.
 	SubprotocolV1 = string(runner.SubprotocolConstellationRunnerV1)
 	// SubprotocolV2 resends a still-leased offer after a reconnect; its runner

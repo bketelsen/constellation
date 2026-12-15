@@ -239,8 +239,9 @@ func TestOverdueLeaseIsLost(t *testing.T) {
 		"event":        {accepted, func(l *leased) error { return l.event(delta(l.stream, 1)) }},
 		"event again": {func(l *leased) { l.ok(l.accept()); stored = delta(l.stream, 1); l.ok(l.event(stored)) },
 			func(l *leased) error { return l.event(stored) }},
-		"tool call": {accepted, func(l *leased) error { return l.CheckLease(ctx, l.runner, string(l.lease)) }},
-		"finish":    {accepted, (*leased).finish},
+		"tool call":   {accepted, func(l *leased) error { return l.CheckLease(ctx, l.runner, string(l.lease)) }},
+		"leased step": {accepted, func(l *leased) error { _, err := l.LeasedStep(ctx, l.runner, string(l.lease)); return err }},
+		"finish":      {accepted, (*leased).finish},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := lease(t)

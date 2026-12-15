@@ -61,7 +61,7 @@ The design is in [Deliveries](../design/deliveries.md). The steps can overlap.
    with a fake GitHub and scripted agents.
 2. **GitHub** (built). The App's sign-in, the label, reading state at intervals, draft pull
    requests, CI results and `ready-for-human`.
-3. **The runner.** The sandbox, the proxy with its allow list, the tool cache from
+3. **The runner** (built, see [Task sandbox](../design/task-sandbox.md)). The sandbox, the proxy with its allow list, the tool cache from
    `mise`, time limits, clones with a token from the Hub, and the push from a clean clone.
 4. **The runtimes.** Adapters for Claude Code and Codex, and API keys for pi.
 5. **Checks and review.** The risk level, the deterministic checks, the structured
@@ -162,5 +162,5 @@ work or leak a secret.
 ## References
 
 - Vision: [Product vision](../design/vision.md)
-- Implements: [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md)
+- Implements: [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md), [Deliveries](../design/deliveries.md), [Task sandbox](../design/task-sandbox.md)
 - Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md)

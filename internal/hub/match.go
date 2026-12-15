@@ -23,11 +23,16 @@ const (
 	stepIsolation = iota
 	stepOwner
 	stepProject
+	stepSandbox
 	stepLabels
 	stepResources
 	stepUnsupported
 	stepRejected // the runner fits, and refused the task
 )
+
+// LabelSandbox is the label of a runner that puts each task in a sandbox and knows the
+// steps of a delivery. The runner's flag -sandbox sets it, see sandbox.Label.
+const LabelSandbox = "sandbox"
 
 // MatchProject is the Config.Match of hubd: the lease requirement of the
 // project's spec (design section 10.2). Isolation, owners and projects come only
@@ -48,6 +53,16 @@ func MatchProject(spec runner.TaskSpec, r Runner) Refusal {
 	}
 	if len(r.Trust.Projects) > 0 && !slices.Contains(r.Trust.Projects, string(p.Project)) {
 		return Refusal{"the runner is not registered for project " + string(p.Project), stepProject}
+	}
+	// Whatever the project allows for its other tasks: a step works on what others wrote,
+	// and its runner gets access to the repository.
+	boxed := slices.Contains(r.Hello.Labels, LabelSandbox)
+	if spec.Step != nil && (r.Trust.Isolation != project.RunnerIsolationSandbox || !boxed) {
+		return Refusal{"a step of a delivery needs a runner that is registered as sandbox and started with -sandbox", stepSandbox}
+	}
+	// Another runner would ignore this part, and an older one stops at it.
+	if p.Sandbox != nil && !boxed {
+		return Refusal{"the project has a sandbox block, so it needs a runner started with -sandbox", stepSandbox}
 	}
 	for _, label := range needs.Labels {
 		if !slices.Contains(r.Hello.Labels, label) {
@@ -73,9 +88,6 @@ func MatchProject(spec runner.TaskSpec, r Runner) Refusal {
 		if !fits {
 			return Refusal{"no runner with free resources " + strings.Join(want, ", "), stepResources}
 		}
-	}
-	if spec.Step != nil {
-		return Refusal{"the task is a step of a delivery, which no runner supports yet", stepUnsupported}
 	}
 	// What no runner does yet. A task must not run without what its project asks for.
 	for _, missing := range []struct {

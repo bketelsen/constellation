@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "Read the JSON of an agent with jsonint before changing it. encoding/json keeps the last of two members with one name, so a review with two verdicts passed.",
+  "evidence": "bketelsen/constellation#81, cross-vendor review of head 4ca7cf4",
+  "promoted_to": "internal/runner/executor/sandboxed_test.go"
+}

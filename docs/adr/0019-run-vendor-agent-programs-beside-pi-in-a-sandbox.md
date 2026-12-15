@@ -99,7 +99,8 @@
 ## References
 
 - Shapes: [vision](../design/vision.md),
-  [Runner and sidecar](../design/runner-sidecar.md), [roadmap](../plans/roadmap.md)
+  [Runner and sidecar](../design/runner-sidecar.md),
+  [Task sandbox](../design/task-sandbox.md), [roadmap](../plans/roadmap.md)
 - Builds on: [ADR-0004](0004-ship-the-sidecar-as-a-node-single-executable.md),
   [ADR-0006](0006-supervise-each-session-and-keep-credentials-out-of-it.md),
   [ADR-0018](0018-deliver-changes-through-a-state-machine-in-the-hub.md)

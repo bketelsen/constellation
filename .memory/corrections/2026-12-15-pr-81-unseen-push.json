@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "A runner that did not see the end of its push does not know whether the commit arrived. The Hub takes a commit beside a failed or cancelled step only when GitHub shows it on the branch.",
+  "evidence": "bketelsen/constellation#81, cross-vendor review of head 4ca7cf4",
+  "promoted_to": "internal/hub/delivery/engine_test.go"
+}

@@ -440,6 +440,28 @@ func (s *Store) CheckLease(ctx context.Context, runnerID, leaseID string) error 
 	})
 }
 
+// LeasedStep returns the step that the runner holds the lease of, or ErrLeaseLost. A
+// step that someone has cancelled counts as lost. nil is a task that is no step.
+func (s *Store) LeasedStep(ctx context.Context, runnerID, leaseID string) (step *runner.Step, err error) {
+	err = s.tx(ctx, func(tx *tx) error {
+		h, err := s.find(ctx, tx, runnerID, leaseID)
+		if err != nil {
+			return err
+		}
+		if !h.live || h.cancelling {
+			return ErrLeaseLost
+		}
+		var raw string
+		if err := tx.QueryRowContext(ctx, "SELECT spec FROM tasks WHERE id = ?", h.taskID).Scan(&raw); err != nil {
+			return err
+		}
+		spec, err := s.decodeSpec(h.taskID, raw)
+		step = spec.Step
+		return err
+	})
+	return step, err
+}
+
 // Finish stores the result of a task and frees its slots. A repeat under the
 // same lease changes nothing.
 func (s *Store) Finish(ctx context.Context, runnerID string, done *runner.TaskDone) error {

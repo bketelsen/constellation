@@ -18,7 +18,7 @@ import (
 // client's token. Any client token can change any project.
 func (h *Hub) serveApplyProject(w http.ResponseWriter, r *http.Request, token store.Token) {
 	var apply api.ApplyProject
-	if !readBody(w, r, 2*store.MaxProjectBytes, &apply) {
+	if !readBody(w, r, wire.API, 2*store.MaxProjectBytes, &apply) {
 		return
 	}
 	if err := repourl.Check(apply.Spec.Repo); err != nil {
@@ -65,10 +65,9 @@ func (h *Hub) serveProject(w http.ResponseWriter, r *http.Request, token store.T
 	}
 }
 
-// readBody decodes a body of at most limit bytes, a type of
-// schema/api.schema.json, into v. On false it has answered with the error, which
+// readBody decodes a body of at most limit bytes, a type of the contract, into v. On false it has answered with the error, which
 // for a body that breaks the schema says where.
-func readBody(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
+func readBody(w http.ResponseWriter, r *http.Request, contract wire.Contract, limit int64, v any) bool {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		status := http.StatusBadRequest
@@ -78,7 +77,7 @@ func readBody(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
 		http.Error(w, "read the body: "+err.Error(), status)
 		return false
 	}
-	if err := wire.API.Decode(raw, v); err != nil {
+	if err := contract.Decode(raw, v); err != nil {
 		http.Error(w, "the body is invalid: "+err.Error(), http.StatusBadRequest)
 		return false
 	}

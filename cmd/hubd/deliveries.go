@@ -18,6 +18,7 @@ import (
 
 // deliveries is the part of the Hub that takes labelled issues to pull requests.
 type deliveries struct {
+	app    *github.App
 	engine *delivery.Engine
 	intake *delivery.Intake
 }
@@ -54,7 +55,7 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return &deliveries{engine, &delivery.Intake{Engine: engine, Issues: app, Label: s.Label}}, nil
+	return &deliveries{app, engine, &delivery.Intake{Engine: engine, Issues: app, Label: s.Label}}, nil
 }
 
 // noCheck stops each delivery before its pull request: the checks of a diff are not built

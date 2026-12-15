@@ -12,6 +12,7 @@
     "repo": { "type": "string", "minLength": 1, "description": "Clone URL." },
     "branch": { "type": "string", "minLength": 1, "default": "main" },
     "runner": { "$ref": "#/$defs/Runner", "description": "Without it, any sandbox runner fits." },
+    "sandbox": { "$ref": "#/$defs/Sandbox" },
     "limits": { "$ref": "#/$defs/Limits" },
     "gates": { "type": "array", "items": { "$ref": "#/$defs/Gate" } },
     "hooks": { "type": "array", "items": { "$ref": "#/$defs/Hook" } },
@@ -40,6 +41,15 @@
       "type": "object", "additionalProperties": false,
       "properties": { "memoryMiB": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "cpus": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 } }
     },
+    "Sandbox": {
+      "description": "What the project's tasks get in their sandbox, beside what every task has.",
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "hosts": { "type": "array", "uniqueItems": true, "maxItems": 100, "items": { "$ref": "#/$defs/Host" }, "description": "Hosts that a task can reach with https." },
+        "prepare": { "type": "string", "minLength": 1, "maxLength": 10000, "description": "A shell script that fills the tool cache in /cache, after the tools of mise.toml and the dependencies in the lock files. It runs in a checkout of the branch, with network and without any sign-in, again each time that it or one of those files changes." }
+      }
+    },
+    "Host": { "type": "string", "maxLength": 253, "pattern": "^(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", "description": "A name such as example.com, or *.example.com for all names below it. Lowercase." },
     "Limits": {
       "type": "object", "additionalProperties": false,
       "properties": { "slots": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 } }

@@ -35,8 +35,20 @@ jobs:
           install_args: node go
           cache: true
       - run: npm ci --ignore-scripts
+      # For the tests of the task sandbox (ADR-0019), which makes user namespaces
+      # without root. Ubuntu's AppArmor allows that to no program, and to bubblewrap only
+      # with a profile that forbids a sandbox in the sandbox.
+      - run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --quiet --yes --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          profile=/etc/apparmor.d/bwrap-userns-restrict
+          if [ -e "$profile" ]; then sudo apparmor_parser --remove "$profile"; fi
+          bwrap --ro-bind / / --unshare-all --proc /proc --dev /dev \
+            bwrap --ro-bind / / --unshare-all --proc /proc --dev /dev echo "a sandbox in a sandbox works"
       - run: make ci BASE="$BASE"
         env:
+          SANDBOX_TESTS: required
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || '' }}
 
   # The sidecar's single executable (ADR-0004), built and tested on each

@@ -32,6 +32,7 @@ Docs are split by the question they answer:
 - [0017 — Run approved plugins as unsandboxed child processes of the Hub](adr/0017-run-approved-plugins-as-unsandboxed-child-processes.md)
 - [0018 — Deliver changes through a state machine in the Hub](adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md)
 - [0019 — Run vendor agent programs beside pi, each task in a sandbox](adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md)
+- [0020 — Give a runner GitHub access for one lease, over HTTP](adr/0020-give-a-runner-github-access-for-one-lease.md)
 
 ### Org-wide decisions
 
@@ -48,6 +49,7 @@ Docs are split by the question they answer:
 - [Hub core](design/hub-core.md) — event log, projects, tasks, scheduler, runner connections and event stream
 - [Deliveries](design/deliveries.md) — how an approved issue becomes a pull request that is ready: its states, limits and restarts
 - [Runner and sidecar](design/runner-sidecar.md) — the runner program, its checkouts, the agent session and its limits
+- [Task sandbox](design/task-sandbox.md) — what a task sees and can reach, its tools, and how its commits get to GitHub
 - [Command-line client](design/cli.md) — the `hub` commands, how it follows a task, its output and exit codes
 - [Plugin host](design/plugin-host.md) — how a plugin is approved, started, watched and stopped, and what it may ask the Hub for
 

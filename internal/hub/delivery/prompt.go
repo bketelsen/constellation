@@ -13,14 +13,14 @@ var jobs = map[runner.StepKind]string{
 repository's instructions first. Change nothing. Return a short plan: which files, which tests prove it, and what
 must not change.`,
 	runner.StepKindCode: `You are the coder. Make the change below in this checkout, on the current branch. Follow the
-repository's instructions. Run its checks and commit your work. Do not push. Return the commit, and a title and a text
-for the pull request.`,
+repository's instructions. Run its checks and commit all of your work. Do not push: that happens when you are done.
+Return a title and a text for the pull request.`,
 	runner.StepKindReview: `You are the reviewer. Another model wrote the commits on this branch for the issue below. Read the
-difference to the base branch and look for what is wrong. Change nothing. Return the commit that you read, a verdict,
-and a finding for each thing that must change. Ask for a change only when you can say what goes wrong without it.`,
+difference to the base branch and look for what is wrong. Change nothing. Return a verdict, and a finding for each
+thing that must change. Ask for a change only when you can say what goes wrong without it.`,
 	runner.StepKindAccept: `You are the steward of this repository. The commits on this branch have passed their review. Check
-that they do what the issue below asks for, and nothing else. Change nothing. Return the commit that you read, a
-verdict, and a finding for each thing that must change.`,
+that they do what the issue below asks for, and nothing else. Change nothing. Return a verdict, and a finding for
+each thing that must change.`,
 }
 
 // prompt is what an agent reads for a step: the job, the issue as it was approved,

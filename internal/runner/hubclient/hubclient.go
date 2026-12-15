@@ -55,6 +55,9 @@ type Result struct {
 	Status    runner.TaskDoneStatus
 	Summary   string
 	Artifacts []string
+	// Step is what a step of a delivery ended with. Beside an error of Execute, it names
+	// the commit that the step has pushed, and the Hub gets it too.
+	Step *runner.StepResult
 }
 
 // Executor runs tasks. Execute is called in a goroutine of its own for each

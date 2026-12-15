@@ -260,6 +260,92 @@ func (j *Finding) UnmarshalJSON(value []byte) error {
 // pass they are only notes.
 type Findings []Finding
 
+// Hub -> runner, the answer of POST /v1/runner/git-access. The token is for this
+// one repository and ends after an hour.
+type GitAccess struct {
+	// AuthorEmail corresponds to the JSON schema field "authorEmail".
+	AuthorEmail string `json:"authorEmail"`
+
+	// Who the commits are by.
+	AuthorName string `json:"authorName"`
+
+	// A secret: the password that goes with any user name.
+	Token string `json:"token"`
+
+	// Where to clone from and push to.
+	Url string `json:"url"`
+}
+
+// Runner -> Hub, POST /v1/runner/git-access with the runner's token (ADR-0020):
+// access to the repository of a leased step. Not a message of the WebSocket.
+type GitAccessRequest struct {
+	// LeaseID corresponds to the JSON schema field "leaseId".
+	LeaseID events.Ulid `json:"leaseId"`
+
+	// Access to push, only for a code step. Otherwise only to read.
+	Push bool `json:"push"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GitAccessRequest) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["leaseId"]; raw != nil && !ok {
+		return fmt.Errorf("field leaseId in GitAccessRequest: required")
+	}
+	if _, ok := raw["push"]; raw != nil && !ok {
+		return fmt.Errorf("field push in GitAccessRequest: required")
+	}
+	type Plain GitAccessRequest
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = GitAccessRequest(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GitAccess) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["authorEmail"]; raw != nil && !ok {
+		return fmt.Errorf("field authorEmail in GitAccess: required")
+	}
+	if _, ok := raw["authorName"]; raw != nil && !ok {
+		return fmt.Errorf("field authorName in GitAccess: required")
+	}
+	if _, ok := raw["token"]; raw != nil && !ok {
+		return fmt.Errorf("field token in GitAccess: required")
+	}
+	if _, ok := raw["url"]; raw != nil && !ok {
+		return fmt.Errorf("field url in GitAccess: required")
+	}
+	type Plain GitAccess
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.AuthorEmail)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "authorEmail", 1)
+	}
+	if utf8.RuneCountInString(string(plain.AuthorName)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "authorName", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Token)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "token", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Url)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "url", 1)
+	}
+	*j = GitAccess(plain)
+	return nil
+}
+
 // Runner -> Hub, every config.heartbeatMs: the leases the runner still works on.
 // Each one listed is extended.
 type Heartbeat struct {
@@ -983,8 +1069,8 @@ type StepResult struct {
 	// Findings corresponds to the JSON schema field "findings".
 	Findings Findings `json:"findings,omitzero"`
 
-	// code: the commit that the runner pushed. review, accept: the commit that was
-	// read.
+	// code: the commit that the runner pushed; with another status than done, one
+	// that it pushed or may have pushed. review, accept: the commit that was read.
 	Head *Commit `json:"head,omitzero"`
 
 	// Kind corresponds to the JSON schema field "kind".

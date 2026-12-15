@@ -192,6 +192,26 @@ func (j *Hook) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A name such as example.com, or *.example.com for all names below it. Lowercase.
+type Host string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Host) UnmarshalJSON(value []byte) error {
+	type Plain Host
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+	}
+	if utf8.RuneCountInString(string(plain)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "", 253)
+	}
+	*j = Host(plain)
+	return nil
+}
+
 // A name such as gpu, or key:value such as os:linux, arch:amd64 or tool:go.
 // Lowercase; each part at most 63 characters; compared exactly.
 type Label string
@@ -307,6 +327,9 @@ type ProjectSpec struct {
 
 	// Without it, any sandbox runner fits.
 	Runner *Runner `json:"runner,omitzero"`
+
+	// Sandbox corresponds to the JSON schema field "sandbox".
+	Sandbox *Sandbox `json:"sandbox,omitzero"`
 
 	// Names only; values stay in the Hub key store.
 	Secrets []SecretName `json:"secrets,omitzero"`
@@ -442,6 +465,38 @@ func (j *Runner) UnmarshalJSON(value []byte) error {
 		plain.Isolation = "sandbox"
 	}
 	*j = Runner(plain)
+	return nil
+}
+
+// What the project's tasks get in their sandbox, beside what every task has.
+type Sandbox struct {
+	// Hosts that a task can reach with https.
+	Hosts []Host `json:"hosts,omitzero"`
+
+	// A shell script that fills the tool cache in /cache, after the tools of
+	// mise.toml and the dependencies in the lock files. It runs in a checkout of the
+	// branch, with network and without any sign-in, again each time that it or one of
+	// those files changes.
+	Prepare *string `json:"prepare,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Sandbox) UnmarshalJSON(value []byte) error {
+	type Plain Sandbox
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if len(plain.Hosts) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "hosts", 100)
+	}
+	if plain.Prepare != nil && utf8.RuneCountInString(string(*plain.Prepare)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "prepare", 1)
+	}
+	if plain.Prepare != nil && utf8.RuneCountInString(string(*plain.Prepare)) > 10000 {
+		return fmt.Errorf("field %s length: must be <= %d", "prepare", 10000)
+	}
+	*j = Sandbox(plain)
 	return nil
 }
 

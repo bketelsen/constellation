@@ -1,7 +1,7 @@
 {
   "date": "2026-12-15",
   "scope": "security",
-  "correction": "A same-user process can change another process's limits with prlimit(2), so the session supervisor installs a seccomp filter before starting the sidecar. The filter refuses prlimit64 changes to another process while allowing the caller's own limits and read-only queries. A test lowers the sidecar's core limit and writes its coredump_filter from a command, expects both refused, crashes it and finds no dump. Another test forces stack growth between preparing the filter pointer and the syscall, while the filter program and descriptor stay in fixed package storage.",
+  "correction": "A same-user process can change another process's limits with prlimit(2), so the session supervisor installs a seccomp filter before starting the sidecar. The filter refuses prlimit64 changes to another process while allowing the caller's own limits and read-only queries. A test lowers the sidecar's core limit and writes its coredump_filter from a command, expects both refused, crashes it and finds no dump. Another test forces stack growth between preparing the filter pointer and the syscall, while the filter program and descriptor stay in fixed package storage. It pins its goroutine to one OS thread, since seccomp is per thread, and reads that thread's status.",
   "evidence": "bketelsen/constellation#53, review of #9; issue #42",
   "promoted_to": "internal/runner/session/supervisor_linux_test.go"
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -177,10 +178,13 @@ func forceStackGrowth() { _ = growTestStack(1024) }
 // would move it if either lived on the stack.
 func TestLockProcessLimitsSurvivesStackGrowth(t *testing.T) {
 	if os.Getenv("TEST_STACK_GROWTH") != "" {
+		// Seccomp is per thread; keep the install and the check on the same one.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
 		if err := lockProcessLimitsAround(forceStackGrowth); err != nil {
 			t.Fatal(err)
 		}
-		status, err := os.ReadFile("/proc/self/status")
+		status, err := os.ReadFile("/proc/thread-self/status")
 		if err != nil {
 			t.Fatal(err)
 		}

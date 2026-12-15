@@ -54,16 +54,25 @@ func after(t time.Time) <-chan time.Time {
 		go timers.run()
 	}
 	timers.waiters = append(timers.waiters, timerWaiter{at, ch})
-	if err := timers.armLocked(); err != nil {
-		timers.waiters = timers.waiters[:len(timers.waiters)-1]
-		return time.After(at.Sub(now))
-	}
+	timers.armLocked()
 	return ch
 }
 
-// armLocked sets the timerfd to the earliest waiter, or disarms it. The caller
-// holds s.mu.
-func (s *suspendTimers) armLocked() error {
+// armLocked fires every waiter that is due now, then sets the timerfd to the
+// earliest remaining waiter, or disarms it when none is left. Reading the clock
+// and arming happen together under s.mu, so a deadline that becomes due before
+// the timer is set cannot leave a waiter queued behind a disarmed timer.
+func (s *suspendTimers) armLocked() {
+	now := nowWall().Round(0)
+	keep := s.waiters[:0]
+	for _, w := range s.waiters {
+		if w.at.After(now) {
+			keep = append(keep, w)
+		} else {
+			w.ch <- now
+		}
+	}
+	s.waiters = keep
 	var earliest time.Time
 	for _, w := range s.waiters {
 		if earliest.IsZero() || w.at.Before(earliest) {
@@ -72,11 +81,22 @@ func (s *suspendTimers) armLocked() error {
 	}
 	var spec unix.ItimerSpec
 	if !earliest.IsZero() {
-		if delay := earliest.Sub(nowWall().Round(0)); delay > 0 {
-			spec.Value = unix.NsecToTimespec(int64(delay))
-		}
+		spec.Value = unix.NsecToTimespec(int64(earliest.Sub(now)))
 	}
-	return setTimer(s.fd, 0, &spec, nil)
+	if err := setTimer(s.fd, 0, &spec, nil); err == nil {
+		return
+	}
+	// The timerfd could not be armed: fall back to Go's timer for every queued
+	// wait instead of leaving any of them without a wake.
+	for _, w := range s.waiters {
+		go func(w timerWaiter, wait time.Duration) {
+			if wait > 0 {
+				<-time.After(wait)
+			}
+			w.ch <- nowWall()
+		}(w, w.at.Sub(now))
+	}
+	s.waiters = nil
 }
 
 func (s *suspendTimers) run() {
@@ -94,17 +114,7 @@ func (s *suspendTimers) run() {
 			return
 		}
 		s.mu.Lock()
-		now := nowWall().Round(0)
-		keep := s.waiters[:0]
-		for _, w := range s.waiters {
-			if w.at.After(now) {
-				keep = append(keep, w)
-			} else {
-				w.ch <- now
-			}
-		}
-		s.waiters = keep
-		_ = s.armLocked()
+		s.armLocked()
 		s.mu.Unlock()
 	}
 }

@@ -234,29 +234,26 @@ func (c *retryClock) At(t time.Time) <-chan time.Time {
 	return ch
 }
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func TestLeaseExpiresDuringStalledReconnectDial(t *testing.T) {
 	fake := &retryClock{Fake: clock.NewFake(epoch), armed: make(chan struct{}, 1)}
 	conns := make(chan *peer, 1)
 	dialling := make(chan struct{})
 	release := make(chan struct{})
 	stopServer := make(chan struct{})
-	var requests atomic.Int32
 	var dialOnce sync.Once
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if requests.Add(1) == 1 {
-			ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{runnerproto.Subprotocol}})
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			conns <- &peer{t, ws}
-			<-stopServer
-			_ = ws.CloseNow()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{runnerproto.Subprotocol}})
+		if err != nil {
+			t.Error(err)
 			return
 		}
-		dialOnce.Do(func() { close(dialling) })
-		<-release
-		http.Error(w, "stalled", http.StatusServiceUnavailable)
+		conns <- &peer{t, ws}
+		<-stopServer
+		_ = ws.CloseNow()
 	}))
 	var releaseOnce sync.Once
 	releaseDial := func() { releaseOnce.Do(func() { close(release) }) }
@@ -266,7 +263,22 @@ func TestLeaseExpiresDuringStalledReconnectDial(t *testing.T) {
 		srv.Close()
 	})
 
-	calls, ended, stop := client(t, hubclient.Config{URL: srv.URL, Token: "t", Hello: hello(string(newID()), 1), Clock: fake})
+	// The first handshake reaches the server. The second blocks here and
+	// ignores the dial's context timeout, so only the lease watcher can end
+	// the task while the dial is stalled.
+	baseTransport := srv.Client().Transport
+	var requests atomic.Int32
+	httpClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if requests.Add(1) == 1 {
+			return baseTransport.RoundTrip(req)
+		}
+		dialOnce.Do(func() { close(dialling) })
+		<-release
+		return nil, errors.New("dial stalled")
+	})}
+
+	calls, ended, stop := client(t, hubclient.Config{URL: srv.URL, Token: "t", Hello: hello(string(newID()), 1),
+		Clock: fake, HTTPClient: httpClient})
 	p := get(t, conns, "first connection")
 	expect[runner.Hello](p)
 	p.send(runner.Welcome{Config: runner.Config{HeartbeatMs: 5000, Slots: 1}})
@@ -281,12 +293,19 @@ func TestLeaseExpiresDuringStalledReconnectDial(t *testing.T) {
 	get(t, fake.armed, "reconnect wait armed")
 	fake.Advance(time.Second) // past the initial backoff, before the 15 s lease deadline
 	get(t, dialling, "stalled reconnect dial")
-	fake.Advance(15 * time.Second)
 	select {
 	case <-run.ctx.Done():
-	case <-time.After(2 * time.Second):
-		t.Fatal("the task was not cancelled while the reconnect dial was stalled")
+		t.Fatal("task was cancelled before the lease deadline")
+	default:
 	}
+	fake.Advance(14*time.Second - time.Nanosecond)
+	select {
+	case <-run.ctx.Done():
+		t.Fatal("task was cancelled before the lease deadline")
+	default:
+	}
+	fake.Advance(time.Nanosecond) // exactly 15 s after the lease was taken
+	get(t, run.ctx.Done(), "task cancelled at the lease deadline")
 	if cause := context.Cause(run.ctx); !errors.Is(cause, hubclient.ErrLeaseLost) {
 		t.Errorf("cause is %v, want ErrLeaseLost", cause)
 	}

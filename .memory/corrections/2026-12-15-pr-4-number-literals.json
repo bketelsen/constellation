@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "Plugin ids, protocolVersion and hook timeoutMs written as a literal that reads as a whole number (1.00000000000000001) or overflows (1e400) are refused in Go and TypeScript, and the differential test runs the plugin fixtures through both.",
+  "evidence": "bketelsen/constellation#4, cross-vendor reviewer, round 3",
+  "promoted_to": "schema/testdata/plugin.json"
+}

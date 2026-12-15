@@ -30,7 +30,10 @@ type deliverySettings struct {
 	Models map[string][]modelSettings `json:"models"`
 }
 
+// modelSettings is a model of Claude Code or Codex, with its runtime and id, or one of pi,
+// with its vendor, provider and id.
 type modelSettings struct {
+	Runtime  string `json:"runtime"`
 	Vendor   string `json:"vendor"`
 	Provider string `json:"provider"`
 	ID       string `json:"id"`

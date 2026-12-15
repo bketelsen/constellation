@@ -121,6 +121,8 @@ func TestRequests(t *testing.T) {
 	}{
 		{args: []string{"task", "new", "-project", "web", "-model", "router/maker/large", "do it"}, answer: task, want: taskID + "\n",
 			request: `POST /v1/tasks {"agentId":"coder","model":{"id":"maker/large","kind":"pi","provider":"router"},"project":"web","prompt":"do it"}`},
+		{args: []string{"task", "new", "-project", "web", "-model", "claude/opus", "do it"}, answer: task, want: taskID + "\n",
+			request: `POST /v1/tasks {"agentId":"coder","model":{"id":"opus","kind":"claude"},"project":"web","prompt":"do it"}`},
 		{args: []string{"task", "new", "-project", "web", "-agent", "other", "-model-file", model, "-"}, stdin: "read\nthis", answer: task, want: taskID + "\n",
 			request: `POST /v1/tasks {"agentId":"other","model":{"kind":"scripted","script":[{"text":"hi"}]},"project":"web","prompt":"read\nthis"}`},
 		{args: []string{"project", "apply", "-f", spec, "-reason", "new host"}, answer: version, want: "web: unchanged, still version 2\n",

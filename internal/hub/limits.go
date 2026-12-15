@@ -3,6 +3,7 @@ package hub
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/bketelsen/constellation/internal/hub/store"
@@ -55,8 +56,12 @@ func (l Limits) blocked(w store.Waiting, u store.Usage) (reason string, until ti
 	if project == 0 {
 		project = l.Project
 	}
+	paused, isPaused := u.Paused[w.Provider]
 	starts, perMinute := u.Starts[w.Provider], l.Providers[w.Provider]
 	switch {
+	// First, because it can last for hours.
+	case isPaused:
+		return fmt.Sprintf("the limit of %s is reached, next try at %s", w.Provider, paused.UTC().Format("2006-01-02 15:04 UTC")), paused
 	case full(u.Global, l.Global):
 		return globalFull, until
 	case full(u.Owners[w.Owner], owner):

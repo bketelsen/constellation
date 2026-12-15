@@ -13,7 +13,6 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
-	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 // deliveries is the part of the Hub that takes labelled issues to pull requests.
@@ -44,11 +43,11 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 			return nil, fmt.Errorf("%s: there is no step %q", path, kind)
 		}
 		for _, m := range list {
-			if m.Provider == "" || m.ID == "" {
-				return nil, fmt.Errorf("%s: a model for %s needs a provider and an id", path, kind)
+			model, err := m.model()
+			if err != nil {
+				return nil, fmt.Errorf("%s: models for %s: %w", path, kind, err)
 			}
-			models[runner.StepKind(kind)] = append(models[runner.StepKind(kind)],
-				delivery.Model{Vendor: m.Vendor, Model: sidecar.Model{Kind: sidecar.ModelKindPi, Provider: &m.Provider, ID: &m.ID}})
+			models[runner.StepKind(kind)] = append(models[runner.StepKind(kind)], model)
 		}
 	}
 	engine, err := delivery.New(delivery.Config{Store: db, GitHub: app, Clock: clock.Real{}, Logger: logger, Owner: s.Owner.Login, Check: noCheck, Models: models, Wake: wake})

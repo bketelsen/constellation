@@ -457,6 +457,12 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 	var m *move
 	if stop != "" {
 		m = needsOwner(d, stop, d.State)
+	} else if task.Limited {
+		// It did not fail at its work, so it counts as no try. All such tasks of a step share
+		// the time of the first one.
+		if m = e.ask(d, kind); m.task != nil && d.Reason != lookingUp {
+			m.Until = d.Until
+		}
 	} else if d.Tries++; d.Tries >= e.Limits.Tries {
 		m = needsOwner(d, fmt.Sprintf("%s failed %d times, the last time with: %s", kind, d.Tries, problem), d.State)
 	} else {
@@ -497,7 +503,7 @@ func (e *Engine) start(d store.Delivery, kind runner.StepKind) *move {
 	return e.ask(d, kind)
 }
 
-// ask makes a task for a step. After a task without a usable result, it goes to
+// ask makes a task for a step. After a task without a usable result, it prefers
 // the next model.
 func (e *Engine) ask(d store.Delivery, kind runner.StepKind) *move {
 	agent, models := "steward", e.Models[kind]
@@ -512,19 +518,16 @@ func (e *Engine) ask(d store.Delivery, kind runner.StepKind) *move {
 	if len(models) == 0 {
 		return needsOwner(d, fmt.Sprintf("no model may review the code of %s: it must be of another vendor", strings.Join(d.Coders, " and ")), d.State)
 	}
-	model := models[d.Tries%len(models)]
-	if kind == runner.StepKindCode {
-		// One entry for each task, the newest one last.
-		d.Trying = append(slices.Clone(d.Trying), model.Vendor)
-	}
+	first := d.Tries % len(models)
+	models = slices.Concat(models[first:], models[:first])
 	step := runner.Step{DeliveryID: events.Ulid(d.ID), Kind: kind, Base: d.Base, Branch: Branch(d)}
 	if d.Head != "" {
 		step.Head = new(runner.Commit(d.Head))
 	}
 	d.WaitsFor, d.TaskID, d.Until, d.Resume = events.DeliveryStateWaitsForTask, "", e.Clock.Now().Add(e.Limits.Task), ""
 	d.Reason = fmt.Sprintf("the %s (%s)", agent, kind)
-	return &move{Delivery: d, task: &store.DeliveryTask{Step: step,
-		Task: api.NewTask{AgentID: agent, Model: model.Model, Project: project.Name(d.Approval.Project), Prompt: prompt(d, kind)}}}
+	return &move{Delivery: d, models: models, task: &store.DeliveryTask{Step: step,
+		Task: api.NewTask{AgentID: agent, Project: project.Name(d.Approval.Project), Prompt: prompt(d, kind)}}}
 }
 
 // await makes a delivery wait for an event.

@@ -36,6 +36,9 @@ const (
   hub project apply [-hub URL] -f FILE [-reason TEXT]
   hub project get [-hub URL] [-version N] NAME
 
+PROVIDER is a model provider of pi, or claude or codex for a model of Claude Code or
+Codex.
+
 - as PROMPT or FILE reads the standard input. The client's token, from hubd token
 client, comes in the environment variable ` + tokenVariable + `. The
 Hub's URL comes from -hub or ` + hubVariable + `, else it is
@@ -191,7 +194,12 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 			if !ok || provider == "" || id == "" {
 				return wrong("-model must be PROVIDER/ID")
 			}
-			n.Model = sidecar.Model{Kind: sidecar.ModelKindPi, Provider: &provider, ID: &id}
+			switch kind := sidecar.ModelKind(provider); kind {
+			case sidecar.ModelKindClaude, sidecar.ModelKindCodex:
+				n.Model = sidecar.Model{Kind: kind, ID: &id}
+			default:
+				n.Model = sidecar.Model{Kind: sidecar.ModelKindPi, Provider: &provider, ID: &id}
+			}
 		}
 		id, err := c.NewTask(ctx, n)
 		if err != nil {

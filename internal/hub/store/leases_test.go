@@ -15,9 +15,11 @@ import (
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 const ttl = 15 * time.Second
@@ -81,6 +83,46 @@ func (l *leased) event(ev events.Event) error {
 
 func (l *leased) finish() error {
 	return l.Finish(ctx, l.runner, &runner.TaskDone{LeaseID: l.lease, Status: runner.TaskDoneStatusDone, Summary: "ok"})
+}
+
+// The limit of a plan belongs to the provider of the task, for a time within bounds, and
+// stays after a restart.
+func TestLimits(t *testing.T) {
+	for name, tc := range map[string]struct {
+		model  sidecar.Model
+		status runner.TaskDoneStatus
+		ms     *int
+		pause  time.Duration
+	}{
+		"a vendor's program":   {sidecar.Model{Kind: sidecar.ModelKindClaude, ID: new("opus")}, "failed", new(3600_000), time.Hour},
+		"a provider of pi":     {sidecar.Model{Kind: sidecar.ModelKindPi, Provider: new("claude"), ID: new("m")}, "failed", new(3600_000), time.Hour},
+		"a moment":             {sidecar.Model{Kind: sidecar.ModelKindClaude, ID: new("opus")}, "failed", new(1), time.Minute},
+		"a week":               {sidecar.Model{Kind: sidecar.ModelKindClaude, ID: new("opus")}, "failed", new(7 * 24 * 3600_000), 6 * time.Hour},
+		"the longest time":     {sidecar.Model{Kind: sidecar.ModelKindClaude, ID: new("opus")}, "failed", new(1<<53 - 1), 6 * time.Hour},
+		"a model without one":  {sidecar.Model{Kind: sidecar.ModelKindScripted, Script: []sidecar.ModelScriptElem{}}, "failed", new(3600_000), 0},
+		"a task that is done":  {sidecar.Model{Kind: sidecar.ModelKindClaude, ID: new("opus")}, "done", new(3600_000), 0},
+		"a failure without it": {sidecar.Model{Kind: sidecar.ModelKindClaude, ID: new("opus")}, "failed", nil, 0},
+	} {
+		l := lease(t)
+		task, err := l.CreateTask(ctx, api.NewTask{AgentID: "coder", Project: "web", Prompt: "go", Model: tc.model}, store.UserStarted)
+		l.ok(err)
+		offer, err := l.Lease(ctx, task.ID, task.Spec.ProjectVersion, l.runner, l.until())
+		l.ok(err)
+		for range 2 { // the runner sends it again when it has not seen the answer
+			l.ok(l.Finish(ctx, l.runner, &runner.TaskDone{LeaseID: offer.LeaseID, Status: tc.status, Artifacts: []string{}, LimitedForMs: tc.ms}))
+		}
+		task, err = l.Task(ctx, task.ID)
+		l.ok(err)
+		board, err := l.Board(ctx)
+		l.ok(err)
+		if got := board.Usage.Paused["claude"]; task.Limited != (tc.pause > 0) || tc.pause == 0 && len(board.Usage.Paused) > 0 || tc.pause > 0 && !got.Equal(l.clock.Now().Add(tc.pause)) {
+			t.Errorf("%s: limited %v, paused %v", name, task.Limited, board.Usage.Paused)
+		}
+		l.clock.Advance(tc.pause)
+		if paused, err := l.Pauses(ctx); err != nil || len(paused) != 0 {
+			t.Errorf("%s: still paused %v, %v", name, paused, err)
+		}
+	}
 }
 
 // log returns the events of the task as "stream type data".

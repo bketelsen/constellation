@@ -550,6 +550,64 @@ func TestTheNextModelTriesAgain(t *testing.T) {
 	}
 }
 
+// limited is a task that ended at the limit of its model's plan.
+func limited(length time.Duration) *runner.TaskDone {
+	return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Summary: "the plan is used up", Artifacts: []string{}, LimitedForMs: new(int(length.Milliseconds()))}
+}
+
+// A plan that is used up is no failure of a step: the next model with a plan takes over, and
+// both tries are still there.
+func TestAUsedUpPlan(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = append(w.models[code], model("two", "other coder"))
+	w.models[review] = []delivery.Model{model("one", "same"), model("three", "third")}
+	w.boot()
+	id := w.admit()
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		switch n {
+		case 1:
+			return limited(2 * time.Hour)
+		case 2:
+			return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Artifacts: []string{}}
+		}
+		return w.good(n, s)
+	}
+	w.run(id, ready)
+	var models []string
+	for _, a := range w.asked {
+		models = append(models, a.model)
+	}
+	// Without the limit, the third task would be the last one that a step can have, and the
+	// reviewer the first in the list.
+	if want := []string{"coder", "other coder", "other coder", "third"}; !slices.Equal(models, want) {
+		t.Errorf("models %v, want %v", models, want)
+	}
+}
+
+// When every plan is used up, the task is for the one that comes back first. The step still
+// ends at the time that its first task had.
+func TestEveryPlanIsUsedUp(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = append(w.models[code], model("two", "other coder"))
+	w.boot()
+	id := w.admit()
+	start := w.clock.Now()
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		w.clock.Advance(10 * time.Minute)
+		if n == 2 {
+			return limited(time.Hour)
+		}
+		return limited(2 * time.Hour)
+	}
+	d := w.run(id, needsOwner)
+	if took := w.clock.Now().Sub(start); !strings.Contains(d.Reason, "took too long") || took < time.Hour || took > 70*time.Minute {
+		t.Errorf("after %s: %s", took, d.Reason)
+	}
+	if len(w.asked) < 4 || w.asked[2].model != "other coder" {
+		t.Errorf("asked %+v", w.asked)
+	}
+}
+
 func TestAnIssueThatNoTaskCanCarry(t *testing.T) {
 	w := newWorld(t)
 	a := approval("label 1")

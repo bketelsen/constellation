@@ -28,6 +28,15 @@ go tool go-jsonschema --tags json --disable-omitempty --capitalization ID --capi
 	--schema-root-type "$base/events.schema.json=Event" \
 	"$@" schema/*.schema.json
 
+# Decode via pkg/jsonint: JSON Schema counts 1.0 as an integer, encoding/json not.
+for file in pkg/schema/*/*.gen.go; do
+	sed -e 's/json\.Unmarshal(/jsonint.Unmarshal(/g' -e '/^import "encoding\/json"$/a\
+import "github.com/bketelsen/constellation/pkg/jsonint"' "$file" >"$file.tmp"
+	grep -Ev '^[[:space:]]*//' "$file.tmp" | grep -q '[^a-z]json\.' || sed -i.bak '/^import "encoding\/json"$/d' "$file.tmp"
+	mv "$file.tmp" "$file"
+done
+rm -f pkg/schema/*/*.bak
+
 for file in schema/*.schema.json; do
 	name=$(basename "$file" .schema.json)
 	go run ./internal/tools/genunions "$file" "pkg/schema/$name/unions.gen.go"

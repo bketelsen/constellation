@@ -3,6 +3,7 @@
 package events
 
 import "encoding/json"
+import "github.com/bketelsen/constellation/pkg/jsonint"
 import "fmt"
 import "reflect"
 import "regexp"
@@ -24,7 +25,7 @@ type Body struct {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *Body) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["data"]; raw != nil && !ok {
@@ -38,7 +39,7 @@ func (j *Body) UnmarshalJSON(value []byte) error {
 	}
 	type Plain Body
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	*j = Body(plain)
@@ -56,7 +57,7 @@ type Delta struct {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *Delta) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["delta"]; raw != nil && !ok {
@@ -67,7 +68,7 @@ func (j *Delta) UnmarshalJSON(value []byte) error {
 	}
 	type Plain Delta
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if utf8.RuneCountInString(string(plain.MessageID)) < 1 {
@@ -120,7 +121,7 @@ var enumValues_EventType = []interface{}{
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *EventType) UnmarshalJSON(value []byte) error {
 	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
+	if err := jsonint.Unmarshal(value, &v); err != nil {
 		return err
 	}
 	var ok bool
@@ -140,7 +141,7 @@ func (j *EventType) UnmarshalJSON(value []byte) error {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *Event) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["data"]; raw != nil && !ok {
@@ -163,7 +164,7 @@ func (j *Event) UnmarshalJSON(value []byte) error {
 	}
 	type Plain Event
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if 1 > plain.Seq {
@@ -189,7 +190,7 @@ type TextDeltaPayload struct {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *TextDeltaPayload) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["data"]; raw != nil && !ok {
@@ -200,7 +201,7 @@ func (j *TextDeltaPayload) UnmarshalJSON(value []byte) error {
 	}
 	type Plain TextDeltaPayload
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if plain.Type != "text.delta" {
@@ -239,7 +240,7 @@ type ToolFinishedPayload struct {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *ToolFinishedPayload) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["data"]; raw != nil && !ok {
@@ -250,7 +251,7 @@ func (j *ToolFinishedPayload) UnmarshalJSON(value []byte) error {
 	}
 	type Plain ToolFinishedPayload
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if plain.Type != "tool.finished" {
@@ -275,7 +276,7 @@ var enumValues_ToolFinishedStatus = []interface{}{
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *ToolFinishedStatus) UnmarshalJSON(value []byte) error {
 	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
+	if err := jsonint.Unmarshal(value, &v); err != nil {
 		return err
 	}
 	var ok bool
@@ -295,7 +296,7 @@ func (j *ToolFinishedStatus) UnmarshalJSON(value []byte) error {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *ToolFinished) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["callId"]; raw != nil && !ok {
@@ -312,7 +313,7 @@ func (j *ToolFinished) UnmarshalJSON(value []byte) error {
 	}
 	type Plain ToolFinished
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if utf8.RuneCountInString(string(plain.CallID)) < 1 {
@@ -349,7 +350,7 @@ type ToolStartedPayload struct {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *ToolStartedPayload) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["data"]; raw != nil && !ok {
@@ -360,7 +361,7 @@ func (j *ToolStartedPayload) UnmarshalJSON(value []byte) error {
 	}
 	type Plain ToolStartedPayload
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if plain.Type != "tool.started" {
@@ -373,7 +374,7 @@ func (j *ToolStartedPayload) UnmarshalJSON(value []byte) error {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *ToolStarted) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["args"]; raw != nil && !ok {
@@ -387,7 +388,7 @@ func (j *ToolStarted) UnmarshalJSON(value []byte) error {
 	}
 	type Plain ToolStarted
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if utf8.RuneCountInString(string(plain.CallID)) < 1 {
@@ -423,7 +424,7 @@ type TurnFinishedPayload struct {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *TurnFinishedPayload) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["data"]; raw != nil && !ok {
@@ -434,7 +435,7 @@ func (j *TurnFinishedPayload) UnmarshalJSON(value []byte) error {
 	}
 	type Plain TurnFinishedPayload
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if plain.Type != "turn.finished" {
@@ -447,7 +448,7 @@ func (j *TurnFinishedPayload) UnmarshalJSON(value []byte) error {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *TurnFinished) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["aborted"]; raw != nil && !ok {
@@ -461,7 +462,7 @@ func (j *TurnFinished) UnmarshalJSON(value []byte) error {
 	}
 	type Plain TurnFinished
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if 0 > plain.DurationMs {
@@ -491,7 +492,7 @@ type TurnStartedPayload struct {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *TurnStartedPayload) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["data"]; raw != nil && !ok {
@@ -502,7 +503,7 @@ func (j *TurnStartedPayload) UnmarshalJSON(value []byte) error {
 	}
 	type Plain TurnStartedPayload
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if plain.Type != "turn.started" {
@@ -515,7 +516,7 @@ func (j *TurnStartedPayload) UnmarshalJSON(value []byte) error {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *TurnStarted) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["agentId"]; raw != nil && !ok {
@@ -526,7 +527,7 @@ func (j *TurnStarted) UnmarshalJSON(value []byte) error {
 	}
 	type Plain TurnStarted
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if utf8.RuneCountInString(string(plain.AgentID)) < 1 {
@@ -543,7 +544,7 @@ type Ulid string
 func (j *Ulid) UnmarshalJSON(value []byte) error {
 	type Plain Ulid
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if matched, _ := regexp.MatchString(`^[0-7][0-9A-HJKMNP-TV-Z]{25}$`, string(plain)); !matched {
@@ -576,7 +577,7 @@ type Usage struct {
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *Usage) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["cacheRead"]; raw != nil && !ok {
@@ -599,7 +600,7 @@ func (j *Usage) UnmarshalJSON(value []byte) error {
 	}
 	type Plain Usage
 	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
 	if 0 > plain.CacheRead {

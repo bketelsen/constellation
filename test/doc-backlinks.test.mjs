@@ -1,6 +1,7 @@
 // Cross-links in both directions (AGENTS.md, "Cross-linking is mandatory"):
 // each ADR, spec and schema guide that a design doc links must link that
-// design doc back, and a design doc and its roadmap phase link each other.
+// design doc back, a design doc and its roadmap phase link each other, and so do
+// a phase of the design and build plan and the design docs that it implements.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -89,6 +90,95 @@ test("a design doc without a phase and a phase without its design doc are report
   writeFileSync(join(root, "docs/design/d.md"), link(3), "utf8");
   writeFileSync(join(root, "docs/design/vision.md"), "\n", "utf8");
   assert.deepEqual(roadmapGaps(root), ["phase 1 does not link docs/design/b.md", "docs/design/c.md links no phase", "phase 3 does not link docs/design/d.md"]);
+});
+
+const PLAN = "design-and-build-plan.md";
+
+// The fragment that GitHub gives a heading.
+const fragment = (heading) => heading.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replaceAll(" ", "-");
+
+// Lists each phase of the plan whose Implements line is missing or links no
+// contract, and each link between such a line and a design doc that has no link
+// back. A phase may link no design doc: its own can still be to write.
+export function planGaps(root) {
+  const plan = readFileSync(join(root, "docs", "plans", PLAN), "utf8");
+  const designs = readdirSync(join(root, "docs", "design")).sort()
+    .filter((name) => name.endsWith(".md") && name !== "TEMPLATE.md")
+    .map((name) => {
+      const text = readFileSync(join(root, "docs", "design", name), "utf8");
+      const links = text.matchAll(/\]\(\.\.\/plans\/design-and-build-plan\.md#(phase-[^)\s]*)(?:\s+"[^"]*")?\)/g);
+      return { name, phases: new Set([...links].map((m) => m[1])) };
+    });
+  const gaps = [];
+  const known = new Set();
+  for (const section of plan.split(/^(?=#{1,3} )/m)) {
+    const [, heading, number] = /^### (Phase (\d+)\b.*)/.exec(section) ?? [];
+    if (!heading) continue;
+    const id = fragment(heading.trim());
+    known.add(id);
+    const line = /^- \*\*Implements:\*\*.*/m.exec(section)?.[0];
+    if (line === undefined) gaps.push(`phase ${number} has no Implements line`);
+    else if (!/\]\(\.\.\/\.\.\/schema\/[^)#\s]+\.schema\.json(?:#[^)\s]*)?(?:\s+"[^"]*")?\)/.test(line)) gaps.push(`phase ${number} links no contract`);
+    for (const { name, phases } of designs) {
+      const implemented = linksDesign(line ?? "", name);
+      if (implemented && !phases.has(id)) gaps.push(`docs/design/${name} does not link phase ${number}`);
+      if (!implemented && phases.has(id)) gaps.push(`phase ${number} does not link docs/design/${name}`);
+    }
+  }
+  if (known.size === 0) gaps.push("the plan has no phases");
+  for (const { name, phases } of designs) {
+    for (const id of phases) if (!known.has(id)) gaps.push(`docs/design/${name} links #${id}, which is no phase`);
+  }
+  return gaps;
+}
+
+test("every phase of the plan links its contracts, and links its design docs in both directions", () => {
+  assert.deepEqual(planGaps(repo), []);
+});
+
+test("a phase of the plan without its contract or design doc, and a design doc without its phase, are reported", () => {
+  const root = mkdtempSync(join(tmpdir(), "agentic-template-backlinks-"));
+  temporary.push(root);
+  for (const directory of ["docs/design", "docs/plans"]) mkdirSync(join(root, directory), { recursive: true });
+  const plan = (text) => writeFileSync(join(root, "docs/plans", PLAN), text, "utf8");
+  const design = (name, ...ids) => writeFileSync(join(root, "docs/design", name), ids.map((id) => `[p](../plans/${PLAN}#${id})\n`).join(""), "utf8");
+  const contract = "[s](../../schema/s.schema.json)";
+  plan(`# Plan
+
+[c](../design/c.md)
+
+### Phase 1: Hub, one agent (no UI)
+
+- **Implements:** [a](../design/a.md), [b](../design/b.md#x). Contracts: ${contract}.
+
+### Phase 2: UI
+- **Implements:** a design doc, to be written first. Contracts: ${contract}.
+
+### Phase 3: Hooks
+- **Implements:** [a](../design/a.md), [schema](../../schema/README.md).
+
+### Phase 4: Org
+- Goal: [a](../design/a.md), ${contract}
+
+### Later
+- **Implements:** [b](../design/b.md)
+`);
+  design("a.md", "phase-1-hub-one-agent-no-ui", "phase-3-hooks", "phase-4-org", "3-architecture");
+  design("b.md", "phase-1", "phase-2-ui");
+  design("c.md"); // like a new doc that the plan does not name yet
+  design("TEMPLATE.md", "phase-2-ui");
+  assert.deepEqual(planGaps(root), [
+    "docs/design/b.md does not link phase 1",
+    "phase 2 does not link docs/design/b.md",
+    "phase 3 links no contract",
+    "phase 4 has no Implements line",
+    "phase 4 does not link docs/design/a.md",
+    "docs/design/b.md links #phase-1, which is no phase",
+  ]);
+  plan("# Plan\n");
+  design("a.md");
+  design("b.md");
+  assert.deepEqual(planGaps(root), ["the plan has no phases"]);
 });
 
 test("a design doc whose ADR has no back-link is reported", () => {

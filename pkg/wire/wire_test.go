@@ -2,6 +2,7 @@ package wire_test
 
 import (
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bketelsen/constellation/pkg/jsonint"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/plugin"
 	"github.com/bketelsen/constellation/pkg/schema/project"
@@ -173,6 +175,34 @@ func TestEvents(t *testing.T) {
 		"exponent the validator cannot hold":    event("1e99999999999999999999"),
 		"a million digits and such an exponent": event("1" + strings.Repeat("0", 1_000_001) + "e-1000002"),
 	})
+}
+
+// TestDuplicateKeys checks that every contract refuses a repeated object key
+// at any depth, including an escaped spelling, rather than keeping the last.
+func TestDuplicateKeys(t *testing.T) {
+	eventDup := `{"id":"01JF8Z5Y0Q4M3V7K2N6P9R1T3W","seq":1,"seq":2,"stream":"task/x","ts":"2026-12-14T10:00:00Z",` +
+		`"type":"text.delta","data":{"messageId":"m1","delta":"x"}}`
+	for name, tc := range map[string]struct {
+		c    wire.Contract
+		v    any
+		text string
+	}{
+		"sidecar duplicate param": {wire.Sidecar, new(sidecar.Message),
+			`{"jsonrpc":"2.0","id":1,"method":"prompt","params":{"text":"x","text":"y"}}`},
+		"sidecar escaped key": {wire.Sidecar, new(sidecar.Message),
+			`{"jsonrpc":"2.0","id":1,"method":"prompt","params":{"text":"x","\u0074ext":"y"}}`},
+		"events duplicate seq": {wire.Events, new(events.Event), eventDup},
+		"project duplicate project": {wire.Project, new(project.ProjectSpec),
+			`{"project":"web","project":"api","owner":"acme","repo":"r"}`},
+		"plugin duplicate method": {wire.Plugin, new(plugin.Message),
+			`{"jsonrpc":"2.0","id":1,"method":"ping","method":"ping","params":{}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := tc.c.Decode([]byte(tc.text), tc.v); !errors.Is(err, jsonint.ErrDuplicateKey) {
+				t.Errorf("Decode(%s) = %v; want ErrDuplicateKey", tc.text, err)
+			}
+		})
+	}
 }
 
 // TestTargets pins which types a contract decodes: its own whole messages and

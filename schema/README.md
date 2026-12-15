@@ -22,11 +22,22 @@ TypeScript types are generated from them; never edit the generated files.
 - Every integer has a range within ±(2^53-1), which JavaScript and Go both
   hold exactly; a test checks this. Integers may be written `1.0` or `2E0`;
   Go decodes them via `pkg/jsonint`.
-- Readers refuse, anywhere in a document, a number beyond the float64 range
-  (`1e400`) and a number whose text has a fraction but whose float64 value is
-  whole (`1.00000000000000001`, `1e-400`). Go applies this rule in
-  `pkg/jsonint`, TypeScript in `ts/schema/lib/json.ts`; validate only values
-  read this way, never the result of plain `JSON.parse`.
+- Every number whose exact value is a whole number must lie within ±(2^53-1),
+  including numbers in free-form JSON values that have no schema, such as tool
+  `args`, a hook's `subject` and `patch`, an error's `data` and a UI block.
+  Readers refuse, anywhere in a document, a whole number outside that range
+  (`9007199254740992`, `1e300`), a number beyond the float64 range (`1e400`)
+  and a number whose text has a fraction but whose float64 value is whole
+  (`1.00000000000000001`, `1e-400`). Go applies this rule in `pkg/jsonint`,
+  TypeScript in `ts/schema/lib/json.ts`; validate only values read this way,
+  never the result of plain `JSON.parse`.
+- A JSON object may not repeat a key anywhere in a document, including two
+  spellings that decode to the same name (for example `a` and `\u0061`).
+  Both readers refuse duplicate keys rather than keep the last one: Go in
+  `pkg/jsonint`, TypeScript in `parseExact` of `ts/schema/lib/json.ts`. The
+  first TypeScript wire reader must parse with `parseExact` and validate with
+  Ajv in one place, like the tests, so every TypeScript message gets these
+  rules.
 - A JSON-RPC response has exactly one of `result` and `error`. Its `id` is
   `null` only in an error reply with code `-32700` (parse error) or `-32600`
   (invalid request); a `result` needs a non-null `id`.
@@ -58,9 +69,9 @@ it**, before any other code reads the data:
 | Project specs, also in `project apply` | `wire.Project.Decode` |
 | Plugin JSON-RPC, both directions, and the manifest (as JSON) | `wire.Plugin.Decode` |
 
-- `Decode` applies the number rule, validates against the schema, then decodes
-  into the generated type. The number rule comes first because the validator
-  panics on a number such as `1e9999999`.
+- `Decode` applies the number and duplicate-key rules, validates against the
+  schema, then decodes into the generated type. The reader rules come first
+  because the validator panics on a number such as `1e9999999`.
 - A test fails when a Go file that imports `pkg/schema` decodes by itself.
 - TypeScript has no reader of wire input yet. The first one must read with
   `ts/schema/lib/json.ts` and validate with Ajv in one place, like the tests.

@@ -100,6 +100,9 @@ func newWorld(t *testing.T) *world {
 // boot starts the Hub on the database, also after a kill.
 func (w *world) boot() {
 	w.t.Helper()
+	if w.db != nil {
+		w.db.Close() //nolint:errcheck // a test may have closed it already
+	}
 	var err error
 	w.db, err = store.Open(ctx, w.path, w.clock)
 	w.ok(err)

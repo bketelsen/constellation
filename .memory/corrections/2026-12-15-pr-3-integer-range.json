@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "Every integer in every schema has an enum, a const or a range within ±(2^53-1), so Ajv and Go keep every accepted value exactly.",
+  "evidence": "bketelsen/constellation#3, cross-vendor review round 2 of head b3d9113",
+  "promoted_to": "schema/schema_test.go"
+}

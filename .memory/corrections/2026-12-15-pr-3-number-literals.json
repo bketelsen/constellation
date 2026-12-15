@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "The sidecar and project schemas get the number rule of #2 too: fixtures refuse ids, protocolVersion, gateTimeoutMs, slots, maxAttempts, memoryMiB and cpus written as a literal that reads as a whole number or overflows, and the differential test runs them through Go and TypeScript.",
+  "evidence": "bketelsen/constellation#3, cross-vendor reviewer, round 3 of head d112e2e",
+  "promoted_to": "schema/testdata/project.json"
+}

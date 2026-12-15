@@ -1,0 +1,52 @@
+// Compile-time checks of the generated types, run by tsc (make test-ts).
+// Each @ts-expect-error line must fail to type-check; tsc reports an unused
+// one, so a type that turns too loose fails the build.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { Event, Body, ToolFinished } from "@constellation/schema/events";
+import type { Message, Verdict, InitializeParams } from "@constellation/schema/sidecar";
+import type { ProjectSpec } from "@constellation/schema/project";
+
+const denied: ToolFinished = { callId: "c1", status: "denied", summary: "gate timed out", durationMs: 0 };
+// @ts-expect-error "blocked" is not a tool.finished status.
+const blocked: ToolFinished = { callId: "c1", status: "blocked", summary: "", durationMs: 0 };
+
+const event: Event = {
+  id: "01JF8Z5Y0Q4M3V7K2N6P9R1T3W",
+  seq: 1,
+  stream: "task/01JF8Z5Y0Q4M3V7K2N6P9R1T3X",
+  ts: "2026-12-14T10:00:00Z",
+  type: "tool.finished",
+  data: denied,
+};
+// @ts-expect-error data must match type.
+const mismatched: Body = { ts: "2026-12-14T10:00:00Z", type: "text.delta", data: denied };
+
+const deny: Verdict = { verdict: "deny", reason: "force push" };
+// @ts-expect-error the field is verdict, not decision.
+const decision: Verdict = { decision: "allow" };
+
+const init: InitializeParams = {
+  protocolVersion: 1,
+  cwd: "/work",
+  taskId: "01JF8Z5Y0Q4M3V7K2N6P9R1T3X",
+  agentId: "coder",
+  model: { kind: "scripted", script: [] },
+};
+// @ts-expect-error protocolVersion is required.
+const noVersion: InitializeParams = { cwd: "/work", taskId: "x", agentId: "a", model: { kind: "scripted" } };
+
+const prompt: Message = { jsonrpc: "2.0", id: 2, method: "prompt", params: { text: "hi" } };
+// @ts-expect-error prompt params are PromptParams.
+const badPrompt: Message = { jsonrpc: "2.0", id: 2, method: "prompt", params: { cwd: "/" } };
+
+const spec: ProjectSpec = { project: "web", owner: "acme", repo: "r", runner: { labels: ["os:linux", "tool:go"], isolation: "sandbox" } };
+const anyRunner: ProjectSpec = { project: "web", owner: "acme", repo: "r" };
+// @ts-expect-error runners have no kind.
+const kinded: ProjectSpec = { project: "web", owner: "acme", repo: "r", runner: { kind: "docker" } };
+
+test("generated types are usable values", () => {
+  for (const v of [event, mismatched, blocked, deny, decision, init, noVersion, prompt, badPrompt, spec, anyRunner, kinded]) {
+    assert.equal(typeof v, "object");
+  }
+});

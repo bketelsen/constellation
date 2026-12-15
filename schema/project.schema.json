@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bketelsen/constellation/schema/project.schema.json",
+  "title": "ProjectSpec",
+  "description": "One version of a project's spec in the registry (design section 10.1): where its tasks run and what must pass before they count as done. The version number is stored next to the spec, not in it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["project", "owner", "repo"],
+  "properties": {
+    "project": { "$ref": "#/$defs/Name" },
+    "owner": { "$ref": "#/$defs/Name" },
+    "repo": { "type": "string", "minLength": 1, "description": "Clone URL." },
+    "branch": { "type": "string", "minLength": 1, "default": "main" },
+    "runner": { "$ref": "#/$defs/Runner", "description": "Without it, any sandbox runner fits." },
+    "limits": { "$ref": "#/$defs/Limits" },
+    "gates": { "type": "array", "items": { "$ref": "#/$defs/Gate" } },
+    "hooks": { "type": "array", "items": { "$ref": "#/$defs/Hook" } },
+    "tools": { "$ref": "#/$defs/Tools" },
+    "secrets": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/SecretName" }, "description": "Names only; values stay in the Hub key store." }
+  },
+  "$defs": {
+    "Name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+    "SecretName": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+    "Duration": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m|h)$", "description": "For example 30s or 15m." },
+    "Runner": {
+      "description": "Lease requirement (sections 5.2 and 10.2): what the machine must have, not what it is. A runner fits when it reports every label, the Hub registered it with enough trust, and it has the resources free.",
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "labels": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/Label" }, "description": "All must match the labels in the runner's hello." },
+        "isolation": { "enum": ["sandbox", "host"], "default": "sandbox", "description": "Minimum trust. sandbox allows only runners registered as sandbox; host also allows host runners." },
+        "resources": { "$ref": "#/$defs/Resources" }
+      }
+    },
+    "Label": {
+      "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,62}(:[a-z0-9][a-z0-9._-]{0,62})?$",
+      "description": "A name such as gpu, or key:value such as os:linux, arch:amd64 or tool:go. Lowercase; each part at most 63 characters; compared exactly."
+    },
+    "Resources": {
+      "description": "Minimum free resources on the runner.",
+      "type": "object", "additionalProperties": false,
+      "properties": { "memoryMiB": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "cpus": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 } }
+    },
+    "Limits": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "slots": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 } }
+    },
+    "Gate": {
+      "description": "A catalog gate (use) or an inline gate (name and run), never both. when tool.after needs match.",
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "use": { "type": "string", "minLength": 1, "description": "Gate catalog entry." },
+        "name": { "type": "string", "minLength": 1 },
+        "run": { "type": "string", "minLength": 1 },
+        "when": { "enum": ["done", "tool.after"], "default": "done" },
+        "match": { "$ref": "#/$defs/Match" },
+        "timeout": { "$ref": "#/$defs/Duration" },
+        "required": { "type": "boolean", "description": "Default true. false: advisory, the result is recorded and never blocks." },
+        "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+      },
+      "allOf": [
+        { "if": { "required": ["use"] }, "then": { "not": { "anyOf": [{ "required": ["name"] }, { "required": ["run"] }] } }, "else": { "required": ["name", "run"] } },
+        { "if": { "required": ["when"], "properties": { "when": { "const": "tool.after" } } }, "then": { "required": ["match"] }, "else": { "not": { "required": ["match"] } } }
+      ]
+    },
+    "Match": {
+      "description": "Matcher for hooks and tool.after gates (section 8.2).",
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": {
+        "tool": { "type": "string", "minLength": 1 },
+        "command": { "type": "string", "minLength": 1, "description": "Shell command pattern." },
+        "path": { "type": "string", "minLength": 1, "description": "Path glob." }
+      }
+    },
+    "Hook": {
+      "description": "Script hook (section 8.2).",
+      "type": "object", "additionalProperties": false, "required": ["on", "run"],
+      "properties": {
+        "on": { "$ref": "events.schema.json#/$defs/HookEvent" },
+        "match": { "$ref": "#/$defs/Match" },
+        "run": { "type": "string", "minLength": 1 },
+        "where": { "enum": ["runner", "hub"], "default": "runner" },
+        "timeout": { "$ref": "#/$defs/Duration" }
+      }
+    },
+    "Tools": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "mcp": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "Names of MCP servers configured on the Hub." } }
+    }
+  }
+}

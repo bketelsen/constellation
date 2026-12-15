@@ -1,0 +1,310 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bketelsen/constellation/schema/sidecar.schema.json",
+  "title": "Message",
+  "description": "Runner <-> sidecar protocol, version 1 (design section 5.1): newline-delimited JSON-RPC 2.0 over stdin/stdout, requests in both directions. stdout carries protocol frames only. This root type is a request or notification; replies use Response. Rules: every executed tool call is gated with tool.before; the gate fails closed (a runner error, a verdict that does not match Verdict, or no answer within gateTimeoutMs blocks the call); modify args are validated like model args and a failure blocks the call; one prompt at a time (error PromptBusy).",
+  "type": "object",
+  "required": ["jsonrpc", "method"],
+  "properties": {
+    "jsonrpc": { "type": "string", "const": "2.0" },
+    "id": {
+      "type": ["integer", "string"],
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
+      "description": "Set on requests, absent on notifications.",
+      "goJSONSchema": { "type": "json.RawMessage", "imports": ["encoding/json"], "nillable": true }
+    },
+    "method": { "$ref": "#/$defs/Method" },
+    "params": {
+      "type": "object",
+      "goJSONSchema": { "type": "json.RawMessage", "imports": ["encoding/json"] }
+    }
+  },
+  "allOf": [{ "$ref": "#/$defs/Call" }],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "ProtocolVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "The sidecar protocol version in this schema."
+    },
+    "Method": {
+      "enum": ["initialize", "prompt", "shutdown", "tool.before", "tool.after", "event", "pi.event"]
+    },
+    "Call": {
+      "oneOf": [
+        { "$ref": "#/$defs/InitializeCall" },
+        { "$ref": "#/$defs/PromptCall" },
+        { "$ref": "#/$defs/ShutdownCall" },
+        { "$ref": "#/$defs/ToolBeforeCall" },
+        { "$ref": "#/$defs/ToolAfterCall" },
+        { "$ref": "#/$defs/EventCall" },
+        { "$ref": "#/$defs/PiEventCall" }
+      ]
+    },
+    "InitializeCall": {
+      "description": "Runner -> sidecar request. Result: InitializeResult.",
+      "type": "object",
+      "required": ["id", "method", "params"],
+      "properties": {
+        "method": { "type": "string", "const": "initialize" },
+        "params": { "$ref": "#/$defs/InitializeParams" }
+      }
+    },
+    "PromptCall": {
+      "description": "Runner -> sidecar request. Result: PromptResult. A prompt while another runs fails with PromptBusy.",
+      "type": "object",
+      "required": ["id", "method", "params"],
+      "properties": {
+        "method": { "type": "string", "const": "prompt" },
+        "params": { "$ref": "#/$defs/PromptParams" }
+      }
+    },
+    "ShutdownCall": {
+      "description": "Runner -> sidecar request. Result: an empty object; the sidecar then exits.",
+      "type": "object",
+      "required": ["id", "method", "params"],
+      "properties": {
+        "method": { "type": "string", "const": "shutdown" },
+        "params": { "$ref": "#/$defs/EmptyParams" }
+      }
+    },
+    "ToolBeforeCall": {
+      "description": "Sidecar -> runner request before each executed tool call. Result: Verdict.",
+      "type": "object",
+      "required": ["id", "method", "params"],
+      "properties": {
+        "method": { "type": "string", "const": "tool.before" },
+        "params": { "$ref": "#/$defs/ToolBeforeParams" }
+      }
+    },
+    "ToolAfterCall": {
+      "description": "Sidecar -> runner notification, only for calls that executed. Denials appear only as tool.finished events.",
+      "type": "object",
+      "required": ["method", "params"],
+      "not": { "required": ["id"] },
+      "properties": {
+        "method": { "type": "string", "const": "tool.after" },
+        "params": { "$ref": "#/$defs/ToolAfterParams" }
+      }
+    },
+    "EventCall": {
+      "description": "Sidecar -> runner notification carrying one event body. The runner stamps id (ULID), seq and stream.",
+      "type": "object",
+      "required": ["method", "params"],
+      "not": { "required": ["id"] },
+      "properties": {
+        "method": { "type": "string", "const": "event" },
+        "params": { "$ref": "#/$defs/EventParams" }
+      }
+    },
+    "PiEventCall": {
+      "description": "@experimental Sidecar -> runner notification with a raw pi event name, only when traceRaw is true (debugging).",
+      "type": "object",
+      "required": ["method", "params"],
+      "not": { "required": ["id"] },
+      "properties": {
+        "method": { "type": "string", "const": "pi.event" },
+        "params": { "$ref": "#/$defs/PiEventParams" }
+      }
+    },
+    "EmptyParams": { "type": "object", "additionalProperties": false },
+    "Model": {
+      "description": "pi: a model pi knows (provider and id). scripted: pi-ai's faux provider driven by script, for tests.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["pi", "scripted"] },
+        "provider": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1 },
+        "script": {
+          "type": "array",
+          "items": { "type": "object", "additionalProperties": true },
+          "description": "One step per model request."
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "pi" } } },
+          "then": { "required": ["provider", "id"], "not": { "required": ["script"] } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "scripted" } } },
+          "then": {
+            "required": ["script"],
+            "not": { "anyOf": [{ "required": ["provider"] }, { "required": ["id"] }] }
+          }
+        }
+      ]
+    },
+    "InitializeParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "cwd", "taskId", "agentId", "model"],
+      "properties": {
+        "protocolVersion": { "$ref": "#/$defs/ProtocolVersion" },
+        "cwd": { "type": "string", "minLength": 1 },
+        "taskId": {
+          "type": "string",
+          "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+          "description": "ULID of the task, used in turn.started."
+        },
+        "agentId": { "type": "string", "minLength": 1 },
+        "model": { "$ref": "#/$defs/Model" },
+        "tools": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Default: read, bash, edit, write."
+        },
+        "gateTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "default": 30000,
+          "description": "How long the sidecar waits for a tool.before verdict before it blocks the call."
+        },
+        "traceRaw": { "type": "boolean", "default": false }
+      }
+    },
+    "InitializeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "piVersion", "piReportedVersion", "node", "model", "tools"],
+      "properties": {
+        "protocolVersion": { "$ref": "#/$defs/ProtocolVersion" },
+        "piVersion": {
+          "type": "string",
+          "minLength": 1,
+          "description": "pi version stamped at build time."
+        },
+        "piReportedVersion": {
+          "type": "string",
+          "description": "What pi reports at runtime (0.0.0 in a bundle)."
+        },
+        "node": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "minLength": 1, "description": "provider/id" },
+        "tools": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "PromptParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": { "text": { "type": "string", "minLength": 1 } }
+    },
+    "PromptResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": { "text": { "type": "string", "description": "Final assistant text." } }
+    },
+    "ToolBeforeParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["callId", "name", "args"],
+      "properties": {
+        "callId": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "args": {
+          "type": "object",
+          "description": "Args after the runtime's own schema validation.",
+          "additionalProperties": true
+        },
+        "parentCallId": { "type": "string" }
+      }
+    },
+    "Verdict": {
+      "description": "Answer to tool.before. deny needs a reason the agent sees. modify replaces the complete args; the sidecar validates them against the tool's parameter schema like model args, and blocks the call if they fail. A blocked call ends as tool.finished status denied.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict"],
+      "properties": {
+        "verdict": { "enum": ["allow", "deny", "modify"] },
+        "reason": { "type": "string", "minLength": 1 },
+        "args": { "type": "object", "additionalProperties": true }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "verdict": { "const": "allow" } } },
+          "then": { "not": { "required": ["args"] } }
+        },
+        {
+          "if": { "properties": { "verdict": { "const": "deny" } } },
+          "then": { "required": ["reason"], "not": { "required": ["args"] } }
+        },
+        {
+          "if": { "properties": { "verdict": { "const": "modify" } } },
+          "then": { "required": ["args"] }
+        }
+      ]
+    },
+    "ToolAfterParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["callId", "name", "isError", "output"],
+      "properties": {
+        "callId": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "isError": { "type": "boolean" },
+        "output": { "type": "string", "description": "Clipped." }
+      }
+    },
+    "EventParams": {
+      "description": "An event body: no id, seq or stream.",
+      "$ref": "events.schema.json#/$defs/Body",
+      "unevaluatedProperties": false
+    },
+    "PiEventParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": { "type": { "type": "string", "minLength": 1 }, "sub": { "type": "string" } }
+    },
+    "Response": {
+      "description": "Reply to a request: exactly one of result or error.",
+      "type": "object",
+      "required": ["jsonrpc", "id"],
+      "properties": {
+        "jsonrpc": { "type": "string", "const": "2.0" },
+        "id": {
+          "type": ["integer", "string", "null"],
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "null only in an error reply to a request whose id could not be read: parse error (-32700) or invalid request (-32600), as in JSON-RPC 2.0.",
+          "goJSONSchema": {
+            "type": "json.RawMessage",
+            "imports": ["encoding/json"],
+            "nillable": true
+          }
+        },
+        "result": { "goJSONSchema": { "type": "json.RawMessage", "imports": ["encoding/json"], "nillable": true } },
+        "error": { "$ref": "#/$defs/ErrorObject" }
+      },
+      "if": { "required": ["error"] },
+      "then": {
+        "not": { "required": ["result"] },
+        "if": { "properties": { "id": { "const": null } } },
+        "then": { "properties": { "error": { "properties": { "code": { "enum": [-32700, -32600] } } } } }
+      },
+      "else": { "required": ["result"], "properties": { "id": { "not": { "type": "null" } } } },
+      "unevaluatedProperties": false
+    },
+    "ErrorObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "$ref": "#/$defs/ErrorCode" },
+        "message": { "type": "string" },
+        "data": {}
+      }
+    },
+    "ErrorCode": {
+      "description": "JSON-RPC 2.0 codes, plus -32000 (handler failed), -32001 PromptBusy (a prompt is already running) and -32002 UnsupportedProtocolVersion (initialize with a protocolVersion the sidecar does not speak).",
+      "type": "integer",
+      "enum": [-32700, -32600, -32601, -32602, -32603, -32000, -32001, -32002]
+    }
+  }
+}

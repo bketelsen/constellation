@@ -17,13 +17,21 @@ import (
 
 	"github.com/bketelsen/constellation/pkg/jsonint"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/project"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
+	"github.com/bketelsen/constellation/pkg/wire"
 	"github.com/bketelsen/constellation/schema"
 )
 
 // goTypes maps "file#def" (def empty for the root) to the generated Go type.
 var goTypes = map[string]func() any{
-	"events#":     func() any { return new(events.Event) },
-	"events#Body": func() any { return new(events.Body) },
+	"events#":                  func() any { return new(events.Event) },
+	"events#Body":              func() any { return new(events.Body) },
+	"sidecar#":                 func() any { return new(sidecar.Message) },
+	"sidecar#Response":         func() any { return new(sidecar.Response) },
+	"sidecar#Verdict":          func() any { return new(sidecar.Verdict) },
+	"sidecar#InitializeResult": func() any { return new(sidecar.InitializeResult) },
+	"project#":                 func() any { return new(project.ProjectSpec) },
 }
 
 // payloads names, per schema, the tag and payload fields of the root union
@@ -32,8 +40,12 @@ var payloads = map[string]struct {
 	tag, field string
 	types      map[string]func() any
 }{
-	"events": {"type", "data", events.DataTypes},
+	"events":  {"type", "data", events.DataTypes},
+	"sidecar": {"method", "params", sidecar.ParamsTypes},
 }
+
+// contracts are the decoders of wire input, by schema.
+var contracts = map[string]wire.Contract{"events": wire.Events, "sidecar": wire.Sidecar, "project": wire.Project}
 
 // GoRejects marks an invalid fixture that the Go types must refuse too.
 type fixture struct {
@@ -91,12 +103,18 @@ func TestFixtures(t *testing.T) {
 					t.Fatalf("rejected: %v", err)
 				}
 				roundTrip(t, sch, name, f)
+				if !accepts(t, c, name, f) {
+					t.Fatal("pkg/wire refused it")
+				}
 			})
 		}
 		for _, f := range set.Invalid {
 			t.Run(name+"/invalid/"+f.Name, func(t *testing.T) {
 				if validate(compile(t, c, name, f.Def), f.Value) == nil {
 					t.Fatal("accepted")
+				}
+				if accepts(t, c, name, f) {
+					t.Fatal("pkg/wire accepted it")
 				}
 				if f.GoRejects && decodesInGo(t, name, f) {
 					t.Fatal("the Go types accepted it")
@@ -148,8 +166,8 @@ var literals = []string{
 
 // TestVerdicts writes, for the differential test in
 // ts/schema/test/fixtures.test.ts, every fixture and every valid fixture with
-// one number replaced by one of literals, each with the Go verdict: the
-// number rule of pkg/jsonint, the schema and the Go types.
+// one number replaced by one of literals, each with the Go verdict, which is
+// that of pkg/wire.
 func TestVerdicts(t *testing.T) {
 	out := os.Getenv("SCHEMA_VERDICTS")
 	if out == "" {
@@ -165,8 +183,7 @@ func TestVerdicts(t *testing.T) {
 	c := compiler(t)
 	var inputs []input
 	add := func(name, file string, f fixture) {
-		ok := validate(compile(t, c, file, f.Def), f.Value) == nil && decodesInGo(t, file, f)
-		inputs = append(inputs, input{name, file, f.Def, string(f.Value), ok})
+		inputs = append(inputs, input{name, file, f.Def, string(f.Value), accepts(t, c, file, f)})
 	}
 	for _, set := range fixtureSets(t) {
 		for _, f := range set.Invalid {
@@ -288,6 +305,20 @@ func decodesInGo(t *testing.T, name string, f fixture) bool {
 	return newPayload == nil || json.Unmarshal(raw, newPayload()) == nil
 }
 
+// accepts reports whether pkg/wire decodes a value and, for a root union, its
+// payload. It refuses events#Body, an open definition that only the root
+// closes, so that one is checked against the schema and the Go type.
+func accepts(t *testing.T, c *jsonschema.Compiler, name string, f fixture) bool {
+	if f.Def == "Body" {
+		return validate(compile(t, c, name, f.Def), f.Value) == nil && decodesInGo(t, name, f)
+	}
+	if contracts[name].Decode(f.Value, goTypes[name+"#"+f.Def]()) != nil {
+		return false
+	}
+	newPayload, raw := payloadOf(t, name, f)
+	return newPayload == nil || contracts[name].Decode(raw, newPayload()) == nil
+}
+
 func sameInstant(a, b string) bool {
 	ta, errA := time.Parse(time.RFC3339Nano, a)
 	tb, errB := time.Parse(time.RFC3339Nano, b)
@@ -355,5 +386,41 @@ func subset(want, got any, path string) (string, bool) {
 		return path, want == got
 	default:
 		return path, reflect.DeepEqual(want, got)
+	}
+}
+
+// TestIntegersBounded checks that every integer in every schema has a fixed
+// set of values or a range within ±(2^53-1), which JavaScript and Go both
+// hold exactly.
+func TestIntegersBounded(t *testing.T) {
+	const maxSafe = 1<<53 - 1
+	var walk func(v any, path string)
+	walk = func(v any, path string) {
+		switch n := v.(type) {
+		case map[string]any:
+			types, _ := n["type"].([]any)
+			lo, okLo := n["minimum"].(float64)
+			hi, okHi := n["maximum"].(float64)
+			isInt := n["type"] == "integer" || slices.Contains(types, any("integer"))
+			if isInt && n["enum"] == nil && n["const"] == nil && (!okLo || !okHi || lo < -maxSafe || hi > maxSafe) {
+				t.Errorf("%s: integer needs a minimum and maximum within ±(2^53-1)", path)
+			}
+			for k, child := range n {
+				walk(child, path+"/"+k)
+			}
+		case []any:
+			for i, child := range n {
+				walk(child, fmt.Sprintf("%s/%d", path, i))
+			}
+		}
+	}
+	names, _ := fs.Glob(schema.Files, "*.schema.json")
+	for _, name := range names {
+		var doc any
+		raw, _ := schema.Files.ReadFile(name)
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		walk(doc, name)
 	}
 }

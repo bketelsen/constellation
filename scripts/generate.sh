@@ -31,6 +31,8 @@ done
 
 go tool go-jsonschema --tags json --disable-omitempty --capitalization ID --capitalization TS --capitalization UI \
 	--schema-root-type "$base/events.schema.json=Event" \
+	--schema-root-type "$base/sidecar.schema.json=Message" \
+	--schema-root-type "$base/project.schema.json=ProjectSpec" \
 	"$@" schema/*.schema.json
 
 # Decode via pkg/jsonint: JSON Schema counts 1.0 as an integer, encoding/json not.

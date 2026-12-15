@@ -1,5 +1,5 @@
 // Package schema embeds the JSON Schemas for Constellation's contracts.
-// Generated Go types live in pkg/schema.
+// Generated Go types live in pkg/schema; see README.md in this directory.
 package schema
 
 import "embed"

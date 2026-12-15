@@ -1,0 +1,109 @@
+# Contracts
+
+The JSON Schemas (draft 2020-12) in this directory are the single source of
+the wire formats between the Hub, runners, the pi sidecar and plugins. Go and
+TypeScript types are generated from them; never edit the generated files.
+
+| Schema | Root type | Contract |
+| --- | --- | --- |
+| [events.schema.json](events.schema.json) | `Event` | The event log: envelope (`id`, `seq`, `stream`) and one payload per event type |
+| [sidecar.schema.json](sidecar.schema.json) | `Message` | Runner <-> sidecar JSON-RPC on stdio, protocol version 1 |
+| [project.schema.json](project.schema.json) | `ProjectSpec` | A project spec in the registry |
+
+## Rules the schemas enforce
+
+- Event ids are ULIDs. The runner stamps `id`, `seq` and `stream`; a sidecar
+  `event` notification carries only `ts`, `type` and `data`.
+- `tool.finished` has status `ok`, `error` or `denied`; a call blocked by the
+  gate is `denied`, never `error`.
+- Timestamps use an uppercase `T` and `Z`, seconds 00-59 and at most 9
+  fractional digits (what Go's `time.Time` keeps exactly).
+- Every integer has a range within ±(2^53-1), which JavaScript and Go both
+  hold exactly; a test checks this. Integers may be written `1.0` or `2E0`;
+  Go decodes them via `pkg/jsonint`.
+- Readers refuse, anywhere in a document, a number beyond the float64 range
+  (`1e400`) and a number whose text has a fraction but whose float64 value is
+  whole (`1.00000000000000001`, `1e-400`). Go applies this rule in
+  `pkg/jsonint`, TypeScript in `ts/schema/lib/json.ts`; validate only values
+  read this way, never the result of plain `JSON.parse`.
+- A JSON-RPC response has exactly one of `result` and `error`. Its `id` is
+  `null` only in an error reply with code `-32700` (parse error) or `-32600`
+  (invalid request); a `result` needs a non-null `id`.
+- A `tool.before` verdict is `allow`, `deny` (with `reason`) or `modify` (with
+  `args`). The sidecar validates modified args like model args and blocks the
+  call when they fail; the gate fails closed on a runner error, an invalid
+  verdict or no answer within `gateTimeoutMs` (default 30000).
+- One prompt at a time: a second `prompt` fails with error `-32001`
+  (PromptBusy).
+- `initialize` carries `protocolVersion`; an unknown version fails with
+  `-32002`.
+- A project's `runner` block says what the machine must have, not what it is:
+  every label in `labels` (lowercase `name` or `key:value`, such as `gpu` or
+  `os:linux`), at least `isolation` trust (`sandbox`, the default, or `host`)
+  and the minimum free `resources`. Without the block, any sandbox runner fits.
+
+## Read wire input only through `pkg/wire`
+
+The generated Go types do not check every rule above: plain `json.Unmarshal`
+accepts a response with both `result` and `error`, and silently drops an
+unknown field such as a runner's `image`. So each contract has one decoder,
+and **all wire input and every project spec that is applied must go through
+it**, before any other code reads the data:
+
+| Input | Decoder |
+| --- | --- |
+| Events from a runner or the event log | `wire.Events.Decode` |
+| Sidecar JSON-RPC, both directions | `wire.Sidecar.Decode` |
+| Project specs, also in `project apply` | `wire.Project.Decode` |
+
+- `Decode` applies the number rule, validates against the schema, then decodes
+  into the generated type. The number rule comes first because the validator
+  panics on a number such as `1e9999999`.
+- A test fails when a Go file that imports `pkg/schema` decodes by itself.
+- TypeScript has no reader of wire input yet. The first one must read with
+  `ts/schema/lib/json.ts` and validate with Ajv in one place, like the tests.
+  It parses a whole message at once, so validating the message also checks its
+  `params` and an event's `data`; only a `result` needs a second validation,
+  against its definition in the same contract.
+
+Some fields stay raw JSON in the decoded Go message. Decode each with another
+call, on the contract that defines the payload, which for event data is not
+the contract of the message that carried it:
+
+| Raw field | Contract | Payload type |
+| --- | --- | --- |
+| `data` of `events.Event` and `events.Body`, from any contract | `wire.Events` | `events.DataTypes[<type>]` |
+| `params` of `sidecar.Message` | `wire.Sidecar` | `sidecar.ParamsTypes[<method>]` |
+| `result` of `sidecar.Response` | `wire.Sidecar` | By the request's method: `InitializeResult`, `PromptResult`, `Verdict` (`tool.before`), `EmptyParams` (`shutdown`) |
+
+- So a sidecar `event` notification takes three calls: the message and its
+  `params` (an `events.Body`) with `wire.Sidecar`, then the body's `data` with
+  `wire.Events`.
+- An `id` stays raw too, but `Decode` has checked it fully. Fields that may
+  hold any JSON, such as tool `args` and an error's `data`, have no schema and
+  are decoded with the message. A project spec has no raw fields.
+
+## Generated code
+
+| Output | Generator |
+| --- | --- |
+| `pkg/schema/<name>/<name>.gen.go` | go-jsonschema (`go tool go-jsonschema`) |
+| `pkg/schema/<name>/unions.gen.go` | [internal/tools/genunions](../internal/tools/genunions/main.go): tag value -> payload type |
+| `ts/schema/src/<name>.gen.ts` | [ts/schema/scripts/generate.mjs](../ts/schema/scripts/generate.mjs) (json-schema-to-typescript) |
+
+- After you change a schema, run `make generate` and commit the schema and
+  the generated files together.
+- A differential test runs every fixture, and every valid fixture with each
+  number replaced by edge-case literals, through Go and TypeScript and fails
+  when the verdicts differ.
+- `make check-generated` (part of `make verify`) generates into a scratch
+  directory and fails on stale, missing or extra files and on uncommitted
+  files in the generated directories. It never changes the working tree.
+- Fixtures in [testdata/](testdata/) hold valid and invalid cases per schema.
+  The Go test ([schema_test.go](schema_test.go)) validates them, round-trips
+  each valid case through the generated Go types and runs every case through
+  `pkg/wire`; the TypeScript test (`ts/schema/test/`) validates them with Ajv.
+  Add a case for each rule you add.
+- Keep `default` only where the Go zero value is invalid or equals the
+  default: go-jsonschema fills defaults on decode, so a default on a field
+  whose zero value is meaningful (for example `required: false`) would be lost.

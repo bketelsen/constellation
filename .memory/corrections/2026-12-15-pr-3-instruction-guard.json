@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "When a wrong instruction caused a blocking finding, guard the instruction and not only the code it describes: put the old text back and check that the guard fails for each place on its own. For raw fields, the README table is checked against the generated types and the decoders, and the sentences in pkg/wire/wire.go and schema/README.md by their text.",
+  "evidence": "bketelsen/constellation#3, cross-vendor reviewer, review of head 20ad943",
+  "promoted_to": "schema/raw_fields_test.go"
+}

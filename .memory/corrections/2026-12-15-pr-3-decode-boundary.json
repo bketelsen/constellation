@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "Decode wire input and applied project specs only through a Contract in pkg/wire, never with json.Unmarshal into a generated type: the generated types accept messages that the schemas refuse and silently drop unknown fields. Check number literals before schema validation, because the validator panics on huge exponents.",
+  "evidence": "bketelsen/constellation#3, cross-vendor reviewer, round 4 of head ac90ec8",
+  "promoted_to": "pkg/wire/wire_test.go"
+}

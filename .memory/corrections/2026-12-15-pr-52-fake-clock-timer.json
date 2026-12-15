@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "A test that moves a fake clock must wait for an explicit signal that the deadline timer is registered before it advances the clock; otherwise it can advance before the timer exists, the timeout never fires, and the test hangs until the suite watchdog. The timeout test wraps the fake clock to signal registration and waits for both that signal and the fake sidecar's stall signal before advancing, with no sleeps or wall clock.",
+  "evidence": "bketelsen/constellation#52, cross-vendor reviewer, re-review of head 41ca841",
+  "promoted_to": "internal/runner/session/peer_test.go"
+}

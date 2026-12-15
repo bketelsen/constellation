@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "docs",
+  "correction": "A design doc's links need back-links on every target, not only on ADRs: a spec and the schema guide link the design doc too, and the backlink test checks them.",
+  "evidence": "bketelsen/constellation#9, cross-vendor reviewer, review of head fb2bb4c",
+  "promoted_to": "test/doc-backlinks.test.mjs"
+}

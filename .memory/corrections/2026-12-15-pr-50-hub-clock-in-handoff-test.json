@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "testing",
+  "correction": "A test whose result depends on a deadline of the Hub runs the Hub on a fake clock and advances it after the checks that come before the deadline. A check that the deadline has not passed yet, on the real clock, only turns a wrong pass into a failure on a slow machine.",
+  "evidence": "bketelsen/constellation#50, cross-vendor reviewer, review of head e770b7f",
+  "promoted_to": "cmd/runner/process_linux_test.go"
+}

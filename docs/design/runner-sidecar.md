@@ -124,10 +124,17 @@ lease ends one that hangs.
 
 A task whose lease is lost can run on another runner soon. So this runner kills
 the task's processes one heartbeat before the Hub can give the task away
-(ADR-0012). A test runs `git push` in two endless loops, cuts the connection, and
-checks that the processes are gone and that nothing new arrives when the Hub
-requeues the task
-([`process_linux_test.go`](../../cmd/runner/process_linux_test.go)).
+(ADR-0012). Three tests prove this, none of them by how long something takes:
+
+- **The margin:** on a fake clock, the runner ends a task exactly one heartbeat
+  before the earliest moment at which the Hub can end its lease
+  ([`fence_test.go`](../../internal/runner/hubclient/fence_test.go)).
+- **The kill:** neither the sidecar nor a command gets a SIGTERM first
+  ([`supervisor_linux_test.go`](../../internal/runner/session/supervisor_linux_test.go)).
+- **The result:** real programs run `git push` in two endless loops, and the
+  connection is cut. The Hub's clock stands still until the processes are gone.
+  Then the lease ends, another runner gets the task, and nothing new has arrived
+  ([`process_linux_test.go`](../../cmd/runner/process_linux_test.go)).
 
 This does not cover:
 

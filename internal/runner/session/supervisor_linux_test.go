@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -552,13 +553,14 @@ func TestNoProcessOutlivesSession(t *testing.T) {
 	}
 }
 
-// Ending the context stops the command that a tool runs.
+// Ending the context stops the command that a tool runs, at once: the command
+// gets no SIGTERM, which would give it time to go on (ADR-0012).
 func TestCancelStopsTools(t *testing.T) {
 	dir := checkout(t)
 	alive := newLifeline(t, dir)
 	var s *Session
 	s, _ = start(t, Config{
-		Dir: dir, Model: scripted(calls(bash("exec 3>alive; echo up; exec sleep 600")), text("never")),
+		Dir: dir, Model: scripted(calls(bash("trap 'touch asked' TERM; exec 3>alive; echo up; sleep 600 & wait")), text("never")),
 		OnEvent: func(event events.Body) error {
 			if event.Type == events.EventTypeToolOutput && strings.Contains(string(event.Data), "up") {
 				s.stop()
@@ -568,6 +570,9 @@ func TestCancelStopsTools(t *testing.T) {
 	})
 	if _, err := s.Prompt("go"); err == nil || !strings.Contains(err.Error(), "stopped") || alive.held(t) {
 		t.Errorf("Prompt: %v, want a stop, or the command still runs", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "asked")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the command got a SIGTERM before its end: %v", err)
 	}
 }
 
@@ -634,7 +639,8 @@ func TestSupervisorKilled(t *testing.T) {
 }
 
 // Run is for the programs that the runner starts itself: they get no variable
-// of the runner that is not on the list, and leave no process.
+// of the runner that is not on the list, and leave no process. A cancel kills
+// them without a SIGTERM, as it does with the sidecar.
 func TestRun(t *testing.T) {
 	t.Setenv("A_NAME_THAT_NO_LIST_KNOWS", "canary")
 	dir := t.TempDir()
@@ -659,11 +665,14 @@ func TestRun(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	why := errors.New("the reason")
 	up := writer(func() { cancel(why) })
-	if err := Run(ctx, dir, nil, up, "sh", "-c", `trap "" TERM; exec 3>alive; echo up; sleep 600 & wait`); !errors.Is(err, why) || errors.Is(err, ErrLeftover) {
+	if err := Run(ctx, dir, nil, up, "sh", "-c", `trap "touch asked" TERM; exec 3>alive; echo up; sleep 600 & wait`); !errors.Is(err, why) || errors.Is(err, ErrLeftover) {
 		t.Errorf("cancelled: %v, want the reason", err)
 	}
 	if alive.held(t) {
 		t.Error("a process is left after the cancel")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "asked")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the program got a SIGTERM before its end: %v", err)
 	}
 }
 

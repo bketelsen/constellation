@@ -3,13 +3,16 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +23,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/hub"
+	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runner/sidecartest"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
@@ -120,7 +126,7 @@ func launch(t *testing.T, ready string, env []string, name string, args ...strin
 	return p
 }
 
-func wait(t *testing.T, done <-chan struct{}, what string) {
+func wait[T any](t *testing.T, done <-chan T, what string) {
 	t.Helper()
 	select {
 	case <-done:
@@ -134,11 +140,60 @@ type system struct {
 	t       *testing.T
 	dir, db string // dir has the programs
 	client  string // the token
-	hub     *program
+	address string // of the Hub
+	logs    *logs  // of the Hub
 }
 
 // newSystem starts a Hub. Its arguments add to those of hubd serve.
-func newSystem(t *testing.T, args ...string) *system {
+func newSystem(t *testing.T, args ...string) (*system, *program) {
+	t.Helper()
+	s := prepare(t)
+	p := launch(t, `msg=listening address=(\S+)`, os.Environ(), filepath.Join(s.dir, "hubd"),
+		append([]string{"serve", "-db", s.db, "-listen", "127.0.0.1:0"}, args...)...)
+	s.address, s.logs = p.first, p.logs
+	return s, p
+}
+
+// newStoppedSystem starts a Hub in this process. Its clock stands still until the
+// test advances it, so no lease ends before that, however long the test takes.
+// left gets the name of the first runner whose connection has ended: the Hub has
+// then handled all that came from it.
+func newStoppedSystem(t *testing.T, heartbeat time.Duration) (s *system, now *clock.Fake, left <-chan string) {
+	t.Helper()
+	s, now = prepare(t), clock.NewFake(time.Now())
+	db, err := store.Open(t.Context(), s.db, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := make(chan string, 1)
+	s.logs = &logs{want: regexp.MustCompile(`msg="runner disconnected" runner=(\S+)`), seen: seen}
+	h, err := hub.New(t.Context(), hub.Config{Store: db, Clock: now, Logger: slog.New(slog.NewTextHandler(s.logs, nil)),
+		Limits: hub.Limits{Global: 4, Owner: 2, Project: 1}, Match: hub.MatchProject, Heartbeat: heartbeat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h.Handler())
+	s.address = srv.Listener.Addr().String()
+	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
+	ended := make(chan error, 1)
+	go func() { ended <- h.Run(ctx) }()
+	t.Cleanup(func() {
+		stop()
+		err := <-ended
+		srv.CloseClientConnections()
+		srv.Close()
+		if err := errors.Join(err, db.Close()); err != nil {
+			t.Error(err)
+		}
+		if t.Failed() {
+			t.Logf("the Hub:\n%s", s.logs)
+		}
+	})
+	return s, now, seen
+}
+
+// prepare builds the programs and makes a database with a client token.
+func prepare(t *testing.T) *system {
 	t.Helper()
 	// Reading the directories makes go test run this again after a change there.
 	for _, dir := range []string{"cmd", "internal", "pkg", "sidecar/src"} {
@@ -152,8 +207,6 @@ func newSystem(t *testing.T, args ...string) *system {
 	}
 	s := &system{t: t, dir: dir, db: filepath.Join(t.TempDir(), "hub.db")}
 	s.client = s.hubd("token", "client", "-db", s.db, "laptop")
-	s.hub = launch(t, `msg=listening address=(\S+)`, os.Environ(), filepath.Join(dir, "hubd"),
-		append([]string{"serve", "-db", s.db, "-listen", "127.0.0.1:0"}, args...)...)
 	return s
 }
 
@@ -179,7 +232,7 @@ func (s *system) runner(token, hub, work string) *program {
 	args := append([]string{"-hub", "http://" + hub, "-work", work, "-slots", "2"}, sidecartest.Command(s.t)...)
 	p := launch(s.t, `msg="(connected) to the Hub"`, append(os.Environ(), tokenVariable+"="+token), filepath.Join(s.dir, "runner"), args...)
 	s.t.Cleanup(func() {
-		if secret := strings.SplitN(token, "_", 4)[3]; strings.Contains(p.logs.String()+s.hub.logs.String(), secret) {
+		if secret := strings.SplitN(token, "_", 4)[3]; strings.Contains(p.logs.String()+s.logs.String(), secret) {
 			s.t.Error("a log has the runner's token")
 		}
 	})
@@ -188,7 +241,7 @@ func (s *system) runner(token, hub, work string) *program {
 
 func (s *system) request(method, path string, body io.Reader) *http.Response {
 	s.t.Helper()
-	req, err := http.NewRequestWithContext(s.t.Context(), method, "http://"+s.hub.first+path, body)
+	req, err := http.NewRequestWithContext(s.t.Context(), method, "http://"+s.address+path, body)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -318,9 +371,10 @@ func empty(t *testing.T, work string) {
 // A task from the API runs on a runner, and its events come from the stream.
 // The agent's commands do not get the runner's token.
 func TestTaskFromTheAPI(t *testing.T) {
-	s, work, seen := newSystem(t), t.TempDir(), filepath.Join(t.TempDir(), "seen")
+	s, hubd := newSystem(t)
+	work, seen := t.TempDir(), filepath.Join(t.TempDir(), "seen")
 	token := s.register("box")
-	box := s.runner(token, s.hub.first, work)
+	box := s.runner(token, s.address, work)
 
 	// Before the first session: another program of this user cannot read the
 	// environment that the runner started with, as it can that of the Hub.
@@ -328,7 +382,7 @@ func TestTaskFromTheAPI(t *testing.T) {
 		_, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", p.Process.Pid))
 		return err
 	}
-	if err := environ(s.hub); err != nil {
+	if err := environ(hubd); err != nil {
 		t.Errorf("the Hub's environment, which is not hidden: %v", err)
 	}
 	if err := environ(box); !errors.Is(err, fs.ErrPermission) {
@@ -369,11 +423,12 @@ func TestGlobalLimit(t *testing.T) {
 	if err := os.WriteFile(limits, []byte(`{"global": 1}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, remote, release := newSystem(t, "-limits", limits), sidecartest.Remote(t, "main"), filepath.Join(t.TempDir(), "release")
+	s, _ := newSystem(t, "-limits", limits)
+	remote, release := sidecartest.Remote(t, "main"), filepath.Join(t.TempDir(), "release")
 	if err := syscall.Mkfifo(release, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s.runner(s.register("box"), s.hub.first, t.TempDir())
+	s.runner(s.register("box"), s.address, t.TempDir())
 	first := s.start("one", remote, sidecartest.Bash("cat "+release), sidecartest.Text("first"))
 	first.until("tool.started")
 	second := s.start("two", remote, sidecartest.Text("second"))
@@ -394,9 +449,10 @@ func TestRunnerEnds(t *testing.T) {
 	for name, signal := range map[string]syscall.Signal{"killed": syscall.SIGKILL, "stopped": syscall.SIGTERM} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			s, work, alive := newSystem(t, "-heartbeat", "1s"), t.TempDir(), newPipe(t)
+			s, _ := newSystem(t, "-heartbeat", "1s")
+			work, alive := t.TempDir(), newPipe(t)
 			token := s.register("box")
-			box := s.runner(token, s.hub.first, work)
+			box := s.runner(token, s.address, work)
 			task := s.start("web", sidecartest.Remote(t, "main"), sidecartest.Bash(fmt.Sprintf(`trap '' TERM HUP
 				[ -e %[1]s.again ] && exit; touch %[1]s.again
 				exec 9>%[1]s; setsid tail -f /dev/null & echo started >&9; exec tail -f /dev/null`, alive.path)), sidecartest.Text("done"))
@@ -412,7 +468,7 @@ func TestRunnerEnds(t *testing.T) {
 				}
 				empty(t, work)
 			}
-			again := s.runner(token, s.hub.first, work)
+			again := s.runner(token, s.address, work)
 			task.until("task.state queued (lease 1 of 3 lost)")
 			task.until("task.state done")
 			_ = again.Process.Signal(syscall.SIGTERM)
@@ -467,12 +523,16 @@ func (p *proxy) cut() {
 	}
 }
 
-// A runner that loses its connection pushes nothing once the Hub gives its task
-// to another runner, though its commands push all the time, ignore SIGTERM and
-// have left the sidecar's process group.
+// A runner that loses its connection ends its commands without the Hub, and
+// pushes nothing once the Hub gives its task to another runner, though the
+// commands push all the time, ignore SIGTERM and have left the sidecar's process
+// group. That the runner does this one heartbeat before the Hub can, is the
+// subject of TestTaskStopsOneHeartbeatBeforeTheLeaseEnds.
 func TestLostLeaseEndsPushes(t *testing.T) {
-	s, remote, alive := newSystem(t, "-heartbeat", "2s"), sidecartest.Remote(t, "main"), newPipe(t)
-	way := newProxy(t, s.hub.first)
+	const heartbeat = 2 * time.Second
+	s, now, left := newStoppedSystem(t, heartbeat)
+	remote, alive := sidecartest.Remote(t, "main"), newPipe(t)
+	way := newProxy(t, s.address)
 	s.runner(s.register("cut"), way.Addr().String(), t.TempDir())
 	task := s.start("web", remote, sidecartest.Bash(fmt.Sprintf(`trap '' TERM HUP
 		[ -e %[1]s.again ] && exit; touch %[1]s.again; exec 9>%[1]s
@@ -487,20 +547,21 @@ END
 	wait(t, alive.started, "the pushes")
 
 	way.cut()
+	wait(t, left, "the Hub to see the cut")
 	wait(t, alive.gone, "the end of the commands")
 	refs := func() string { return sidecartest.Git(t, remote, "for-each-ref") }
 	before := refs()
-	// The Hub still counts the task as running, so it gives the task away only after
-	// the commands have ended and after this look at the remote: no push can hide
-	// between the two.
+	// The lease ends only now, after the commands have ended and after this look at
+	// the remote: no push can hide between the two.
 	if state := s.state(); state != events.TaskStateRunning {
 		t.Errorf("the task is %s when its commands have ended, want running", state)
 	}
+	now.Advance(3 * heartbeat)
 	task.until("task.state queued (lease 1 of 3 lost)")
 	if !strings.Contains(before, "/near/3\n") || !strings.Contains(before, "/far/") {
 		t.Errorf("the commands did not push:\n%s", before)
 	}
-	s.runner(s.register("other"), s.hub.first, t.TempDir())
+	s.runner(s.register("other"), s.address, t.TempDir())
 	task.until("task.state done")
 	if after := refs(); after != before {
 		t.Errorf("%d new pushes after the commands had ended", strings.Count(after, "\n")-strings.Count(before, "\n"))

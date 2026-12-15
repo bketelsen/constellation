@@ -164,3 +164,5 @@ work or leak a secret.
 - Vision: [Product vision](../design/vision.md)
 - Implements: [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md)
 - Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md)
+
+<!-- trial of the delivery engine, round 2 -->

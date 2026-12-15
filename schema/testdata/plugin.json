@@ -1,0 +1,30 @@
+{
+  "valid": [
+    {"name": "initialize", "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1, "granted": {"hub": ["tasks.read"], "secrets": ["SLACK_TOKEN"]}}}},
+    {"name": "register", "value": {"jsonrpc": "2.0", "id": 2, "method": "register", "params": {}}},
+    {"name": "event", "value": {"jsonrpc": "2.0", "method": "event", "params": {"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "seq": 7, "stream": "task/01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "ts": "2026-12-14T10:00:00Z", "type": "task.state", "data": {"state": "done"}}}},
+    {"name": "hook", "value": {"jsonrpc": "2.0", "id": "h1", "method": "hook", "params": {"on": "tool.before", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "subject": {"name": "bash", "args": {"command": "ls"}}}}},
+    {"name": "ping", "value": {"jsonrpc": "2.0", "id": 3, "method": "ping", "params": {}}},
+    {"name": "shutdown", "value": {"jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": {}}},
+    {"name": "hub.call", "value": {"jsonrpc": "2.0", "id": 5, "method": "hub.call", "params": {"api": "tasks.get", "params": {"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X"}}}},
+    {"name": "minimal manifest", "def": "Manifest", "value": {"id": "slack", "version": "1.2.0", "protocolVersion": 1, "command": "./slack-plugin", "provides": ["notifier"]}},
+    {"name": "full manifest", "def": "Manifest", "value": {"id": "guard", "version": "0.1.0-rc.1", "protocolVersion": 1, "command": "guard --stdio", "provides": ["subscriber", "hook"], "subscribes": ["task.state", "tool.finished"], "hooks": ["tool.before"], "permissions": {"hub": ["tasks.read", "approvals.write"], "secrets": ["GUARD_KEY"]}}},
+    {"name": "registration", "def": "Registration", "value": {"subscriptions": ["task.state"], "hooks": [{"on": "tool.before", "timeoutMs": 2000}, {"on": "task.gate"}]}},
+    {"name": "hook verdict modify", "def": "HookVerdict", "value": {"verdict": "modify", "patch": {"args": {"command": "ls"}}}},
+    {"name": "response PermissionDenied", "def": "Response", "value": {"jsonrpc": "2.0", "id": 5, "error": {"code": -32003, "message": "tasks.write not granted"}}}
+  ],
+  "invalid": [
+    {"name": "event without envelope", "value": {"jsonrpc": "2.0", "method": "event", "params": {"ts": "2026-12-14T10:00:00Z", "type": "task.state", "data": {"state": "done"}}}},
+    {"name": "hook as notification", "value": {"jsonrpc": "2.0", "method": "hook", "params": {"on": "tool.before", "subject": {}}}},
+    {"name": "ping with params", "value": {"jsonrpc": "2.0", "id": 3, "method": "ping", "params": {"x": 1}}},
+    {"name": "hub.call api without verb", "value": {"jsonrpc": "2.0", "id": 5, "method": "hub.call", "params": {"api": "Tasks"}}},
+    {"name": "manifest subscribes without subscriber", "def": "Manifest", "value": {"id": "x", "version": "1.0.0", "protocolVersion": 1, "command": "x", "provides": ["notifier"], "subscribes": ["task.state"]}},
+    {"name": "manifest hooks without hook", "def": "Manifest", "value": {"id": "x", "version": "1.0.0", "protocolVersion": 1, "command": "x", "provides": ["gate"], "hooks": ["tool.before"]}},
+    {"name": "manifest version not semver", "def": "Manifest", "value": {"id": "x", "version": "1.0", "protocolVersion": 1, "command": "x", "provides": ["gate"]}},
+    {"name": "manifest provides nothing", "def": "Manifest", "value": {"id": "x", "version": "1.0.0", "protocolVersion": 1, "command": "x", "provides": []}},
+    {"name": "manifest unknown permission", "def": "Manifest", "value": {"id": "x", "version": "1.0.0", "protocolVersion": 1, "command": "x", "provides": ["gate"], "permissions": {"hub": ["tasks.delete"]}}},
+    {"name": "hook timeout above max", "def": "Registration", "value": {"hooks": [{"on": "tool.before", "timeoutMs": 120000}]}},
+    {"name": "hook verdict deny without reason", "def": "HookVerdict", "value": {"verdict": "deny"}},
+    {"name": "hook verdict allow with patch", "def": "HookVerdict", "value": {"verdict": "allow", "patch": {}}}
+  ]
+}

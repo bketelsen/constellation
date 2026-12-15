@@ -17,6 +17,7 @@ import (
 
 	"github.com/bketelsen/constellation/pkg/jsonint"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/plugin"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 	"github.com/bketelsen/constellation/pkg/wire"
@@ -32,6 +33,11 @@ var goTypes = map[string]func() any{
 	"sidecar#Verdict":          func() any { return new(sidecar.Verdict) },
 	"sidecar#InitializeResult": func() any { return new(sidecar.InitializeResult) },
 	"project#":                 func() any { return new(project.ProjectSpec) },
+	"plugin#":                  func() any { return new(plugin.Message) },
+	"plugin#Manifest":          func() any { return new(plugin.Manifest) },
+	"plugin#Registration":      func() any { return new(plugin.Registration) },
+	"plugin#HookVerdict":       func() any { return new(plugin.HookVerdict) },
+	"plugin#Response":          func() any { return new(plugin.Response) },
 }
 
 // payloads names, per schema, the tag and payload fields of the root union
@@ -42,6 +48,7 @@ var payloads = map[string]struct {
 }{
 	"events":  {"type", "data", events.DataTypes},
 	"sidecar": {"method", "params", sidecar.ParamsTypes},
+	"plugin":  {"method", "params", plugin.ParamsTypes},
 }
 
 // contracts are the decoders of wire input, by schema.

@@ -33,7 +33,7 @@ func sidecarCommand(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return []string{"node", source}
+	return []string{"node", "--disable-sigusr1", source}
 }
 
 // checkout makes a git repository with one committed file, src/keep.txt.

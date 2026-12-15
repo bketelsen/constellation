@@ -1,6 +1,6 @@
 // Builds the sidecar as a Node single executable for this platform, see
 // docs/adr/0004. Writes to sidecar/dist/:
-// - sidecar.cjs, the bundle, which also runs on plain Node 24;
+// - sidecar.cjs, the bundle, which also runs on plain Node 24 with --disable-sigusr1;
 // - constellation-sidecar, the Node binary that runs this script with the
 //   bundle in it.
 import { execFileSync } from "node:child_process";
@@ -17,7 +17,7 @@ const dist = `${root}sidecar/dist`;
 const pinned = /^node = "(.+)"$/m.exec(readFileSync(`${root}mise.toml`, "utf8"))?.[1];
 if (process.versions.node !== pinned) throw new Error(`Node ${process.versions.node} runs this build, mise.toml pins ${pinned}; run: mise install`);
 // On macOS the copy needs a new signature, and Windows needs another file name.
-if (process.platform !== "linux") throw new Error(`no single executable for ${process.platform} yet; use sidecar.cjs with Node 24`);
+if (process.platform !== "linux") throw new Error(`no single executable for ${process.platform} yet; use node --disable-sigusr1 sidecar.cjs with Node 24`);
 
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
@@ -38,7 +38,17 @@ await build({
 
 const blob = `${dist}/sea.blob`;
 const config = `${dist}/sea.json`;
-writeFileSync(config, JSON.stringify({ main: `${dist}/sidecar.cjs`, output: blob, disableExperimentalSEAWarning: true, useCodeCache: true }));
+writeFileSync(
+  config,
+  JSON.stringify({
+    main: `${dist}/sidecar.cjs`,
+    output: blob,
+    disableExperimentalSEAWarning: true,
+    useCodeCache: true,
+    // The executable takes no Node options from its command line, see main.ts.
+    execArgv: ["--disable-sigusr1"],
+  }),
+);
 execFileSync(process.execPath, ["--experimental-sea-config", config], { stdio: "inherit" });
 
 const executable = `${dist}/constellation-sidecar`;

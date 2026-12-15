@@ -33,8 +33,9 @@ type Gate func(ctx context.Context, call sidecar.ToolBeforeParams) (sidecar.Verd
 
 // Config describes a session.
 type Config struct {
-	// Command starts the sidecar: the single executable, or node with the
-	// bundle or sidecar/src/main.ts.
+	// Command starts the sidecar: the single executable, or node
+	// --disable-sigusr1 with the bundle or sidecar/src/main.ts. The sidecar
+	// refuses to start without that option, which the executable has built in.
 	Command []string
 	// Dir is the task's checkout, where the agent works. It must exist.
 	Dir string

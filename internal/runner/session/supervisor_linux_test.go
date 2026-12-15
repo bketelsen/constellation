@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -143,6 +144,91 @@ func TestSidecarDumpsNoCore(t *testing.T) {
 		}
 		t.Errorf("%s has %d bytes, with the model key: %t", filepath.Base(path), len(core), bytes.Contains(core, []byte(key)))
 	}
+}
+
+// SIGUSR1 would make Node open its debugger, through which a command could read
+// the model keys. The sidecar never takes the signal, and the session goes on.
+func TestSignalOpensNoDebugger(t *testing.T) {
+	s, got := start(t, Config{
+		Dir:   checkout(t),
+		Env:   []string{"NODE_OPTIONS=--inspect-port=0"}, // any free port, so a debugger cannot fail to open
+		Model: scripted(calls(bash(`kill -USR1 $PPID && printf "$PPID"`)), text("sent"), calls(bash("echo next")), reflect),
+	})
+	if answer, err := s.Prompt("go"); err != nil || answer != "sent" {
+		t.Fatalf("Prompt: %q, %v", answer, err)
+	}
+	if state := afterSIGUSR1(t, "/proc/"+got.after[0].Output); state != "pending" {
+		t.Errorf("after SIGUSR1 the sidecar %s, want the signal pending", state)
+	}
+	if answer, err := s.Prompt("again"); err != nil || !strings.Contains(answer, "bash ok: next") {
+		t.Errorf("the next call: %q, %v", answer, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+// afterSIGUSR1 waits until it is certain what a process does with a SIGUSR1
+// that it was sent. "pending" is final: the signal is there, but each thread
+// blocks it and it has no handler, so nothing can act on it. To see no open
+// port would prove less, because a debugger takes some time to open one.
+func afterSIGUSR1(t *testing.T, proc string) string {
+	t.Helper()
+	has := func(path, field string) bool {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return false // a thread that has ended
+		}
+		_, rest, _ := strings.Cut(string(raw), "\n"+field+":")
+		value, _, _ := strings.Cut(rest, "\n")
+		set, err := strconv.ParseUint(strings.TrimSpace(value), 16, 64)
+		if err != nil {
+			t.Fatalf("%s of %s: %v", field, path, err)
+		}
+		return set&(1<<(syscall.SIGUSR1-1)) != 0
+	}
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if address := listens(t, proc); address != "" {
+			return "listens on " + address
+		}
+		threads, err := filepath.Glob(proc + "/task/*/status")
+		if err != nil || len(threads) == 0 {
+			t.Fatalf("no threads in %s: %v", proc, err)
+		}
+		blocked := !slices.ContainsFunc(threads, func(thread string) bool { return !has(thread, "SigBlk") })
+		if blocked && has(proc+"/status", "ShdPnd") && !has(proc+"/status", "SigCgt") {
+			return "pending"
+		}
+	}
+	return "can act on it"
+}
+
+// listens returns the address, in hex, of a TCP port that a process has open.
+func listens(t *testing.T, proc string) string {
+	t.Helper()
+	files, err := filepath.Glob(proc + "/fd/*")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no open files of %s: %v", proc, err)
+	}
+	sockets := map[string]bool{}
+	for _, file := range files {
+		if target, err := os.Readlink(file); err == nil { // otherwise closed by now
+			sockets[target] = true
+		}
+	}
+	for _, table := range []string{"tcp", "tcp6"} {
+		raw, err := os.ReadFile(proc + "/net/" + table)
+		if err != nil && !errors.Is(err, os.ErrNotExist) { // a host without IPv6
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(raw)) {
+			// sl local_address rem_address st ... inode; 0A is LISTEN.
+			if f := strings.Fields(line); len(f) > 9 && f[3] == "0A" && sockets["socket:["+f[9]+"]"] {
+				return f[1]
+			}
+		}
+	}
+	return ""
 }
 
 // lifeline is a named pipe in a checkout that the test reads and that leave's

@@ -34,9 +34,14 @@ func TestMain(m *testing.M) {
 				os.Exit(3)
 			case "HANG":
 				_ = os.Stdin.Close()
-				for {
-					time.Sleep(time.Hour)
+				// A pipe with its writer kept open blocks without a timer on
+				// every platform until the supervisor kills the process.
+				r, w, err := os.Pipe()
+				if err != nil {
+					os.Exit(4)
 				}
+				defer w.Close()
+				_, _ = io.Copy(io.Discard, r)
 			default:
 				fmt.Println(answer)
 			}

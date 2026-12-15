@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "Decode a nested raw field with the contract that defines its type, not always with the contract of the message: event data belongs to wire.Events, also inside a sidecar notification; params and results belong to the message's own contract. A doc that gives a decode path has a test that follows it to the last field.",
+  "evidence": "bketelsen/constellation#3, cross-vendor reviewer, review of head 16f8c62",
+  "promoted_to": "pkg/wire/wire_test.go"
+}

@@ -1,5 +1,5 @@
 // Package session runs one agent session: it starts the pi sidecar in a
-// task's checkout, answers the sidecar's tool gate and stamps its events. It
+// task's checkout, answers the sidecar's tool gate and hands on its events. It
 // speaks the sidecar protocol (schema/sidecar.schema.json).
 package session
 
@@ -21,8 +21,8 @@ import (
 const (
 	protocolVersion    = 1
 	defaultGateTimeout = 30 * time.Second // the schema's default
-	// stopGrace is how long the sidecar has to exit by itself before it is
-	// stopped with SIGTERM, and after SIGTERM before it is killed.
+	// stopGrace is how long the sidecar has to exit by itself before it is killed,
+	// after Close asked it to or after it has closed its output.
 	stopGrace = 5 * time.Second
 )
 
@@ -52,26 +52,24 @@ type Config struct {
 	// Stderr receives the sidecar's log. Nil discards it.
 	Stderr io.Writer
 
-	TaskID  string // a ULID; events go to the stream task/<TaskID>
+	TaskID  string // a ULID
 	AgentID string
 	Model   sidecar.Model
 	Tools   []string // nil means the protocol's default tools
-	// LastSeq is the seq of the stream's newest event when the task already
-	// has some, for example from an earlier run.
-	LastSeq int
 
 	Gate Gate // required
 	// GateTimeout is how long a call waits for Gate. Zero means 30 seconds.
 	GateTimeout time.Duration
 
-	// OnEvent receives each stamped event and OnToolAfter each call that ran,
-	// in order and one at a time. They must not call the session's methods. An
-	// event's data is valid but raw: decode it with wire.Events.
-	OnEvent     func(events.Event)
+	// OnEvent receives each event and OnToolAfter each call that ran, in order
+	// and one at a time. They must not call the session's methods. An event has
+	// no id, seq or stream: whoever stores it adds them. Its data is valid but raw:
+	// decode it with wire.Events. An error from OnEvent ends the session, because
+	// the task's record would have a hole.
+	OnEvent     func(events.Body) error
 	OnToolAfter func(sidecar.ToolAfterParams)
 
-	now   func() time.Time // the clock for event ids; tests set it
-	grace time.Duration    // stopGrace; tests set it
+	grace time.Duration // stopGrace; tests set it
 	// ownFiles skips checkKeyHandoff, for tests without files of another user.
 	ownFiles bool
 }
@@ -94,8 +92,9 @@ type Session struct {
 // the agent started may still run. After every other end, none does.
 var ErrLeftover = errors.New("processes of the session may still run")
 
-// Start starts the sidecar and its pi session. Ending ctx stops both at once;
-// otherwise Close must be called. An error from Start or Prompt that ends the
+// Start starts the sidecar and its pi session. Ending ctx kills both, with all
+// that they started, and gives them no time to finish anything; otherwise Close
+// must be called. An error from Start or Prompt that ends the
 // session comes when its processes are gone.
 func Start(ctx context.Context, cfg Config) (*Session, error) {
 	if len(cfg.Command) == 0 || cfg.Gate == nil {
@@ -112,9 +111,6 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	}
 	if cfg.GateTimeout == 0 {
 		cfg.GateTimeout = defaultGateTimeout
-	}
-	if cfg.now == nil {
-		cfg.now = time.Now
 	}
 	if cfg.grace == 0 {
 		cfg.grace = stopGrace
@@ -135,7 +131,7 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 			return nil, fmt.Errorf("session: %w", err)
 		}
 	}
-	cmd, err := newSupervisor(cfg.Command, cfg.grace, modelAuth)
+	cmd, err := newSupervisor(cfg.Command, modelAuth)
 	if err != nil {
 		return nil, fmt.Errorf("session: %w", err)
 	}
@@ -168,6 +164,34 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		return nil, fmt.Errorf("session: initialize: %w", err)
 	}
 	return s, nil
+}
+
+// Run runs a program, such as git, as a session runs its sidecar. All that it
+// starts is gone when Run returns, and soon after ctx ends or this process dies.
+// It gets the same few variables of this process as a session, and env. output
+// receives what it prints. A wrong exit status is an error; ErrLeftover is
+// possible too.
+func Run(ctx context.Context, dir string, env []string, output io.Writer, command ...string) error {
+	cmd, err := newSupervisor(command, nil)
+	if err != nil {
+		return err
+	}
+	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, output, output
+	if cmd.Env, err = environment(env, false); err != nil {
+		return err
+	}
+	if err := cmd.start(); err != nil {
+		return err
+	}
+	defer context.AfterFunc(ctx, cmd.stop)()
+	state, err := cmd.wait()
+	if ctx.Err() != nil {
+		return errors.Join(context.Cause(ctx), err)
+	}
+	if err == nil && state != "exit status 0" {
+		err = fmt.Errorf("%s: %s", filepath.Base(command[0]), state)
+	}
+	return err
 }
 
 // Info says what the sidecar runs: versions, model and tools.
@@ -237,7 +261,6 @@ func (s *Session) run(ctx context.Context, cmd *supervisor, stdout io.Reader) {
 
 // serve returns the handlers of what the sidecar sends. ctx ends with the session.
 func (s *Session) serve(ctx context.Context) handlers {
-	stamps := newStamper(s.cfg.TaskID, s.cfg.LastSeq, s.cfg.now)
 	return handlers{
 		gate: func(call sidecar.ToolBeforeParams) (sidecar.Verdict, error) {
 			// The sidecar blocks the call at the same timeout, whatever Gate does.
@@ -246,11 +269,13 @@ func (s *Session) serve(ctx context.Context) handlers {
 			return s.cfg.Gate(ctx, call)
 		},
 		event: func(body events.Body) error {
-			event, err := stamps.stamp(body)
-			if err == nil && s.cfg.OnEvent != nil {
-				s.cfg.OnEvent(event)
+			if s.cfg.OnEvent == nil {
+				return nil
 			}
-			return err
+			if err := s.cfg.OnEvent(body); err != nil {
+				return notRecorded{body.Type, err}
+			}
+			return nil
 		},
 		toolAfter: func(call sidecar.ToolAfterParams) {
 			if s.cfg.OnToolAfter != nil {

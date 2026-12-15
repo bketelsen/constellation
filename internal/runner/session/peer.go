@@ -119,13 +119,27 @@ func (p *peer) send(message any) error {
 	return err
 }
 
+// notRecorded means that Config.OnEvent did not take an event.
+type notRecorded struct {
+	event events.EventType
+	err   error
+}
+
+func (e notRecorded) Error() string { return fmt.Sprintf("%s was not recorded: %v", e.event, e.err) }
+func (e notRecorded) Unwrap() error { return e.err }
+
 // read handles messages until r ends. It returns an error when the sidecar
-// breaks the protocol: after that, nothing it sends can be trusted.
+// breaks the protocol, because after that nothing it sends can be trusted, and
+// when an event was not recorded.
 func (p *peer) read(r io.Reader) error {
 	lines := bufio.NewScanner(r)
 	lines.Buffer(nil, maxLine)
 	for lines.Scan() {
-		if err := p.receive(lines.Bytes()); err != nil {
+		err := p.receive(lines.Bytes())
+		if errors.As(err, new(notRecorded)) {
+			return err
+		}
+		if err != nil {
 			return fmt.Errorf("the sidecar broke the protocol: %w", err)
 		}
 	}

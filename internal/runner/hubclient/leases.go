@@ -85,39 +85,52 @@ func (c *Client) drop(id events.Ulid, cause error) {
 // clock stops while a machine sleeps, while the Hub's lease time keeps counting.
 func wall(t time.Time) time.Time { return t.Round(0) }
 
-// expireLeases forgets the leases that the Hub can no longer hold. This is the
-// lease handback after a long offline period or a machine sleep: the runner
-// stops the tasks instead of keeping slots and buffers for a lease that is gone.
+// leaseEnd is when the runner stops a task, when the newest message that the Hub
+// has answered, and with which it kept the lease, was sent at. The Hub keeps the
+// lease for three heartbeats from when that message arrived, so no earlier than
+// one heartbeat after this moment. That margin is for ending the task's
+// processes: none may still change anything when the Hub gives the task to
+// another runner (ADR-0012).
+func (c *Client) leaseEnd(at time.Time) time.Time { return wall(at).Add(2 * c.beat) }
+
+// expireLeases ends the leases that the Hub will soon no longer hold, after a
+// time without contact or a machine sleep.
 func (c *Client) expireLeases(now time.Time) {
 	now = wall(now)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var expired []*lease
 	for _, l := range c.leases {
-		if !l.deadline.IsZero() && !now.Before(l.deadline) {
+		if !now.Before(l.deadline) {
 			expired = append(expired, l)
 		}
 	}
 	for _, l := range expired {
-		c.cfg.Logger.Warn("lease expired without a Hub connection", "lease", l.LeaseID, "task", l.ID)
+		c.cfg.Logger.Warn("lease given up: the Hub did not confirm it in time", "lease", l.LeaseID, "task", l.ID)
 		c.drop(events.Ulid(l.LeaseID), ErrLeaseLost)
 	}
 }
 
-// touchLeases gives every held lease a new local deadline after a heartbeat
-// that the Hub answered. at is when the heartbeat was sent.
-func (c *Client) touchLeases(at time.Time) {
+// touchLeases sets a new deadline for the leases that a heartbeat listed, once the
+// Hub has answered it. A lease that was taken since then was not in it. at is when
+// the heartbeat was sent.
+func (c *Client) touchLeases(listed []events.Ulid, at time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.ttl <= 0 {
-		return
-	}
-	until := wall(at).Add(c.ttl)
-	for _, l := range c.leases {
-		if until.After(wall(l.deadline)) {
-			l.deadline = until
+	c.heard = wall(at)
+	for _, id := range listed {
+		if l := c.find(id); l != nil {
+			l.deadline = c.leaseEnd(at)
 		}
 	}
+}
+
+// holds reports whether the runner surely holds the lease at this moment. It
+// reads the clock: after a machine sleep the timer that ends the task can be late.
+func (c *Client) holds(l *lease) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !l.lost && wall(c.cfg.Clock.Now()).Before(l.deadline)
 }
 
 // watchLeases ends leases when their local deadline passes, also while Run
@@ -152,7 +165,7 @@ func (c *Client) earliestDeadline() time.Time {
 	defer c.mu.Unlock()
 	var earliest time.Time
 	for _, l := range c.leases {
-		if !l.deadline.IsZero() && (earliest.IsZero() || l.deadline.Before(earliest)) {
+		if earliest.IsZero() || l.deadline.Before(earliest) {
 			earliest = l.deadline
 		}
 	}
@@ -178,16 +191,24 @@ func (c *Client) take(ctx context.Context, offer *runner.LeaseOffer) {
 	} else if len(c.running) >= c.cfg.Hello.Slots {
 		reason = "no free slot"
 	}
+	// The offer says how much of the lease was left when the Hub made it. That was
+	// after the Hub got the message of c.heard, or so little before that the margin
+	// covers it: an answer can overtake an offer in the Hub's queue. An offer sent
+	// again after a lost connection has less than a full lease.
+	deadline := c.leaseEnd(c.heard)
+	if left := time.Duration(offer.LeaseTtlMs) * time.Millisecond; left < 3*c.beat {
+		deadline = c.heard.Add(left - c.beat)
+	}
+	if reason == "" && !wall(c.cfg.Clock.Now()).Before(deadline) {
+		reason = "too little of the lease is left"
+	}
 	if reason != "" {
 		c.rejects = append(c.rejects, runner.LeaseReject{LeaseID: offer.LeaseID, Reason: reason})
 		return
 	}
-	var deadline time.Time
-	if c.ttl > 0 {
-		deadline = wall(c.cfg.Clock.Now()).Add(c.ttl)
-	}
 	l := &lease{seq: offer.LastSeq, deadline: deadline, Task: Task{
 		ID: string(offer.TaskID), LeaseID: id, Attempt: offer.Attempt, Spec: offer.Spec}}
+	l.Held = func() bool { return c.holds(l) }
 	taskCtx, cancel := context.WithCancelCause(ctx)
 	l.cancel = cancel
 	c.leases = append(c.leases, l)
@@ -276,7 +297,7 @@ func (c *Client) poke() {
 }
 
 // write sends whatever the Hub does not have yet, and the heartbeats.
-func (c *Client) write(ctx context.Context, ws *websocket.Conn, every time.Duration) error {
+func (c *Client) write(ctx context.Context, ws *websocket.Conn) error {
 	send := func(raw []byte) error {
 		ctx, cancel := context.WithTimeout(ctx, ioTimeout)
 		defer cancel()
@@ -288,7 +309,8 @@ func (c *Client) write(ctx context.Context, ws *websocket.Conn, every time.Durat
 		c.expireLeases(now)
 		// Asked before each message: a long backlog must not delay a heartbeat.
 		if !now.Before(beat) {
-			raw, err := c.encode(c.heartbeat())
+			heartbeat := c.heartbeat()
+			raw, err := c.encode(heartbeat)
 			if err != nil {
 				return c.fail(err)
 			}
@@ -302,8 +324,8 @@ func (c *Client) write(ctx context.Context, ws *websocket.Conn, every time.Durat
 			if err != nil {
 				return err
 			}
-			c.touchLeases(now)
-			beat = now.Add(every)
+			c.touchLeases(heartbeat.Leases, now)
+			beat = now.Add(c.beat) // only connect changes it, between two of these
 		}
 		raw, err := c.next()
 		if err != nil {

@@ -31,8 +31,9 @@ var (
 	// ErrCancelled: the Hub asked to stop the task. The Executor may still emit
 	// events, and its result is reported.
 	ErrCancelled = errors.New("the task was cancelled")
-	// ErrLeaseLost: the task belongs to this runner no longer, and may run on
-	// another one already. Nothing it still produces is reported.
+	// ErrLeaseLost: the task belongs to this runner no longer, or soon will not.
+	// All that it started must end at once, because the Hub gives it to another
+	// runner one heartbeat later. Nothing it still produces is reported.
 	ErrLeaseLost = errors.New("the lease was lost")
 	// ErrBufferFull: the unacknowledged events of the lease reached the
 	// configured cap. The event was not recorded; the task can go on.
@@ -45,6 +46,10 @@ type Task struct {
 	LeaseID string // new for each attempt
 	Attempt int    // starts at 1
 	Spec    runner.TaskSpec
+	// Held reports whether the runner surely holds the lease at this moment. Ask
+	// before the task starts something that has an effect elsewhere: after a machine
+	// sleep, Held is false at once, and the context ends a moment later.
+	Held func() bool
 }
 
 // Result is how a task ended. Summary and Artifacts go to whoever started it.
@@ -128,7 +133,8 @@ type Client struct {
 	// cancelled holds lease ids whose task.cancel arrived before their offer,
 	// so a stale offer that follows cannot start the task.
 	cancelled map[string]struct{}
-	ttl       time.Duration // 3 heartbeats, from the welcome
+	beat      time.Duration // between heartbeats, from the welcome
+	heard     time.Time     // when the newest message that the Hub answered was sent
 	tasks     sync.WaitGroup
 }
 
@@ -143,9 +149,8 @@ type lease struct {
 	events []frame // not acknowledged
 	bytes  int     // total length of events
 	done   []byte  // nil while the task runs
-	// deadline is when the Hub can no longer hold this lease: the last
-	// heartbeat that it may have seen plus three heartbeats. The runner stops
-	// the task once it passes without a new heartbeat, also after sleep.
+	// deadline is when the runner stops the task unless the Hub answers another
+	// heartbeat before, see leaseEnd. It is on the wall clock.
 	deadline time.Time
 
 	// What this connection has sent.
@@ -325,6 +330,7 @@ func (c *Client) Run(ctx context.Context) error {
 // connect serves one connection until it ends, and reports whether the Hub had
 // accepted the runner.
 func (c *Client) connect(ctx context.Context) (welcomed bool, err error) {
+	hello := wall(c.cfg.Clock.Now()) // no later than when the hello is sent
 	ws, welcome, err := c.dial(ctx)
 	if err != nil {
 		return false, err
@@ -333,10 +339,12 @@ func (c *Client) connect(ctx context.Context) (welcomed bool, err error) {
 	c.cfg.Logger.Info("connected to the Hub", "slots", welcome.Config.Slots)
 
 	c.mu.Lock()
-	if ms := welcome.Config.HeartbeatMs; ms > 0 {
-		c.ttl = 3 * time.Duration(ms) * time.Millisecond
-	}
+	c.beat, c.heard = time.Duration(welcome.Config.HeartbeatMs)*time.Millisecond, hello
 	for _, l := range c.leases {
+		// A Hub that now has a shorter heartbeat also keeps the lease for less time.
+		if end := c.leaseEnd(hello); end.Before(l.deadline) {
+			l.deadline = end
+		}
 		l.sentAccept, l.sentDone, l.sentSeq = false, false, 0
 	}
 	c.rejects = nil    // the Hub ends an offer that nobody accepts
@@ -346,14 +354,14 @@ func (c *Client) connect(ctx context.Context) (welcomed bool, err error) {
 		c.seen[l.LeaseID] = struct{}{} // also remember held leases through their ack
 	}
 	c.mu.Unlock()
-	c.expireLeases(c.cfg.Clock.Now())
+	c.pokeLeases()
 
 	connCtx, end := context.WithCancelCause(ctx)
 	defer end(nil)
 	written := make(chan struct{})
 	go func() {
 		defer close(written)
-		end(c.write(connCtx, ws, time.Duration(welcome.Config.HeartbeatMs)*time.Millisecond))
+		end(c.write(connCtx, ws))
 	}()
 	err = c.read(ctx, connCtx, ws)
 	if cause := context.Cause(connCtx); cause != nil && !errors.As(err, new(permanent)) {

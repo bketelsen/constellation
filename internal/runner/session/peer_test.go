@@ -40,7 +40,7 @@ func TestMain(m *testing.M) {
 				if err != nil {
 					os.Exit(4)
 				}
-				defer w.Close()
+				defer func() { _ = w.Close() }()
 				_, _ = io.Copy(io.Discard, r)
 			default:
 				fmt.Println(answer)

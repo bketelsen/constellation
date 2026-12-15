@@ -129,7 +129,12 @@ func start(t *testing.T, cfg Config) (*Session, *record) {
 	}
 	cfg.Stderr = t.Output()
 	cfg.TaskID, cfg.AgentID = taskID, "agent"
-	cfg.Env = append(cfg.Env, "TMPDIR="+t.TempDir())
+	if !slices.ContainsFunc(cfg.Env, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return name == "TMPDIR"
+	}) {
+		cfg.Env = append(cfg.Env, "TMPDIR="+t.TempDir())
+	}
 	onEvent := cfg.OnEvent
 	cfg.OnEvent = func(event events.Body) error {
 		got.events = append(got.events, event)

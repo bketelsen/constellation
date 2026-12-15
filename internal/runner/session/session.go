@@ -136,15 +136,18 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		return nil, fmt.Errorf("session: %w", err)
 	}
 	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, cfg.Stderr
-	stdin, err := cmd.StdinPipe()
+	stdin, stdout, err := cmd.connect()
 	if err != nil {
-		return nil, fmt.Errorf("session: %w", err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
+		for _, file := range cmd.theirs {
+			_ = file.Close()
+		}
+		cmd.stop()
+		_ = cmd.report.Close()
 		return nil, fmt.Errorf("session: %w", err)
 	}
 	if err := cmd.start(); err != nil {
+		_ = stdin.Close()
+		_ = stdout.Close()
 		return nil, fmt.Errorf("session: start the sidecar: %w", err)
 	}
 	ctx, stop := context.WithCancel(ctx)
@@ -229,7 +232,8 @@ var errExited = errors.New("the sidecar exited")
 
 // run reads from the sidecar until it ends, waits until the session's
 // processes are gone and then fails every open call with the reason.
-func (s *Session) run(ctx context.Context, cmd *supervisor, stdout io.Reader) {
+func (s *Session) run(ctx context.Context, cmd *supervisor, stdout *os.File) {
+	defer func() { _ = stdout.Close() }()
 	defer s.stop()
 	readErr := s.peer.read(stdout)
 	if readErr != nil {

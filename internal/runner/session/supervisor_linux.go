@@ -157,10 +157,15 @@ func newSupervisor(command []string, modelAuth []byte) (*supervisor, error) {
 	if err := HideProcess(); err != nil {
 		return nil, err
 	}
-	stopTheirs, stopOurs, stopErr := os.Pipe()
-	reportOurs, reportTheirs, reportErr := os.Pipe()
+	stopTheirs, stopOurs, stopErr := socketPair()
+	reportTheirs, reportOurs, reportErr := socketPair()
 	authTheirs, authOurs, authErr := socketPair()
 	if err := errors.Join(stopErr, reportErr, authErr); err != nil {
+		for _, file := range []*os.File{stopTheirs, stopOurs, reportTheirs, reportOurs, authTheirs, authOurs} {
+			if file != nil {
+				_ = file.Close()
+			}
+		}
 		return nil, err
 	}
 	go func() {
@@ -168,6 +173,7 @@ func newSupervisor(command []string, modelAuth []byte) (*supervisor, error) {
 		_ = authOurs.Close()
 	}()
 	s := &supervisor{Cmd: exec.Command("/proc/self/exe"), stopping: stopOurs, report: reportOurs}
+	s.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	s.Args = append([]string{supervisorName}, command...)
 	if len(modelAuth) > 0 {
 		s.Args = append(s.Args, fmt.Sprintf("--model-auth-fd=%d", sidecarModelAuthFD))
@@ -177,15 +183,35 @@ func newSupervisor(command []string, modelAuth []byte) (*supervisor, error) {
 	return s, nil
 }
 
-// socketPair is like os.Pipe, for the model keys. The supervisor is open to its
-// user's other programs until it has hidden itself. They could open a pipe of
-// it through /proc/<pid>/fd and read the keys, but Linux opens no socket there.
+// socketPair is like os.Pipe, for the supervisor's protocol files. The
+// supervisor is open to its user's other programs until it has hidden itself.
+// They could open a pipe of it through /proc/<pid>/fd and read or send its
+// messages, but Linux opens no socket there.
 func socketPair() (theirs, ours *os.File, err error) {
 	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, nil, os.NewSyscallError("socketpair", err)
 	}
 	return os.NewFile(uintptr(fds[0]), "model auth"), os.NewFile(uintptr(fds[1]), "model auth"), nil
+}
+
+// connect gives the supervisor a stdin and stdout of its own, as socket pairs:
+// another program of this user can open a pipe through /proc until the
+// supervisor has hidden itself, but Linux opens no socket there.
+func (s *supervisor) connect() (stdin, stdout *os.File, err error) {
+	childIn, parentOut, inErr := socketPair()
+	childOut, parentIn, outErr := socketPair()
+	if err := errors.Join(inErr, outErr); err != nil {
+		for _, file := range []*os.File{childIn, parentOut, childOut, parentIn} {
+			if file != nil {
+				_ = file.Close()
+			}
+		}
+		return nil, nil, err
+	}
+	s.Stdin, s.Stdout = childIn, childOut
+	s.theirs = append(s.theirs, childIn, childOut)
+	return parentOut, parentIn, nil
 }
 
 // start starts the supervisor, which starts the sidecar.
@@ -209,6 +235,7 @@ func (s *supervisor) stop() { _ = s.stopping.Close() }
 // wait returns how the sidecar ended, such as "exit status 0", when all
 // processes of the session are gone. Otherwise the error is an ErrLeftover.
 func (s *supervisor) wait() (string, error) {
+	pid := s.Process.Pid
 	waitErr := s.Wait()
 	report, _ := io.ReadAll(s.report)
 	_ = s.report.Close()
@@ -218,6 +245,9 @@ func (s *supervisor) wait() (string, error) {
 	if reason, ok := strings.CutPrefix(string(report), reportLeftover); ok {
 		return "", fmt.Errorf("%w: %s", ErrLeftover, reason)
 	}
+	// The supervisor died without a report. Kill the process group it led, so
+	// processes still in it do not outlive the session.
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
 	return "", fmt.Errorf("%w: the supervisor died: %v", ErrLeftover, waitErr)
 }
 

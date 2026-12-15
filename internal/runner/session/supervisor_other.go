@@ -4,6 +4,7 @@ package session
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 )
 
@@ -17,6 +18,8 @@ var errNeedsLinux = errors.New("sessions need Linux, where the runner can stop e
 func HideProcess() error { return errNeedsLinux }
 
 func newSupervisor([]string, []byte) (*supervisor, error) { return nil, errNeedsLinux }
+
+func (*supervisor) connect() (*os.File, *os.File, error) { return nil, nil, errNeedsLinux }
 
 func checkKeyHandoff([]string) error { return nil } // newSupervisor refuses
 

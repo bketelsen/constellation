@@ -1,13 +1,20 @@
 # Hub core
 
-Living document. Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md).
+Living document. Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md),
+[ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
 
-The Hub keeps tasks, the leases that runners hold on them, and an event log of
-what happened, in one SQLite file. The scheduler, the runner connections and
-the event stream are not there yet; they will use these packages.
+The Hub queues tasks, gives each to a runner when every slot limit allows it,
+and keeps what the runner reports in an event log that clients can follow.
+
+```
+client ◄── SSE /v1/events ──── Hub ◄──── WebSocket /v1/runner ──── runner
+                                │          leases, events          hubclient ──► Executor
+                                ▼
+                              SQLite (event log, tasks, leases, tokens)
+```
 
 ## Design
 
@@ -21,10 +28,13 @@ the event stream are not there yet; they will use these packages.
   refuses all others, so `task.state`, `plugin.state`, `project.changed` and
   `approval.resolved` can only come from the Hub. A type that the schema gets
   later is refused until the change that makes a runner produce it adds it.
-- **[`internal/hub/auth`](../../internal/hub/auth/auth.go)** issues and checks
-  tokens.
+- **[`internal/hub`](../../internal/hub/hub.go)** has the scheduler, the runner
+  connections and the event stream. `CreateTask` and `CancelTask` are its Go
+  interface; there is no HTTP API for them yet.
+- **[`internal/runner/hubclient`](../../internal/runner/hubclient/hubclient.go)**
+  is the runner's side. It hands each leased task to an `Executor`.
 - **[`internal/runnerproto`](../../internal/runnerproto/runnerproto.go)** frames
-  the messages between the Hub and a runner for both sides.
+  the messages for both sides.
 
 ### Task states
 
@@ -35,7 +45,8 @@ queued ──► leased ──► running ──► done | failed | cancelled
 ```
 
 - `leased` is offered, `running` is accepted. `gated` is reserved for gates.
-- An attempt counts when it is offered; a rejected offer does not count.
+- An attempt counts when it is offered; a rejected offer does not count. A task
+  fails when its 3rd attempt loses its lease.
 - Cancelling a queued task ends it at once. A task on a runner keeps its slots
   until the runner reports the end or the lease ends.
 - A lease is over at `now >= lease_until` on the Hub's clock. From then on every
@@ -44,18 +55,55 @@ queued ──► leased ──► running ──► done | failed | cancelled
   requeued or ended once. A finished task has no `lease_until`: its runner may
   repeat what it sent until it reads the answer.
 
+### Scheduler
+
+A task starts only when each of these has room, checked in this order: global,
+owner, project, the provider's starts per minute, and a runner. A runner fits
+when it is connected, `Config.Match` accepts it and it has a free slot. The
+runner with the most free slots gets the task.
+
+- The queue order is priority (lower first), then age. A task that cannot start
+  does not hold up the ones behind it.
+- A queued task's `reason` says what it waits for, such as `project slot full`.
+- `project.limits.slots` of the pinned spec sets a project's limit, else the
+  Hub's default. 0 means no limit.
+- `hubd` has no matching yet: its `Match` refuses every runner, so no task
+  starts.
+
+### Leases
+
+The lease time is 3 heartbeats, 15 seconds by default. A heartbeat extends the
+leases it lists. When a lease ends, the task goes back to the queue, and a
+message from its old runner is answered with `lease.lost`. A start of the Hub
+gives every lease one new lease time, so runners can come back.
+
+### Event stream
+
+`GET /v1/events`, with `?stream=` (repeatable) for only some streams. The SSE
+`id` is the event's id. With `Last-Event-ID` the stream goes on after that
+event. Without it, it starts at the first event. For an id that the log does
+not have, the Hub sends an SSE event `reset` and starts at the first event.
+
 ### Tokens
 
-`Authorization: Bearer`. A token is for clients or for one runner. The Hub
-stores a SHA-256 hash and compares it in constant time. What the Hub believes
-about a runner (isolation, allow-list, most slots) is stored with its token.
+`Authorization: Bearer`, never in the URL. A token is for clients or for one
+runner, and each endpoint takes one kind: 401 for a missing, wrong or revoked
+token, 403 for the wrong kind. The Hub stores a SHA-256 hash and compares it in
+constant time. Open connections notice a revoked token at their next message or
+event.
 
 ## Operational notes
 
-- The database has `-wal` and `-shm` files beside it. Copy it with SQLite's
-  backup, or stop the Hub first.
+- `hubd token client NAME` and `hubd token runner -isolation sandbox NAME` print
+  a token once. `hubd token revoke client|runner NAME` ends it.
+- `hubd serve` listens on `127.0.0.1:8484`. It has no TLS: put a proxy with TLS
+  in front of any other address. `-limits FILE` reads the slot limits.
+- The database is `hub.db` with `-wal` and `-shm` beside it. Run one `hubd serve`
+  per database. Copy it with SQLite's backup, or stop the Hub first.
+- A runner whose messages break the contract is disconnected; the Hub's log has
+  the reason, and the hub client stops instead of trying again.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md)
 - Contracts: [schema/README.md](../../schema/README.md), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)

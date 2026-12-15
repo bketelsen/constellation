@@ -1,0 +1,107 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type logBuffer struct {
+	mu   sync.Mutex
+	text strings.Builder
+	wait chan string // gets the address
+}
+
+var listening = regexp.MustCompile(`msg=listening address=(\S+)`)
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if m := listening.FindSubmatch(p); m != nil {
+		b.wait <- string(m[1])
+	}
+	return b.text.Write(p)
+}
+
+// The bootstrap of a new Hub: issue tokens, serve, use one, revoke it from
+// another process, stop.
+func TestTokensAndServe(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	dir := t.TempDir()
+	db, limits := filepath.Join(dir, "hub.db"), filepath.Join(dir, "limits.json")
+	if err := os.WriteFile(limits, []byte(`{"global": 2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hubd := func(args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		if err := run(ctx, args, &out, os.Stderr); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	client := strings.TrimSpace(hubd("token", "client", "-db", db, "laptop"))
+	lines := strings.Split(hubd("token", "runner", "-db", db, "-isolation", "sandbox", "-owners", "acme,other", "box"), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], lines[0]) {
+		t.Error("token runner does not print the id and then the token")
+	}
+
+	log := &logBuffer{wait: make(chan string, 1)}
+	ended := make(chan error, 1)
+	go func() {
+		ended <- run(ctx, []string{"serve", "-db", db, "-listen", "127.0.0.1:0", "-limits", limits}, nil, log)
+	}()
+	var address string
+	select {
+	case address = <-log.wait:
+	case err := <-ended:
+		t.Fatal(err)
+	}
+	status := func() int {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+"/v1/events", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+client)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode // the stream stays open until the Hub stops
+	}
+	if got := status(); got != http.StatusOK {
+		t.Errorf("status %d with a good token", got)
+	}
+	hubd("token", "revoke", "-db", db, "client", "laptop")
+	if got := status(); got != http.StatusUnauthorized {
+		t.Errorf("status %d with a revoked token", got)
+	}
+	stop()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Error("serve does not stop")
+	}
+}
+
+func TestWrongCommands(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "hub.db")
+	for _, args := range [][]string{nil, {"token"}, {"run"}, {"token", "client", "-db", db}, {"serve", "-db", db, "x"},
+		{"token", "runner", "-db", db, "box"}, {"token", "runner", "-db", db, "-isolation", "vm", "box"}, {"token", "revoke", "-db", db, "client", "nobody"}} {
+		if err := run(context.Background(), args, nil, &strings.Builder{}); err == nil {
+			t.Errorf("%q: no error", args)
+		}
+	}
+}

@@ -58,6 +58,11 @@
       "why": "auth: the tokens of clients and runners"
     },
     {
+      "glob": "internal/hub/guard.go",
+      "level": "L1",
+      "why": "auth: which kind of token opens which endpoint"
+    },
+    {
       "glob": "internal/hub/store/leases.go",
       "level": "L1",
       "why": "auth: ties a lease and its messages to the runner that holds it, and gives none to a revoked one"

@@ -18,6 +18,7 @@ Docs are split by the question they answer:
 - [0003 — Verify gate, risk paths and corrections](adr/0003-verify-gate-risk-paths-and-corrections.md)
 - [0005 — Refuse duplicate object members and out-of-range whole numbers on the wire](adr/0005-refuse-duplicate-object-members-and-out-of-range-whole-numbers.md)
 - [0007 — Keep the Hub's state in SQLite through a pure Go driver](adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md)
+- [0008 — Connect runners over a versioned WebSocket with fenced leases](adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md)
 
 ### Org-wide decisions
 
@@ -31,7 +32,7 @@ Docs are split by the question they answer:
 
 - [Product vision](design/vision.md) — intended users, experience and scope
 - [Agent-ready repository](design/agent-ready-repository.md)
-- [Hub core](design/hub-core.md) — event log, tasks, leases and tokens
+- [Hub core](design/hub-core.md) — event log, tasks, scheduler, runner connections and event stream
 
 ### Specs
 

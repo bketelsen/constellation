@@ -64,7 +64,7 @@ type Executor interface {
 	Execute(ctx context.Context, task Task, emit func(events.Body) error) (Result, error)
 }
 
-// Config configures a Client. Every field is required.
+// Config configures a Client. Every field but HTTPClient is required.
 type Config struct {
 	// URL is the Hub's base URL, for example https://hub.example.
 	URL string
@@ -74,6 +74,9 @@ type Config struct {
 	Executor Executor
 	Clock    clock.Clock
 	Logger   *slog.Logger
+	// HTTPClient opens the connection, for example with another root
+	// certificate. Its CheckRedirect is not used: no redirect is followed.
+	HTTPClient *http.Client
 }
 
 const (
@@ -87,6 +90,7 @@ const (
 type Client struct {
 	cfg  Config
 	url  string
+	http *http.Client
 	wake chan struct{} // there may be something to send
 
 	mu      sync.Mutex
@@ -129,7 +133,13 @@ func New(cfg Config) (*Client, error) {
 	if _, err := runnerproto.Encode(cfg.Hello); err != nil {
 		return nil, err
 	}
-	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), wake: make(chan struct{}, 1), running: map[string]bool{}}, nil
+	// A redirect could take the token to another server, or out of TLS.
+	httpClient := http.Client{}
+	if cfg.HTTPClient != nil {
+		httpClient = *cfg.HTTPClient
+	}
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient, wake: make(chan struct{}, 1), running: map[string]bool{}}, nil
 }
 
 // permanent is an error that a new connection would only meet again.
@@ -202,10 +212,14 @@ func (c *Client) dial(ctx context.Context) (*websocket.Conn, *runner.Welcome, er
 	ctx, cancel := context.WithTimeout(ctx, ioTimeout)
 	defer cancel()
 	ws, resp, err := websocket.Dial(ctx, c.url, &websocket.DialOptions{
+		HTTPClient:   c.http,
 		Subprotocols: []string{runnerproto.Subprotocol},
 		HTTPHeader:   http.Header{"Authorization": {"Bearer " + c.cfg.Token}},
 	})
 	if err != nil {
+		if resp != nil && resp.StatusCode/100 == 3 {
+			return nil, nil, fmt.Errorf("the Hub's URL answers with a redirect (%d), which is not followed: set the URL of the Hub itself", resp.StatusCode)
+		}
 		if resp != nil && slices.Contains([]int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden}, resp.StatusCode) {
 			err = permanent{fmt.Errorf("the Hub refuses this runner: %w", err)}
 		}

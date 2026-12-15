@@ -91,7 +91,10 @@ func delta(text string) events.Body {
 func client(t *testing.T, cfg hubclient.Config) (calls executor, ended <-chan error, stop func()) {
 	t.Helper()
 	calls = make(executor, 10)
-	cfg.Executor, cfg.Logger = calls, slog.New(slog.DiscardHandler)
+	cfg.Executor = calls
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
 	c, err := hubclient.New(cfg)
 	if err != nil {
 		t.Fatal(err)

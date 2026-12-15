@@ -18,7 +18,9 @@ The runner opens one WebSocket to the Hub with its own token and the
 subprotocol `constellation.runner.v1`. The subprotocol is the protocol version:
 a Hub that does not speak it refuses the connection before any message. Each
 text frame is one message of `schema/runner.schema.json`, and both sides
-validate what they read. The library is `github.com/coder/websocket`.
+validate what they read. The library is `github.com/coder/websocket`. The
+runner follows no redirect of the handshake: a redirect could take its token to
+another server or out of TLS.
 
 Each `lease.offer` carries a new lease id, and every later message about the
 task names the lease, not the task. The Hub answers a message for a lease that
@@ -39,6 +41,7 @@ only from what the Hub stored with its token, never from the runner.
   learns that the lease is lost. Effects outside the Hub, such as a push to
   git, are not fenced.
 - Every message that a runner sends is written to be safe to repeat.
+- A Hub that moves needs its new URL in each runner's configuration.
 - A breaking change of the protocol needs a new subprotocol, which a Hub can
   serve next to the old one.
 

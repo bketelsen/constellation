@@ -96,6 +96,10 @@ constant time. A runner connection checks for a revoked token at each message.
 An event stream checks before each event, so after a revocation at most the
 event that is being written still goes out, and the stream ends.
 
+The hub client sends the runner's token only to the configured URL. It follows
+no redirect, also with the caller's own `HTTPClient`: it logs the redirect and
+tries the same URL again later.
+
 ## Operational notes
 
 - `hubd token client NAME` and `hubd token runner -isolation sandbox NAME` print

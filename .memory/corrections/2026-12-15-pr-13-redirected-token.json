@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub",
+  "correction": "A request that carries a token follows no redirect, also when the caller passes its own HTTP client. Go's client keeps the Authorization header on a redirect to the same host, also from TLS to plain HTTP.",
+  "evidence": "bketelsen/constellation#13, cross-vendor reviewer, review of head 7ec184136d189ea1328a27150c69209712291d76",
+  "promoted_to": "internal/runner/hubclient/redirect_test.go"
+}

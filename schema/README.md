@@ -106,11 +106,12 @@ it**, before any other code reads the data:
   schema, then decodes into the generated type. The reader rules come first
   because the validator panics on a number such as `1e9999999`.
 - A test fails when a Go file that imports `pkg/schema` decodes by itself.
-- TypeScript has no reader of wire input yet. The first one must read with
-  `ts/schema/lib/json.ts` and validate with Ajv in one place, like the tests.
-  It parses a whole message at once, so validating the message also checks its
-  `params` and an event's `data`; only a `result` needs a second validation,
-  against its definition in the same contract.
+- TypeScript reads wire input only with `ts/schema/lib/wire.ts`: `parseExact`
+  applies the number rule and `matches` validates against the schema. A test
+  fails when the sidecar parses JSON by itself. The reader parses a whole
+  message at once, so validating the message also checks its `params` and an
+  event's `data`; only a `result` needs a second validation, against its
+  definition in the same contract.
 
 Some fields stay raw JSON in the decoded Go message. Decode each with another
 call, on the contract that defines the payload, which for event data is not

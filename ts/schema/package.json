@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "TypeScript types generated from schema/*.schema.json.",
+  "description": "TypeScript types generated from schema/*.schema.json, and the reader of wire input.",
   "exports": {
     "./events": "./src/events.gen.ts",
     "./json": "./lib/json.ts",
@@ -11,6 +11,11 @@
     "./project": "./src/project.gen.ts",
     "./plugin": "./src/plugin.gen.ts",
     "./runner": "./src/runner.gen.ts",
-    "./snapshot": "./src/snapshot.gen.ts"
+    "./snapshot": "./src/snapshot.gen.ts",
+    "./wire": "./lib/wire.ts"
+  },
+  "dependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
   }
 }

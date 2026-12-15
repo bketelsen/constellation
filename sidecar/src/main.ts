@@ -1,6 +1,37 @@
-// The pi sidecar: one process per task, speaking the sidecar protocol
-// (schema/sidecar.schema.json) as newline-delimited JSON-RPC on stdio.
-// Skeleton only; the protocol is implemented in a later slice.
-import type { InitializeResult } from "@constellation/schema/sidecar";
+// The pi sidecar: one process per task, started by the runner, speaking the
+// sidecar protocol (schema/sidecar.schema.json) as newline-delimited JSON-RPC
+// on stdio.
+import { RpcPeer } from "./rpc.ts";
+import { Session } from "./session.ts";
 
-export const protocolVersion: InitializeResult["protocolVersion"] = 1;
+// stdout carries protocol frames only: what pi or a library prints goes to stderr.
+const writeFrame = process.stdout.write.bind(process.stdout);
+process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
+console.log = console.info = console.debug = console.error;
+
+const rpc = new RpcPeer((line) => writeFrame(line));
+const session = new Session(rpc);
+
+function exit(code: number): never {
+  try {
+    session.dispose();
+  } finally {
+    process.exit(code);
+  }
+}
+
+rpc.listen(
+  process.stdin,
+  {
+    initialize: (params) => session.initialize(params),
+    prompt: (params) => session.prompt(params),
+    shutdown: async () => {
+      setImmediate(() => exit(0)); // after the reply
+      return {};
+    },
+  },
+  () => exit(0), // the runner is gone
+);
+process.stdout.on("error", () => exit(1));
+process.on("SIGTERM", () => exit(143));
+process.on("SIGINT", () => exit(130));

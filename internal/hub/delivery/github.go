@@ -35,7 +35,7 @@ type GitHub interface {
 type Pull struct {
 	Number      int
 	State       PullState
-	Head        string
+	Head, Base  string
 	Title, Body string
 	// Ready is set while it has the label ready-for-human.
 	Ready bool

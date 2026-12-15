@@ -53,8 +53,10 @@ type Approval struct {
 type Delivery struct {
 	ID string
 	// Rev grows with each change.
-	Rev       int
-	Approval  Approval // without Key and Level
+	Rev      int
+	Approval Approval // without Key and Level
+	// Base is the branch that the change goes to, the project's one at the approval.
+	Base      string
 	CreatedAt time.Time
 
 	State events.DeliveryStateState
@@ -79,12 +81,14 @@ type Delivery struct {
 	Head                string
 	PullTitle, PullBody string
 	Pull                int
-	// Coders are the vendors of the models that wrote the code since the last commit
-	// that a review has read. None of them may review it.
+	// Coders are the vendors of the models that may have written what is at Head since
+	// the last commit that a review has read. None of them may review it.
 	Coders []string
 	// Trying are the vendors whose coding task has not reported a commit: one can
 	// still appear on the branch.
 	Trying []string
+	// Labelled is set before the pull request gets the label for the owner.
+	Labelled bool
 }
 
 // The kinds of evidence, beside the four kinds of a step.
@@ -102,7 +106,9 @@ type DeliveryResult struct {
 	Findings runner.Findings
 	TaskID   string // empty for what the Hub or GitHub said
 	Model    string
-	At       time.Time
+	// Coders are those of the delivery, for a commit that it got to.
+	Coders []string
+	At     time.Time
 }
 
 // DeliveryTask is the task of a step.
@@ -147,8 +153,8 @@ func (s *Store) Admit(ctx context.Context, a Approval, until time.Time) (d Deliv
 		if errors.Is(err, sql.ErrNoRows) {
 			created = true
 			d = Delivery{State: events.DeliveryStateStateAdmitted, WaitsFor: events.DeliveryStateWaitsForEvent, Reason: "the Hub takes it up", Level: a.Level}
-			if _, err = tx.ExecContext(ctx, `INSERT INTO deliveries (id, rev, project_id, repo, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, until, reason, resume, level)
-				VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`, id, a.Project, a.Repo, a.Issue, a.Title, a.Body, a.By, s.clock.Now().UnixMilli(),
+			if _, err = tx.ExecContext(ctx, `INSERT INTO deliveries (id, rev, project_id, repo, base, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, until, reason, resume, level)
+				VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`, id, a.Project, a.Repo, p.Spec.Branch, a.Issue, a.Title, a.Body, a.By, s.clock.Now().UnixMilli(),
 				string(d.State), string(d.WaitsFor), until.UnixMilli(), d.Reason, a.Level); err == nil {
 				d.Until = until
 				err = s.reportDelivery(ctx, tx, id, d)
@@ -211,8 +217,8 @@ func (s *Store) SaveDelivery(ctx context.Context, c DeliveryChange) (Delivery, e
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO delivery_results (delivery_id, kind, head, verdict, findings, task_id, model, at) VALUES (?, ?, ?, ?, ?, nullif(?, ''), ?, ?)",
-				d.ID, r.Kind, r.Head, verdict, list, r.TaskID, r.Model, s.clock.Now().UnixMilli()); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO delivery_results (delivery_id, kind, head, verdict, findings, task_id, model, coders, at) VALUES (?, ?, ?, ?, ?, nullif(?, ''), ?, ?, ?)",
+				d.ID, r.Kind, r.Head, verdict, list, r.TaskID, r.Model, formatList(r.Coders), s.clock.Now().UnixMilli()); err != nil {
 				return err
 			}
 		}
@@ -221,9 +227,9 @@ func (s *Store) SaveDelivery(ctx context.Context, c DeliveryChange) (Delivery, e
 			until = new(d.Until.UnixMilli())
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET rev = rev + 1, state = ?, waits_for = ?, task_id = nullif(?, ''), until = ?, reason = ?, resume = ?, round = ?, tries = ?,
-			level = ?, plan = ?, findings = ?, head = ?, pull_title = ?, pull_body = ?, pull = nullif(?, 0), coders = ?, trying = ? WHERE id = ?`,
+			level = ?, plan = ?, findings = ?, head = ?, pull_title = ?, pull_body = ?, pull = nullif(?, 0), coders = ?, trying = ?, labelled = ? WHERE id = ?`,
 			string(d.State), string(d.WaitsFor), d.TaskID, until, d.Reason, string(d.Resume), d.Round, d.Tries,
-			d.Level, d.Plan, findings, d.Head, d.PullTitle, d.PullBody, d.Pull, formatList(d.Coders), formatList(d.Trying), d.ID); err != nil {
+			d.Level, d.Plan, findings, d.Head, d.PullTitle, d.PullBody, d.Pull, formatList(d.Coders), formatList(d.Trying), d.Labelled, d.ID); err != nil {
 			return err
 		}
 		return s.reportDelivery(ctx, tx, d.ID, d)
@@ -276,9 +282,28 @@ func (s *Store) OpenDeliveries(ctx context.Context) ([]Delivery, error) {
 	return deliveries(ctx, s.read, "WHERE waits_for <> 'nothing' ORDER BY ord")
 }
 
+// DeliveriesToMove returns the ids of the deliveries that can have something to do,
+// oldest first: the open ones, and those that were cancelled with a label on their
+// pull request. It reads nothing else, so one that cannot be read hides no other.
+func (s *Store) DeliveriesToMove(ctx context.Context) (ids []string, err error) {
+	rows, err := s.read.QueryContext(ctx, "SELECT id FROM deliveries WHERE waits_for <> 'nothing' OR state = 'cancelled' AND labelled = 1 ORDER BY ord")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // DeliveryResults returns the evidence of a delivery, oldest first.
 func (s *Store) DeliveryResults(ctx context.Context, id string) ([]DeliveryResult, error) {
-	rows, err := s.read.QueryContext(ctx, "SELECT kind, head, verdict = 'pass', findings, coalesce(task_id, ''), model, at FROM delivery_results WHERE delivery_id = ? ORDER BY ord", id)
+	rows, err := s.read.QueryContext(ctx, "SELECT kind, head, verdict = 'pass', findings, coalesce(task_id, ''), model, coders, at FROM delivery_results WHERE delivery_id = ? ORDER BY ord", id)
 	if err != nil {
 		return nil, err
 	}
@@ -286,10 +311,13 @@ func (s *Store) DeliveryResults(ctx context.Context, id string) ([]DeliveryResul
 	var out []DeliveryResult
 	for rows.Next() {
 		var r DeliveryResult
-		var findings string
+		var findings, coders string
 		var at int64
-		if err := rows.Scan(&r.Kind, &r.Head, &r.Pass, &findings, &r.TaskID, &r.Model, &at); err != nil {
+		if err := rows.Scan(&r.Kind, &r.Head, &r.Pass, &findings, &r.TaskID, &r.Model, &coders, &at); err != nil {
 			return nil, err
+		}
+		if r.Coders, err = parseList(coders); err != nil {
+			return nil, fmt.Errorf("delivery %s: %w", id, err)
 		}
 		r.Findings = readFindings(findings)
 		r.At = time.UnixMilli(at).UTC()
@@ -304,8 +332,8 @@ type querier interface {
 }
 
 func deliveries(ctx context.Context, db querier, where string, args ...any) ([]Delivery, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id, rev, project_id, repo, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, coalesce(task_id, ''), coalesce(until, 0),
-		reason, resume, round, tries, level, plan, findings, head, pull_title, pull_body, coalesce(pull, 0), coders, trying FROM deliveries `+where, args...)
+	rows, err := db.QueryContext(ctx, `SELECT id, rev, project_id, repo, base, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, coalesce(task_id, ''), coalesce(until, 0),
+		reason, resume, round, tries, level, plan, findings, head, pull_title, pull_body, coalesce(pull, 0), coders, trying, labelled FROM deliveries `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -315,9 +343,9 @@ func deliveries(ctx context.Context, db querier, where string, args ...any) ([]D
 		var d Delivery
 		var findings, coders, trying string
 		var created, until int64
-		if err := rows.Scan(&d.ID, &d.Rev, &d.Approval.Project, &d.Approval.Repo, &d.Approval.Issue, &d.Approval.Title, &d.Approval.Body, &d.Approval.By, &created,
+		if err := rows.Scan(&d.ID, &d.Rev, &d.Approval.Project, &d.Approval.Repo, &d.Base, &d.Approval.Issue, &d.Approval.Title, &d.Approval.Body, &d.Approval.By, &created,
 			&d.State, &d.WaitsFor, &d.TaskID, &until, &d.Reason, &d.Resume, &d.Round, &d.Tries, &d.Level, &d.Plan, &findings, &d.Head,
-			&d.PullTitle, &d.PullBody, &d.Pull, &coders, &trying); err != nil {
+			&d.PullTitle, &d.PullBody, &d.Pull, &coders, &trying, &d.Labelled); err != nil {
 			return nil, err
 		}
 		d.Findings = readFindings(findings)

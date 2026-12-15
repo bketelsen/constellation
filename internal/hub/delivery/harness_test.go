@@ -50,12 +50,16 @@ type world struct {
 	// level and wrong are what the check says about a commit.
 	level string
 	wrong map[string]runner.Findings
+	// checks is called at the start of each check.
+	checks func(context.Context, store.Delivery)
 	// agents answers a task; nil means that no runner takes it yet.
 	agents func(n int, s runner.Step) *runner.TaskDone
 	asked  []ask
 	// cancelled is set when somebody cancels each task just before it ends.
 	cancelled bool
-	sha       int
+	// lose is set when the runner of each task is lost for good.
+	lose bool
+	sha  int
 
 	// points counts the moments at which the Hub can die; it dies at killAt.
 	points, killAt int
@@ -106,8 +110,11 @@ func (w *world) boot() {
 func (w *world) config() delivery.Config {
 	return delivery.Config{Store: w.db, GitHub: w.gh, Clock: cmp.Or(w.ticks, clock.Clock(w.clock)), Owner: owner, Models: w.models, Limits: w.limits,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Wake: w.point,
-		Check: func(_ store.Delivery, d delivery.Diff) (string, runner.Findings) {
-			return w.level, w.wrong[d.Commits[0].SHA]
+		Check: func(ctx context.Context, d store.Delivery, diff delivery.Diff) (string, runner.Findings, error) {
+			if w.checks != nil {
+				w.checks(ctx, d)
+			}
+			return w.level, w.wrong[diff.Commits[0].SHA], nil
 		}}
 }
 
@@ -207,7 +214,13 @@ func (w *world) work() (did bool) {
 			_, _, err := w.db.Cancel(ctx, task.ID)
 			w.ok(err)
 		}
-		w.ok(w.db.Finish(ctx, w.runner, done))
+		if w.lose {
+			w.clock.Advance(lease)
+			_, err := w.db.Expire(ctx, 1)
+			w.ok(err)
+		} else {
+			w.ok(w.db.Finish(ctx, w.runner, done))
+		}
 		did = true
 	}
 	return did
@@ -271,12 +284,14 @@ type github struct {
 	w        *world
 	heads    map[string]string // branch -> commit
 	lag      int               // so many looks still show the commit before the newest push
+	hidden   bool              // all looks do
 	old      string
 	pulls    []*delivery.Pull
 	branches []string // of pulls
 	labelled []string // the commit of each setting of the label
 	refuses  bool     // every setting of the label
 	before   func(op string)
+	look     func() // at each look at a pull request
 	ci       map[string]delivery.CI // what is not here has passed
 	down     bool
 }
@@ -305,12 +320,17 @@ func (g *github) Pull(_ context.Context, _, branch string) (*delivery.Pull, erro
 	if g.down {
 		return nil, errDown
 	}
+	if g.look != nil {
+		g.look()
+	}
 	i := slices.Index(g.branches, branch)
 	if i < 0 {
 		return nil, nil
 	}
 	p := *g.pulls[i]
-	if p.Head = g.heads[branch]; g.lag > 0 && g.old != "" {
+	if p.Head = g.heads[branch]; g.hidden {
+		p.Head = g.old
+	} else if g.lag > 0 && g.old != "" {
 		g.lag--
 		p.Head = g.old
 	}
@@ -325,7 +345,7 @@ func (g *github) OpenPull(_ context.Context, _ string, n delivery.NewPull) (p *d
 		if n.Base != "trunk" || g.heads[n.Branch] == "" {
 			return fmt.Errorf("cannot open %s on %s", n.Branch, n.Base)
 		}
-		g.pulls = append(g.pulls, &delivery.Pull{Number: 40 + len(g.pulls), State: delivery.PullOpen, Head: g.heads[n.Branch], Title: n.Title, Body: n.Body})
+		g.pulls = append(g.pulls, &delivery.Pull{Number: 40 + len(g.pulls), State: delivery.PullOpen, Head: g.heads[n.Branch], Base: n.Base, Title: n.Title, Body: n.Body})
 		g.branches = append(g.branches, n.Branch)
 		return nil
 	})
@@ -368,6 +388,9 @@ func (g *github) HideReady(_ context.Context, _ string, number int) error {
 func (g *github) Head(_ context.Context, _, branch string) (string, error) {
 	if g.down {
 		return "", errDown
+	}
+	if g.hidden {
+		return g.old, nil
 	}
 	return g.heads[branch], nil
 }

@@ -7,6 +7,7 @@ CREATE TABLE deliveries (
   -- What the owner approved. It never changes.
   project_id  TEXT NOT NULL REFERENCES projects (id),
   repo        TEXT NOT NULL, -- owner/name on GitHub
+  base        TEXT NOT NULL, -- the branch that the change goes to
   issue       INTEGER NOT NULL CHECK (issue > 0),
   issue_title TEXT NOT NULL,
   issue_body  TEXT NOT NULL,
@@ -30,8 +31,9 @@ CREATE TABLE deliveries (
   pull_title  TEXT NOT NULL DEFAULT '',
   pull_body   TEXT NOT NULL DEFAULT '',
   pull        INTEGER, -- the pull request's number, once it has one
-  coders      TEXT NOT NULL DEFAULT '[]', -- vendors of the code since the last one that a review read
+  coders      TEXT NOT NULL DEFAULT '[]', -- vendors that may have written the head: none of them reviews it
   trying      TEXT NOT NULL DEFAULT '[]', -- vendors that may still have pushed a commit that nobody reported
+  labelled    INTEGER NOT NULL DEFAULT 0 CHECK (labelled IN (0, 1)), -- the pull request may have the ready-for-human label
 
   CHECK (CASE waits_for
     WHEN 'task'    THEN task_id IS NOT NULL AND until IS NOT NULL AND state IN ('planning', 'coding', 'verifying')
@@ -43,7 +45,7 @@ CREATE TABLE deliveries (
   CHECK ((resume <> '') = (state IN ('ready', 'needs_owner')))
 ) STRICT;
 CREATE UNIQUE INDEX deliveries_issue ON deliveries (repo COLLATE NOCASE, issue) WHERE waits_for <> 'nothing';
-CREATE TRIGGER deliveries_approved BEFORE UPDATE OF id, project_id, repo, issue, issue_title, issue_body, approved_by, created_at ON deliveries
+CREATE TRIGGER deliveries_approved BEFORE UPDATE OF id, project_id, repo, base, issue, issue_title, issue_body, approved_by, created_at ON deliveries
 BEGIN SELECT RAISE(ABORT, 'what the owner approved does not change'); END;
 CREATE TRIGGER deliveries_no_delete BEFORE DELETE ON deliveries BEGIN SELECT RAISE(ABORT, 'deliveries are kept'); END;
 
@@ -64,6 +66,7 @@ CREATE TABLE delivery_results (
   findings    TEXT NOT NULL CHECK (json_type(findings) = 'array'),
   task_id     TEXT REFERENCES tasks (id), -- NULL for what the Hub or GitHub said
   model       TEXT NOT NULL DEFAULT '',
+  coders      TEXT NOT NULL DEFAULT '[]', -- for a new commit: the coders of the delivery then
   at          INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX delivery_results_of ON delivery_results (delivery_id, ord);

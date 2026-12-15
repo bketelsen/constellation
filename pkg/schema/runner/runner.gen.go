@@ -920,13 +920,17 @@ type Payload interface{}
 
 // Where a step of a delivery works.
 type Step struct {
+	// The branch that the change goes to. It stays the same when the project gets
+	// another one.
+	Base string `json:"base"`
+
 	// The delivery's branch, which the runner pushes after a code step.
 	Branch string `json:"branch"`
 
 	// DeliveryID corresponds to the JSON schema field "deliveryId".
 	DeliveryID events.Ulid `json:"deliveryId"`
 
-	// The commit to start from. Without it, the project's branch.
+	// The commit to start from. Without it, the newest one of base.
 	Head *Commit `json:"head,omitzero"`
 
 	// Kind corresponds to the JSON schema field "kind".
@@ -1062,6 +1066,9 @@ func (j *Step) UnmarshalJSON(value []byte) error {
 	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
+	if _, ok := raw["base"]; raw != nil && !ok {
+		return fmt.Errorf("field base in Step: required")
+	}
 	if _, ok := raw["branch"]; raw != nil && !ok {
 		return fmt.Errorf("field branch in Step: required")
 	}
@@ -1075,6 +1082,9 @@ func (j *Step) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if utf8.RuneCountInString(string(plain.Base)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
 	}
 	if utf8.RuneCountInString(string(plain.Branch)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "branch", 1)
@@ -1238,7 +1248,9 @@ type TaskDone struct {
 	// lease is refused.
 	LeaseID events.Ulid `json:"leaseId"`
 
-	// Only for a step of a delivery that is done.
+	// Only for a step of a delivery: when it is done, and also when a code step
+	// failed after its push, with the commit. So a code step that the runner ends
+	// without a commit has pushed none.
 	Result *StepResult `json:"result,omitzero"`
 
 	// Status corresponds to the JSON schema field "status".

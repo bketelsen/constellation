@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "delivery engine",
+  "correction": "Keep the vendors that may have written a commit with that commit, and drop one only on proof that it pushed nothing. The vendor of the newest task is not the author of the newest commit: a lost runner, a late push and a branch that goes back each break that.",
+  "evidence": "bketelsen/constellation#75, both cross-vendor reviews, of 26628f1 and c30440e: 3 ways in which a vendor could review its own code.",
+  "promoted_to": "internal/hub/delivery/engine_test.go"
+}

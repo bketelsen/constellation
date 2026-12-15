@@ -243,11 +243,15 @@ export interface Step {
   deliveryId: events.Ulid;
   kind: StepKind;
   /**
+   * The branch that the change goes to. It stays the same when the project gets another one.
+   */
+  base: string;
+  /**
    * The delivery's branch, which the runner pushes after a code step.
    */
   branch: string;
   /**
-   * The commit to start from. Without it, the project's branch.
+   * The commit to start from. Without it, the newest one of base.
    */
   head?: string;
 }
@@ -497,7 +501,7 @@ export interface TaskDone {
   result?: StepResult;
 }
 /**
- * Only for a step of a delivery that is done.
+ * Only for a step of a delivery: when it is done, and also when a code step failed after its push, with the commit. So a code step that the runner ends without a commit has pushed none.
  */
 export interface StepResult {
   kind: StepKind;
@@ -567,11 +571,15 @@ export interface Step1 {
   deliveryId: events.Ulid;
   kind: StepKind;
   /**
+   * The branch that the change goes to. It stays the same when the project gets another one.
+   */
+  base: string;
+  /**
    * The delivery's branch, which the runner pushes after a code step.
    */
   branch: string;
   /**
-   * The commit to start from. Without it, the project's branch.
+   * The commit to start from. Without it, the newest one of base.
    */
   head?: string;
 }

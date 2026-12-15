@@ -1,7 +1,7 @@
 {
   "date": "2026-12-15",
   "scope": "delivery engine",
-  "correction": "A stored revision protects only the database. Hold one lock from the read of a delivery to the store of its next form, so that a cancel cannot overtake a change at GitHub; give a task up only while it has not ended; and take the ready label away as soon as the commit has no passed results.",
+  "correction": "A stored revision protects only the database. Keep each delivery to one mover from its read to the store of its next form, so that a cancel cannot overtake a change at GitHub; give a task up only while it has not ended; and take the ready label away as soon as the commit has no passed results.",
   "evidence": "bketelsen/constellation#75, cross-vendor review of 26628f1: 10 blocking points, among them a pull request that opens after a cancel, a result that is lost at its limit, a label on a commit that failed the checks, and work in another repository than the approved one.",
   "promoted_to": "internal/hub/delivery/engine_test.go"
 }

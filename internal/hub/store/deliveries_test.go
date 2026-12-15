@@ -36,7 +36,7 @@ var later = time.Date(2026, 12, 15, 13, 0, 0, 0, time.UTC)
 
 func step(d store.Delivery) *store.DeliveryTask {
 	return &store.DeliveryTask{Task: api.NewTask{AgentID: "coder", Model: sidecar.Model{Kind: sidecar.ModelKindScripted, Script: []sidecar.ModelScriptElem{{}}}, Project: "web", Prompt: "Go."},
-		Step: runner.Step{DeliveryID: events.Ulid(d.ID), Kind: runner.StepKindCode, Branch: "b"}}
+		Step: runner.Step{DeliveryID: events.Ulid(d.ID), Kind: runner.StepKindCode, Base: "main", Branch: "b"}}
 }
 
 // An open delivery waits for exactly one of a task with a limit, an event with a

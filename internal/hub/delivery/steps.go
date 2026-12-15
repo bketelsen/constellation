@@ -23,13 +23,20 @@ func Branch(d store.Delivery) string {
 
 // step looks at what a delivery waits for and returns its next form, or nil when
 // it has to wait longer. Everything that it does at GitHub can be done twice.
-func (e *Engine) step(ctx context.Context, d store.Delivery) (*move, error) {
+func (e *Engine) step(ctx context.Context, d store.Delivery, k *known, taskEnded bool) (*move, error) {
+	// First and without GitHub: so a result counts also when GitHub is down.
+	if taskEnded {
+		return e.took(ctx, d)
+	}
 	var pull *Pull
 	if d.Pull != 0 || d.State == events.DeliveryStateStateVerifying {
 		var err error
 		if pull, err = e.GitHub.Pull(ctx, d.Approval.Repo, Branch(d)); err != nil {
 			return nil, err
 		}
+	}
+	if d.State == events.DeliveryStateStateCancelled {
+		return e.unlabel(ctx, d, pull)
 	}
 	if pull != nil {
 		d.Pull = pull.Number
@@ -39,14 +46,8 @@ func (e *Engine) step(ctx context.Context, d store.Delivery) (*move, error) {
 		case PullClosed:
 			return end(d, events.DeliveryStateStateClosed), nil
 		}
-		if m, err := e.pushed(ctx, d, pull); m != nil || err != nil {
+		if m, err := e.compare(ctx, d, k, pull); m != nil || err != nil {
 			return m, err
-		}
-		// verify decides itself, because it is the one that shows the label.
-		if pull.Ready && d.State != events.DeliveryStateStateReady && d.State != events.DeliveryStateStateVerifying {
-			if err := e.GitHub.HideReady(ctx, d.Approval.Repo, d.Pull); err != nil {
-				return nil, err
-			}
 		}
 	}
 	switch d.State {
@@ -55,10 +56,6 @@ func (e *Engine) step(ctx context.Context, d store.Delivery) (*move, error) {
 			return e.start(d, runner.StepKindPlan), nil
 		}
 		return e.code(d), nil
-	case events.DeliveryStateStatePlanning:
-		return e.planned(ctx, d)
-	case events.DeliveryStateStateCoding:
-		return e.coded(ctx, d)
 	case events.DeliveryStateStateChecking:
 		return e.check(ctx, d)
 	case events.DeliveryStateStateVerifying:
@@ -67,14 +64,53 @@ func (e *Engine) step(ctx context.Context, d store.Delivery) (*move, error) {
 	return nil, nil
 }
 
+// took goes on with what the task that ended has returned.
+func (e *Engine) took(ctx context.Context, d store.Delivery) (*move, error) {
+	switch d.State {
+	case events.DeliveryStateStatePlanning:
+		return e.planned(ctx, d)
+	case events.DeliveryStateStateCoding:
+		return e.coded(ctx, d)
+	}
+	results, err := e.Store.DeliveryResults(ctx, d.ID)
+	if err != nil {
+		return nil, err
+	}
+	if said(results, d.Head, string(runner.StepKindReview)) == nil {
+		return e.reviewed(ctx, d, runner.StepKindReview)
+	}
+	return e.reviewed(ctx, d, runner.StepKindAccept)
+}
+
+// unlabel takes the label away from the pull request of a cancelled delivery.
+func (e *Engine) unlabel(ctx context.Context, d store.Delivery, pull *Pull) (*move, error) {
+	if pull != nil && pull.Ready && pull.State == PullOpen {
+		if err := e.GitHub.HideReady(ctx, d.Approval.Repo, d.Pull); err != nil {
+			return nil, err
+		}
+	}
+	d.Labelled = false
+	return &move{Delivery: d}, nil
+}
+
 // strict says whether a steward plans a change and checks it at the end.
 func strict(level string) bool { return level == "L1" || level == "L2" }
 
-// pushed takes up a commit that nobody reported, such as one that the owner pushed:
-// no result of the old one counts for it.
-func (e *Engine) pushed(ctx context.Context, d store.Delivery, pull *Pull) (*move, error) {
-	since, behind := e.behind[d.ID]
-	delete(e.behind, d.ID)
+// compare looks whether the pull request is still what the delivery is about. If it
+// is not, the label goes before anything else happens.
+func (e *Engine) compare(ctx context.Context, d store.Delivery, k *known, pull *Pull) (*move, error) {
+	shown := d.State == events.DeliveryStateStateReady || d.State == events.DeliveryStateStateVerifying
+	moved := pull.Head != d.Head || pull.Base != d.Base
+	if pull.Ready && (!shown || moved) {
+		if err := e.GitHub.HideReady(ctx, d.Approval.Repo, d.Pull); err != nil {
+			return nil, err
+		}
+	}
+	if shown && pull.Base != d.Base {
+		return needsOwner(d, fmt.Sprintf("the pull request now goes to %s, and it was checked for %s", pull.Base, d.Base), events.DeliveryStateStateVerifying), nil
+	}
+	since := k.behind
+	k.behind = time.Time{}
 	// While the coder works, the runner is the one that pushes.
 	if pull.Head == d.Head || d.State == events.DeliveryStateStateCoding {
 		return nil, nil
@@ -83,21 +119,29 @@ func (e *Engine) pushed(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 	if err != nil {
 		return nil, err
 	}
+	d.Coders = with(d.Coders, d.Trying...)
 	// For a while GitHub can still show a commit that the delivery was at before. When
 	// that lasts, somebody went back to it.
-	if slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head == pull.Head }) {
-		if !behind {
+	for _, r := range slices.Backward(results) {
+		if r.Head != pull.Head || r.Kind != string(runner.StepKindCode) && r.Kind != store.ResultPushed {
+			continue
+		}
+		if since.IsZero() {
 			since = e.Clock.Now()
 		}
 		if e.Clock.Now().Before(since.Add(e.Limits.Behind)) {
-			e.behind[d.ID] = since
+			k.behind = since
+			if d.State == events.DeliveryStateStateReady { // the label is gone, and comes back with the commit
+				return e.await(d, events.DeliveryStateStateVerifying, e.Limits.GitHub, "GitHub shows an older commit"), nil
+			}
 			return nil, nil
 		}
+		d.Coders = with(r.Coders, d.Trying...)
+		break
 	}
-	d.Head, d.Findings = pull.Head, nil
-	d.Coders, d.Trying = with(d.Coders, d.Trying...), nil
+	d.Head, d.Findings, d.Trying = pull.Head, nil, nil
 	m := e.await(d, events.DeliveryStateStateChecking, e.Limits.GitHub, "the checks of the diff")
-	m.results = []store.DeliveryResult{{Kind: store.ResultPushed, Head: pull.Head, Pass: true}}
+	m.results = []store.DeliveryResult{{Kind: store.ResultPushed, Head: pull.Head, Pass: true, Coders: d.Coders}}
 	return m, nil
 }
 
@@ -158,38 +202,52 @@ func (e *Engine) coded(ctx context.Context, d store.Delivery) (*move, error) {
 	d = wrote(d, results, string(*r.Head))
 	d.PullTitle, d.PullBody, d.Findings = *r.Title, *r.Body, nil
 	m = e.await(d, events.DeliveryStateStateChecking, e.Limits.GitHub, "the checks of the diff")
-	m.results = []store.DeliveryResult{{Kind: string(r.Kind), Head: d.Head, Pass: true, TaskID: r.task, Model: r.model}}
+	m.results = []store.DeliveryResult{{Kind: string(r.Kind), Head: d.Head, Pass: true, TaskID: r.task, Model: r.model, Coders: d.Coders}}
 	return m, nil
 }
 
 // unreported looks for a commit that a coder pushed without a usable result. The
 // next one goes on from there, and it counts as written by this one.
-func (e *Engine) unreported(ctx context.Context, d store.Delivery) (store.Delivery, []store.DeliveryResult, error) {
-	head, err := e.GitHub.Head(ctx, d.Approval.Repo, Branch(d))
-	if err != nil {
-		return d, nil, err
+func (e *Engine) unreported(ctx context.Context, d store.Delivery, task store.Task) (store.Delivery, []store.DeliveryResult, error) {
+	head := ""
+	switch {
+	case task.Result != nil && task.Result.Head != nil:
+		head = string(*task.Result.Head)
+	case task.LeaseID != "" && task.Attempts == 1:
+		// The runner itself ended the only attempt, and would have named a commit.
+		d.Trying = d.Trying[:len(d.Trying)-1]
+		return d, nil, nil
+	default:
+		// A runner was lost and may have pushed. Its vendor stays in Trying until a
+		// commit shows up, because GitHub may not show it yet.
+		var err error
+		if head, err = e.GitHub.Head(ctx, d.Approval.Repo, Branch(d)); err != nil {
+			return d, nil, err
+		}
 	}
 	results, err := e.Store.DeliveryResults(ctx, d.ID)
 	if err != nil {
 		return d, nil, err
 	}
 	if head == "" || slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head == head }) {
-		d.Trying = d.Trying[:len(d.Trying)-1]
 		return d, nil, nil
 	}
-	return wrote(d, results, head), []store.DeliveryResult{{Kind: store.ResultPushed, Head: head, Pass: true, TaskID: d.TaskID}}, nil
+	d = wrote(d, results, head)
+	return d, []store.DeliveryResult{{Kind: store.ResultPushed, Head: head, Pass: true, TaskID: task.ID, Coders: d.Coders}}, nil
 }
 
 func (e *Engine) check(ctx context.Context, d store.Delivery) (*move, error) {
-	base, err := e.base(ctx, d)
+	diff, err := e.GitHub.Diff(ctx, d.Approval.Repo, d.Base, d.Head)
 	if err != nil {
 		return nil, err
 	}
-	diff, err := e.GitHub.Diff(ctx, d.Approval.Repo, base, d.Head)
+	level, findings, err := e.Check(ctx, d, diff)
 	if err != nil {
 		return nil, err
 	}
-	level, findings := e.Check(d, diff)
+	if !slices.Contains([]string{"L1", "L2", "L3", "L4"}, level) {
+		return nil, fmt.Errorf("the check gives the risk level %q", level)
+	}
 	d.Level = level
 	var m *move
 	if len(findings) > 0 {
@@ -201,23 +259,14 @@ func (e *Engine) check(ctx context.Context, d store.Delivery) (*move, error) {
 	return m, nil
 }
 
-// base is the branch that the change goes to.
-func (e *Engine) base(ctx context.Context, d store.Delivery) (string, error) {
-	p, err := e.Store.Project(ctx, d.Approval.Project, 0)
-	return p.Spec.Branch, err
-}
-
 // verify opens the pull request, so that CI starts, and has the same commit
 // reviewed meanwhile. It goes on when all have spoken, so one coding round settles
 // what they found.
 func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*move, error) {
 	body := pullBody(d)
 	if pull == nil {
-		base, err := e.base(ctx, d)
-		if err != nil {
-			return nil, err
-		}
-		if pull, err = e.GitHub.OpenPull(ctx, d.Approval.Repo, NewPull{Branch: Branch(d), Base: base, Title: d.PullTitle, Body: body}); err != nil {
+		var err error
+		if pull, err = e.GitHub.OpenPull(ctx, d.Approval.Repo, NewPull{Branch: Branch(d), Base: d.Base, Title: d.PullTitle, Body: body}); err != nil {
 			return nil, err
 		}
 		d.Pull = pull.Number
@@ -254,7 +303,7 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 			if d.TaskID == "" {
 				return e.start(d, kind), nil
 			}
-			return e.reviewed(ctx, d, kind)
+			return nil, nil
 		}
 		if !r.Pass {
 			findings = slices.Clone(r.Findings)
@@ -274,8 +323,12 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 	if len(findings) > 0 {
 		m = e.sendBack(d, findings)
 	} else {
-		// Before ready is stored, so ready means that the owner can see it. When the
-		// Hub dies in between, it comes here again and finds the label.
+		// Two moves: first that there will be a label, so it is found again whatever
+		// happens. Then ready, once the owner can see it.
+		if !d.Labelled || d.Reason != labelling {
+			d.Labelled = true
+			return e.await(d, d.State, e.Limits.GitHub, labelling), nil
+		}
 		if !pull.Ready {
 			if err := e.GitHub.ShowReady(ctx, d.Approval.Repo, d.Pull, d.Head); err != nil {
 				return nil, err
@@ -288,6 +341,9 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 	m.results = []store.DeliveryResult{{Kind: store.ResultCI, Head: d.Head, Pass: len(ci.Failed) == 0, Findings: ci.Failed}}
 	return m, nil
 }
+
+// labelling is what a delivery waits for when all have passed its commit.
+const labelling = "the label for the owner"
 
 // reviewed stores what the reviewer or the steward said about the commit.
 func (e *Engine) reviewed(ctx context.Context, d store.Delivery, kind runner.StepKind) (*move, error) {
@@ -350,7 +406,7 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 	}
 	var evidence []store.DeliveryResult
 	if kind == runner.StepKindCode {
-		if d, evidence, err = e.unreported(ctx, d); err != nil {
+		if d, evidence, err = e.unreported(ctx, d, task); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -412,7 +468,7 @@ func (e *Engine) ask(d store.Delivery, kind runner.StepKind) *move {
 		// The newest one last.
 		d.Trying = append(slices.DeleteFunc(slices.Clone(d.Trying), func(v string) bool { return v == model.Vendor }), model.Vendor)
 	}
-	step := runner.Step{DeliveryID: events.Ulid(d.ID), Kind: kind, Branch: Branch(d)}
+	step := runner.Step{DeliveryID: events.Ulid(d.ID), Kind: kind, Base: d.Base, Branch: Branch(d)}
 	if d.Head != "" {
 		step.Head = new(runner.Commit(d.Head))
 	}
@@ -445,5 +501,7 @@ func needsOwner(d store.Delivery, why string, resume events.DeliveryStateState) 
 func end(d store.Delivery, state events.DeliveryStateState) *move {
 	d.State, d.WaitsFor, d.TaskID, d.Until = state, events.DeliveryStateWaitsForNothing, "", time.Time{}
 	d.Reason, d.Resume = "", ""
+	// Only a cancelled delivery has a label to take away: the others have no open pull request.
+	d.Labelled = d.Labelled && state == events.DeliveryStateStateCancelled
 	return &move{Delivery: d}
 }

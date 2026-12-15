@@ -29,8 +29,7 @@ sidecar or runs a session yet.
 
 None of this is implemented. The contract already sets these rules:
 
-- The runner sends `initialize`, `prompt` and `shutdown`. One prompt runs at a
-  time.
+- The runner sends `initialize`, `prompt` and `shutdown`, one prompt at a time.
 - The sidecar sends `tool.before` before each tool call and waits for `allow`,
   `deny` or `modify`. An error, an invalid verdict or no answer in time blocks
   the call.
@@ -38,10 +37,11 @@ None of this is implemented. The contract already sets these rules:
 
 ## Operational notes
 
-Current: there is nothing to operate. Planned: stdout carries only protocol
-messages.
+Nothing to operate yet. Planned:
+
+- The sidecar's log goes to stderr; stdout carries only protocol messages.
 
 ## References
 
 - Rationale: no ADR yet. The ADRs come with the runtime.
-- Contracts: [schema/README.md](../../schema/README.md), [sidecar.schema.json](../../schema/sidecar.schema.json)
+- Contracts: [schema/README.md](../../schema/README.md), [sidecar.schema.json](../../schema/sidecar.schema.json), [events.schema.json](../../schema/events.schema.json)

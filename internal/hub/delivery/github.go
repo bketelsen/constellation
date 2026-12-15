@@ -11,8 +11,9 @@ import (
 type GitHub interface {
 	// Head returns the newest commit of a branch, or "" when there is no such branch.
 	Head(ctx context.Context, repo, branch string) (string, error)
-	// Pull returns the pull request of a branch, also a closed one, or nil.
-	Pull(ctx context.Context, repo, branch string) (*Pull, error)
+	// Pull returns the pull request with this number, also a closed one. With the number
+	// 0 it returns the one of the branch, or nil when there is none yet.
+	Pull(ctx context.Context, repo, branch string, number int) (*Pull, error)
 	// OpenPull opens a draft. GitHub allows one open pull request for a branch, so
 	// a second call for the same branch fails.
 	OpenPull(ctx context.Context, repo string, p NewPull) (*Pull, error)

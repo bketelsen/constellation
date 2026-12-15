@@ -1158,3 +1158,92 @@ func TestADeliveryThatMovesWithoutEnd(t *testing.T) {
 		t.Errorf("the other delivery is %s", d.State)
 	}
 }
+
+// A lost coder leaves a commit on the branch, on top of old code that no review has read.
+// Who wrote that does not review it either.
+func TestALostCommitCanHaveOldCode(t *testing.T) {
+	w := newWorld(t)
+	w.models[review] = append(w.models[review], model("three", "third"))
+	id := w.admit()
+	first := true
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if s.Kind == review && first {
+			first = false
+			w.push(s.Branch) // by the owner, while the first commit of vendor one is reviewed
+			return nil
+		}
+		return w.good(n, s)
+	}
+	w.run(id, ready)
+	w.models[code] = []delivery.Model{model("two", "other coder")}
+	w.boot()
+	_, err := w.engine.Retry(ctx, id, "Less.")
+	w.ok(err)
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		w.lose = s.Kind == code && !w.lose
+		return w.good(n, s)
+	}
+	w.run(id, ready)
+	if last := w.asked[len(w.asked)-1]; last.model != "third" {
+		t.Errorf("%s reviews it", last.model)
+	}
+}
+
+// A task that nobody took has pushed nothing: what the owner pushes after its cancel
+// goes on as ever.
+func TestAPushAfterACancelledTaskThatNeverRan(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	w.run(id, ready)
+	_, err := w.engine.Retry(ctx, id, "Less.")
+	w.ok(err)
+	_, _, err = w.db.Cancel(ctx, w.get(id).TaskID)
+	w.ok(err)
+	w.run(id, needsOwner)
+	sha := w.push(w.gh.branches[0])
+	if d := w.run(id, ready); d.Head != sha {
+		t.Errorf("ready at %s, want %s", d.Head, sha)
+	}
+}
+
+// The first commit of a lost coder shows up when the delivery already waits for the
+// owner. The next coder goes on from it.
+func TestAFirstCommitThatShowsUpLate(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	w.lose = true
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		w.gh.down = true
+		return w.good(n, s)
+	}
+	w.run(id, needsOwner)
+	w.gh.down, w.lose, w.agents = false, false, w.good
+	w.clock.Advance(time.Minute)
+	w.pass()
+	_, err := w.engine.Retry(ctx, id, "")
+	w.ok(err)
+	w.run(id, ready)
+	if w.asked[1].Head == nil {
+		t.Error("the next coder starts from the base branch")
+	}
+}
+
+// Somebody opens a second pull request for the branch. The label of the first one still
+// goes.
+func TestAnotherPullRequestOfTheBranch(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	w.run(id, ready)
+	w.gh.sticks = true
+	w.gh.pulls[0].State = delivery.PullClosed
+	w.clock.Advance(time.Minute)
+	w.pass()
+	w.gh.sticks = false
+	first := w.gh.pulls[0]
+	w.gh.pulls = []*delivery.Pull{{Number: 99, State: delivery.PullOpen, Head: first.Head, Base: "trunk"}, first}
+	w.gh.branches = append(w.gh.branches, w.gh.branches[0])
+	w.clock.Advance(time.Minute)
+	if w.pass(); first.Ready {
+		t.Error("the label stays on the first pull request")
+	}
+}

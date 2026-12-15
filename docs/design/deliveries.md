@@ -112,7 +112,7 @@ that wrote code for this delivery counts for it.
 A coder without a usable result counts too, unless its runner ended the only attempt itself
 and named no commit: a runner names each commit that it pushed, also when the step then
 fails or is cancelled. So a coder whose runner was lost, or whose task was given up, counts
-until a new commit is there. The engine does not start when a coder in the list has no reviewer of another
+until a new commit is there. A task that never ran does not count. The engine does not start when a coder in the list has no reviewer of another
 vendor. When none is left for a commit, the delivery needs the owner.
 
 ### Results

@@ -317,7 +317,7 @@ func (g *github) act(op string, f func() error) error {
 	return err
 }
 
-func (g *github) Pull(_ context.Context, _, branch string) (*delivery.Pull, error) {
+func (g *github) Pull(_ context.Context, _, branch string, number int) (*delivery.Pull, error) {
 	if g.down {
 		return nil, errDown
 	}
@@ -325,6 +325,9 @@ func (g *github) Pull(_ context.Context, _, branch string) (*delivery.Pull, erro
 		g.look()
 	}
 	i := slices.Index(g.branches, branch)
+	if number != 0 {
+		i = slices.IndexFunc(g.pulls, func(p *delivery.Pull) bool { return p.Number == number })
+	}
 	if i < 0 {
 		return nil, nil
 	}

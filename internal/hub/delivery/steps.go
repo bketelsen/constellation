@@ -31,7 +31,7 @@ func (e *Engine) step(ctx context.Context, d store.Delivery, k *known, taskEnded
 	var pull *Pull
 	if d.Pull != 0 || d.State == events.DeliveryStateStateVerifying {
 		var err error
-		if pull, err = e.GitHub.Pull(ctx, d.Approval.Repo, Branch(d)); err != nil {
+		if pull, err = e.GitHub.Pull(ctx, d.Approval.Repo, Branch(d), d.Pull); err != nil {
 			return nil, err
 		}
 	}
@@ -60,6 +60,15 @@ func (e *Engine) step(ctx context.Context, d store.Delivery, k *known, taskEnded
 		return e.check(ctx, d)
 	case events.DeliveryStateStateVerifying:
 		return e.verify(ctx, d, pull)
+	case events.DeliveryStateStateNeedsOwner:
+		// With a pull request, compare has looked for the commit of a lost coder.
+		if d.Pull == 0 && len(d.Trying) > 0 {
+			next, evidence, err := e.found(ctx, d)
+			if err != nil || evidence == nil {
+				return nil, err
+			}
+			return &move{Delivery: next, results: evidence}, nil
+		}
 	}
 	return nil, nil
 }
@@ -135,13 +144,7 @@ func (e *Engine) compare(ctx context.Context, d store.Delivery, k *known, pull *
 		}
 	}
 	late := len(d.Trying) > 0
-	// Nobody said what is in this commit. So it can have code of everybody who wrote
-	// some for this delivery.
-	for _, r := range results {
-		d.Coders = with(d.Coders, r.Coders...)
-	}
-	d.Coders, d.Trying, d.Head = with(d.Coders, d.Trying...), nil, pull.Head
-	evidence := []store.DeliveryResult{{Kind: store.ResultPushed, Head: pull.Head, Pass: true, Coders: d.Coders}}
+	d, evidence := unknown(d, results, pull.Head)
 	if late && d.State == events.DeliveryStateStateNeedsOwner {
 		// It can come from the coder that was stopped, so it decides nothing for the owner.
 		return &move{Delivery: d, results: evidence}, nil
@@ -150,6 +153,31 @@ func (e *Engine) compare(ctx context.Context, d store.Delivery, k *known, pull *
 	m := e.await(d, events.DeliveryStateStateChecking, e.Limits.GitHub, "the checks of the diff")
 	m.results = evidence
 	return m, nil
+}
+
+// unknown moves a delivery to a commit of which nobody said what is in it. So it can
+// have code of everybody who wrote some for this delivery.
+func unknown(d store.Delivery, results []store.DeliveryResult, head string) (store.Delivery, []store.DeliveryResult) {
+	for _, r := range results {
+		d.Coders = with(d.Coders, r.Coders...)
+	}
+	d.Coders, d.Trying, d.Head = with(d.Coders, d.Trying...), nil, head
+	return d, []store.DeliveryResult{{Kind: store.ResultPushed, Head: head, Pass: true, Coders: d.Coders}}
+}
+
+// found looks on the branch for a commit that nobody reported. Without one, there is no
+// evidence, and a coder that may have pushed stays in Trying: GitHub may not show it yet.
+func (e *Engine) found(ctx context.Context, d store.Delivery) (store.Delivery, []store.DeliveryResult, error) {
+	head, err := e.GitHub.Head(ctx, d.Approval.Repo, Branch(d))
+	if err != nil {
+		return d, nil, err
+	}
+	results, err := e.Store.DeliveryResults(ctx, d.ID)
+	if err != nil || head == "" || slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head == head }) {
+		return d, nil, err
+	}
+	d, evidence := unknown(d, results, head)
+	return d, evidence, nil
 }
 
 // said returns the newest result of a kind about a commit, or nil.
@@ -216,27 +244,22 @@ func (e *Engine) coded(ctx context.Context, d store.Delivery) (*move, error) {
 // unreported looks for a commit that a coder pushed without a usable result. The
 // next one goes on from there, and it counts as written by this one.
 func (e *Engine) unreported(ctx context.Context, d store.Delivery, task store.Task) (store.Delivery, []store.DeliveryResult, error) {
-	head := ""
 	switch {
 	case task.Result != nil && task.Result.Head != nil:
-		head = string(*task.Result.Head)
-	case task.LeaseID != "" && task.Attempts == 1:
-		// The runner itself ended the only attempt, and would have named a commit.
+	case task.Attempts == 0 || task.LeaseID != "" && task.Attempts == 1:
+		// It never ran, or the runner itself ended the only attempt, and would have named
+		// a commit.
 		d.Trying = d.Trying[:len(d.Trying)-1]
 		return d, nil, nil
-	default:
-		// A runner was lost and may have pushed. Its vendor stays in Trying until a
-		// commit shows up, because GitHub may not show it yet.
-		var err error
-		if head, err = e.GitHub.Head(ctx, d.Approval.Repo, Branch(d)); err != nil {
-			return d, nil, err
-		}
+	default: // a runner was lost and may have pushed
+		return e.found(ctx, d)
 	}
 	results, err := e.Store.DeliveryResults(ctx, d.ID)
 	if err != nil {
 		return d, nil, err
 	}
-	if head == "" || slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head == head }) {
+	head := string(*task.Result.Head)
+	if slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head == head }) {
 		return d, nil, nil
 	}
 	d = wrote(d, results, head)

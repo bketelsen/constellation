@@ -1,0 +1,329 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bketelsen/constellation/schema/plugin.schema.json",
+  "title": "Message",
+  "description": "@experimental Hub <-> plugin protocol, version 1 (design section 8.4): a plugin is a program the Hub starts, speaking newline-delimited JSON-RPC 2.0 over stdin/stdout. Lifecycle: initialize, register, then ping for health. A hook that does not answer within its timeout counts as deny. The manifest (plugin.yaml) is the Manifest definition. Replies use Response.",
+  "type": "object",
+  "required": ["jsonrpc", "method"],
+  "properties": {
+    "jsonrpc": { "type": "string", "const": "2.0" },
+    "id": {
+      "type": ["integer", "string"],
+      "description": "Set on requests, absent on notifications.",
+      "goJSONSchema": { "type": "json.RawMessage", "imports": ["encoding/json"], "nillable": true }
+    },
+    "method": { "$ref": "#/$defs/Method" },
+    "params": {
+      "type": "object",
+      "goJSONSchema": { "type": "json.RawMessage", "imports": ["encoding/json"] }
+    }
+  },
+  "allOf": [{ "$ref": "#/$defs/Call" }],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "ProtocolVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "The plugin protocol version in this schema."
+    },
+    "Name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+    "SecretName": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+    "HubPermission": {
+      "type": "string",
+      "pattern": "^[a-z][a-z-]*\\.(read|write)$",
+      "description": "Hub API scope, for example tasks.read."
+    },
+    "ExtensionPoint": {
+      "enum": [
+        "subscriber",
+        "hook",
+        "gate",
+        "tool",
+        "detector",
+        "command",
+        "trigger",
+        "notifier",
+        "card"
+      ]
+    },
+    "Manifest": {
+      "description": "@since 1 @experimental plugin.yaml. The user approves it on install; the Hub refuses anything it does not declare.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "protocolVersion", "command", "provides"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Name" },
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+        },
+        "protocolVersion": { "$ref": "#/$defs/ProtocolVersion" },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Program to start, relative to the plugin directory."
+        },
+        "provides": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/ExtensionPoint" }
+        },
+        "subscribes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "events.schema.json#/$defs/EventType" }
+        },
+        "hooks": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "events.schema.json#/$defs/HookEvent" }
+        },
+        "permissions": { "$ref": "#/$defs/Permissions" }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["subscribes"] },
+          "then": { "properties": { "provides": { "contains": { "const": "subscriber" } } } }
+        },
+        {
+          "if": { "required": ["hooks"] },
+          "then": { "properties": { "provides": { "contains": { "const": "hook" } } } }
+        }
+      ]
+    },
+    "Permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hub": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/HubPermission" }
+        },
+        "secrets": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/SecretName" },
+          "description": "Names only; the values arrive as environment variables at start."
+        }
+      }
+    },
+    "Method": {
+      "enum": ["initialize", "register", "event", "hook", "ping", "shutdown", "hub.call"]
+    },
+    "Call": {
+      "oneOf": [
+        { "$ref": "#/$defs/InitializeCall" },
+        { "$ref": "#/$defs/RegisterCall" },
+        { "$ref": "#/$defs/EventCall" },
+        { "$ref": "#/$defs/HookCall" },
+        { "$ref": "#/$defs/PingCall" },
+        { "$ref": "#/$defs/ShutdownCall" },
+        { "$ref": "#/$defs/HubCallCall" }
+      ]
+    },
+    "InitializeCall": {
+      "description": "@since 1 @experimental Hub -> plugin request. Result: InitializeResult.",
+      "type": "object",
+      "required": ["id", "method", "params"],
+      "properties": {
+        "method": { "type": "string", "const": "initialize" },
+        "params": { "$ref": "#/$defs/InitializeParams" }
+      }
+    },
+    "RegisterCall": {
+      "description": "@since 1 @experimental Hub -> plugin request. Result: Registration, which must stay within the manifest.",
+      "type": "object",
+      "required": ["id", "method", "params"],
+      "properties": {
+        "method": { "type": "string", "const": "register" },
+        "params": { "$ref": "#/$defs/EmptyParams" }
+      }
+    },
+    "EventCall": {
+      "description": "@since 1 @experimental Hub -> plugin notification with one event the plugin subscribed to.",
+      "type": "object",
+      "required": ["method", "params"],
+      "not": { "required": ["id"] },
+      "properties": {
+        "method": { "type": "string", "const": "event" },
+        "params": { "$ref": "#/$defs/EventParams" }
+      }
+    },
+    "HookCall": {
+      "description": "@since 1 @experimental Hub -> plugin request at a hook point the plugin registered. Result: HookVerdict.",
+      "type": "object",
+      "required": ["id", "method", "params"],
+      "properties": {
+        "method": { "type": "string", "const": "hook" },
+        "params": { "$ref": "#/$defs/HookParams" }
+      }
+    },
+    "PingCall": {
+      "description": "@since 1 @experimental Hub -> plugin health check. Result: an empty object.",
+      "type": "object",
+      "required": ["id", "method", "params"],
+      "properties": {
+        "method": { "type": "string", "const": "ping" },
+        "params": { "$ref": "#/$defs/EmptyParams" }
+      }
+    },
+    "ShutdownCall": {
+      "description": "@since 1 @experimental Hub -> plugin request. Result: an empty object; the plugin then exits.",
+      "type": "object",
+      "required": ["id", "method", "params"],
+      "properties": {
+        "method": { "type": "string", "const": "shutdown" },
+        "params": { "$ref": "#/$defs/EmptyParams" }
+      }
+    },
+    "HubCallCall": {
+      "description": "@since 1 @experimental Plugin -> Hub request to a Hub API. A call outside the granted permissions fails with PermissionDenied.",
+      "type": "object",
+      "required": ["id", "method", "params"],
+      "properties": {
+        "method": { "type": "string", "const": "hub.call" },
+        "params": { "$ref": "#/$defs/HubCallParams" }
+      }
+    },
+    "EmptyParams": { "type": "object", "additionalProperties": false },
+    "InitializeParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "granted"],
+      "properties": {
+        "protocolVersion": { "$ref": "#/$defs/ProtocolVersion" },
+        "granted": { "$ref": "#/$defs/Permissions" }
+      }
+    },
+    "InitializeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "id", "version"],
+      "properties": {
+        "protocolVersion": { "$ref": "#/$defs/ProtocolVersion" },
+        "id": { "$ref": "#/$defs/Name", "description": "Must match the manifest." },
+        "version": { "type": "string", "minLength": 1, "description": "Must match the manifest." }
+      }
+    },
+    "Registration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subscriptions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "events.schema.json#/$defs/EventType" }
+        },
+        "hooks": { "type": "array", "items": { "$ref": "#/$defs/HookRegistration" } }
+      }
+    },
+    "HookRegistration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on"],
+      "properties": {
+        "on": { "$ref": "events.schema.json#/$defs/HookEvent" },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000,
+          "default": 5000,
+          "description": "No verdict in time counts as deny."
+        }
+      }
+    },
+    "EventParams": { "$ref": "events.schema.json" },
+    "HookParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "subject"],
+      "properties": {
+        "on": { "$ref": "events.schema.json#/$defs/HookEvent" },
+        "taskId": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "subject": {
+          "type": "object",
+          "description": "@experimental What the hook point is about, for example the queued task.",
+          "additionalProperties": true
+        }
+      }
+    },
+    "HookVerdict": {
+      "description": "Answer to hook. deny needs a reason. modify carries a JSON merge patch (RFC 7386) for the subject. An invalid verdict, an error or a timeout counts as deny.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict"],
+      "properties": {
+        "verdict": { "enum": ["allow", "deny", "modify"] },
+        "reason": { "type": "string", "minLength": 1 },
+        "patch": { "type": "object", "additionalProperties": true }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "verdict": { "const": "allow" } } },
+          "then": { "not": { "required": ["patch"] } }
+        },
+        {
+          "if": { "properties": { "verdict": { "const": "deny" } } },
+          "then": { "required": ["reason"], "not": { "required": ["patch"] } }
+        },
+        {
+          "if": { "properties": { "verdict": { "const": "modify" } } },
+          "then": { "required": ["patch"] }
+        }
+      ]
+    },
+    "HubCallParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["api"],
+      "properties": {
+        "api": {
+          "type": "string",
+          "pattern": "^[a-z][a-z-]*\\.[a-z][a-zA-Z]*$",
+          "description": "Hub API method, for example tasks.get."
+        },
+        "params": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "Response": {
+      "description": "Reply to a request: exactly one of result or error.",
+      "type": "object",
+      "required": ["jsonrpc", "id"],
+      "properties": {
+        "jsonrpc": { "type": "string", "const": "2.0" },
+        "id": {
+          "type": ["integer", "string", "null"],
+          "description": "null only for a parse error.",
+          "goJSONSchema": {
+            "type": "json.RawMessage",
+            "imports": ["encoding/json"],
+            "nillable": true
+          }
+        },
+        "result": { "goJSONSchema": { "type": "json.RawMessage", "imports": ["encoding/json"] } },
+        "error": { "$ref": "#/$defs/ErrorObject" }
+      },
+      "if": { "required": ["error"] },
+      "then": { "not": { "required": ["result"] } },
+      "else": { "required": ["result"] },
+      "unevaluatedProperties": false
+    },
+    "ErrorObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "$ref": "#/$defs/ErrorCode" },
+        "message": { "type": "string" },
+        "data": {}
+      }
+    },
+    "ErrorCode": {
+      "description": "JSON-RPC 2.0 codes, plus -32000 (handler failed), -32002 UnsupportedProtocolVersion and -32003 PermissionDenied (a hub.call outside the granted permissions).",
+      "type": "integer",
+      "enum": [-32700, -32600, -32601, -32602, -32603, -32000, -32002, -32003]
+    }
+  }
+}

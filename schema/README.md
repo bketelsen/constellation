@@ -9,6 +9,7 @@ TypeScript types are generated from them; never edit the generated files.
 | [events.schema.json](events.schema.json) | `Event` | The event log: envelope (`id`, `seq`, `stream`) and one payload per event type |
 | [sidecar.schema.json](sidecar.schema.json) | `Message` | Runner <-> sidecar JSON-RPC on stdio, protocol version 1 |
 | [project.schema.json](project.schema.json) | `ProjectSpec` | A project spec in the registry |
+| [plugin.schema.json](plugin.schema.json) | `Message` | Hub <-> plugin JSON-RPC on stdio, protocol version 1, and the `plugin.yaml` `Manifest` (experimental) |
 
 ## Rules the schemas enforce
 

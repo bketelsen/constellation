@@ -21,6 +21,14 @@ TypeScript types are generated from them; never edit the generated files.
 - Every integer has a range within ±(2^53-1), which JavaScript and Go both
   hold exactly; a test checks this. Integers may be written `1.0` or `2E0`;
   Go decodes them via `pkg/jsonint`.
+- Readers refuse, anywhere in a document, a number beyond the float64 range
+  (`1e400`) and a number whose text has a fraction but whose float64 value is
+  whole (`1.00000000000000001`, `1e-400`). Go applies this rule in
+  `pkg/jsonint`, TypeScript in `ts/schema/lib/json.ts`; validate only values
+  read this way, never the result of plain `JSON.parse`.
+- A JSON-RPC response has exactly one of `result` and `error`. Its `id` is
+  `null` only in an error reply with code `-32700` (parse error) or `-32600`
+  (invalid request); a `result` needs a non-null `id`.
 - A `tool.before` verdict is `allow`, `deny` (with `reason`) or `modify` (with
   `args`). The sidecar validates modified args like model args and blocks the
   call when they fail; the gate fails closed on a runner error, an invalid
@@ -44,6 +52,9 @@ TypeScript types are generated from them; never edit the generated files.
 
 - After you change a schema, run `make generate` and commit the schema and
   the generated files together.
+- A differential test runs every fixture, and every valid fixture with each
+  number replaced by edge-case literals, through Go and TypeScript and fails
+  when the verdicts differ.
 - `make check-generated` (part of `make verify`) generates into a scratch
   directory and fails on stale, missing or extra files and on uncommitted
   files in the generated directories. It never changes the working tree.

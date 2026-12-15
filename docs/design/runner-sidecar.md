@@ -61,6 +61,12 @@ touch the messages.
   both. A limit of 1 stops a dump to a file and to a program. A limit of 0
   would not stop the second. The filter keeps the memory out of any other dump.
   If this fails, the session does not start.
+- **Debugger.** SIGUSR1 makes Node.js open its debugger on a local port, where
+  any program of the user can read the memory. The option `--disable-sigusr1`
+  stops this from the start of the process. The executable has it built in.
+  With the source or the bundle, `Config.Command` must be
+  `node --disable-sigusr1 <file>`: without the option the sidecar stops before
+  it reads the keys, and the session does not start.
 - **End of a session.** `Close`, a cancelled context, a lost connection, an
   invalid message, a crash and SIGKILL of the sidecar all end the same way: the
   supervisor kills all that the session has left, and then the waiting calls
@@ -77,6 +83,9 @@ touch the messages.
 - It exits when stdin closes, after `shutdown`, and on SIGTERM. Each way stops
   the commands that its tools run and removes its temporary directory. The
   runner kills a sidecar that does not exit in time.
+- SIGUSR1 has no effect on a running sidecar: it stays pending. In the first
+  milliseconds, before Node.js has blocked it, it ends the process. The session
+  then ends as after a crash.
 - After SIGKILL or a crash, the temporary directory `constellation-pi-*` stays.
 - A command of the agent cannot write a core dump of its own programs, and
   cannot raise the limit.
@@ -96,10 +105,9 @@ Credentials that a command can still reach:
 
 - **Files of the user,** such as pi's sign-in file, the runner's configuration
   and SSH keys.
-- **The model keys in the sidecar's memory.** SIGUSR1 makes Node.js open its
-  debugger on a local port, which a command can then use. If the host sets
-  `kernel.yama.ptrace_scope` to 0 or has no Yama, a command can also attach to
-  the sidecar.
+- **The model keys in the sidecar's memory,** if the host sets
+  `kernel.yama.ptrace_scope` to 0 or has no Yama. From 1 on, a command cannot
+  attach to the sidecar.
 - **A core dump of the sidecar,** if a command first lowers its core limit to 0
   and changes its `coredump_filter`, and the host gives core dumps to a program.
 - **The model keys in the pipe of another session,** in the moment between the

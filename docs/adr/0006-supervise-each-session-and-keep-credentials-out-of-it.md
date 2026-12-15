@@ -35,6 +35,12 @@ survive this: the core limit, soft and hard, is 1, which stops dumps to a file
 and to a program, and the `coredump_filter` is 0, which keeps the memory out of
 any other dump. The sidecar and all commands of the agent inherit both.
 
+**Debugger.** On SIGUSR1, Node.js opens a debugger on a local port, and with it
+each command could read the model keys. The sidecar always runs with Node's
+option `--disable-sigusr1`, which is in force before any of its code runs. It is
+part of the executable. Started in another way without the option, the sidecar
+refuses to run and does not read the keys.
+
 **Processes.** Each session has a supervisor between the runner and the
 sidecar: the runner's own executable, started again. It is a Linux child
 subreaper, so each process of the session whose parent ends becomes its child.
@@ -55,6 +61,8 @@ A session needs Linux. On another system it does not start.
 - The runner writes no core dumps, and only root can attach a debugger to it.
 - A crash in a session leaves no core dump, also not of the programs that the
   agent builds and runs.
+- Nobody can attach Node's debugger to a running sidecar with SIGUSR1. The
+  signal has no effect on it.
 - This is not a sandbox: commands still run as the runner's user and can read
   that user's files. They can also attack the sidecar, as the design doc says.
   So a runner belongs on a dedicated disposable host or on an explicitly
@@ -68,6 +76,11 @@ A session needs Linux. On another system it does not start.
   because `/proc/<pid>/environ` keeps the first value.
 - **A core limit of 0:** rejected because Linux ignores it when the host gives
   core dumps to a program, as systemd-coredump and apport do.
+- **`NODE_OPTIONS` for the debugger option:** rejected because each Node program
+  that the agent runs would get it too.
+- **A signal handler or an ignored signal for SIGUSR1:** rejected because Node
+  resets ignored signals when it starts, and a handler comes only with the
+  sidecar's own code.
 - **Killing process groups:** rejected because each command has its own, and a
   process can leave it.
 - **The runner itself as the subreaper:** rejected because it could not tell

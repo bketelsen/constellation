@@ -295,7 +295,7 @@ func (c *Client) dial(ctx context.Context) (*websocket.Conn, *runner.Welcome, er
 	defer cancel()
 	ws, resp, err := websocket.Dial(ctx, c.url, &websocket.DialOptions{
 		HTTPClient:   c.http,
-		Subprotocols: []string{runnerproto.Subprotocol},
+		Subprotocols: runnerproto.Subprotocols,
 		HTTPHeader:   http.Header{"Authorization": {"Bearer " + c.cfg.Token}},
 	})
 	if err != nil {

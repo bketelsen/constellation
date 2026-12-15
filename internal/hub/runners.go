@@ -42,20 +42,21 @@ type conn struct {
 	mu      sync.Mutex
 	seen    time.Time            // when the last message came
 	rejects map[string]time.Time // until when not to offer a task again
+	v2      bool                 // may resend a still-leased offer after reconnect
 }
 
 func (h *Hub) serveRunner(w http.ResponseWriter, r *http.Request, token store.Token) {
-	if !asksFor(r, runnerproto.Subprotocol) {
-		http.Error(w, "this Hub speaks "+runnerproto.Subprotocol, http.StatusBadRequest)
+	if !asksFor(r, runnerproto.Subprotocols) {
+		http.Error(w, "this Hub speaks "+strings.Join(runnerproto.Subprotocols, ", "), http.StatusBadRequest)
 		return
 	}
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{runnerproto.Subprotocol}})
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: runnerproto.Subprotocols})
 	if err != nil {
 		h.Logger.Warn("runner connection failed", "runner", token.Name, "error", err)
 		return
 	}
 	ws.SetReadLimit(runnerproto.MaxMessageBytes)
-	err = h.talk(r.Context(), ws, token)
+	err = h.talk(r.Context(), ws, token, ws.Subprotocol() == runnerproto.SubprotocolV2)
 	h.Logger.Info("runner disconnected", "runner", token.Name, "cause", err)
 	var bad refusal
 	switch {
@@ -75,17 +76,19 @@ func (h *Hub) serveRunner(w http.ResponseWriter, r *http.Request, token store.To
 	}
 }
 
-func asksFor(r *http.Request, protocol string) bool {
+func asksFor(r *http.Request, protocols []string) bool {
 	for _, p := range strings.Split(strings.Join(r.Header.Values("Sec-WebSocket-Protocol"), ","), ",") {
-		if strings.TrimSpace(p) == protocol {
-			return true
+		for _, protocol := range protocols {
+			if strings.TrimSpace(p) == protocol {
+				return true
+			}
 		}
 	}
 	return false
 }
 
 // talk serves one connection until it ends and returns why.
-func (h *Hub) talk(ctx context.Context, ws *websocket.Conn, token store.Token) error {
+func (h *Hub) talk(ctx context.Context, ws *websocket.Conn, token store.Token, v2 bool) error {
 	hello, err := h.readHello(ctx, ws, token.Name)
 	if err != nil {
 		return err
@@ -99,7 +102,7 @@ func (h *Hub) talk(ctx context.Context, ws *websocket.Conn, token store.Token) e
 	}
 	c := &conn{
 		Runner: Runner{Name: token.Name, Trust: trust, Hello: *hello}, id: token.ID, slots: hello.Slots,
-		out: make(chan []byte, 256), seen: h.Clock.Now(), rejects: map[string]time.Time{},
+		out: make(chan []byte, 256), seen: h.Clock.Now(), rejects: map[string]time.Time{}, v2: v2,
 	}
 	if trust.MaxSlots > 0 {
 		c.slots = min(c.slots, trust.MaxSlots)
@@ -115,8 +118,12 @@ func (h *Hub) talk(ctx context.Context, ws *websocket.Conn, token store.Token) e
 	}
 	defer h.leave(c)
 	go c.write(ws)
-	if err := h.resendOffers(c); err != nil {
-		return err
+	// A v1 runner cannot ignore a repeated offer: it rejects the lease it
+	// already runs, or starts a finished task again. Only v2 conns get resends.
+	if c.v2 {
+		if err := h.resendOffers(c); err != nil {
+			return err
+		}
 	}
 	h.Logger.Info("runner connected", "runner", c.Name, "version", hello.Version, "slots", c.slots)
 

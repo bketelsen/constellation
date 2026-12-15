@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bketelsen/constellation/schema/runner.schema.json",
   "title": "Message",
-  "description": "Runner <-> Hub protocol, version 1 (design section 5): JSON messages, one per WebSocket text frame, on a connection the runner opens with its own token. The runner sends hello and waits for welcome. Every message has an id, and a repeat is harmless.",
+  "description": "Runner <-> Hub protocol, versions 1 and 2 (design section 5): JSON messages, one per WebSocket text frame, on a connection the runner opens with its own token. The subprotocol carries the version. The runner sends hello and waits for welcome. Every message has an id; on v2 a repeated message, including a repeated lease.offer, is harmless.",
   "type": "object",
   "required": ["type", "id", "data"],
   "properties": {
@@ -18,8 +18,8 @@
   "unevaluatedProperties": false,
   "$defs": {
     "Subprotocol": {
-      "description": "WebSocket subprotocol that the runner offers and the Hub must select. It carries the protocol version on connect.",
-      "enum": ["constellation.runner.v1"]
+      "description": "WebSocket subprotocol that the runner offers and the Hub must select. It carries the protocol version on connect: v2 requires the runner to ignore a lease.offer for a lease id it already took on that connection, so a Hub may send a still-leased offer again after a reconnect; a v1 connection to the updated Hub never gets a resent offer, though an older Hub from before the version split may still resend on v1. A runner offers v2 then v1, and a Hub serves both, preferring v2.",
+      "enum": ["constellation.runner.v1", "constellation.runner.v2"]
     },
     "MessageType": {
       "enum": [

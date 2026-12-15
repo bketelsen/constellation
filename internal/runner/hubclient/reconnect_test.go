@@ -154,6 +154,30 @@ func TestLostLeaseStopsTheTask(t *testing.T) {
 	}
 }
 
+func TestClientOffersV2AndFallsBackToV1(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		server    []string
+		negotiate string
+	}{
+		{"new Hub prefers v2", []string{runnerproto.SubprotocolV2, runnerproto.SubprotocolV1}, runnerproto.SubprotocolV2},
+		{"old Hub falls back to v1", []string{runnerproto.SubprotocolV1}, runnerproto.SubprotocolV1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeHubWith(t, tc.server...)
+			_, ended, stop := client(t, hubclient.Config{URL: f.url, Token: "t", Hello: hello(string(newID()), 1), Clock: clock.NewFake(epoch)})
+			p := f.welcome()
+			if p.protocol != tc.negotiate {
+				t.Errorf("negotiated %q, want %q", p.protocol, tc.negotiate)
+			}
+			stop()
+			if err := get(t, ended, "end of Run"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
 func TestPermanentRefusalsEndRun(t *testing.T) {
 	refuse := func(status int) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no", status) }
@@ -163,7 +187,7 @@ func TestPermanentRefusalsEndRun(t *testing.T) {
 		"wrong token":    refuse(http.StatusUnauthorized),
 		"client token":   refuse(http.StatusForbidden),
 		"refused hello": func(w http.ResponseWriter, r *http.Request) {
-			ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{runnerproto.Subprotocol}})
+			ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: runnerproto.Subprotocols})
 			if err == nil {
 				_ = ws.Close(websocket.StatusPolicyViolation, "no")
 			}

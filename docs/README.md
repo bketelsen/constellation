@@ -21,6 +21,7 @@ Docs are split by the question they answer:
 - [0008 — Connect runners over a versioned WebSocket with fenced leases](adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md)
 - [0009 — Harden the Hub against runner loss and restarts](adr/0009-harden-the-hub-against-runner-loss-and-restarts.md)
 - [0010 — Serve a state snapshot beside the event stream](adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)
+- [0011 — Add runner protocol v2 for resent lease offers](adr/0011-add-runner-protocol-v2-for-resent-offers.md)
 
 ### Org-wide decisions
 

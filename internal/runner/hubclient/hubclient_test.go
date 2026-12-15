@@ -279,20 +279,26 @@ type fakeHub struct {
 }
 
 type peer struct {
-	t  *testing.T
-	ws *websocket.Conn
+	t        *testing.T
+	ws       *websocket.Conn
+	protocol string
 }
 
 func newFakeHub(t *testing.T) *fakeHub {
+	return newFakeHubWith(t, runnerproto.Subprotocols...)
+}
+
+// newFakeHubWith serves only the given subprotocols, in preference order.
+func newFakeHubWith(t *testing.T, protocols ...string) *fakeHub {
 	f := &fakeHub{t: t, conns: make(chan *peer, 10)}
 	end := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{runnerproto.Subprotocol}})
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: protocols})
 		if err != nil {
 			t.Error(err)
 			return
 		}
-		f.conns <- &peer{t, ws}
+		f.conns <- &peer{t, ws, ws.Subprotocol()}
 		<-end
 		_ = ws.CloseNow()
 	}))

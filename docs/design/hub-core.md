@@ -145,7 +145,8 @@ The hub client sends the runner's token only to the configured URL. A Hub URL
 must use `https` or `wss`, or `http`/`ws` only when its host is loopback: a
 plaintext URL for any other host is refused before connecting
 ([`internal/huburl`](../../internal/huburl/huburl.go)), and a plaintext loopback
-connection bypasses any HTTP proxy. It follows no redirect,
+connection bypasses any HTTP proxy while keeping the default transport's dial
+timeout and idle connection limits. It follows no redirect,
 also with the caller's own `HTTPClient`: it logs the redirect and tries the
 same URL again later.
 

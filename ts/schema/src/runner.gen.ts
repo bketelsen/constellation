@@ -58,7 +58,7 @@ export type MessageType =
   | "task.done"
   | "task.ack";
 /**
- * WebSocket subprotocol that the runner offers and the Hub must select. It carries the protocol version on connect: v2 requires the runner to ignore a lease.offer for a lease id it already took on that connection, so a Hub may send a still-leased offer again after a reconnect; v1 Hubs never resend an offer. A runner offers v2 then v1, and a Hub serves both, preferring v2.
+ * WebSocket subprotocol that the runner offers and the Hub must select. It carries the protocol version on connect: v2 requires the runner to ignore a lease.offer for a lease id it already took on that connection, so a Hub may send a still-leased offer again after a reconnect; a v1 connection to the updated Hub never gets a resent offer, though an older Hub from before the version split may still resend on v1. A runner offers v2 then v1, and a Hub serves both, preferring v2.
  *
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
  * via the `definition` "Subprotocol".

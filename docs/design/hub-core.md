@@ -101,10 +101,11 @@ A runner offers the subprotocols `constellation.runner.v2` then
 ([ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md)). On a v2
 connection, when a runner connects, the Hub sends again every offer stored for
 it that is still `leased`, not marked cancelled, and whose lease has not
-ended. A v1 connection gets no offer sent again, so an older v1 runner
-continues its task across a reconnect without a duplicate offer it would
-reject or restart. A task cancelled while its runner was away ends when its
-lease runs out instead of being offered again. The Hub orders each cancellation with the store change
+ended. A v1 connection to the updated Hub gets no offer sent again, so an
+older v1 runner continues its task across a reconnect without a duplicate
+offer it would reject or restart. A task cancelled while its runner was away
+ends when its lease runs out instead of being offered again. The Hub orders
+each cancellation with the store change
 and the queued message against offer leasing and resend, so a cancel cannot
 pass a resend between its snapshot and its send; the runner also remembers
 cancelled lease ids and rejects a stale offer if a cancel arrived first. A

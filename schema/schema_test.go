@@ -17,13 +17,20 @@ import (
 
 	"github.com/bketelsen/constellation/pkg/jsonint"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/project"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 	"github.com/bketelsen/constellation/schema"
 )
 
 // goTypes maps "file#def" (def empty for the root) to the generated Go type.
 var goTypes = map[string]func() any{
-	"events#":     func() any { return new(events.Event) },
-	"events#Body": func() any { return new(events.Body) },
+	"events#":                  func() any { return new(events.Event) },
+	"events#Body":              func() any { return new(events.Body) },
+	"sidecar#":                 func() any { return new(sidecar.Message) },
+	"sidecar#Response":         func() any { return new(sidecar.Response) },
+	"sidecar#Verdict":          func() any { return new(sidecar.Verdict) },
+	"sidecar#InitializeResult": func() any { return new(sidecar.InitializeResult) },
+	"project#":                 func() any { return new(project.ProjectSpec) },
 }
 
 // payloads names, per schema, the tag and payload fields of the root union
@@ -32,7 +39,8 @@ var payloads = map[string]struct {
 	tag, field string
 	types      map[string]func() any
 }{
-	"events": {"type", "data", events.DataTypes},
+	"events":  {"type", "data", events.DataTypes},
+	"sidecar": {"method", "params", sidecar.ParamsTypes},
 }
 
 // GoRejects marks an invalid fixture that the Go types must refuse too.

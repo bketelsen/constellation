@@ -1,0 +1,22 @@
+{
+  "valid": [
+    {"name": "minimal", "value": {"project": "web", "owner": "acme", "repo": "https://github.com/acme/web", "runner": {"kind": "docker"}}},
+    {"name": "local runner on host", "value": {"project": "web", "owner": "acme", "repo": "git@example.com:acme/web.git", "runner": {"kind": "local", "isolation": "host"}}},
+    {"name": "full", "value": {"project": "web", "owner": "acme", "repo": "https://github.com/acme/web", "branch": "trunk", "runner": {"kind": "incus", "image": "images:debian/13", "isolation": "sandbox", "labels": ["linux", "big"], "resources": {"memoryMiB": 4096, "cpus": 2}}, "limits": {"slots": 3}, "gates": [{"use": "go-test"}, {"name": "lint", "run": "make lint", "when": "tool.after", "match": {"tool": "edit", "path": "**/*.go"}, "timeout": "90s", "maxAttempts": 2}, {"name": "docs", "run": "make docs", "required": false, "timeout": "10m"}], "hooks": [{"on": "tool.before", "match": {"tool": "bash", "command": "git push*"}, "run": "./hooks/no-force-push", "where": "hub", "timeout": "500ms"}], "tools": {"mcp": ["github"]}, "secrets": ["GITHUB_TOKEN", "NPM_TOKEN"]}}
+  ],
+  "invalid": [
+    {"name": "local runner defaults to sandbox", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "local"}}},
+    {"name": "local runner in sandbox", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "local", "isolation": "sandbox"}}},
+    {"name": "missing runner", "value": {"project": "web", "owner": "acme", "repo": "r"}},
+    {"name": "upper-case project name", "value": {"project": "Web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}}},
+    {"name": "unknown field", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "model": "x"}},
+    {"name": "gate with use and run", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "gates": [{"use": "go-test", "run": "go test ./..."}]}},
+    {"name": "gate with name only", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "gates": [{"name": "lint"}]}},
+    {"name": "tool.after gate without match", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "gates": [{"name": "lint", "run": "make lint", "when": "tool.after"}]}},
+    {"name": "done gate with match", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "gates": [{"name": "lint", "run": "make lint", "match": {"tool": "edit"}}]}},
+    {"name": "empty match", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "gates": [{"name": "lint", "run": "make lint", "when": "tool.after", "match": {}}]}},
+    {"name": "timeout in words", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "gates": [{"use": "go-test", "timeout": "10 minutes"}]}},
+    {"name": "hook on unknown event", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "hooks": [{"on": "tool.during", "run": "x"}]}},
+    {"name": "lower-case secret name", "value": {"project": "web", "owner": "acme", "repo": "r", "runner": {"kind": "docker"}, "secrets": ["github_token"]}}
+  ]
+}

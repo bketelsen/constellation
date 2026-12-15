@@ -497,7 +497,7 @@ func TestNoProcessOutlivesSession(t *testing.T) {
 		want string         // in the error of the prompt; "" for none
 	}{
 		"close":           {next: "true"},
-		"cancel":          {next: "true", end: func(s *Session) { s.stop() }, want: "stopped"},
+		"cancel":          {next: "exec sleep 600", end: func(s *Session) { s.stop() }, want: "stopped"},
 		"lost connection": {next: "true", end: func(s *Session) { _ = s.stdin.Close() }, want: "exited"},
 		"sidecar crashes": {next: "kill -SEGV $PPID; exec sleep 600", want: "signal: segmentation fault"},
 		"sidecar killed":  {next: "kill -KILL $PPID", want: "signal: killed"},

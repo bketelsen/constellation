@@ -19,6 +19,7 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
+	"github.com/bketelsen/constellation/pkg/wire"
 	"github.com/bketelsen/constellation/schema"
 )
 
@@ -42,6 +43,9 @@ var payloads = map[string]struct {
 	"events":  {"type", "data", events.DataTypes},
 	"sidecar": {"method", "params", sidecar.ParamsTypes},
 }
+
+// contracts are the decoders of wire input, by schema.
+var contracts = map[string]wire.Contract{"events": wire.Events, "sidecar": wire.Sidecar, "project": wire.Project}
 
 // GoRejects marks an invalid fixture that the Go types must refuse too.
 type fixture struct {
@@ -99,12 +103,18 @@ func TestFixtures(t *testing.T) {
 					t.Fatalf("rejected: %v", err)
 				}
 				roundTrip(t, sch, name, f)
+				if !accepts(t, c, name, f) {
+					t.Fatal("pkg/wire refused it")
+				}
 			})
 		}
 		for _, f := range set.Invalid {
 			t.Run(name+"/invalid/"+f.Name, func(t *testing.T) {
 				if validate(compile(t, c, name, f.Def), f.Value) == nil {
 					t.Fatal("accepted")
+				}
+				if accepts(t, c, name, f) {
+					t.Fatal("pkg/wire accepted it")
 				}
 				if f.GoRejects && decodesInGo(t, name, f) {
 					t.Fatal("the Go types accepted it")
@@ -156,8 +166,8 @@ var literals = []string{
 
 // TestVerdicts writes, for the differential test in
 // ts/schema/test/fixtures.test.ts, every fixture and every valid fixture with
-// one number replaced by one of literals, each with the Go verdict: the
-// number rule of pkg/jsonint, the schema and the Go types.
+// one number replaced by one of literals, each with the Go verdict, which is
+// that of pkg/wire.
 func TestVerdicts(t *testing.T) {
 	out := os.Getenv("SCHEMA_VERDICTS")
 	if out == "" {
@@ -173,8 +183,7 @@ func TestVerdicts(t *testing.T) {
 	c := compiler(t)
 	var inputs []input
 	add := func(name, file string, f fixture) {
-		ok := validate(compile(t, c, file, f.Def), f.Value) == nil && decodesInGo(t, file, f)
-		inputs = append(inputs, input{name, file, f.Def, string(f.Value), ok})
+		inputs = append(inputs, input{name, file, f.Def, string(f.Value), accepts(t, c, file, f)})
 	}
 	for _, set := range fixtureSets(t) {
 		for _, f := range set.Invalid {
@@ -294,6 +303,20 @@ func decodesInGo(t *testing.T, name string, f fixture) bool {
 	}
 	newPayload, raw := payloadOf(t, name, f)
 	return newPayload == nil || json.Unmarshal(raw, newPayload()) == nil
+}
+
+// accepts reports whether pkg/wire decodes a value and, for a root union, its
+// payload. It refuses events#Body, an open definition that only the root
+// closes, so that one is checked against the schema and the Go type.
+func accepts(t *testing.T, c *jsonschema.Compiler, name string, f fixture) bool {
+	if f.Def == "Body" {
+		return validate(compile(t, c, name, f.Def), f.Value) == nil && decodesInGo(t, name, f)
+	}
+	if contracts[name].Decode(f.Value, goTypes[name+"#"+f.Def]()) != nil {
+		return false
+	}
+	newPayload, raw := payloadOf(t, name, f)
+	return newPayload == nil || contracts[name].Decode(raw, newPayload()) == nil
 }
 
 func sameInstant(a, b string) bool {

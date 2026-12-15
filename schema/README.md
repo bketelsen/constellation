@@ -42,6 +42,29 @@ TypeScript types are generated from them; never edit the generated files.
   `os:linux`), at least `isolation` trust (`sandbox`, the default, or `host`)
   and the minimum free `resources`. Without the block, any sandbox runner fits.
 
+## Read wire input only through `pkg/wire`
+
+The generated Go types do not check every rule above: plain `json.Unmarshal`
+accepts a response with both `result` and `error`, and silently drops an
+unknown field such as a runner's `image`. So each contract has one decoder,
+and **all wire input and every project spec that is applied must go through
+it**, before any other code reads the data:
+
+| Input | Decoder |
+| --- | --- |
+| Events from a runner or the event log | `wire.Events.Decode` |
+| Sidecar JSON-RPC, both directions | `wire.Sidecar.Decode` |
+| Project specs, also in `project apply` | `wire.Project.Decode` |
+
+- `Decode` applies the number rule, validates against the schema, then decodes
+  into the generated type. The number rule comes first because the validator
+  panics on a number such as `1e9999999`.
+- `params`, `data` and `result` stay raw JSON in the decoded message. Decode
+  them with a second call on the same contract, into the payload's type.
+- A test fails when a Go file that imports `pkg/schema` decodes by itself.
+- TypeScript has no reader of wire input yet. The first one must read with
+  `ts/schema/lib/json.ts` and validate with Ajv in one place, like the tests.
+
 ## Generated code
 
 | Output | Generator |
@@ -59,9 +82,10 @@ TypeScript types are generated from them; never edit the generated files.
   directory and fails on stale, missing or extra files and on uncommitted
   files in the generated directories. It never changes the working tree.
 - Fixtures in [testdata/](testdata/) hold valid and invalid cases per schema.
-  The Go test ([schema_test.go](schema_test.go)) validates them and round-trips
-  each valid case through the generated Go types; the TypeScript test
-  (`ts/schema/test/`) validates them with Ajv. Add a case for each rule you add.
+  The Go test ([schema_test.go](schema_test.go)) validates them, round-trips
+  each valid case through the generated Go types and runs every case through
+  `pkg/wire`; the TypeScript test (`ts/schema/test/`) validates them with Ajv.
+  Add a case for each rule you add.
 - Keep `default` only where the Go zero value is invalid or equals the
   default: go-jsonschema fills defaults on decode, so a default on a field
   whose zero value is meaningful (for example `required: false`) would be lost.

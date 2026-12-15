@@ -1,0 +1,10 @@
+{
+  "name": "@constellation/schema",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript types generated from schema/*.schema.json.",
+  "exports": {
+    "./events": "./src/events.gen.ts"
+  }
+}

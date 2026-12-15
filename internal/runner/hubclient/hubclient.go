@@ -83,6 +83,10 @@ type Config struct {
 	// HTTPClient opens the connection, for example with another root
 	// certificate. Its CheckRedirect is not used: no redirect is followed.
 	HTTPClient *http.Client
+	// FrameID returns the id of each message frame, including the hello that
+	// New validates. nil uses a new ULID from the real clock. It can be called
+	// from more than one goroutine, so it must be safe for concurrent use.
+	FrameID func() events.Ulid
 	// MaxBufferedBytes caps the unacknowledged events kept for one lease.
 	// 0 uses 16 MiB. An event that would pass the cap fails with ErrBufferFull.
 	MaxBufferedBytes int
@@ -112,6 +116,9 @@ type Client struct {
 
 	mu      sync.Mutex
 	leases  []*lease // held, oldest first
+	stopMu  sync.Mutex
+	stop    context.CancelCauseFunc
+	fatal   error
 	rejects []runner.LeaseReject
 	running map[string]bool // ids of the tasks that execute, also with a lost lease
 	// seen holds the lease ids that this connection has already taken. A
@@ -160,7 +167,7 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := runnerproto.Encode(cfg.Hello); err != nil {
+	if _, err := encode(cfg, cfg.Hello); err != nil {
 		return nil, err
 	}
 	// A redirect could take the token to another server, or out of TLS.
@@ -178,6 +185,61 @@ func New(cfg Config) (*Client, error) {
 	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient,
 		wake: make(chan struct{}, 1), leaseChanged: make(chan struct{}, 1),
 		running: map[string]bool{}, seen: map[string]struct{}{}, cancelled: map[string]struct{}{}}, nil
+}
+
+// invalidFrameID is returned when the configured FrameID source does not give
+// a ULID. Unlike a payload schema error, it breaks every outgoing frame.
+type invalidFrameID struct{ id events.Ulid }
+
+func (e invalidFrameID) Error() string {
+	return fmt.Sprintf("hubclient: FrameID returned %q, want a ULID", e.id)
+}
+
+func encode(cfg Config, data any) ([]byte, error) {
+	if cfg.FrameID == nil {
+		return runnerproto.Encode(data)
+	}
+	id := cfg.FrameID()
+	if !runnerproto.ValidID(id) {
+		return nil, invalidFrameID{id}
+	}
+	return runnerproto.EncodeWithID(data, id)
+}
+
+// encode encodes an outgoing frame and fails the client when the configured
+// frame ID source is invalid: a new connection would fail the same way.
+func (c *Client) encode(data any) ([]byte, error) {
+	raw, err := encode(c.cfg, data)
+	if err != nil {
+		var badID invalidFrameID
+		if errors.As(err, &badID) {
+			return nil, c.fail(err)
+		}
+		return nil, err
+	}
+	return raw, nil
+}
+
+// fail ends Run with err, closing the current connection after a frame could
+// not be encoded. Only the first failure is kept.
+func (c *Client) fail(err error) error {
+	permanentErr := permanent{err}
+	c.stopMu.Lock()
+	if c.fatal == nil {
+		c.fatal = permanentErr
+	}
+	stop := c.stop
+	c.stopMu.Unlock()
+	if stop != nil {
+		stop(permanentErr)
+	}
+	return permanentErr
+}
+
+func (c *Client) fatalError() error {
+	c.stopMu.Lock()
+	defer c.stopMu.Unlock()
+	return c.fatal
 }
 
 func loopbackDialer() *net.Dialer {
@@ -201,21 +263,30 @@ func (p permanent) Unwrap() error { return p.error }
 // Run stays connected to the Hub until ctx ends, which returns nil, or until
 // the Hub refuses this runner. It returns when every Executor has.
 func (c *Client) Run(ctx context.Context) error {
-	ctx, stop := context.WithCancel(ctx)
+	ctx, stop := context.WithCancelCause(ctx)
+	c.stopMu.Lock()
+	c.stop = stop
+	c.stopMu.Unlock()
 	watched := make(chan struct{})
 	go func() {
 		defer close(watched)
 		c.watchLeases(ctx)
 	}()
 	defer func() {
-		stop()
+		stop(nil)
 		<-watched
 		c.tasks.Wait()
+		c.stopMu.Lock()
+		c.stop = nil
+		c.stopMu.Unlock()
 	}()
 	backoff := minBackoff
 	for {
 		c.expireLeases(c.cfg.Clock.Now())
 		welcomed, err := c.connect(ctx)
+		if fatal := c.fatalError(); fatal != nil {
+			return fatal
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -235,6 +306,9 @@ func (c *Client) Run(ctx context.Context) error {
 			}
 			select {
 			case <-ctx.Done():
+				if fatal := c.fatalError(); fatal != nil {
+					return fatal
+				}
 				return nil
 			case <-c.cfg.Clock.At(wake):
 			}
@@ -316,9 +390,9 @@ func (c *Client) dial(ctx context.Context) (*websocket.Conn, *runner.Welcome, er
 }
 
 func (c *Client) greet(ctx context.Context, ws *websocket.Conn) (*runner.Welcome, error) {
-	hello, err := runnerproto.Encode(c.cfg.Hello)
+	hello, err := c.encode(c.cfg.Hello)
 	if err != nil {
-		return nil, permanent{err}
+		return nil, c.fail(err)
 	}
 	if err := ws.Write(ctx, websocket.MessageText, hello); err != nil {
 		return nil, err

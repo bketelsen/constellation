@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
 
 	"github.com/oklog/ulid/v2"
 
@@ -35,6 +36,12 @@ var Subprotocols = []string{SubprotocolV2, SubprotocolV1}
 // ErrTooLarge is returned for a message above MaxMessageBytes.
 var ErrTooLarge = errors.New("message too large")
 
+// validID matches the Ulid pattern of schema/events.schema.json.
+var validID = regexp.MustCompile(`^[0-7][0-9A-HJKMNP-TV-Z]{25}$`)
+
+// ValidID reports whether id is a ULID that the wire schema accepts.
+func ValidID(id events.Ulid) bool { return validID.MatchString(string(id)) }
+
 // tags maps each payload type to its message type.
 var tags = func() map[reflect.Type]runner.MessageType {
 	m := map[reflect.Type]runner.MessageType{}
@@ -47,6 +54,15 @@ var tags = func() map[reflect.Type]runner.MessageType {
 // Encode frames a payload such as runner.LeaseAccept. It checks the frame
 // against the schema, so a bad value fails here and not at the other end.
 func Encode(data any) ([]byte, error) {
+	return EncodeWithID(data, events.Ulid(ulid.Make().String()))
+}
+
+// EncodeWithID is Encode with a caller-chosen frame id. Tests that inject a
+// clock pass a deterministic id instead of reading the real clock.
+func EncodeWithID(data any, id events.Ulid) ([]byte, error) {
+	if !ValidID(id) {
+		return nil, fmt.Errorf("frame id %q is not a ULID", id)
+	}
 	tag, ok := tags[reflect.TypeOf(data)]
 	if !ok {
 		return nil, fmt.Errorf("%T is not a runner message", data)
@@ -55,7 +71,7 @@ func Encode(data any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	frame, err := json.Marshal(runner.Message{Type: tag, ID: events.Ulid(ulid.Make().String()), Data: raw})
+	frame, err := json.Marshal(runner.Message{Type: tag, ID: id, Data: raw})
 	if err != nil {
 		return nil, err
 	}

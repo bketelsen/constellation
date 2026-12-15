@@ -133,6 +133,21 @@
       "why": "supply chain: builds the executable that runners run"
     },
     {
+      "glob": "sidecar/src/auth.ts",
+      "level": "L1",
+      "why": "auth: gives the model's credentials to pi, and keeps them from the agent's commands"
+    },
+    {
+      "glob": "internal/runner/session/{session,environment}.go",
+      "level": "L1",
+      "why": "secrets and credentials: the model keys, and which variables of the runner the agent's commands get"
+    },
+    {
+      "glob": "internal/runner/session/supervisor_*.go",
+      "level": "L1",
+      "why": "secrets and credentials: hands the model keys over, hides the runner's memory and ends the agent's processes"
+    },
+    {
       "glob": "mise.toml",
       "level": "L1",
       "why": "supply chain: the tool pins that CI installs"

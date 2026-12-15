@@ -66,10 +66,13 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
   `constellation.runner.v1`.
 - Each `lease.offer` has a new `leaseId`, and every later message about the
   task names that id. So a message from a runner that lost the lease is
-  recognised and answered with `lease.lost`.
+  recognised and answered with `lease.lost`. A lease is lost from the moment
+  its time is up on the Hub's clock.
 - A task's runner owns the stream `task/<id>` and continues it at
   `lastSeq + 1`. The Hub writes the task's states to `task-state/<id>`, so each
-  stream has one writer.
+  stream has one writer. The Hub refuses a `task.state` event from a runner on
+  any stream; the schema cannot say this, because it has one `event` type for
+  both writers.
 
 ## Read wire input only through `pkg/wire`
 

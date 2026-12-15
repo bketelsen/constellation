@@ -17,9 +17,15 @@ var (
 	// ErrLeaseLost is returned for a lease that the runner does not hold: it
 	// expired, the task ended, or it never was this runner's.
 	ErrLeaseLost = errors.New("lease lost")
-	// ErrBadEvent is returned for an event that breaks the order of its stream.
+	// ErrBadEvent is returned for an event that breaks the order of its stream,
+	// or that this runner may not write.
 	ErrBadEvent = errors.New("bad event")
 )
+
+// overdue says which leases are over, for the sweep and for every message about
+// a lease. Its argument is the Hub's time in Unix milliseconds. A lease is over
+// from the moment it ends.
+const overdue = "lease_until <= ?"
 
 // Minute is the window of the provider rate limit.
 const Minute = time.Minute
@@ -146,8 +152,11 @@ type held struct {
 	state      events.TaskState
 }
 
-func find(ctx context.Context, tx *tx, runnerID, leaseID string) (h held, err error) {
-	err = tx.QueryRowContext(ctx, "SELECT id, lease_until IS NOT NULL, cancelling, state FROM tasks WHERE lease_id = ? AND runner_id = ?", leaseID, runnerID).
+// find returns ErrLeaseLost also for a lease that is over but that Expire has
+// not ended yet. Expire alone decides what becomes of the task.
+func (s *Store) find(ctx context.Context, tx *tx, runnerID, leaseID string) (h held, err error) {
+	err = tx.QueryRowContext(ctx, "SELECT id, lease_until IS NOT NULL, cancelling, state FROM tasks WHERE lease_id = ? AND runner_id = ? AND (lease_until IS NULL OR NOT "+overdue+")",
+		leaseID, runnerID, s.clock.Now().UnixMilli()).
 		Scan(&h.taskID, &h.live, &h.cancelling, &h.state)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrLeaseLost
@@ -159,7 +168,7 @@ func find(ctx context.Context, tx *tx, runnerID, leaseID string) (h held, err er
 // whether the task should be cancelled. A repeat is harmless.
 func (s *Store) Accept(ctx context.Context, runnerID, leaseID string, until time.Time) (cancelling bool, err error) {
 	err = s.tx(ctx, func(tx *tx) error {
-		h, err := find(ctx, tx, runnerID, leaseID)
+		h, err := s.find(ctx, tx, runnerID, leaseID)
 		if err != nil || !h.live {
 			return err
 		}
@@ -179,7 +188,7 @@ func (s *Store) Accept(ctx context.Context, runnerID, leaseID string, until time
 // not count. It returns the task's id.
 func (s *Store) Reject(ctx context.Context, runnerID, leaseID, reason string) (taskID string, err error) {
 	err = s.tx(ctx, func(tx *tx) error {
-		h, err := find(ctx, tx, runnerID, leaseID)
+		h, err := s.find(ctx, tx, runnerID, leaseID)
 		if err != nil {
 			return err
 		}
@@ -208,7 +217,7 @@ func (s *Store) Heartbeat(ctx context.Context, runnerID string, leaseIDs []event
 			return err
 		}
 		for _, id := range leaseIDs {
-			h, err := find(ctx, tx, runnerID, string(id))
+			h, err := s.find(ctx, tx, runnerID, string(id))
 			if errors.Is(err, ErrLeaseLost) {
 				lost = append(lost, id)
 				continue
@@ -232,15 +241,19 @@ func (s *Store) Heartbeat(ctx context.Context, runnerID string, leaseIDs []event
 }
 
 // AppendTaskEvent stores one event of a runner under its lease. The seq must be
-// the next one; a repeat of a stored event changes nothing.
+// the next one; a repeat of a stored event changes nothing. A runner may not
+// report a task's state: those events are the Hub's.
 func (s *Store) AppendTaskEvent(ctx context.Context, runnerID, leaseID string, ev *events.Event) error {
 	return s.tx(ctx, func(tx *tx) error {
-		h, err := find(ctx, tx, runnerID, leaseID)
+		h, err := s.find(ctx, tx, runnerID, leaseID)
 		if err != nil {
 			return err
 		}
 		if ev.Stream != taskStream+h.taskID {
 			return fmt.Errorf("%w: stream %s is not the task's", ErrBadEvent, ev.Stream)
+		}
+		if ev.Type == events.EventTypeTaskState {
+			return fmt.Errorf("%w: only the Hub reports a task's state", ErrBadEvent)
 		}
 		last, err := lastSeq(ctx, tx, ev.Stream)
 		if err != nil {
@@ -268,7 +281,7 @@ func (s *Store) AppendTaskEvent(ctx context.Context, runnerID, leaseID string, e
 // CheckLease returns ErrLeaseLost unless the runner holds the lease.
 func (s *Store) CheckLease(ctx context.Context, runnerID, leaseID string) error {
 	return s.tx(ctx, func(tx *tx) error {
-		h, err := find(ctx, tx, runnerID, leaseID)
+		h, err := s.find(ctx, tx, runnerID, leaseID)
 		if err == nil && !h.live {
 			err = ErrLeaseLost
 		}
@@ -280,7 +293,7 @@ func (s *Store) CheckLease(ctx context.Context, runnerID, leaseID string) error 
 // same lease changes nothing.
 func (s *Store) Finish(ctx context.Context, runnerID string, done *runner.TaskDone) error {
 	return s.tx(ctx, func(tx *tx) error {
-		h, err := find(ctx, tx, runnerID, string(done.LeaseID))
+		h, err := s.find(ctx, tx, runnerID, string(done.LeaseID))
 		if err != nil || !h.live {
 			return err
 		}
@@ -307,7 +320,7 @@ func (s *Store) Expire(ctx context.Context, maxAttempts int) (taskIDs []string, 
 			var id string
 			var attempts int
 			var cancelling bool
-			err := tx.QueryRowContext(ctx, "SELECT id, attempts, cancelling FROM tasks WHERE lease_until <= ? ORDER BY lease_until LIMIT 1", s.clock.Now().UnixMilli()).
+			err := tx.QueryRowContext(ctx, "SELECT id, attempts, cancelling FROM tasks WHERE "+overdue+" ORDER BY lease_until LIMIT 1", s.clock.Now().UnixMilli()).
 				Scan(&id, &attempts, &cancelling)
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil

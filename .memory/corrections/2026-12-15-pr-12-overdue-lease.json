@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub",
+  "correction": "A lease is over from its expiry moment, not from the next sweep. Every operation that takes a lease compares its end with the Hub clock in the transaction of the change, with the same condition as the sweep.",
+  "evidence": "bketelsen/constellation#12, cross-vendor reviewer, review of head 1e27b880a50946f09385bccc84e354a0b6f0fd55",
+  "promoted_to": "internal/hub/store/leases_test.go"
+}

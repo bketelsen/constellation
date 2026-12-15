@@ -24,6 +24,14 @@ and WAL lets them work during a write. `synchronous=FULL` puts an event on disk
 before the Hub acknowledges it. `PRAGMA user_version` numbers the schema.
 Triggers refuse an update or delete in the event log.
 
+The store itself checks what a runner may change, in the transaction of the
+change, so no caller can forget it. It refuses a `task.state` event from a
+runner, because the Hub alone reports the state of a task. It compares the end
+of the lease with the Hub's clock: a lease is over at `now >= lease_until`, the
+same condition that the sweep for ended leases uses. From that moment the
+runner has lost the lease, whether or not the sweep has run. Only the sweep
+puts the task back in the queue or ends it, so that happens once.
+
 ## Consequences
 
 - `CGO_ENABLED=0` builds work and cross-compile, and backup is one file.

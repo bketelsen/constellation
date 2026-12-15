@@ -14,7 +14,8 @@ the event stream are not there yet; they will use these packages.
 - **[`internal/hub/store`](../../internal/hub/store/store.go)** is the database.
   A change of a task and its event are one transaction. Streams: the runner
   writes `task/<id>`, the Hub writes the task's states to `task-state/<id>`.
-  `seq` has no gaps within a stream.
+  `seq` has no gaps within a stream. The store refuses a `task.state` event
+  from a runner, also on the runner's own stream.
 - **[`internal/hub/auth`](../../internal/hub/auth/auth.go)** issues and checks
   tokens.
 - **[`internal/runnerproto`](../../internal/runnerproto/runnerproto.go)** frames
@@ -32,6 +33,11 @@ queued ──► leased ──► running ──► done | failed | cancelled
 - An attempt counts when it is offered; a rejected offer does not count.
 - Cancelling a queued task ends it at once. A task on a runner keeps its slots
   until the runner reports the end or the lease ends.
+- A lease is over at `now >= lease_until` on the Hub's clock. From then on every
+  message under it gets the answer for a lost lease and changes nothing.
+  `Expire` uses the same condition and alone takes the task back, so a task is
+  requeued or ended once. A finished task has no `lease_until`: its runner may
+  repeat what it sent until it reads the answer.
 
 ### Tokens
 

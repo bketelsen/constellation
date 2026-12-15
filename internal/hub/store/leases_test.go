@@ -1,0 +1,281 @@
+package store_test
+
+import (
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+
+	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/project"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+)
+
+const ttl = 15 * time.Second
+
+// leased is a store with one task, offered to one runner for ttl.
+type leased struct {
+	*store.Store
+	t                    *testing.T
+	clock                *clock.Fake
+	task, runner, stream string
+	lease                events.Ulid
+}
+
+func lease(t *testing.T) *leased {
+	t.Helper()
+	l := &leased{t: t, clock: clock.NewFake(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)), runner: ulid.Make().String()}
+	var err error
+	l.Store, err = store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), l.clock)
+	l.ok(err)
+	t.Cleanup(func() { l.ok(l.Close()) })
+	l.ok(l.AddToken(ctx, store.Token{ID: l.runner, Kind: "runner", Name: "a", Hash: []byte("h")}, &store.Trust{Isolation: project.RunnerIsolationSandbox}))
+	task, err := l.CreateTask(ctx, taskSpec, store.UserStarted)
+	l.ok(err)
+	l.task, l.stream = task.ID, "task/"+task.ID
+	offer, err := l.Lease(ctx, l.task, l.runner, l.until())
+	l.ok(err)
+	l.lease = offer.LeaseID
+	return l
+}
+
+func (l *leased) ok(err error) {
+	l.t.Helper()
+	if err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+func (l *leased) until() time.Time { return l.clock.Now().Add(ttl) }
+
+func (l *leased) accept() error {
+	_, err := l.Accept(ctx, l.runner, string(l.lease), l.until())
+	return err
+}
+
+func (l *leased) reject() error {
+	_, err := l.Reject(ctx, l.runner, string(l.lease), "busy")
+	return err
+}
+
+func (l *leased) heartbeat() error {
+	lost, _, err := l.Heartbeat(ctx, l.runner, []events.Ulid{l.lease}, l.until())
+	if slices.Equal(lost, []events.Ulid{l.lease}) {
+		return store.ErrLeaseLost
+	}
+	return err
+}
+
+func (l *leased) event(ev events.Event) error {
+	return l.AppendTaskEvent(ctx, l.runner, string(l.lease), &ev)
+}
+
+func (l *leased) finish() error {
+	return l.Finish(ctx, l.runner, &runner.TaskDone{LeaseID: l.lease, Status: runner.TaskDoneStatusDone, Summary: "ok"})
+}
+
+// log returns the events of the task as "stream type data".
+func (l *leased) log() (out []string) {
+	l.t.Helper()
+	entries, err := l.EventsAfter(ctx, 0, nil, 1000)
+	l.ok(err)
+	for _, e := range entries {
+		out = append(out, e.Event.Stream+" "+string(e.Event.Type)+" "+string(e.Event.Data))
+	}
+	return out
+}
+
+// states returns the states that the log tells, each with its reason.
+func (l *leased) states() (out []string) {
+	l.t.Helper()
+	entries, err := l.EventsAfter(ctx, 0, []string{"task-state/" + l.task}, 1000)
+	l.ok(err)
+	for _, e := range entries {
+		var c events.TaskStateChange
+		l.ok(json.Unmarshal(e.Event.Data, &c))
+		text := string(c.State)
+		if c.Reason != nil {
+			text += " (" + *c.Reason + ")"
+		}
+		out = append(out, text)
+	}
+	return out
+}
+
+func (l *leased) row() store.Task {
+	l.t.Helper()
+	task, err := l.Task(ctx, l.task)
+	l.ok(err)
+	return task
+}
+
+func (l *leased) wantStates(want ...string) {
+	l.t.Helper()
+	if got := l.states(); !slices.Equal(got, want) {
+		l.t.Errorf("states\n got %q\nwant %q", got, want)
+	}
+}
+
+func event(stream string, seq int, typ events.EventType, data string) events.Event {
+	return events.Event{ID: events.Ulid(ulid.Make().String()), Seq: seq, Stream: stream, TS: time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), Type: typ, Data: json.RawMessage(data)}
+}
+
+func delta(stream string, seq int) events.Event {
+	return event(stream, seq, events.EventTypeTextDelta, `{"messageId":"m","delta":"x"}`)
+}
+
+// Only the Hub says in which state a task is, on whichever stream.
+func TestRunnerCannotReportTaskStates(t *testing.T) {
+	l := lease(t)
+	l.ok(l.accept())
+	stored := delta(l.stream, 1)
+	l.ok(l.event(stored))
+	before := l.log()
+
+	const done = `{"state":"done"}`
+	repeat := event(l.stream, 1, events.EventTypeTaskState, done)
+	repeat.ID = stored.ID
+	for name, ev := range map[string]events.Event{
+		"a state on its own stream":         event(l.stream, 2, events.EventTypeTaskState, done),
+		"a state as a repeat":               repeat,
+		"a state on the Hub's stream":       event("task-state/"+l.task, 4, events.EventTypeTaskState, done),
+		"another event on the Hub's stream": delta("task-state/"+l.task, 4),
+		"a state on a thread":               event("thread/1", 1, events.EventTypeTaskState, done),
+	} {
+		if err := l.event(ev); !errors.Is(err, store.ErrBadEvent) {
+			t.Errorf("%s: got %v, want %v", name, err, store.ErrBadEvent)
+		}
+	}
+	if got := l.log(); !slices.Equal(got, before) {
+		t.Errorf("log\n got %q\nwant %q", got, before)
+	}
+
+	// A refused event takes no seq, and the Hub goes on to report the states.
+	l.ok(l.event(delta(l.stream, 2)))
+	l.ok(l.finish())
+	l.wantStates("queued", "leased", "running", "done")
+}
+
+// From the moment a lease ends, every message about it gets the answer for a
+// lost one, also before Expire has taken the task back.
+func TestOverdueLeaseIsLost(t *testing.T) {
+	accepted := func(l *leased) { l.ok(l.accept()) }
+	var stored events.Event
+	for name, tc := range map[string]struct {
+		before func(*leased)
+		do     func(*leased) error
+	}{
+		"accept":       {func(*leased) {}, (*leased).accept},
+		"reject":       {func(*leased) {}, (*leased).reject},
+		"accept again": {accepted, (*leased).accept},
+		"heartbeat":    {accepted, (*leased).heartbeat},
+		"event":        {accepted, func(l *leased) error { return l.event(delta(l.stream, 1)) }},
+		"event again": {func(l *leased) { l.ok(l.accept()); stored = delta(l.stream, 1); l.ok(l.event(stored)) },
+			func(l *leased) error { return l.event(stored) }},
+		"tool call": {accepted, func(l *leased) error { return l.CheckLease(ctx, l.runner, string(l.lease)) }},
+		"finish":    {accepted, (*leased).finish},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := lease(t)
+			tc.before(l)
+			l.clock.Advance(ttl - time.Millisecond)
+			if expired, err := l.Expire(ctx, 3); err != nil || len(expired) > 0 {
+				t.Fatalf("the sweep took %v, %v before the end of the lease", expired, err)
+			}
+			if err := tc.do(l); err != nil {
+				t.Fatalf("just before the end: %v", err)
+			}
+
+			l = lease(t)
+			tc.before(l)
+			l.clock.Advance(ttl)
+			row, log := l.row(), l.log()
+			if err := tc.do(l); !errors.Is(err, store.ErrLeaseLost) {
+				t.Errorf("at the end: got %v, want %v", err, store.ErrLeaseLost)
+			}
+			if got := l.row(); !reflect.DeepEqual(got, row) || !slices.Equal(l.log(), log) {
+				t.Errorf("a refused message changed the task: %+v, log %q", got, l.log())
+			}
+			for i, want := range [][]string{{l.task}, nil} {
+				if expired, err := l.Expire(ctx, 3); err != nil || !slices.Equal(expired, want) {
+					t.Errorf("sweep %d took %v, %v, want %v", i+1, expired, err, want)
+				}
+			}
+			if err := tc.do(l); !errors.Is(err, store.ErrLeaseLost) {
+				t.Errorf("after the sweep: got %v, want %v", err, store.ErrLeaseLost)
+			}
+			if got := l.row(); got.State != events.TaskStateQueued || got.Attempts != 1 {
+				t.Errorf("task is %+v", got)
+			}
+			if got := l.states(); got[len(got)-1] != "queued (lease 1 of 3 lost)" || got[len(got)-2] == got[len(got)-1] {
+				t.Errorf("states are %q", got)
+			}
+		})
+	}
+}
+
+func TestOverdueTaskEndsOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cancel      bool
+		maxAttempts int
+		want        string
+	}{
+		"the last attempt": {false, 1, "failed (lease 1 of 1 lost)"},
+		"cancelled":        {true, 3, "cancelled (lease 1 of 3 lost)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := lease(t)
+			l.ok(l.accept())
+			if tc.cancel {
+				_, _, err := l.Cancel(ctx, l.task)
+				l.ok(err)
+			}
+			l.clock.Advance(ttl)
+			for range 2 {
+				if err := l.finish(); !errors.Is(err, store.ErrLeaseLost) {
+					t.Errorf("finish: got %v, want %v", err, store.ErrLeaseLost)
+				}
+				_, err := l.Expire(ctx, tc.maxAttempts)
+				l.ok(err)
+			}
+			l.wantStates("queued", "leased", "running", tc.want)
+		})
+	}
+}
+
+// A Hub that starts gives the leases time, also those that ended while it was
+// down.
+func TestFreshPeriodAfterRestart(t *testing.T) {
+	l := lease(t)
+	l.ok(l.accept())
+	l.clock.Advance(10 * ttl)
+	l.ok(l.ExtendLeases(ctx, l.until()))
+	l.clock.Advance(ttl - time.Millisecond)
+	l.ok(l.heartbeat())
+	l.clock.Advance(ttl)
+	if err := l.heartbeat(); !errors.Is(err, store.ErrLeaseLost) {
+		t.Errorf("after the fresh period: got %v, want %v", err, store.ErrLeaseLost)
+	}
+}
+
+// The lease of a finished task has no end: the runner may repeat what the Hub
+// has stored until it reads the answer.
+func TestRepeatsAfterTheResult(t *testing.T) {
+	l := lease(t)
+	l.ok(l.accept())
+	ev := delta(l.stream, 1)
+	l.ok(l.event(ev))
+	l.ok(l.finish())
+	l.clock.Advance(10 * ttl)
+	for _, err := range []error{l.accept(), l.heartbeat(), l.event(ev), l.finish()} {
+		l.ok(err)
+	}
+	l.wantStates("queued", "leased", "running", "done")
+}

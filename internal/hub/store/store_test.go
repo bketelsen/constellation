@@ -161,27 +161,28 @@ func TestTrustIsWhatTheHubRegistered(t *testing.T) {
 	}
 }
 
+var taskSpec = runner.TaskSpec{AgentID: "coder", Prompt: "Fix it.", ProjectVersion: 1,
+	Model:   sidecar.Model{Kind: sidecar.ModelKindScripted, Script: []sidecar.ModelScriptElem{{}}},
+	Project: project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://example.com/r.git"}}
+
 func TestCreateTaskChecksTheSpec(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "hub.db"))
-	spec := runner.TaskSpec{AgentID: "coder", Prompt: "Fix it.", ProjectVersion: 1,
-		Model:   sidecar.Model{Kind: sidecar.ModelKindScripted, Script: []sidecar.ModelScriptElem{{}}},
-		Project: project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://example.com/r.git"}}
 	for name, change := range map[string]func(*runner.TaskSpec){
 		"no prompt":       func(s *runner.TaskSpec) { s.Prompt = "" },
 		"bad project":     func(s *runner.TaskSpec) { s.Project.Owner = "No Name" },
 		"too large a one": func(s *runner.TaskSpec) { s.Prompt = strings.Repeat("x", 4<<20) },
 	} {
-		bad := spec
+		bad := taskSpec
 		change(&bad)
 		if _, err := s.CreateTask(ctx, bad, store.UserStarted); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}
-	if _, err := s.CreateTask(ctx, spec, 7); err == nil {
+	if _, err := s.CreateTask(ctx, taskSpec, 7); err == nil {
 		t.Error("unknown priority: no error")
 	}
-	task, err := s.CreateTask(ctx, spec, store.UserStarted)
-	if err != nil || task.State != events.TaskStateQueued || task.Spec.Prompt != spec.Prompt || task.Spec.Project.Branch != "main" {
+	task, err := s.CreateTask(ctx, taskSpec, store.UserStarted)
+	if err != nil || task.State != events.TaskStateQueued || task.Spec.Prompt != taskSpec.Prompt || task.Spec.Project.Branch != "main" {
 		t.Errorf("got %+v, %v", task, err)
 	}
 	if entries, err := s.EventsAfter(ctx, 0, nil, 10); err != nil || len(entries) != 1 {

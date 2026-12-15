@@ -20,6 +20,8 @@ const (
 	Cache  = "/cache"
 	Source = "/run/constellation/source.git"
 	Out    = "/run/constellation/out"
+	Config = "/run/constellation/config"
+	SignIn = "/run/constellation/signin"
 
 	initPath   = "/run/constellation/init"
 	socketPath = "/run/constellation/egress.sock"
@@ -43,6 +45,10 @@ type Sandbox struct {
 	// Source is a git repository that it can read at Source, and Out a directory that it
 	// can write to at Out. "" leaves them out.
 	Source, Out string
+	// Config has files for the program, which it can read at Config. SignIn is the folder of
+	// its sign-in, at SignIn, where it can also write: a program refreshes its own. "" leaves
+	// them out.
+	Config, SignIn string
 	// Cache is at Cache. With Layer, a directory on the same disk, what the program
 	// writes there goes to Layer. Without it, Cache itself changes.
 	Cache, Layer string
@@ -82,6 +88,12 @@ func (s Sandbox) Command(program ...string) ([]string, error) {
 	}
 	if s.Out != "" {
 		args = append(args, "--bind", s.Out, Out)
+	}
+	if s.Config != "" {
+		args = append(args, "--ro-bind", s.Config, Config)
+	}
+	if s.SignIn != "" {
+		args = append(args, "--bind", s.SignIn, SignIn)
 	}
 	env := []string{"HOME=" + Home, "USER=agent", "LOGNAME=agent", "SHELL=/bin/bash", "LANG=C.UTF-8", "TMPDIR=/tmp"}
 	path := "/usr/local/bin:/usr/bin:/bin"
@@ -126,27 +138,33 @@ func (s Sandbox) Command(program ...string) ([]string, error) {
 // Check says why this machine cannot run a sandbox. It tries one, with everything that
 // a task's sandbox uses.
 func Check(ctx context.Context, programs []string) error {
+	if out, err := Try(ctx, Sandbox{Programs: programs}, "true"); err != nil {
+		return fmt.Errorf("this machine cannot run a sandbox: %w: %s", err, out)
+	}
+	return nil
+}
+
+// Try runs a program in a sandbox with empty directories and no network, and returns what
+// it prints.
+func Try(ctx context.Context, s Sandbox, program ...string) (string, error) {
 	dir, err := os.MkdirTemp("", "constellation-sandbox-")
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer os.RemoveAll(dir) //nolint:errcheck // it is empty but for the overlay's directories
-	s := Sandbox{Work: filepath.Join(dir, "repo"), Home: filepath.Join(dir, "home"), Tmp: filepath.Join(dir, "tmp"),
-		Cache: filepath.Join(dir, "cache"), Layer: filepath.Join(dir, "layer"), Programs: programs}
+	defer os.RemoveAll(dir) //nolint:errcheck // nothing of a task is in it
+	s.Work, s.Home, s.Tmp = filepath.Join(dir, "repo"), filepath.Join(dir, "home"), filepath.Join(dir, "tmp")
+	s.Cache, s.Layer = filepath.Join(dir, "cache"), filepath.Join(dir, "layer")
 	for _, name := range []string{s.Work, s.Home, s.Tmp, s.Cache} {
 		if err := os.Mkdir(name, 0o700); err != nil {
-			return err
+			return "", err
 		}
 	}
-	command, err := s.Command("true")
+	command, err := s.Command(program...)
 	if err != nil {
-		return err
+		return "", err
 	}
 	out, err := exec.CommandContext(ctx, command[0], command[1:]...).CombinedOutput()
 	// The kernel makes a directory in the layer that only its owner can open again.
 	_ = os.Chmod(filepath.Join(s.Layer, "work", "work"), 0o700)
-	if err != nil {
-		return fmt.Errorf("this machine cannot run a sandbox: %w: %s", err, strings.TrimSpace(string(out)))
-	}
-	return nil
+	return strings.TrimSpace(string(out)), err
 }

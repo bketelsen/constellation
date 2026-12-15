@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -26,9 +27,11 @@ import (
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
 	"github.com/bketelsen/constellation/internal/runner/sandbox"
 	"github.com/bketelsen/constellation/internal/runner/session"
+	"github.com/bketelsen/constellation/internal/runner/vendors"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 const (
@@ -37,12 +40,16 @@ const (
 
 	usage = `usage:
   runner -hub URL -work DIR [-slots N] [-labels A,B] [-task-time TIME]
-         [-sandbox [-hosts A,B] [-programs DIR,DIR]] SIDECAR [ARG...]
+         [-sandbox [-hosts A,B] [-programs DIR,DIR] [-signin DIR [-claude FILE] [-codex FILE]]]
+         SIDECAR [ARG...]
 
 SIDECAR is the command that starts the pi sidecar. The runner's token, from
 hubd token runner, comes in the environment variable ` + tokenVariable + `.
 Without -sandbox, commands of the agent run as the runner's user, so the token
-must not be in a file or in another process that this user can read.`
+must not be in a file or in another process that this user can read.
+
+The directory of -signin has one for each program: claude and codex, where the
+program keeps its sign-in, and pi, with API keys in auth.json.`
 )
 
 func main() {
@@ -84,6 +91,9 @@ func run(ctx context.Context, token string, args []string, stderr io.Writer) err
 	boxed := flags.Bool("sandbox", false, "put each task into a sandbox, with bubblewrap; steps of deliveries need it")
 	hosts := flags.String("hosts", "", "with -sandbox, comma-separated `names` of hosts that every task can reach with https, such as example.com or *.example.com")
 	programs := flags.String("programs", "", "with -sandbox, comma-separated `paths` that a task can read, next to /usr and the files that SIDECAR names")
+	signIn := flags.String("signin", "", "with -sandbox, `directory` with the sign-ins of the agent programs, see above")
+	claude := flags.String("claude", "", "with -signin, `file` that starts Claude Code")
+	codex := flags.String("codex", "", "with -signin, `file` that starts Codex")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -104,20 +114,27 @@ func run(ctx context.Context, token string, args []string, stderr io.Writer) err
 	if *taskTime <= 0 {
 		return errors.New("-task-time must be more than 0")
 	}
+	facts := machine()
 	if *boxed {
 		if cfg.Sandbox, err = boxes(ctx, cfg.Sidecar, names(*programs), names(*hosts)); err != nil {
 			return err
 		}
-		*labels += "," + sandbox.Label
-	} else if *hosts != "" || *programs != "" {
-		return errors.New("-hosts and -programs need -sandbox")
+		own, err := agents(ctx, cfg.Sandbox, *signIn, map[sidecar.ModelKind]string{sidecar.ModelKindClaude: *claude, sidecar.ModelKindCodex: *codex}, facts.Tools)
+		if err != nil {
+			return err
+		}
+		*labels = strings.Join(append(own, *labels, sandbox.Label), ",")
+	} else if *hosts != "" || *programs != "" || *signIn != "" {
+		return errors.New("-hosts, -programs and -signin need -sandbox")
+	}
+	if *signIn == "" && (*claude != "" || *codex != "") {
+		return errors.New("-claude and -codex need -signin")
 	}
 	tasks, err := executor.New(cfg)
 	if err != nil {
 		return err
 	}
 	defer tasks.Close()
-	facts := machine()
 	client, err := hubclient.New(hubclient.Config{
 		URL: *hub, Token: token, Executor: tasks, Clock: clock.Real{}, Logger: logger,
 		Hello: runner.Hello{RunnerID: events.Ulid(runnerID), Version: version, Slots: *slots, Facts: facts, Labels: allLabels(facts, *labels)},
@@ -155,6 +172,47 @@ func boxes(ctx context.Context, sidecar, programs, hosts []string) (*executor.Sa
 		}
 	}
 	return &executor.Sandbox{Programs: programs, Hosts: hosts}, sandbox.Check(ctx, programs)
+}
+
+// agents finds the agent programs and the keys that this runner has, and returns a label for
+// each. It tries every program, and adds its version to the tools of the machine.
+func agents(ctx context.Context, box *executor.Sandbox, signIn string, files map[sidecar.ModelKind]string, tools runner.FactsTools) (labels []string, err error) {
+	if signIn == "" {
+		return nil, nil
+	}
+	if signIn, err = filepath.Abs(signIn); err != nil {
+		return nil, err
+	}
+	for _, kind := range slices.Sorted(maps.Keys(files)) {
+		if files[kind] == "" {
+			continue
+		}
+		file, err := filepath.Abs(files[kind])
+		if err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(file); err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(box.Programs, func(p string) bool { return file == p || strings.HasPrefix(file, p+"/") }) && !strings.HasPrefix(file, "/usr/") {
+			box.Programs = append(box.Programs, file)
+		}
+		program := vendors.Runtime{Kind: kind, Program: file, SignIn: filepath.Join(signIn, string(kind))}
+		version, err := program.Check(ctx, box.Programs)
+		if err != nil {
+			return nil, err
+		}
+		box.Vendors = append(box.Vendors, program)
+		labels = append(labels, "runtime:"+string(kind))
+		tools[string(kind)] = version
+	}
+	if box.Keys, err = vendors.ReadKeys(filepath.Join(signIn, "pi", "auth.json")); err != nil {
+		return nil, err
+	}
+	for _, provider := range slices.Sorted(maps.Keys(box.Keys)) {
+		labels = append(labels, "provider:"+provider)
+	}
+	return labels, nil
 }
 
 // names splits a comma-separated list.

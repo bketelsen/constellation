@@ -58,6 +58,9 @@ type Result struct {
 	// Step is what a step of a delivery ended with. Beside an error of Execute, it names
 	// the commit that the step has pushed, and the Hub gets it too.
 	Step *runner.StepResult
+	// LimitedFor says, beside an error of Execute, that the plan or the key of the model has
+	// reached its limit, and for how long. 0 is no limit.
+	LimitedFor time.Duration
 }
 
 // Executor runs tasks. Execute is called in a goroutine of its own for each

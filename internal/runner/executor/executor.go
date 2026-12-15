@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -20,6 +21,7 @@ import (
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
 	"github.com/bketelsen/constellation/internal/runner/session"
+	"github.com/bketelsen/constellation/internal/runner/vendors"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
@@ -36,6 +38,19 @@ type Sandbox struct {
 	Programs []string
 	// Hosts are those that every task can reach, see sandbox.Listen.
 	Hosts []string
+	// Vendors are the agent programs on this machine beside pi.
+	Vendors []vendors.Runtime
+	// Keys has an API key for each model provider of pi, by pi's name for it.
+	Keys map[string]string
+}
+
+// vendor returns the program for a kind of model.
+func (s *Sandbox) vendor(kind sidecar.ModelKind) (vendors.Runtime, bool) {
+	i := slices.IndexFunc(s.Vendors, func(r vendors.Runtime) bool { return r.Kind == kind })
+	if i < 0 {
+		return vendors.Runtime{}, false
+	}
+	return s.Vendors[i], true
 }
 
 // Config configures an Executor. Every field but Sandbox and Access is required.
@@ -118,7 +133,11 @@ func (e *Executor) Execute(ctx context.Context, task hubclient.Task, emit func(e
 	result, err := e.run(ctx, task, emit)
 	if err != nil {
 		log.Warn("task did not finish", "error", err)
-		return hubclient.Result{Step: result.Step}, err
+		result = hubclient.Result{Step: result.Step}
+		if limit, ok := errors.AsType[*vendors.LimitError](err); ok {
+			result.LimitedFor = limit.For
+		}
+		return result, err
 	}
 	log.Info("task done")
 	return result, nil
@@ -132,6 +151,9 @@ func (e *Executor) run(ctx context.Context, task hubclient.Task, emit func(event
 	}
 	if task.Spec.Step != nil {
 		return hubclient.Result{}, errors.New("a step of a delivery runs only in a sandbox")
+	}
+	if kind := task.Spec.Model.Kind; kind == sidecar.ModelKindClaude || kind == sidecar.ModelKindCodex {
+		return hubclient.Result{}, fmt.Errorf("%s runs only in a sandbox", kind)
 	}
 	answer, err := e.runPlain(work, task, emit)
 	return hubclient.Result{Status: runner.TaskDoneStatusDone, Summary: answer}, err

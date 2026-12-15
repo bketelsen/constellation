@@ -30,6 +30,7 @@ test("a key from the runner reaches pi's provider", async () => {
 
 test("with keys from the runner, pi's own sign-in is not used", async () => {
   await assert.rejects(chooseModel({ kind: "pi", provider: "anthropic", id: "claude-sonnet-5-5" }, new Map([["openai", "x"]])), /no credentials for anthropic/);
+  await assert.rejects(chooseModel({ kind: "claude", id: "opus" }, new Map()), /a claude model does not run in this sidecar/);
 });
 
 test("invalid keys are refused without quoting them", () => {

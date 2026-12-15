@@ -46,6 +46,11 @@ type Config struct {
 	// Cwd is where the sidecar finds Dir, when Command puts it into a sandbox that has
 	// the checkout at another path. "" is Dir itself.
 	Cwd string
+	// Boxed says that Command puts the sidecar into a sandbox of its own, as every other
+	// program of an agent on this machine (ADR-0019). So none of them can reach a new session
+	// or the sidecar's files, and Start does not look whether they could. The sidecar still
+	// refuses keys that the commands in its own sandbox could read.
+	Boxed bool
 	// Env adds variables to the few of this process that the sidecar and the
 	// agent's commands get (see toolEnvironment). The commands can read each of
 	// them, so a credential must not be here. With ModelAuth, Env can only change
@@ -140,7 +145,7 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	}
 	var modelAuth []byte
 	if len(cfg.ModelAuth) > 0 {
-		if !cfg.ownFiles {
+		if !cfg.ownFiles && !cfg.Boxed {
 			if err := checkKeyHandoff(cfg.Command); err != nil {
 				return nil, fmt.Errorf("session: refusing to hand over the model keys: %w", err)
 			}
@@ -219,12 +224,26 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 // receives what it prints. A wrong exit status is an error; ErrLeftover is
 // possible too.
 func Run(ctx context.Context, dir string, env []string, output io.Writer, command ...string) error {
-	cmd, err := newSupervisor(command, nil)
+	return Exec(ctx, Program{Command: command, Dir: dir, Env: env, Stdout: output, Stderr: output})
+}
+
+// Program is a program for Exec. Nil files are empty, or discard what it prints.
+type Program struct {
+	Command        []string
+	Dir            string
+	Env            []string
+	Stdin          io.Reader
+	Stdout, Stderr io.Writer
+}
+
+// Exec is Run for a program with separate files.
+func Exec(ctx context.Context, p Program) error {
+	cmd, err := newSupervisor(p.Command, nil)
 	if err != nil {
 		return err
 	}
-	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, output, output
-	if cmd.Env, err = environment(env, false); err != nil {
+	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = p.Dir, p.Stdin, p.Stdout, p.Stderr
+	if cmd.Env, err = environment(p.Env, false); err != nil {
 		return err
 	}
 	if err := cmd.start(); err != nil {
@@ -236,7 +255,7 @@ func Run(ctx context.Context, dir string, env []string, output io.Writer, comman
 		return errors.Join(context.Cause(ctx), err)
 	}
 	if err == nil && state != "exit status 0" {
-		err = fmt.Errorf("%s: %s", filepath.Base(command[0]), state)
+		err = fmt.Errorf("%s: %s", filepath.Base(p.Command[0]), state)
 	}
 	return err
 }

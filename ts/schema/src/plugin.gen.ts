@@ -259,7 +259,7 @@ export interface HookVerdict {
 export interface Response {
   jsonrpc: "2.0";
   /**
-   * null only for a parse error.
+   * null only in an error reply to a request whose id could not be read: parse error (-32700) or invalid request (-32600), as in JSON-RPC 2.0.
    */
   id: number | string | null;
   result?: unknown;

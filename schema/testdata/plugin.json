@@ -17,7 +17,11 @@
     {"name": "response id and code written as 2.0 and -32003.0", "def": "Response", "value": {"jsonrpc": "2.0", "id": 2.0, "error": {"code": -32003.0, "message": "tasks.write not granted"}}},
     {"name": "registration timeout written as 2E3", "def": "Registration", "value": {"subscriptions": ["task.state"], "hooks": [{"on": "tool.before", "timeoutMs": 2E3}]}},
     {"name": "id at the maximum 2^53-1", "value": {"jsonrpc": "2.0", "id": 9007199254740991, "method": "ping", "params": {}}},
-    {"name": "response id at the minimum -(2^53-1)", "def": "Response", "value": {"jsonrpc": "2.0", "id": -9007199254740991, "result": {}}}
+    {"name": "response id at the minimum -(2^53-1)", "def": "Response", "value": {"jsonrpc": "2.0", "id": -9007199254740991, "result": {}}},
+    {"name": "response parse error with null id", "def": "Response", "value": {"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "parse error"}}},
+    {"name": "response invalid request with null id", "def": "Response", "value": {"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": "invalid request"}}},
+    {"name": "response with string id and a result", "def": "Response", "value": {"jsonrpc": "2.0", "id": "a", "result": {}}},
+    {"name": "protocolVersion written as 10e-1", "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 10e-1, "granted": {"hub": ["tasks.read"], "secrets": ["SLACK_TOKEN"]}}}}
   ],
   "invalid": [
     {"name": "event without envelope", "value": {"jsonrpc": "2.0", "method": "event", "params": {"ts": "2026-12-14T10:00:00Z", "type": "task.state", "data": {"state": "done"}}}},
@@ -33,6 +37,20 @@
     {"name": "hook verdict allow with patch", "def": "HookVerdict", "value": {"verdict": "allow", "patch": {}}},
     {"name": "id at 2^53", "value": {"jsonrpc": "2.0", "id": 9007199254740992, "method": "ping", "params": {}}},
     {"name": "id above the Go int range", "value": {"jsonrpc": "2.0", "id": 9223372036854775808, "method": "ping", "params": {}}},
-    {"name": "response id at -(2^53)", "def": "Response", "value": {"jsonrpc": "2.0", "id": -9007199254740992, "result": {}}}
+    {"name": "response id at -(2^53)", "def": "Response", "value": {"jsonrpc": "2.0", "id": -9007199254740992, "result": {}}},
+    {"name": "response with null id and a result", "def": "Response", "value": {"jsonrpc": "2.0", "id": null, "result": {}}},
+    {"name": "response with null id and a null result", "def": "Response", "value": {"jsonrpc": "2.0", "id": null, "result": null}},
+    {"name": "response with null id, a result and an error", "def": "Response", "value": {"jsonrpc": "2.0", "id": null, "result": {}, "error": {"code": -32700, "message": "parse error"}}},
+    {"name": "response with null id and a permission error", "def": "Response", "value": {"jsonrpc": "2.0", "id": null, "error": {"code": -32003, "message": "tasks.write not granted"}}},
+    {"name": "response with result and error", "def": "Response", "value": {"jsonrpc": "2.0", "id": 1, "result": {}, "error": {"code": -32000, "message": "x"}}},
+    {"name": "response with neither", "def": "Response", "value": {"jsonrpc": "2.0", "id": 1}},
+    {"name": "response without id", "def": "Response", "value": {"jsonrpc": "2.0", "result": {}}},
+    {"name": "response id 1.5", "def": "Response", "value": {"jsonrpc": "2.0", "id": 1.5, "result": {}}},
+    {"name": "response id 1.00000000000000001, which reads as 1", "def": "Response", "goRejects": true, "value": {"jsonrpc": "2.0", "id": 1.00000000000000001, "result": {}}},
+    {"name": "response id 1e400, beyond the float64 range", "def": "Response", "goRejects": true, "value": {"jsonrpc": "2.0", "id": 1e400, "error": {"code": -32000, "message": "x"}}},
+    {"name": "response id at 2^53", "def": "Response", "value": {"jsonrpc": "2.0", "id": 9007199254740992, "result": {}}},
+    {"name": "protocolVersion 1.00000000000000001, which reads as 1", "goRejects": true, "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1.00000000000000001, "granted": {"hub": ["tasks.read"], "secrets": ["SLACK_TOKEN"]}}}},
+    {"name": "manifest protocolVersion 0.99999999999999999, which reads as 1", "def": "Manifest", "goRejects": true, "value": {"id": "slack", "version": "1.2.0", "protocolVersion": 0.99999999999999999, "command": "./slack-plugin", "provides": ["notifier"]}},
+    {"name": "hook timeout 2000.0000000000000001, which reads as 2000", "def": "Registration", "goRejects": true, "value": {"subscriptions": ["task.state"], "hooks": [{"on": "tool.before", "timeoutMs": 2000.0000000000000001}]}}
   ]
 }

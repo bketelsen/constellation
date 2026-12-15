@@ -23,3 +23,15 @@ func TestCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHub(t *testing.T) {
+	for repo, want := range map[string]string{
+		"https://github.com/Acme/Web.git": "acme/web", "https://GitHub.com/acme/web/": "acme/web", "git@github.com:acme/web.git": "acme/web", "ssh://git@github.com/acme/web": "acme/web",
+		"https://example.com/acme/web.git": "", "https://github.com.example.com/acme/web": "", "git@example.com:acme/web": "", "file:///github.com/acme/web": "",
+		"https://github.com/acme": "", "https://github.com/acme/web/tree": "", "https://github.com//web": "",
+	} {
+		if got := GitHub(repo); got != want {
+			t.Errorf("%s: %q, want %q", repo, got, want)
+		}
+	}
+}

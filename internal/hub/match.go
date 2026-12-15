@@ -74,6 +74,9 @@ func MatchProject(spec runner.TaskSpec, r Runner) Refusal {
 			return Refusal{"no runner with free resources " + strings.Join(want, ", "), stepResources}
 		}
 	}
+	if spec.Step != nil {
+		return Refusal{"the task is a step of a delivery, which no runner supports yet", stepUnsupported}
+	}
 	// What no runner does yet. A task must not run without what its project asks for.
 	for _, missing := range []struct {
 		field string

@@ -53,6 +53,11 @@
       "why": "contract: wire formats shared by the Hub, runner, sidecar and plugins"
     },
     {
+      "glob": "internal/hub/delivery/**",
+      "level": "L2",
+      "why": "auth: who may start work, and which results make a change ready for the owner"
+    },
+    {
       "glob": "internal/hub/auth/**",
       "level": "L1",
       "why": "auth: the tokens of clients and runners"

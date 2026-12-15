@@ -27,7 +27,7 @@ func (h *Hub) serveApplyProject(w http.ResponseWriter, r *http.Request, token st
 	}
 	v, created, err := h.ApplyProject(r.Context(), apply.Spec, token.Name, apply.Reason)
 	switch {
-	case errors.Is(err, store.ErrOtherOwner):
+	case errors.Is(err, store.ErrOtherOwner), errors.Is(err, store.ErrRepoInUse):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, store.ErrProjectTooLarge):
 		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)

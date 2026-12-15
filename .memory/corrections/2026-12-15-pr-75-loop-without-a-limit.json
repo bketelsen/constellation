@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "delivery engine",
+  "correction": "A loop that repeats until nothing changes needs a limit. A refused change that is tried again at once, with nothing new, stops every other delivery: take what a task returned before anything that can fail, and bound the moves of one delivery in a pass.",
+  "evidence": "bketelsen/constellation#75, second cross-vendor review of c30440e: a finished task, its limit and a GitHub that is down made an endless loop. A test of the fix then found another one.",
+  "promoted_to": "internal/hub/delivery/engine_test.go"
+}

@@ -38,6 +38,22 @@ export type Payload =
   | TaskDonePayload
   | TaskAckPayload;
 /**
+ * plan: a steward says how to make the change. code: a coder makes it. review: a reviewer of another vendor reads it. accept: a steward checks it against the issue.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "StepKind".
+ */
+export type StepKind = "plan" | "code" | "review" | "accept";
+/**
+ * review, accept: what must change, at least one for the verdict changes. With pass they are only notes.
+ *
+ * @maxItems 100
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "Findings".
+ */
+export type Findings = Finding[];
+/**
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
  * via the `definition` "MessageType".
  */
@@ -64,6 +80,11 @@ export type MessageType =
  * via the `definition` "Subprotocol".
  */
 export type Subprotocol = "constellation.runner.v1" | "constellation.runner.v2";
+/**
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "Commit".
+ */
+export type Commit = string;
 
 /**
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
@@ -213,6 +234,26 @@ export interface TaskSpec {
    * Registry version of project.
    */
   projectVersion: number;
+  step?: Step;
+}
+/**
+ * Set for a step of a delivery. The task then ends with a result.
+ */
+export interface Step {
+  deliveryId: events.Ulid;
+  kind: StepKind;
+  /**
+   * The branch that the change goes to. It stays the same when the project gets another one.
+   */
+  base: string;
+  /**
+   * The delivery's branch, which the runner pushes after a code step.
+   */
+  branch: string;
+  /**
+   * The commit to start from. Without it, the newest one of base.
+   */
+  head?: string;
 }
 /**
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
@@ -457,6 +498,48 @@ export interface TaskDone {
    * @maxItems 1000
    */
   artifacts: string[];
+  result?: StepResult;
+}
+/**
+ * Only for a step of a delivery: when it is done, and also when a code step failed or was cancelled after its push, with the commit. So a code step that the runner ends without a commit has pushed none.
+ */
+export interface StepResult {
+  kind: StepKind;
+  /**
+   * What only the owner can decide. The other fields are then not used.
+   */
+  blocked?: string;
+  /**
+   * plan: the plan for the coder.
+   */
+  plan?: string;
+  /**
+   * code: the commit that the runner pushed. review, accept: the commit that was read.
+   */
+  head?: string;
+  /**
+   * code: the pull request's title.
+   */
+  title?: string;
+  /**
+   * code: the pull request's text.
+   */
+  body?: string;
+  /**
+   * review, accept.
+   */
+  verdict?: "pass" | "changes";
+  findings?: Findings;
+}
+/**
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "Finding".
+ */
+export interface Finding {
+  title: string;
+  detail: string;
+  path?: string;
+  line?: number;
 }
 /**
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
@@ -477,4 +560,60 @@ export interface TaskAck {
    * The lease, from lease.offer. A new lease has a new id, so a message for an old lease is refused.
    */
   leaseId: events.Ulid;
+}
+/**
+ * Where a step of a delivery works.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "Step".
+ */
+export interface Step1 {
+  deliveryId: events.Ulid;
+  kind: StepKind;
+  /**
+   * The branch that the change goes to. It stays the same when the project gets another one.
+   */
+  base: string;
+  /**
+   * The delivery's branch, which the runner pushes after a code step.
+   */
+  branch: string;
+  /**
+   * The commit to start from. Without it, the newest one of base.
+   */
+  head?: string;
+}
+/**
+ * What a step of a delivery ended with. The Hub refuses a result that lacks a field that its kind needs.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "StepResult".
+ */
+export interface StepResult1 {
+  kind: StepKind;
+  /**
+   * What only the owner can decide. The other fields are then not used.
+   */
+  blocked?: string;
+  /**
+   * plan: the plan for the coder.
+   */
+  plan?: string;
+  /**
+   * code: the commit that the runner pushed. review, accept: the commit that was read.
+   */
+  head?: string;
+  /**
+   * code: the pull request's title.
+   */
+  title?: string;
+  /**
+   * code: the pull request's text.
+   */
+  body?: string;
+  /**
+   * review, accept.
+   */
+  verdict?: "pass" | "changes";
+  findings?: Findings;
 }

@@ -55,10 +55,10 @@ What else the trials showed, for Phase 3:
 ## Phase 3 — One issue to a ready pull request
 
 Implements [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md).
-It starts with a design doc for deliveries. The steps can overlap.
+The design is in [Deliveries](../design/deliveries.md). The steps can overlap.
 
-1. **The engine.** The delivery record, its states, deadlines and restarts, tested with a
-   fake GitHub and the scripted model.
+1. **The engine** (built). The delivery record, its states, deadlines and restarts, tested
+   with a fake GitHub and scripted agents.
 2. **GitHub.** The App's sign-in, the label, reading state at intervals, draft pull
    requests, CI results and `ready-for-human`.
 3. **The runner.** The sandbox, the proxy with its allow list, the tool cache from

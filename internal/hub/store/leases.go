@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -451,8 +452,16 @@ func (s *Store) Finish(ctx context.Context, runnerID string, done *runner.TaskDo
 		if state == events.TaskStateFailed {
 			reason = clip(done.Summary)
 		}
-		_, err = update(ctx, tx, "UPDATE tasks SET state = ?, reason = ?, lease_until = NULL, summary = ?, artifacts = ? WHERE id = ?",
-			string(state), reason, done.Summary, formatList(done.Artifacts), h.taskID)
+		var result *string
+		if done.Result != nil {
+			raw, err := json.Marshal(done.Result)
+			if err != nil {
+				return err
+			}
+			result = new(string(raw))
+		}
+		_, err = update(ctx, tx, "UPDATE tasks SET state = ?, reason = ?, lease_until = NULL, summary = ?, artifacts = ?, result = ? WHERE id = ?",
+			string(state), reason, done.Summary, formatList(done.Artifacts), result, h.taskID)
 		if err != nil {
 			return err
 		}

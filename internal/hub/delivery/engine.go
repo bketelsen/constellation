@@ -1,0 +1,444 @@
+// Package delivery takes each issue that the owner approved to a pull request
+// that is ready for a decision (ADR-0018). Agents do the single steps, as tasks
+// of the Hub. This package decides what comes next, from what the steps return
+// and from what GitHub says, and stores each decision before it acts on it.
+package delivery
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
+)
+
+var (
+	// ErrNotOwner is returned for an approval by anyone but the owner.
+	ErrNotOwner = errors.New("only the owner starts a delivery")
+	// ErrNotWaiting is returned for a retry of a delivery that does not wait for
+	// the owner.
+	ErrNotWaiting = errors.New("the delivery does not wait for the owner")
+	// ErrNoNote is returned for a retry of a ready delivery that does not say what
+	// must change.
+	ErrNoNote = errors.New("the delivery is ready: say what must change")
+	// ErrEnded is returned for a change of a delivery that has ended.
+	ErrEnded = errors.New("the delivery has already ended")
+)
+
+// Model is a model that can do a step.
+type Model struct {
+	sidecar.Model
+	// Vendor is who makes it. The one who reviews a change is never of the vendor
+	// that wrote it.
+	Vendor string
+}
+
+// Limits bound how long and how often a delivery tries something before it needs
+// the owner.
+type Limits struct {
+	Rounds int           // coding rounds, 3 by default
+	Tries  int           // tasks for one step that end without a usable result, 2 by default
+	Task   time.Duration // from the creation of a task to its end, 24 h by default
+	GitHub time.Duration // for what the Hub itself does at GitHub, 15 min by default
+	CI     time.Duration // from the end of the review to the end of CI, 1 h by default
+	Poll   time.Duration // between two looks at GitHub, 30 s by default
+	Behind time.Duration // how long GitHub can show an older commit before that counts as a push, 2 min by default
+}
+
+// Config is what an engine needs.
+type Config struct {
+	Store  *store.Store
+	GitHub GitHub
+	Clock  clock.Clock
+	Logger *slog.Logger
+	// Owner is the login on GitHub of the one person whose approval counts.
+	Owner string
+	// Check says which risk level a diff has, L1 to L4, and what is wrong with it.
+	Check func(context.Context, store.Delivery, Diff) (level string, findings runner.Findings, err error)
+	// Models has the models for each kind of step, the preferred one first. The
+	// next one is used when a task ends without a usable result.
+	Models map[runner.StepKind][]Model
+	Limits Limits
+	// Wake is called when a task has been queued. It must not wait for anything.
+	Wake func()
+}
+
+// Engine moves the deliveries of one Hub.
+type Engine struct {
+	Config
+	wake chan struct{}
+
+	mu    sync.Mutex
+	known map[string]*known // of each delivery since the start of the Hub: an item is small
+	// waits is called before something waits for a delivery that is being moved. Only
+	// tests set it.
+	waits func()
+}
+
+// known is what the engine keeps in memory about a delivery.
+type known struct {
+	// free has one item while nobody moves the delivery. Who takes it keeps it from
+	// the read of the delivery to the store of its next form, with what is done at
+	// GitHub in between. So nothing is done there any more for a delivery that the
+	// owner has cancelled or sent back.
+	free chan struct{}
+	look look
+	// pause is until when nothing moves it, after too many moves.
+	pause time.Time
+	// behind is since when GitHub shows an older commit, zero when it does not.
+	behind time.Time
+}
+
+// hold waits until nobody moves a delivery, and then keeps it until release.
+func (e *Engine) hold(ctx context.Context, id string) (k *known, release func(), err error) {
+	e.mu.Lock()
+	k = e.known[id]
+	if k == nil {
+		k = &known{free: make(chan struct{}, 1)}
+		k.free <- struct{}{}
+		e.known[id] = k
+	}
+	e.mu.Unlock()
+	release = func() { k.free <- struct{}{} }
+	select {
+	case <-k.free:
+		return k, release, nil
+	default:
+	}
+	if e.waits != nil {
+		e.waits()
+	}
+	select {
+	case <-k.free:
+		return k, release, nil
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	}
+}
+
+// patience is the longest that one step of the engine can take at GitHub.
+const patience = time.Minute
+
+// look is what the engine saw when a delivery could not go on. It looks again at
+// the time next, or at once when the delivery changes or its task ends.
+type look struct {
+	rev       int
+	taskEnded bool
+	next      time.Time
+}
+
+// New checks the configuration.
+func New(c Config) (*Engine, error) {
+	if c.Store == nil || c.GitHub == nil || c.Check == nil || c.Owner == "" {
+		return nil, errors.New("delivery: the store, GitHub, the check and the owner are required")
+	}
+	for _, kind := range []runner.StepKind{runner.StepKindPlan, runner.StepKindCode, runner.StepKindReview, runner.StepKindAccept} {
+		if len(c.Models[kind]) == 0 {
+			return nil, fmt.Errorf("delivery: no model for %s", kind)
+		}
+		for _, m := range c.Models[kind] {
+			if m.Vendor == "" {
+				return nil, fmt.Errorf("delivery: a model for %s has no vendor", kind)
+			}
+		}
+	}
+	for _, coder := range c.Models[runner.StepKindCode] {
+		if len(reviewers(c.Models, []string{coder.Vendor})) == 0 {
+			return nil, fmt.Errorf("delivery: no model to review the code of %s: it must be of another vendor", coder.Vendor)
+		}
+	}
+	if c.Clock == nil {
+		c.Clock = clock.Real{}
+	}
+	if c.Logger == nil {
+		c.Logger = slog.Default()
+	}
+	if c.Wake == nil {
+		c.Wake = func() {}
+	}
+	l := &c.Limits
+	l.Rounds, l.Tries = cmp.Or(l.Rounds, 3), cmp.Or(l.Tries, 2)
+	l.Task, l.GitHub = cmp.Or(l.Task, 24*time.Hour), cmp.Or(l.GitHub, 15*time.Minute)
+	l.CI, l.Poll = cmp.Or(l.CI, time.Hour), cmp.Or(l.Poll, 30*time.Second)
+	l.Behind = cmp.Or(l.Behind, 2*time.Minute)
+	return &Engine{Config: c, wake: make(chan struct{}, 1), known: map[string]*known{}}, nil
+}
+
+// reviewers returns the models that may review code of these vendors.
+func reviewers(models map[runner.StepKind][]Model, coders []string) []Model {
+	return slices.DeleteFunc(slices.Clone(models[runner.StepKindReview]), func(m Model) bool {
+		return slices.ContainsFunc(coders, func(coder string) bool { return strings.EqualFold(m.Vendor, coder) })
+	})
+}
+
+// Run moves deliveries until ctx ends. It looks again whenever the event log
+// grows, because the end of a task is an event.
+func (e *Engine) Run(ctx context.Context) error {
+	for {
+		changed := e.Store.Changed()
+		next, err := e.Pass(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			e.Logger.Error("delivery pass failed", "error", err)
+			next = e.Clock.Now().Add(time.Second)
+		}
+		var timer <-chan time.Time
+		if !next.IsZero() {
+			timer = e.Clock.At(next)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-changed:
+		case <-e.wake:
+		case <-timer:
+		}
+	}
+}
+
+// Pass moves each open delivery as far as it can go now. It returns when to look
+// again if nothing happens before, zero for never. What goes wrong with one
+// delivery does not hold up the others.
+func (e *Engine) Pass(ctx context.Context) (next time.Time, err error) {
+	ids, err := e.Store.DeliveriesToMove(ctx)
+	if err != nil {
+		return next, err
+	}
+	for _, id := range ids {
+		at, err := e.advance(ctx, id)
+		if ctx.Err() != nil {
+			return next, ctx.Err()
+		}
+		if err != nil {
+			e.Logger.Error("delivery cannot be read", "delivery", id, "error", err)
+			at = e.Clock.Now().Add(e.Limits.Poll)
+		}
+		if !at.IsZero() && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	return next, nil
+}
+
+// move is the next form of a delivery, as store.DeliveryChange has it.
+type move struct {
+	store.Delivery
+	task    *store.DeliveryTask
+	results []store.DeliveryResult
+	givesUp bool
+}
+
+// advance moves one delivery until it has to wait, and returns until when.
+func (e *Engine) advance(ctx context.Context, id string) (time.Time, error) {
+	for range maxMoves {
+		at, more, err := e.once(ctx, id)
+		if err != nil || !more {
+			return at, err
+		}
+	}
+	e.Logger.Error("delivery moves without an end", "delivery", id)
+	k, release, err := e.hold(ctx, id)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer release()
+	k.pause = e.Clock.Now().Add(e.Limits.Poll)
+	return k.pause, nil
+}
+
+// maxMoves is more than a delivery can make in one pass, because it soon needs a task.
+// So a mistake in the engine does not stop the other deliveries.
+const maxMoves = 20
+
+// once makes one move of a delivery, if it can, and says whether another one may
+// follow at once.
+func (e *Engine) once(ctx context.Context, id string) (at time.Time, more bool, err error) {
+	k, release, err := e.hold(ctx, id)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	defer release()
+	if e.Clock.Now().Before(k.pause) {
+		return k.pause, false, nil
+	}
+	d, err := e.Store.Delivery(ctx, id)
+	if err != nil || d.WaitsFor == events.DeliveryStateWaitsForNothing && !d.Labelled {
+		return time.Time{}, false, err
+	}
+	done, err := e.taskEnded(ctx, d)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	if k.look.rev == d.Rev && k.look.taskEnded == done && e.Clock.Now().Before(k.look.next) {
+		return k.look.next, false, nil
+	}
+
+	limited, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	m, err := e.step(limited, d, k, done)
+	if err == nil && m != nil {
+		_, err = e.save(ctx, m)
+	}
+	if ctx.Err() != nil {
+		return time.Time{}, false, ctx.Err()
+	}
+	if m != nil && err == nil || errors.Is(err, store.ErrStale) {
+		return time.Time{}, true, nil
+	}
+	now := e.Clock.Now()
+	if err != nil {
+		e.Logger.Warn("delivery cannot go on, trying again later", "delivery", id, "state", d.State, "error", err)
+	}
+	// Only after the step: what it waited for can have come while the Hub was down.
+	if !d.Until.IsZero() && !now.Before(d.Until) {
+		why := "this took too long: " + d.Reason
+		if err != nil {
+			why += ": " + err.Error()
+		}
+		m := needsOwner(d, why, d.State)
+		// A task that ends only now has a result, and the next move takes it.
+		m.givesUp = !done
+		if _, err = e.save(ctx, m); err == nil || errors.Is(err, store.ErrStale) {
+			return time.Time{}, true, nil
+		}
+		e.Logger.Error("delivery cannot be given to the owner", "delivery", id, "error", err)
+	}
+	at = now.Add(e.Limits.Poll)
+	if now.Before(d.Until) && d.Until.Before(at) {
+		at = d.Until
+	}
+	k.look = look{rev: d.Rev, taskEnded: done, next: at}
+	return at, false, nil
+}
+
+// taskEnded says whether the task that a delivery waits for has ended.
+func (e *Engine) taskEnded(ctx context.Context, d store.Delivery) (bool, error) {
+	if d.TaskID == "" {
+		return false, nil
+	}
+	task, err := e.Store.Task(ctx, d.TaskID)
+	if errors.Is(err, store.ErrUnreadable) {
+		return true, nil // it can never run
+	}
+	return ended(task.State), err
+}
+
+func (e *Engine) save(ctx context.Context, m *move) (store.Delivery, error) {
+	d, err := e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Task: m.task, Results: m.results, GivesUp: m.givesUp})
+	if errors.Is(err, store.ErrSpecTooLarge) {
+		stopped := needsOwner(m.Delivery, "the prompt is too long: "+err.Error(), m.State)
+		stopped.results, m = m.results, stopped
+		d, err = e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Results: m.results})
+	}
+	if err != nil {
+		return d, err
+	}
+	e.Logger.Info("delivery moved", "delivery", d.ID, "issue", fmt.Sprintf("%s#%d", d.Approval.Repo, d.Approval.Issue), "state", d.State, "reason", d.Reason)
+	if m.task != nil {
+		e.Wake()
+	}
+	return d, nil
+}
+
+// Admit starts a delivery for an issue that the owner approved on GitHub. The same
+// approval again, or one for an issue with an open delivery, starts nothing.
+func (e *Engine) Admit(ctx context.Context, a store.Approval) (store.Delivery, bool, error) {
+	if !strings.EqualFold(a.By, e.Owner) {
+		return store.Delivery{}, false, fmt.Errorf("%w: %s#%d was approved by %q", ErrNotOwner, a.Repo, a.Issue, a.By)
+	}
+	d, created, err := e.Store.Admit(ctx, a, e.Clock.Now().Add(e.Limits.GitHub))
+	e.poke()
+	return d, created, err
+}
+
+// Retry lets a delivery go on that waits for the owner, with the full number of
+// rounds. A note goes to the agent, so it leads to a coding round, unless the
+// delivery has no code yet.
+func (e *Engine) Retry(ctx context.Context, id, note string) (store.Delivery, error) {
+	return e.change(ctx, id, func(d store.Delivery) (*move, error) {
+		if d.WaitsFor != events.DeliveryStateWaitsForOwner {
+			return nil, ErrNotWaiting
+		}
+		if d.State == events.DeliveryStateStateReady && note == "" {
+			return nil, ErrNoNote
+		}
+		resume := d.Resume
+		if note != "" {
+			d.Findings = append(d.Findings, runner.Finding{Title: "From the owner", Detail: note})
+			if resume != events.DeliveryStateStatePlanning {
+				resume = events.DeliveryStateStateCoding
+			}
+		}
+		d.Round, d.Tries = 0, 0
+		switch resume {
+		case events.DeliveryStateStatePlanning:
+			return e.start(d, runner.StepKindPlan), nil
+		case events.DeliveryStateStateCoding:
+			var evidence []store.DeliveryResult
+			if len(d.Trying) > 0 {
+				// The next coder must start from what a lost one has pushed.
+				limited, cancel := context.WithTimeout(ctx, patience)
+				defer cancel()
+				var err error
+				if d, evidence, err = e.found(limited, d); err != nil {
+					return nil, fmt.Errorf("look for the commit of a lost coder: %w", err)
+				}
+			}
+			m := e.code(d)
+			m.results = evidence
+			return m, nil
+		case events.DeliveryStateStateVerifying:
+			return e.await(d, resume, e.Limits.CI, "GitHub and the review"), nil
+		}
+		return e.await(d, events.DeliveryStateStateChecking, e.Limits.GitHub, "the checks of the diff"), nil
+	})
+}
+
+// Cancel ends a delivery. A pull request that it has stays open, without the label.
+func (e *Engine) Cancel(ctx context.Context, id string) (store.Delivery, error) {
+	return e.change(ctx, id, func(d store.Delivery) (*move, error) {
+		return end(d, events.DeliveryStateStateCancelled), nil
+	})
+}
+
+// change applies what the owner asked for. It waits for what the engine does with
+// the delivery at this moment.
+func (e *Engine) change(ctx context.Context, id string, f func(store.Delivery) (*move, error)) (store.Delivery, error) {
+	defer e.poke()
+	_, release, err := e.hold(ctx, id)
+	if err != nil {
+		return store.Delivery{}, err
+	}
+	defer release()
+	d, err := e.Store.Delivery(ctx, id)
+	if err != nil {
+		return d, err
+	}
+	if d.WaitsFor == events.DeliveryStateWaitsForNothing {
+		return d, ErrEnded
+	}
+	m, err := f(d)
+	if err != nil {
+		return d, err
+	}
+	return e.save(ctx, m)
+}
+
+func (e *Engine) poke() {
+	select {
+	case e.wake <- struct{}{}:
+	default:
+	}
+}

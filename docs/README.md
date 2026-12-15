@@ -46,6 +46,7 @@ Docs are split by the question they answer:
 - [Product vision](design/vision.md) — intended users, experience and scope
 - [Agent-ready repository](design/agent-ready-repository.md)
 - [Hub core](design/hub-core.md) — event log, projects, tasks, scheduler, runner connections and event stream
+- [Deliveries](design/deliveries.md) — how an approved issue becomes a pull request that is ready: its states, limits and restarts
 - [Runner and sidecar](design/runner-sidecar.md) — the runner program, its checkouts, the agent session and its limits
 - [Command-line client](design/cli.md) — the `hub` commands, how it follows a task, its output and exit codes
 - [Plugin host](design/plugin-host.md) — how a plugin is approved, started, watched and stopped, and what it may ask the Hub for

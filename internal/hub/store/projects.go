@@ -20,6 +20,9 @@ var (
 	// ErrOtherOwner is returned for a spec that names another owner than the
 	// project has.
 	ErrOtherOwner = errors.New("the project belongs to another owner")
+	// ErrRepoInUse is returned for a spec with another repository while the project
+	// has an open delivery: its issue was approved for the repository it has.
+	ErrRepoInUse = errors.New("the project has an open delivery for its repository")
 	// ErrProjectTooLarge is returned for a spec over MaxProjectBytes.
 	ErrProjectTooLarge = errors.New("the project spec is too large")
 )
@@ -60,6 +63,15 @@ func (s *Store) ApplyProject(ctx context.Context, spec project.ProjectSpec, auth
 		case err == nil && current.raw == string(raw):
 			v = current.ProjectVersion
 			return nil
+		}
+		if err == nil && current.Spec.Repo != spec.Repo {
+			var open bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM deliveries WHERE project_id = ? AND waits_for <> 'nothing')", id).Scan(&open); err != nil {
+				return err
+			}
+			if open {
+				return fmt.Errorf("%w: %s", ErrRepoInUse, id)
+			}
 		}
 		created = true
 		now := s.clock.Now().UnixMilli()

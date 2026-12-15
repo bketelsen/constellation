@@ -1,0 +1,84 @@
+package delivery
+
+import (
+	"context"
+
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+)
+
+// GitHub is what the engine reads and does on GitHub. Each call can be made
+// again: the engine repeats it until it sees the effect, also after a restart.
+type GitHub interface {
+	// Head returns the newest commit of a branch, or "" when there is no such branch.
+	Head(ctx context.Context, repo, branch string) (string, error)
+	// Pull returns the pull request with this number, also a closed one. With the number
+	// 0 it returns the one of the branch, or nil when there is none yet.
+	Pull(ctx context.Context, repo, branch string, number int) (*Pull, error)
+	// OpenPull opens a draft. GitHub allows one open pull request for a branch, so
+	// a second call for the same branch fails.
+	OpenPull(ctx context.Context, repo string, p NewPull) (*Pull, error)
+	// DescribePull changes the title and the text.
+	DescribePull(ctx context.Context, repo string, number int, title, body string) error
+	// ShowReady shows that this commit waits for the owner: the pull request is then
+	// no draft and has the label ready-for-human. GitHub has no way to set a label
+	// only for one commit. So this looks at the newest commit before and after, and
+	// takes the label away and fails when it is another one.
+	ShowReady(ctx context.Context, repo string, number int, commit string) error
+	// HideReady takes the label away.
+	HideReady(ctx context.Context, repo string, number int) error
+	// CI returns what the checks say about a commit.
+	CI(ctx context.Context, repo, commit string) (CI, error)
+	// Diff returns what a commit changes, seen from a base branch.
+	Diff(ctx context.Context, repo, base, commit string) (Diff, error)
+}
+
+// Pull is a pull request as GitHub has it now.
+type Pull struct {
+	Number      int
+	State       PullState
+	Head, Base  string
+	Title, Body string
+	// Ready is set while it has the label ready-for-human.
+	Ready bool
+}
+
+// PullState is where a pull request is.
+type PullState string
+
+// The states of a pull request.
+const (
+	PullOpen   PullState = "open"
+	PullMerged PullState = "merged"
+	PullClosed PullState = "closed" // without a merge
+)
+
+// NewPull is a draft to open.
+type NewPull struct {
+	Branch, Base string
+	Title, Body  string
+}
+
+// CI is the state of the checks of one commit.
+type CI struct {
+	// Pending is set until every check has ended, also while none has started.
+	Pending bool
+	// Failed has one finding for each check that failed.
+	Failed runner.Findings
+}
+
+// Diff is what a commit changes, seen from its base.
+type Diff struct {
+	Files   []File
+	Commits []Commit
+}
+
+// File is one changed path. A renamed file is also in the list with its old path.
+type File struct {
+	Path               string
+	Additions, Removed int
+}
+
+// Commit is one commit of the diff, oldest first.
+type Commit struct {
+	SHA, Message string
+}

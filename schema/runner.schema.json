@@ -219,7 +219,59 @@
           "minimum": 1,
           "maximum": 9007199254740991,
           "description": "Registry version of project."
-        }
+        },
+        "step": { "$ref": "#/$defs/Step", "description": "Set for a step of a delivery. The task then ends with a result." }
+      }
+    },
+    "StepKind": {
+      "enum": ["plan", "code", "review", "accept"],
+      "description": "plan: a steward says how to make the change. code: a coder makes it. review: a reviewer of another vendor reads it. accept: a steward checks it against the issue."
+    },
+    "Commit": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+    "Step": {
+      "description": "Where a step of a delivery works.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deliveryId", "kind", "base", "branch"],
+      "properties": {
+        "deliveryId": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "kind": { "$ref": "#/$defs/StepKind" },
+        "base": { "type": "string", "minLength": 1, "description": "The branch that the change goes to. It stays the same when the project gets another one." },
+        "branch": { "type": "string", "minLength": 1, "description": "The delivery's branch, which the runner pushes after a code step." },
+        "head": { "$ref": "#/$defs/Commit", "description": "The commit to start from. Without it, the newest one of base." }
+      }
+    },
+    "StepResult": {
+      "description": "What a step of a delivery ended with. The Hub refuses a result that lacks a field that its kind needs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/StepKind" },
+        "blocked": { "type": "string", "minLength": 1, "description": "What only the owner can decide. The other fields are then not used." },
+        "plan": { "type": "string", "minLength": 1, "description": "plan: the plan for the coder." },
+        "head": { "$ref": "#/$defs/Commit", "description": "code: the commit that the runner pushed. review, accept: the commit that was read." },
+        "title": { "type": "string", "minLength": 1, "maxLength": 256, "description": "code: the pull request's title." },
+        "body": { "type": "string", "description": "code: the pull request's text." },
+        "verdict": { "enum": ["pass", "changes"], "description": "review, accept." },
+        "findings": { "$ref": "#/$defs/Findings" }
+      }
+    },
+    "Findings": {
+      "description": "review, accept: what must change, at least one for the verdict changes. With pass they are only notes.",
+      "type": "array",
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/Finding" }
+    },
+    "Finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "detail"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "detail": { "type": "string" },
+        "path": { "type": "string", "minLength": 1 },
+        "line": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
       }
     },
     "LeaseOffer": {
@@ -406,7 +458,8 @@
           "maxItems": 1000,
           "items": { "type": "string", "minLength": 1 },
           "description": "What the task produced, for example a branch name or a URL."
-        }
+        },
+        "result": { "$ref": "#/$defs/StepResult", "description": "Only for a step of a delivery: when it is done, and also when a code step failed or was cancelled after its push, with the commit. So a code step that the runner ends without a commit has pushed none." }
       }
     },
     "TaskAck": {

@@ -230,6 +230,226 @@ func (j *Body) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A change of a delivery, in the stream delivery/<ULID>.
+type DeliveryState struct {
+	// The commit that it is at.
+	Head *string `json:"head,omitzero"`
+
+	// The risk level: L1 is the strictest.
+	Level *DeliveryStateLevel `json:"level,omitzero"`
+
+	// The pull request's number.
+	Pull *int `json:"pull,omitzero"`
+
+	// What it waits for, or why it needs the owner, in words.
+	Reason *string `json:"reason,omitzero"`
+
+	// Coding rounds started since the owner last approved or retried it.
+	Round int `json:"round"`
+
+	// State corresponds to the JSON schema field "state".
+	State DeliveryStateState `json:"state"`
+
+	// TaskID corresponds to the JSON schema field "taskId".
+	TaskID *Ulid `json:"taskId,omitzero"`
+
+	// When the Hub stops waiting for the task or the event.
+	Until *time.Time `json:"until,omitzero"`
+
+	// The one next step. Only a delivery that has ended waits for nothing.
+	WaitsFor DeliveryStateWaitsFor `json:"waitsFor"`
+}
+
+type DeliveryStateLevel string
+
+const DeliveryStateLevelL1 DeliveryStateLevel = "L1"
+const DeliveryStateLevelL2 DeliveryStateLevel = "L2"
+const DeliveryStateLevelL3 DeliveryStateLevel = "L3"
+const DeliveryStateLevelL4 DeliveryStateLevel = "L4"
+
+var enumValues_DeliveryStateLevel = []interface{}{
+	"L1",
+	"L2",
+	"L3",
+	"L4",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DeliveryStateLevel) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_DeliveryStateLevel {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_DeliveryStateLevel, v)
+	}
+	*j = DeliveryStateLevel(v)
+	return nil
+}
+
+type DeliveryStatePayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data DeliveryState `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DeliveryStatePayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in DeliveryStatePayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in DeliveryStatePayload: required")
+	}
+	type Plain DeliveryStatePayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "delivery.state" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "delivery.state")
+	}
+	*j = DeliveryStatePayload(plain)
+	return nil
+}
+
+type DeliveryStateState string
+
+const DeliveryStateStateAdmitted DeliveryStateState = "admitted"
+const DeliveryStateStateCancelled DeliveryStateState = "cancelled"
+const DeliveryStateStateChecking DeliveryStateState = "checking"
+const DeliveryStateStateClosed DeliveryStateState = "closed"
+const DeliveryStateStateCoding DeliveryStateState = "coding"
+const DeliveryStateStateMerged DeliveryStateState = "merged"
+const DeliveryStateStateNeedsOwner DeliveryStateState = "needs_owner"
+const DeliveryStateStatePlanning DeliveryStateState = "planning"
+const DeliveryStateStateReady DeliveryStateState = "ready"
+const DeliveryStateStateVerifying DeliveryStateState = "verifying"
+
+var enumValues_DeliveryStateState = []interface{}{
+	"admitted",
+	"planning",
+	"coding",
+	"checking",
+	"verifying",
+	"ready",
+	"needs_owner",
+	"merged",
+	"closed",
+	"cancelled",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DeliveryStateState) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_DeliveryStateState {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_DeliveryStateState, v)
+	}
+	*j = DeliveryStateState(v)
+	return nil
+}
+
+type DeliveryStateWaitsFor string
+
+const DeliveryStateWaitsForEvent DeliveryStateWaitsFor = "event"
+const DeliveryStateWaitsForNothing DeliveryStateWaitsFor = "nothing"
+const DeliveryStateWaitsForOwner DeliveryStateWaitsFor = "owner"
+const DeliveryStateWaitsForTask DeliveryStateWaitsFor = "task"
+
+var enumValues_DeliveryStateWaitsFor = []interface{}{
+	"task",
+	"event",
+	"owner",
+	"nothing",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DeliveryStateWaitsFor) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_DeliveryStateWaitsFor {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_DeliveryStateWaitsFor, v)
+	}
+	*j = DeliveryStateWaitsFor(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DeliveryState) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["round"]; raw != nil && !ok {
+		return fmt.Errorf("field round in DeliveryState: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in DeliveryState: required")
+	}
+	if _, ok := raw["waitsFor"]; raw != nil && !ok {
+		return fmt.Errorf("field waitsFor in DeliveryState: required")
+	}
+	type Plain DeliveryState
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Head != nil {
+		if matched, _ := regexp.MatchString(`^([0-9a-f]{40}|[0-9a-f]{64})$`, string(*plain.Head)); !matched {
+			return fmt.Errorf("field %s pattern match: must match %s", "Head", `^([0-9a-f]{40}|[0-9a-f]{64})$`)
+		}
+	}
+	if plain.Pull != nil && 9007199254740991 < *plain.Pull {
+		return fmt.Errorf("field %s: must be <= %v", "pull", 9007199254740991)
+	}
+	if plain.Pull != nil && 1 > *plain.Pull {
+		return fmt.Errorf("field %s: must be >= %v", "pull", 1)
+	}
+	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	if 9007199254740991 < plain.Round {
+		return fmt.Errorf("field %s: must be <= %v", "round", 9007199254740991)
+	}
+	if 0 > plain.Round {
+		return fmt.Errorf("field %s: must be >= %v", "round", 0)
+	}
+	*j = DeliveryState(plain)
+	return nil
+}
+
 type Delta struct {
 	// Delta corresponds to the JSON schema field "delta".
 	Delta string `json:"delta"`
@@ -290,6 +510,7 @@ type EventType string
 
 const EventTypeApprovalRequested EventType = "approval.requested"
 const EventTypeApprovalResolved EventType = "approval.resolved"
+const EventTypeDeliveryState EventType = "delivery.state"
 const EventTypeHookRan EventType = "hook.ran"
 const EventTypeMemoryChanged EventType = "memory.changed"
 const EventTypeMessageCompleted EventType = "message.completed"
@@ -331,6 +552,7 @@ var enumValues_EventType = []interface{}{
 	"workflow.run",
 	"workflow.step",
 	"plugin.state",
+	"delivery.state",
 	"turn.finished",
 }
 

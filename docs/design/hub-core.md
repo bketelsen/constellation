@@ -111,6 +111,7 @@ runner with the most free slots gets the task.
   5. **What no runner does yet.** A project with `hooks`, `gates`, `secrets` or
      `tools.mcp` waits in the queue, with a reason that names the field. It does
      not run without them.
+     So does a task that is a step of a [delivery](deliveries.md).
 
   When no runner fits, the reason is from the one that came furthest, such as
   `no runner with labels tool:podman`.
@@ -124,7 +125,7 @@ answers a `ProjectVersion`: the spec, its version, author, reason and time.
 
 | Request | Answer |
 | --- | --- |
-| `POST /v1/projects` with an `ApplyProject` | 201: saved as a new version. 200: the current version already says the same, and nothing was written. 400: the spec breaks the schema, whose error is in the answer, or its `repo` is not allowed. 409: the project has another owner. 413: over 64 KiB |
+| `POST /v1/projects` with an `ApplyProject` | 201: saved as a new version. 200: the current version already says the same, and nothing was written. 400: the spec breaks the schema, whose error is in the answer, or its `repo` is not allowed. 409: the project has another owner, or the spec another `repo` while the project has an open [delivery](deliveries.md). 413: over 64 KiB |
 | `GET /v1/projects/{project}` | 200: the current version, or the one of `?version=N`. 404: there is none |
 
 - Specs are compared with their defaults filled in, so a spelled-out default or
@@ -264,4 +265,4 @@ with the caller's own `HTTPClient`, logs it and tries the same URL again later.
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Plugin host](plugin-host.md)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
-- Planned: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md) adds deliveries, in [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request). Nothing of it is built
+- Built on it: [Deliveries](deliveries.md), from [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), in [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request). `hubd` does not start them yet

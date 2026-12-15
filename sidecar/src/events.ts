@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type * as events from "@constellation/schema/events";
+import { sendable } from "./args.ts";
 import { clip, textOf } from "./text.ts";
 
 const maxArgChars = 2_000;
@@ -91,6 +92,7 @@ function count(n: number | undefined): number {
 }
 
 function clipArgs(args: unknown): events.ToolStarted["args"] {
-  const text = JSON.stringify(args ?? null);
-  return text.length <= maxArgChars ? ((args ?? null) as events.ToolStarted["args"]) : { _clipped: clip(text, maxArgChars) };
+  const { copy = null } = sendable(args);
+  const text = JSON.stringify(copy);
+  return text.length <= maxArgChars ? (copy as events.ToolStarted["args"]) : { _clipped: clip(text, maxArgChars) };
 }

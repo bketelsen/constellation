@@ -4,6 +4,7 @@
 // the call.
 import { type ToolCall, validateToolArguments } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionFactory, ToolCallEvent } from "@earendil-works/pi-coding-agent";
+import { sendable } from "./args.ts";
 import { messageOf, type RpcPeer } from "./rpc.ts";
 import { clip, textOf } from "./text.ts";
 
@@ -18,6 +19,10 @@ export interface GateOptions {
 export function gateExtension(rpc: Pick<RpcPeer, "toolBefore" | "notify">, options: GateOptions): ExtensionFactory {
   return (pi) => {
     pi.on("tool_call", async (event) => {
+      // The runner cannot decide about arguments that it cannot read. This is
+      // an error in the call, as when pi refuses arguments, and not a denial.
+      const { problem } = sendable(event.input);
+      if (problem !== undefined) return { block: true, reason: `Invalid arguments for ${event.toolName}: ${problem}` };
       const reason = await decide(rpc, pi, event, options.timeoutMs);
       if (reason === undefined) return undefined;
       options.onBlocked(event.toolCallId);

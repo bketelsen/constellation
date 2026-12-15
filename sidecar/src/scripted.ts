@@ -1,18 +1,29 @@
 // The scripted model: pi-ai's faux provider, driven by the steps in the
 // initialize request. Tests use it; it needs no network and no credentials.
-import { type AssistantMessage, type Context, type FauxResponseStep, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import {
+  type AssistantMessage,
+  type Context,
+  type FauxResponseStep,
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxToolCall,
+  parseToolCallArguments,
+} from "@earendil-works/pi-ai";
 import { textOf } from "./text.ts";
 
 /**
  * One step per model request:
  * - { text }: a plain answer.
  * - { toolCalls: [{ name, args }], text? }: tool calls, after optional text.
+ *   argsText instead of args is JSON text, read as pi reads a real model's: it
+ *   can hold what the runner could not send as args, such as 1e300.
  * - { reflect: true }: an answer that quotes the tool results of the last
  *   request, which shows what the model saw.
  */
 interface Step {
   text?: string;
-  toolCalls?: { name: string; args: Parameters<typeof fauxToolCall>[1] }[];
+  toolCalls?: { name: string; args: Parameters<typeof fauxToolCall>[1]; argsText?: string }[];
   reflect?: boolean;
 }
 
@@ -29,7 +40,7 @@ export function scriptedModel(script: Step[]) {
 function response(step: Step): FauxResponseStep {
   if (step.reflect) return reflect;
   if (!step.toolCalls) return fauxAssistantMessage(step.text ?? "");
-  const calls = step.toolCalls.map((call) => fauxToolCall(call.name, call.args));
+  const calls = step.toolCalls.map((call) => fauxToolCall(call.name, call.argsText === undefined ? call.args : parseToolCallArguments(call.argsText).arguments));
   return fauxAssistantMessage([...(step.text ? [fauxText(step.text)] : []), ...calls], { stopReason: "toolUse" });
 }
 

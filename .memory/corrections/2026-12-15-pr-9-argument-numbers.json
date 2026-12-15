@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "sidecar",
+  "correction": "What the model puts into a tool call is checked before any message carries it, nested values too: arguments that the runner's decoder refuses fail that call before the gate, the event shows them in a readable form, and the session goes on. A test sends such calls through a running sidecar and then makes one that works.",
+  "evidence": "bketelsen/constellation#9, cross-vendor reviewer, review of head 90dacae",
+  "promoted_to": "internal/runner/session/session_test.go"
+}

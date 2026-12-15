@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import { validator } from "@constellation/schema/wire";
+import { parseExact, validator } from "@constellation/schema/wire";
 import { EventMapper } from "../src/events.ts";
 import { clip } from "../src/text.ts";
 
@@ -13,7 +13,7 @@ function mapAll(events: object[], blocked?: string): any[] {
   for (const event of events) mapper.map(event as AgentSessionEvent);
   mapper.finishTurn(false);
   const valid = validator("events", "Body");
-  for (const body of sent) assert.ok(valid(JSON.parse(JSON.stringify(body))), JSON.stringify([body, valid.errors]));
+  for (const body of sent) assert.ok(valid(parseExact(JSON.stringify(body))), JSON.stringify([body, valid.errors]));
   return sent;
 }
 
@@ -39,6 +39,18 @@ test("a blocked call is denied, and large values are cut", () => {
   ], "c");
   assert.equal(finished.data.status, "denied");
   for (const body of [started, output, finished]) assert.ok(JSON.stringify(body).length < 3_000, body.type);
+});
+
+test("arguments that the runner cannot read are sent in a form that it can", () => {
+  const args = JSON.parse('{"limit":1e300,"list":[{"n":1e400,"ok":1.5}],"\\ud800":1,"\\ud801":2,"__proto__":{"a":1}}');
+  const deep = JSON.parse("[".repeat(100_000) + "]".repeat(100_000));
+  const [, started, nested] = mapAll([
+    { type: "tool_execution_start", toolCallId: "c", toolName: "read", args },
+    { type: "tool_execution_start", toolCallId: "d", toolName: "read", args: deep },
+  ]);
+  const want = '{"limit":"1e+300","list":[{"n":"Infinity","ok":1.5}],"\ufffd":2,"__proto__":{"a":1}}';
+  assert.equal(JSON.stringify(started.data.args), want);
+  assert.ok(JSON.stringify(nested.data.args).length < 3_000);
 });
 
 test("clip keeps surrogate pairs whole", () => {

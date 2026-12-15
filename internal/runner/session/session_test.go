@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -298,6 +299,53 @@ func TestGate(t *testing.T) {
 			}
 			if len(got.after) != after {
 				t.Errorf("%d tool.after, want %d", len(got.after), after)
+			}
+		})
+	}
+}
+
+// The model can send arguments that no reader of the wire accepts. Only that
+// call fails, before the gate, and the session goes on.
+func TestArgumentsThatCannotBeSent(t *testing.T) {
+	for name, c := range map[string]struct{ tool, args, reason string }{
+		"line limit of read":        {"read", `{"path": "src/keep.txt", "limit": 1e300}`, "limit is 1e+300"},
+		"line limit as text":        {"read", `{"path": "src/keep.txt", "limit": "1e300"}`, "limit is 1e+300"}, // pi makes it a number
+		"number beyond float64":     {"bash", `{"command": "touch ran", "x": 1e400}`, "x is Infinity"},
+		"nested number":             {"bash", `{"command": "touch ran", "x": [{"y": {"z": -9007199254740993}}]}`, "z is -9007199254740992"},
+		"keys that Go reads as one": {"bash", `{"command": "touch ran", "x": {"\ud800": 1, "\ud801": 2}}`, "is not valid Unicode"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := checkout(t)
+			var gated []string
+			s, got := start(t, Config{
+				Dir:   dir,
+				Model: scripted(calls(map[string]any{"name": c.tool, "argsText": c.args}), calls(bash("echo next")), reflect),
+				Gate: func(_ context.Context, call sidecar.ToolBeforeParams) (sidecar.Verdict, error) {
+					gated = append(gated, fmt.Sprint(call.Args))
+					return allow(), nil
+				},
+			})
+			if answer, err := s.Prompt("go"); err != nil || !strings.Contains(answer, "bash ok: next") {
+				t.Fatalf("the next call: %q, %v", answer, err)
+			}
+			if err := s.Close(); err != nil {
+				t.Errorf("Close: %v", err)
+			}
+			if want := []string{"map[command:echo next]"}; !slices.Equal(gated, want) {
+				t.Errorf("the gate saw %q, want only %q", gated, want)
+			}
+			if exists(t, filepath.Join(dir, "ran")) || len(got.after) != 1 {
+				t.Errorf("the call ran: %+v", got.after)
+			}
+			var ends []events.ToolFinished
+			for _, event := range got.events {
+				if event.Type == events.EventTypeToolFinished {
+					ends = append(ends, data[events.ToolFinished](t, event))
+				}
+			}
+			if len(ends) != 2 || ends[0].Status != "error" || !strings.Contains(ends[0].Summary, c.reason) || ends[1].Status != "ok" {
+				t.Errorf("tool.finished %+v, want an error with %q, then ok", ends, c.reason)
 			}
 		})
 	}

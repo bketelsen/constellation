@@ -7,6 +7,8 @@ TypeScript types are generated from them; never edit the generated files.
 | Schema | Root type | Contract |
 | --- | --- | --- |
 | [events.schema.json](events.schema.json) | `Event` | The event log: envelope (`id`, `seq`, `stream`) and one payload per event type |
+| [sidecar.schema.json](sidecar.schema.json) | `Message` | Runner <-> sidecar JSON-RPC on stdio, protocol version 1 |
+| [project.schema.json](project.schema.json) | `ProjectSpec` | A project spec in the registry |
 
 ## Rules the schemas enforce
 
@@ -19,6 +21,14 @@ TypeScript types are generated from them; never edit the generated files.
 - Every integer has a range within ±(2^53-1), which JavaScript and Go both
   hold exactly; a test checks this. Integers may be written `1.0` or `2E0`;
   Go decodes them via `pkg/jsonint`.
+- A `tool.before` verdict is `allow`, `deny` (with `reason`) or `modify` (with
+  `args`). The sidecar validates modified args like model args and blocks the
+  call when they fail; the gate fails closed on a runner error, an invalid
+  verdict or no answer within `gateTimeoutMs` (default 30000).
+- One prompt at a time: a second `prompt` fails with error `-32001`
+  (PromptBusy).
+- `initialize` carries `protocolVersion`; an unknown version fails with
+  `-32002`.
 
 ## Generated code
 

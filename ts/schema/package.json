@@ -6,6 +6,8 @@
   "description": "TypeScript types generated from schema/*.schema.json.",
   "exports": {
     "./events": "./src/events.gen.ts",
-    "./json": "./lib/json.ts"
+    "./json": "./lib/json.ts",
+    "./sidecar": "./src/sidecar.gen.ts",
+    "./project": "./src/project.gen.ts"
   }
 }

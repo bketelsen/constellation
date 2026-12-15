@@ -88,6 +88,9 @@ func (a *App) Head(ctx context.Context, repo, branch string) (string, error) {
 	return data.Repository.Ref.Target.OID, nil
 }
 
+// maxEvents is how many events of a pull request are read.
+const maxEvents = 100
+
 const pullFields = `fragment pull on PullRequest{id number state isDraft isCrossRepository title body headRefOid baseRefName
 	labels(first:100){nodes{name}}
 	timelineItems(itemTypes:[UNLABELED_EVENT],last:100){nodes{...on UnlabeledEvent{label{name} actor` + who + `}}}}`
@@ -131,6 +134,9 @@ func (p pull) seen(o Owner) *delivery.Pull {
 			out.HiddenBy = o.name(e.Actor)
 			break
 		}
+	}
+	if !out.Ready && out.HiddenBy == "" && len(p.TimelineItems.Nodes) == maxEvents {
+		out.HiddenBy = "somebody" // it can be further back
 	}
 	return out
 }

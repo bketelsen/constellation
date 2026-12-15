@@ -30,6 +30,7 @@ var triageFiles = []string{"risk-paths.yml", "risk-paths-caller.yml"}
 
 type run struct {
 	ID         int64     `json:"id"`
+	Suite      int64     `json:"check_suite_id"`
 	Name       string    `json:"name"`
 	Path       string    `json:"path"`
 	Event      string    `json:"event"`
@@ -57,20 +58,16 @@ type check struct {
 	URL        string     `json:"html_url"`
 	StartedAt  *time.Time `json:"started_at"`
 	App        struct {
-		Slug string `json:"slug"`
+		ID int64 `json:"id"`
 	} `json:"app"`
+	Suite struct {
+		ID int64 `json:"id"`
+	} `json:"check_suite"`
 	Output struct {
 		Title   string `json:"title"`
 		Summary string `json:"summary"`
 	} `json:"output"`
-}
-
-type job struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	URL        string `json:"html_url"`
+	Run string `json:"-"` // the name of its run, with a slash
 }
 
 // good says whether a conclusion is as good as a success.
@@ -104,6 +101,16 @@ type subject struct {
 }
 
 var pending = delivery.CI{Pending: true}
+
+// requirement is a check that a rule asks for, from any app if App is 0.
+type requirement struct {
+	Name string `json:"context"`
+	App  int64  `json:"integration_id"`
+}
+
+// counts has the events whose checks GitHub takes for a required one. A run that somebody
+// started by hand tests what that person chose.
+var counts = []string{"pull_request", "pull_request_target", "push"}
 
 // CI returns what the workflows, the checks of other apps and the commit statuses say
 // about a commit of a pull request. A workflow that could not start has no check, so the
@@ -154,39 +161,30 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 			return pending, nil
 		}
 	}
-	var failed []job
-	for _, r := range runs {
-		if good(r.Conclusion) && !r.triages() {
-			continue
-		}
-		jobs, err := a.jobs(ctx, repo, r)
-		if err != nil {
-			return ci, err
-		}
-		for _, j := range jobs {
-			if j.Status != "completed" {
-				return pending, nil
-			}
-			if !good(j.Conclusion) {
-				failed = append(failed, j)
-			}
-		}
-	}
-
 	commits := []string{commit}
 	if p.Merge != nil {
 		commits = append(commits, p.Merge.OID) // some apps test what the merge would give
 	}
-	passed := map[string]bool{}
+	var failed []check
+	passed := map[requirement]bool{}
+	explained := map[int64]bool{} // the runs with a check that failed
 	for _, c := range commits {
 		checks, statuses, err := a.checks(ctx, repo, c)
 		if err != nil {
 			return ci, err
 		}
 		for _, c := range checks {
-			passed[c.Name] = passed[c.Name] || good(c.Conclusion)
-			if c.App.Slug == "github-actions" {
-				continue // they belong to the runs
+			eligible := true
+			// A check without a run is of another app, or somebody made it.
+			if i := slices.IndexFunc(all, func(r run) bool { return r.Suite == c.Suite.ID }); i >= 0 {
+				r := all[i]
+				if !slices.ContainsFunc(runs, func(n run) bool { return n.ID == r.ID }) || r.triages() && isTriage(c.Name) {
+					continue // a newer run counts, or it is no part of CI
+				}
+				if eligible = slices.Contains(counts, r.Event); !good(c.Conclusion) {
+					explained[r.ID] = true
+				}
+				c.Run = r.Name + " / "
 			}
 			if c.StartedAt != nil {
 				began(*c.StartedAt)
@@ -195,16 +193,18 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 				return pending, nil
 			}
 			if !good(c.Conclusion) {
-				ci.Failed = append(ci.Failed, failure(c.Name, c.Conclusion, c.URL, strings.TrimSpace(c.Output.Title+"\n"+c.Output.Summary)))
+				failed = append(failed, c)
+			} else if eligible {
+				passed[requirement{c.Name, c.App.ID}], passed[requirement{c.Name, 0}] = true, true
 			}
 		}
 		for _, s := range statuses {
 			began(s.CreatedAt)
-			passed[s.Context] = passed[s.Context] || s.State == "success"
 			switch s.State {
 			case "pending":
 				return pending, nil
 			case "success":
+				passed[requirement{s.Context, 0}] = true
 			default:
 				ci.Failed = append(ci.Failed, failure(s.Context, s.State, s.URL, s.Description))
 			}
@@ -213,12 +213,20 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 	if first.IsZero() || a.clock.Now().Before(first.Add(settle)) {
 		return pending, nil
 	}
-	for _, j := range failed {
-		log, err := a.log(ctx, repo, j.ID)
-		if err != nil { // logs expire, and a job that never began has none
-			log = ""
+	for _, r := range runs {
+		if !good(r.Conclusion) && !explained[r.ID] && !r.triages() {
+			ci.Failed = append(ci.Failed, failure(r.Name, r.Conclusion, r.URL, "No check of "+r.Path+" failed, so it may not have started."))
 		}
-		ci.Failed = append(ci.Failed, failure(j.Name, j.Conclusion, j.URL, excerpt(log)))
+	}
+	for _, c := range failed {
+		detail := strings.TrimSpace(c.Output.Title + "\n" + c.Output.Summary)
+		if c.Run != "" && detail == "" {
+			// Logs expire, and a job that never began has none.
+			if log, err := a.log(ctx, repo, c.ID); err == nil {
+				detail = excerpt(log)
+			}
+		}
+		ci.Failed = append(ci.Failed, failure(c.Run+c.Name, c.Conclusion, c.URL, detail))
 	}
 	if len(ci.Failed) > 0 {
 		return ci, nil
@@ -227,16 +235,17 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 	if err != nil {
 		return ci, err
 	}
-	for _, name := range required {
-		if !passed[name] {
-			return pending, nil // it did not even start
+	for _, r := range required {
+		if !passed[r] {
+			// An error and not only pending, so the owner sees in the end what is missing.
+			return ci, fmt.Errorf("the required check %s has not passed, although all others have ended", r.Name)
 		}
 	}
 	return ci, nil
 }
 
-// subject reads what is tested. It fails when another open pull request has the same
-// branch, because their workflow runs cannot be told apart.
+// subject reads what is tested. It fails when another pull request has the same branch and
+// is open or ended at the same commit, because their workflow runs cannot be told apart.
 func (a *App) subject(ctx context.Context, repo string, number int) (*subject, error) {
 	vars, err := variables(repo, map[string]any{"number": number})
 	if err != nil {
@@ -261,8 +270,14 @@ func (a *App) subject(ctx context.Context, repo string, number int) (*subject, e
 		return nil, err
 	}
 	for _, other := range same {
-		if other.State == "OPEN" && other.Number != number {
-			return nil, fmt.Errorf("pull request %d has the same branch, so nobody can tell whose CI it is: close one of them", other.Number)
+		if other.Number == number {
+			continue
+		}
+		if other.State == "OPEN" {
+			return nil, fmt.Errorf("pull request %d has the same branch, so nobody can tell whose CI it is: close it", other.Number)
+		}
+		if other.HeadRefOID == p.Head {
+			return nil, fmt.Errorf("pull request %d had the same commit, so nobody can tell whose CI it is: it needs a new commit", other.Number)
 		}
 	}
 	return p, nil
@@ -289,15 +304,14 @@ func (a *App) checks(ctx context.Context, repo, commit string) ([]check, []statu
 	return checks, statuses, err
 }
 
-// required returns the names of the checks that the rules of a branch ask for. What an
-// old branch protection asks for is not readable for the App.
-func (a *App) required(ctx context.Context, repo, branch string) (names []string, err error) {
+// required returns the checks that the rules of a branch ask for. What an old branch
+// protection asks for is not readable for the App.
+func (a *App) required(ctx context.Context, repo, branch string) (all []requirement, err error) {
 	for page := 1; ; page++ {
 		var rules []struct {
+			Type       string `json:"type"`
 			Parameters struct {
-				Checks []struct {
-					Context string `json:"context"`
-				} `json:"required_status_checks"`
+				Checks []requirement `json:"required_status_checks"`
 			} `json:"parameters"`
 		}
 		err := a.call(ctx, repo, "GET", fmt.Sprintf("/repos/%s/rules/branches/%s?per_page=100&page=%d", repo, url.PathEscape(branch), page), nil, &rules)
@@ -308,12 +322,13 @@ func (a *App) required(ctx context.Context, repo, branch string) (names []string
 			return nil, err
 		}
 		for _, r := range rules {
-			for _, c := range r.Parameters.Checks {
-				names = append(names, c.Context)
+			if r.Type == "workflows" {
+				return nil, fmt.Errorf("a rule of %s requires a workflow of another repository, and the Hub cannot tell whether it passed", branch)
 			}
+			all = append(all, r.Parameters.Checks...)
 		}
 		if len(rules) < 100 {
-			return names, nil
+			return all, nil
 		}
 	}
 }
@@ -340,28 +355,8 @@ func newest(runs []run, branch string) (out []run) {
 	return out
 }
 
-// jobs returns the jobs of a run that are part of CI. A run that ended without a job is
-// one itself, unless it is one of core's triage.
-func (a *App) jobs(ctx context.Context, repo string, r run) ([]job, error) {
-	jobs, err := pages(ctx, a, repo, fmt.Sprintf("/actions/runs/%d/jobs?filter=latest", r.ID), func(p *struct {
-		Total int   `json:"total_count"`
-		Jobs  []job `json:"jobs"`
-	}) ([]job, int) {
-		return p.Jobs, p.Total
-	})
-	if err != nil {
-		return nil, err
-	}
-	if r.triages() {
-		return slices.DeleteFunc(jobs, func(j job) bool { return j.Name == triage || strings.HasPrefix(j.Name, triage+" / ") }), nil
-	}
-	for i := range jobs {
-		jobs[i].Name = r.Name + " / " + jobs[i].Name
-	}
-	if !slices.ContainsFunc(jobs, func(j job) bool { return !good(j.Conclusion) }) {
-		jobs = append(jobs, job{Name: r.Name, Status: "completed", Conclusion: r.Conclusion, URL: r.URL})
-	}
-	return jobs, nil
+func isTriage(check string) bool {
+	return check == triage || strings.HasPrefix(check, triage+" / ")
 }
 
 func failure(name, conclusion, url, detail string) runner.Finding {
@@ -387,9 +382,6 @@ func clip(s string) string {
 
 // log returns the log of a job. GitHub sends its address, which needs no token.
 func (a *App) log(ctx context.Context, repo string, job int64) (string, error) {
-	if job == 0 {
-		return "", nil
-	}
 	if err := a.paused(repo); err != nil {
 		return "", err
 	}
@@ -411,8 +403,9 @@ func (a *App) log(ctx context.Context, repo string, job int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	resp.Body.Close() //nolint:errcheck // only its header counts
-	a.slowDown(repo, resp, "")
+	said, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16)) // only a refusal says something
+	resp.Body.Close()                                       //nolint:errcheck // it was only read
+	a.slowDown(repo, resp, string(said))
 	if resp.StatusCode != http.StatusFound {
 		return "", &Error{resp.StatusCode, "no log"}
 	}

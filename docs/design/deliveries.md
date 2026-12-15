@@ -126,12 +126,16 @@ The other ways to `needs_owner`:
 - **CI** counts the newest run of each workflow for each kind of event, the checks of other
   apps and the commit statuses, also those for what the merge would give. A workflow that
   could not start has no check, so the runs count and not only the checks. A coder gets
-  each failed job as a finding, with the log of the failed step.
+  each failed check as a finding, for a job with the log of the failed step.
 - **When CI is over.** All have ended and there is at least one. A minute has passed since
   the first one began, since the pull request opened and since its draft ended, because
   GitHub starts them one after the other. And each check that the rules of the base branch
-  require has passed. The App cannot read an old branch protection: there, a check that
-  never starts is not missed.
+  require has passed, from the app that the rule names; one that somebody started by hand
+  does not count. The App cannot read an old branch protection: there, a check that never
+  starts is not missed. A rule that requires a workflow of another repository needs the
+  owner, because the Hub cannot tell whether it passed.
+- **One pull request for a branch.** With a second one for the same commit, nobody can tell
+  whose CI it is, so the delivery waits and then needs the owner.
 - **Not CI:** the job `pr-triage` of frostyard/core, which judges CI.
 - **The draft ends** when the reviews have spoken and before the last look at CI, because
   some workflows start only then.

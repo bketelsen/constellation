@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "security",
+  "correction": "A session's stdin, stdout, stop and report descriptors must be unnamed socket pairs, not pipes: a same-user command can open another process's pipes through /proc in its first milliseconds, but Linux opens no socket there. A test has a command probe those descriptors of new supervisors and expects no open.",
+  "evidence": "bketelsen/constellation#54, addresses bketelsen/constellation#43 found in review of PR #9",
+  "promoted_to": "internal/runner/session/supervisor_linux_test.go"
+}

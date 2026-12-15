@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runnerproto"
@@ -57,7 +59,7 @@ func TestIssueToReadyPull(t *testing.T) {
 		w.ok(json.Unmarshal(e.Event.Data, &s))
 		states = append(states, s.State)
 	}
-	if want := []events.DeliveryStateState{"admitted", coding, checking, verifying, verifying, verifying, ready, ready}; !slices.Equal(states, want) {
+	if want := []events.DeliveryStateState{"admitted", coding, checking, verifying, verifying, verifying, ready}; !slices.Equal(states, want) {
 		t.Errorf("events show %v, want %v", states, want)
 	}
 
@@ -88,7 +90,11 @@ func hard(t *testing.T) (*world, string) {
 				return finds(s, "half of the issue is missing")
 			}
 		}
-		return w.good(n, s)
+		done := w.good(n, s)
+		if s.Kind == code {
+			done.Result.Title = new(fmt.Sprintf("fix: cache the page, round %d", w.sha))
+		}
+		return done
 	}
 	a := approval("label 1")
 	a.Level = "L2"
@@ -113,7 +119,10 @@ func TestEveryKindOfFindingGoesBackToTheCoder(t *testing.T) {
 	if strings.Contains(w.asked[7].prompt, "a test fails") {
 		t.Error("a settled finding comes back")
 	}
-	if d.Round != 4 || len(w.gh.labelled) != 1 || !w.gh.labelled[d.Head] {
+	if p := w.gh.pulls[0]; p.Title != "fix: cache the page, round 4" {
+		t.Errorf("the pull request has the title %q of an old round", p.Title)
+	}
+	if d.Round != 4 || !slices.Equal(w.gh.labelled, []string{d.Head}) {
 		t.Errorf("round %d, labelled %v, at %s", d.Round, w.gh.labelled, d.Head)
 	}
 }
@@ -132,7 +141,7 @@ func TestKilledAtAnyMoment(t *testing.T) {
 		w.killAt = at
 		d := w.run(id, ready)
 		w.wantKinds(hardKinds...)
-		if len(w.gh.pulls) != 1 || !w.gh.pulls[0].Ready || len(w.gh.labelled) != 1 || d.Round != 4 {
+		if len(w.gh.pulls) != 1 || !w.gh.pulls[0].Ready || !slices.Equal(w.gh.labelled, []string{d.Head}) || d.Round != 4 || w.gh.pulls[0].Title != "fix: cache the page, round 4" {
 			t.Errorf("killed at %d: %d pull requests, labelled %v, round %d", at, len(w.gh.pulls), w.gh.labelled, d.Round)
 		}
 		if w.points < at {
@@ -275,8 +284,17 @@ func TestTroubleGoesToTheOwner(t *testing.T) {
 		"a review of another commit":  {"L3", result(review, func(r *runner.StepResult) { r.Head = new(runner.Commit(strings.Repeat("f", 40))) }), "another commit", verifying, 3},
 		"changes without a finding":   {"L3", result(review, func(r *runner.StepResult) { r.Verdict = new(runner.StepResultVerdictChanges) }), "names none", verifying, 3},
 		"a steward without a verdict": {"L2", result(accept, func(r *runner.StepResult) { r.Verdict = nil }), "accept failed 2 times", verifying, 5},
-		"the coder asks":              {"L3", result(code, func(r *runner.StepResult) { r.Blocked = new("Which cache?") }), "Which cache?", coding, 1},
-		"the steward asks":            {"L1", result(plan, func(r *runner.StepResult) { r.Blocked = new("Which page?") }), "Which page?", planning, 1},
+		"the label cannot be set":     {"L3", func(w *world) { w.gh.refuses = true }, "no label for", verifying, 2},
+		"the review is cancelled": {"L3", func(w *world) {
+			w.agents = func(n int, s runner.Step) *runner.TaskDone {
+				if s.Kind == review { // the runner does not know it yet, and passes the change
+					w.cancelled = true
+				}
+				return w.good(n, s)
+			}
+		}, "the task was cancelled", verifying, 2},
+		"the coder asks":   {"L3", result(code, func(r *runner.StepResult) { r.Blocked = new("Which cache?") }), "Which cache?", coding, 1},
+		"the steward asks": {"L1", result(plan, func(r *runner.StepResult) { r.Blocked = new("Which page?") }), "Which page?", planning, 1},
 		"the reviewer never agrees": {"L3", only(review, func(s runner.Step) *runner.TaskDone { return finds(s, "I do not like it") }),
 			"still open after 3 coding rounds: I do not like it", coding, 6},
 		"CI never ends": {"L3", only(code, nil), "this took too long: CI", verifying, 2},
@@ -306,7 +324,7 @@ func TestTroubleGoesToTheOwner(t *testing.T) {
 				t.Errorf("it moved on its own to %s: %s", again.State, again.Reason)
 			}
 
-			w.agents = w.good
+			w.agents, w.gh.refuses, w.cancelled = w.good, false, false
 			clear(w.gh.ci)
 			if _, err := w.engine.Retry(ctx, d.ID, ""); err != nil {
 				t.Fatal(err)
@@ -394,8 +412,8 @@ func TestAPushVoidsTheResults(t *testing.T) {
 				t.Errorf("open tasks %v, %v: want only the review of the new commit", tasks, err)
 			}
 			hold = false
-			if d := w.run(id, ready); d.Head != sha || d.ShownReady != sha {
-				t.Errorf("ready at %s, labelled %s", d.Head, d.ShownReady)
+			if d := w.run(id, ready); d.Head != sha || w.gh.labelled[len(w.gh.labelled)-1] != sha {
+				t.Errorf("ready at %s, labelled %s", d.Head, w.gh.labelled)
 			}
 		})
 	}
@@ -456,11 +474,11 @@ func TestRetryAndCancel(t *testing.T) {
 	}
 	_, err := w.engine.Retry(ctx, id, "Use less memory.")
 	w.ok(err)
-	if w.pass(); w.gh.pulls[0].Title == "" {
-		t.Error("no title")
+	if w.pass(); w.gh.pulls[0].Ready {
+		t.Error("the label stays while the coder works on it again")
 	}
-	if d := w.run(id, ready); d.Round != 1 || d.ShownReady != d.Head {
-		t.Errorf("round %d, labelled %s at %s", d.Round, d.ShownReady, d.Head)
+	if d := w.run(id, ready); d.Round != 1 || !w.gh.pulls[0].Ready {
+		t.Errorf("round %d, %+v", d.Round, w.gh.pulls[0])
 	}
 	w.wantKinds(code, review, code, review)
 	if !strings.Contains(w.asked[2].prompt, "Use less memory.") || w.asked[2].Head == nil {
@@ -559,4 +577,255 @@ func TestRunWakesUp(t *testing.T) {
 	until(id, verifying)
 	cancel()
 	w.ok(<-ended)
+}
+
+// The owner pushes a commit that the checks refuse. The label goes at once, not
+// only when the coder is done with it.
+func TestNoLabelOnACommitThatFailsTheChecks(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	w.run(id, ready)
+	sha := w.push(w.gh.branches[0])
+	w.wrong[sha] = runner.Findings{{Title: "too large"}}
+	w.agents = func(int, runner.Step) *runner.TaskDone { return nil }
+	w.clock.Advance(time.Minute)
+	if w.pass(); w.get(id).State != coding || w.gh.pulls[0].Ready {
+		t.Errorf("state %s, pull request %+v", w.get(id).State, w.gh.pulls[0])
+	}
+}
+
+// A push between the last look and the label gets no label.
+func TestAPushDuringTheLabel(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	sha := ""
+	w.gh.before = func(op string) {
+		if op == "show" && sha == "" {
+			sha = w.push(w.gh.branches[0])
+		}
+	}
+	if d := w.run(id, ready); d.Head != sha || !slices.Equal(w.gh.labelled, []string{sha}) {
+		t.Errorf("ready at %s, labelled %v, want only %s", d.Head, w.gh.labelled, sha)
+	}
+	w.wantKinds(code, review, review)
+}
+
+// Somebody sets the branch back to a commit that had findings. The findings count
+// again.
+func TestTheBranchGoesBack(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	first := ""
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if s.Kind == review && first == "" {
+			first = string(*s.Head)
+			return finds(s, "an error is dropped")
+		}
+		return w.good(n, s)
+	}
+	w.run(id, ready)
+	w.gh.push(w.gh.branches[0], first)
+	w.agents = func(int, runner.Step) *runner.TaskDone { return nil }
+	for range 3 {
+		if w.clock.Advance(time.Minute); w.get(id).State != ready {
+			t.Fatal("a short delay at GitHub counts as a push")
+		}
+		w.pass()
+	}
+	if d := w.get(id); d.State != coding || d.Head != first || len(d.Findings) != 1 || w.gh.pulls[0].Ready {
+		t.Errorf("%s at %s with %v, pull request %+v", d.State, d.Head, d.Findings, w.gh.pulls[0])
+	}
+
+	// The same before GitHub has shown the newest commit.
+	w = newWorld(t)
+	id = w.admit()
+	first = ""
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if s.Kind == review && first == "" {
+			first = string(*s.Head)
+			return finds(s, "an error is dropped")
+		}
+		done := w.good(n, s)
+		if s.Kind == code && n == 3 {
+			w.gh.push(s.Branch, first)
+		}
+		return done
+	}
+	w.run(id, ready)
+	w.wantKinds(code, review, code, code, review)
+}
+
+// A coder pushes a commit and dies before it reports it. The next one goes on from
+// there, and neither of their vendors reviews the code.
+func TestACommitThatNobodyReportedHasAnAuthor(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = append(w.models[code], model("two", "other coder"))
+	w.models[review] = append(w.models[review], model("three", "third"))
+	w.boot()
+	id := w.admit()
+	lost := ""
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if n == 1 {
+			lost = w.push(s.Branch)
+			return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Summary: "killed", Artifacts: []string{}}
+		}
+		return w.good(n, s)
+	}
+	w.run(id, ready)
+	if got := string(*w.asked[1].Head); got != lost {
+		t.Errorf("the second coder starts at %s, want %s", got, lost)
+	}
+	if w.asked[1].model != "other coder" || w.asked[2].model != "third" {
+		t.Errorf("then coded by %s, reviewed by %s", w.asked[1].model, w.asked[2].model)
+	}
+}
+
+// The commit of a task that the delivery gave up comes late.
+func TestALateCommitHasAnAuthor(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	w.run(id, ready)
+	w.models[code] = []delivery.Model{model("two", "other coder")}
+	w.boot()
+	_, err := w.engine.Retry(ctx, id, "Less.")
+	w.ok(err)
+	w.agents = func(int, runner.Step) *runner.TaskDone { return nil }
+	w.run(id, needsOwner)
+	w.push(w.gh.branches[0])
+	w.agents = w.good
+	if d := w.run(id, needsOwner); !strings.Contains(d.Reason, "one and two") {
+		w.clock.Advance(time.Minute)
+		w.pass()
+		if d = w.get(id); !strings.Contains(d.Reason, "one and two") {
+			t.Errorf("reason: %s", d.Reason)
+		}
+	}
+}
+
+// What the owner decides while the engine is at work waits until that is done, so a
+// cancelled delivery does nothing at GitHub any more and knows its pull request.
+func TestCancelDuringAStep(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	answer := make(chan error, 1)
+	w.gh.before = func(op string) {
+		if op != "open" {
+			t.Errorf("%s after the cancel", op)
+			return
+		}
+		go func() {
+			_, err := w.engine.Cancel(ctx, id)
+			answer <- err
+		}()
+		select { // only an engine that does not make it wait answers here
+		case err := <-answer:
+			answer <- err
+			t.Error("the delivery is cancelled, and its pull request opens now")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	for range 3 {
+		w.pass()
+		w.work()
+	}
+	w.ok(<-answer)
+	w.pass()
+	if d := w.get(id); d.State != cancelled || d.Pull != w.gh.pulls[0].Number {
+		t.Errorf("%s with pull request %d", d.State, d.Pull)
+	}
+}
+
+// secondLook is a clock that calls a function at the second question after the limit:
+// the engine has then looked at the task, and is about to give up.
+type secondLook struct {
+	*clock.Fake
+	limit time.Time
+	asked int
+	f     func()
+}
+
+func (c *secondLook) Now() time.Time {
+	now := c.Fake.Now()
+	if !now.Before(c.limit) {
+		if c.asked++; c.asked == 2 {
+			c.f()
+		}
+	}
+	return now
+}
+
+// A task ends at the moment at which the engine gives it up. Its result counts.
+func TestATaskEndsAtItsLimit(t *testing.T) {
+	w := newWorld(t)
+	ticks := &secondLook{Fake: w.clock, limit: w.clock.Now().Add(time.Hour), f: func() { w.work() }}
+	w.ticks = ticks
+	w.ok(w.db.Close())
+	w.boot()
+	id := w.admit()
+	w.pass()
+	w.clock.Advance(time.Hour)
+	w.pass()
+	if d := w.get(id); d.State != verifying || ticks.asked < 2 {
+		t.Errorf("%s after %d questions: %s", d.State, ticks.asked, d.Reason)
+	}
+}
+
+// A finding that the store could not read again is refused, and holds up only its own
+// delivery.
+func TestABadFindingStopsNothingElse(t *testing.T) {
+	w := newWorld(t)
+	bad := w.admit()
+	w.wrong["0000000000000000000000000000000000000001"] = runner.Findings{{Title: ""}}
+	w.pass()
+	w.work()
+	w.pass()
+	a := approval("label 2")
+	a.Issue = 8
+	good, _, err := w.engine.Admit(ctx, a)
+	w.ok(err)
+	w.run(good.ID, ready)
+	if d := w.run(bad, needsOwner); !strings.Contains(d.Reason, "title") {
+		t.Errorf("reason: %s", d.Reason)
+	}
+}
+
+func TestEvidenceOfATooLongPlanIsKept(t *testing.T) {
+	w := newWorld(t)
+	w.agents = func(_ int, s runner.Step) *runner.TaskDone {
+		return returns(runner.StepResult{Kind: s.Kind, Plan: new(strings.Repeat("x", runnerproto.MaxMessageBytes))})
+	}
+	a := approval("label 1")
+	a.Level = "L1"
+	d, _, err := w.engine.Admit(ctx, a)
+	w.ok(err)
+	d = w.run(d.ID, needsOwner)
+	if results, err := w.db.DeliveryResults(ctx, d.ID); err != nil || len(results) != 1 || results[0].Kind != "plan" {
+		t.Errorf("%d results, %v; reason %s", len(results), err, d.Reason)
+	}
+}
+
+// The issue was approved for one repository, so the work goes nowhere else.
+func TestTheRepositoryStays(t *testing.T) {
+	w := newWorld(t)
+	a := approval("label 1")
+	a.Repo = "acme/other"
+	if _, _, err := w.engine.Admit(ctx, a); !errors.Is(err, store.ErrWrongRepo) {
+		t.Errorf("an issue of another repository: %v", err)
+	}
+	id := w.admit()
+	p, err := w.db.Project(ctx, "web", 0)
+	w.ok(err)
+	moved := p.Spec
+	moved.Repo = "https://github.com/acme/other.git"
+	if _, _, err := w.db.ApplyProject(ctx, moved, "test", "test"); !errors.Is(err, store.ErrRepoInUse) {
+		t.Errorf("the repository changes under an open delivery: %v", err)
+	}
+	branch := p.Spec
+	branch.Branch = "next"
+	_, _, err = w.db.ApplyProject(ctx, branch, "test", "test")
+	w.ok(err)
+	_, err = w.engine.Cancel(ctx, id)
+	w.ok(err)
+	_, _, err = w.db.ApplyProject(ctx, moved, "test", "test")
+	w.ok(err)
 }

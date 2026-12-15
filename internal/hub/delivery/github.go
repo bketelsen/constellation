@@ -9,6 +9,8 @@ import (
 // GitHub is what the engine reads and does on GitHub. Each call can be made
 // again: the engine repeats it until it sees the effect, also after a restart.
 type GitHub interface {
+	// Head returns the newest commit of a branch, or "" when there is no such branch.
+	Head(ctx context.Context, repo, branch string) (string, error)
 	// Pull returns the pull request of a branch, also a closed one, or nil.
 	Pull(ctx context.Context, repo, branch string) (*Pull, error)
 	// OpenPull opens a draft. GitHub allows one open pull request for a branch, so
@@ -16,9 +18,13 @@ type GitHub interface {
 	OpenPull(ctx context.Context, repo string, p NewPull) (*Pull, error)
 	// DescribePull changes the title and the text.
 	DescribePull(ctx context.Context, repo string, number int, title, body string) error
-	// ShowReady says whether the pull request waits for the owner: then it is no
-	// draft and has the label ready-for-human.
-	ShowReady(ctx context.Context, repo string, number int, ready bool) error
+	// ShowReady shows that this commit waits for the owner: the pull request is then
+	// no draft and has the label ready-for-human. GitHub has no way to set a label
+	// only for one commit. So this looks at the newest commit before and after, and
+	// takes the label away and fails when it is another one.
+	ShowReady(ctx context.Context, repo string, number int, commit string) error
+	// HideReady takes the label away.
+	HideReady(ctx context.Context, repo string, number int) error
 	// CI returns what the checks say about a commit.
 	CI(ctx context.Context, repo, commit string) (CI, error)
 	// Diff returns what a commit changes, seen from a base branch.

@@ -1,6 +1,7 @@
 package delivery_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,6 +42,7 @@ type world struct {
 	db     *store.Store
 	engine *delivery.Engine
 	gh     *github
+	ticks  clock.Clock // of the engine, clock unless a test sets it
 	runner string
 	models map[runner.StepKind][]delivery.Model
 	limits delivery.Limits
@@ -51,7 +53,9 @@ type world struct {
 	// agents answers a task; nil means that no runner takes it yet.
 	agents func(n int, s runner.Step) *runner.TaskDone
 	asked  []ask
-	sha    int
+	// cancelled is set when somebody cancels each task just before it ends.
+	cancelled bool
+	sha       int
 
 	// points counts the moments at which the Hub can die; it dies at killAt.
 	points, killAt int
@@ -77,7 +81,7 @@ func newWorld(t *testing.T) *world {
 			runner.StepKindReview: {model("one", "same"), model("two", "reviewer")},
 			runner.StepKindAccept: {model("one", "steward")},
 		}}
-	w.gh = &github{w: w, heads: map[string]string{}, labelled: map[string]bool{}, ci: map[string]delivery.CI{}}
+	w.gh = &github{w: w, heads: map[string]string{}, ci: map[string]delivery.CI{}}
 	w.agents = w.good
 	w.boot()
 	t.Cleanup(func() { w.ok(w.db.Close()) })
@@ -100,7 +104,7 @@ func (w *world) boot() {
 }
 
 func (w *world) config() delivery.Config {
-	return delivery.Config{Store: w.db, GitHub: w.gh, Clock: w.clock, Owner: owner, Models: w.models, Limits: w.limits,
+	return delivery.Config{Store: w.db, GitHub: w.gh, Clock: cmp.Or(w.ticks, clock.Clock(w.clock)), Owner: owner, Models: w.models, Limits: w.limits,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Wake: w.point,
 		Check: func(_ store.Delivery, d delivery.Diff) (string, runner.Findings) {
 			return w.level, w.wrong[d.Commits[0].SHA]
@@ -168,7 +172,7 @@ func (w *world) run(id string, want events.DeliveryStateState) store.Delivery {
 	for range 2000 {
 		next := w.pass()
 		d := w.get(id)
-		if d.State == want && (d.State != events.DeliveryStateStateReady || d.ShownReady == d.Head) {
+		if d.State == want {
 			return d
 		}
 		if w.work() || !next.After(w.clock.Now()) && !next.IsZero() {
@@ -199,6 +203,10 @@ func (w *world) work() (did bool) {
 		}
 		w.asked = append(w.asked, ask{*task.Spec.Step, *task.Spec.Model.ID, task.Spec.Prompt})
 		done.LeaseID = w.take(task).LeaseID
+		if w.cancelled {
+			_, _, err := w.db.Cancel(ctx, task.ID)
+			w.ok(err)
+		}
 		w.ok(w.db.Finish(ctx, w.runner, done))
 		did = true
 	}
@@ -266,10 +274,11 @@ type github struct {
 	old      string
 	pulls    []*delivery.Pull
 	branches []string // of pulls
-	labelled map[string]bool
+	labelled []string // the commit of each setting of the label
+	refuses  bool     // every setting of the label
+	before   func(op string)
 	ci       map[string]delivery.CI // what is not here has passed
 	down     bool
-	bodies   int
 }
 
 var errDown = errors.New("GitHub is down")
@@ -279,9 +288,12 @@ func (g *github) push(branch, sha string) {
 }
 
 // act does something that the Hub can be killed before or after.
-func (g *github) act(f func() error) error {
+func (g *github) act(op string, f func() error) error {
 	if g.down {
 		return errDown
+	}
+	if g.before != nil {
+		g.before(op)
 	}
 	g.w.point()
 	err := f()
@@ -306,7 +318,7 @@ func (g *github) Pull(_ context.Context, _, branch string) (*delivery.Pull, erro
 }
 
 func (g *github) OpenPull(_ context.Context, _ string, n delivery.NewPull) (p *delivery.Pull, err error) {
-	err = g.act(func() error {
+	err = g.act("open", func() error {
 		if slices.Contains(g.branches, n.Branch) {
 			return errors.New("a pull request already exists")
 		}
@@ -329,21 +341,35 @@ func (g *github) pull(number int) *delivery.Pull {
 }
 
 func (g *github) DescribePull(_ context.Context, _ string, number int, title, body string) error {
-	return g.act(func() error {
-		g.bodies++
+	return g.act("describe", func() error {
 		g.pull(number).Title, g.pull(number).Body = title, body
 		return nil
 	})
 }
 
-func (g *github) ShowReady(_ context.Context, _ string, number int, ready bool) error {
-	return g.act(func() error {
+func (g *github) ShowReady(_ context.Context, _ string, number int, commit string) error {
+	return g.act("show", func() error {
 		p := g.pull(number)
-		if p.Ready = ready; ready {
-			g.labelled[g.heads[g.branches[slices.Index(g.pulls, p)]]] = true
+		if head := g.heads[g.branches[slices.Index(g.pulls, p)]]; g.refuses || head != commit {
+			return fmt.Errorf("no label for %s: the branch is at %s", commit, head)
 		}
+		p.Ready, g.labelled = true, append(g.labelled, commit)
 		return nil
 	})
+}
+
+func (g *github) HideReady(_ context.Context, _ string, number int) error {
+	return g.act("hide", func() error {
+		g.pull(number).Ready = false
+		return nil
+	})
+}
+
+func (g *github) Head(_ context.Context, _, branch string) (string, error) {
+	if g.down {
+		return "", errDown
+	}
+	return g.heads[branch], nil
 }
 
 func (g *github) CI(_ context.Context, _, commit string) (delivery.CI, error) {

@@ -47,9 +47,14 @@ with a fake GitHub and scripted agents. `hubd` does not start it yet. The rest o
 - **Findings are settled together.** `verifying` goes back to `coding` only when the
   review and CI have both spoken about the commit. A steward looks only at what the
   reviewer has passed.
-- **A commit that somebody else pushes** to the branch leads back to `checking`, also
-  from `ready` and `needs_owner`. No result of the old commit counts for it. While the
-  coder works, only the runner is expected to push.
+- **A commit that nobody reported**, such as one that the owner pushed, leads back to
+  `checking`, also from `ready` and `needs_owner`. No result of the old commit counts for
+  it. While the coder works, only the runner is expected to push.
+- **The label.** The Hub sets `ready-for-human` when CI and the reviews have passed, and
+  stores `ready` only after that. It sets it once: when the owner takes it away, it stays
+  away. In every other state the Hub takes the label away. GitHub cannot set a label for
+  one commit only, so a push in the same moment can have it for a short time: the Hub
+  looks at the commit before and after.
 - **The end comes from GitHub.** When the pull request is merged or closed there, in any
   state, the delivery ends and its running task is cancelled.
 
@@ -84,6 +89,8 @@ The other ways to `needs_owner`:
 - **What was approved never changes:** the title and the text of the issue are stored,
   and the database refuses an update of them. Agents get these, not the issue as it
   reads later.
+- **The repository stays.** The issue must be in the repository of its project, and that
+  project cannot get another repository while it has an open delivery.
 - **Retry** works for `ready` and `needs_owner`. It gives a full set of rounds and goes
   on where the delivery stopped. A note from the owner goes to the coder as a finding, or
   to the steward when there is no plan yet. A `ready` delivery needs a note.
@@ -92,9 +99,10 @@ The other ways to `needs_owner`:
 ### Models
 
 Each kind of step has a list of models, the preferred one first. The reviewer is the
-first one that is not of the vendor that wrote the newest code. The engine does not
-start when a coder in the list has no such reviewer. If the lists change later and none
-is left, the delivery needs the owner.
+first one that is of no vendor that wrote code since the last commit that a review has
+read. A coder that failed or was given up counts too, when a commit of it can be on the
+branch. The engine does not start when a coder in the list has no reviewer of another
+vendor. When none is left for a commit, the delivery needs the owner.
 
 ### Results
 
@@ -110,13 +118,18 @@ is kept as evidence and never changes.
   event are one transaction. A change that starts from an older form of the row is
   refused.
 - **Looked up before done.** The branch is named after the issue and the delivery, so the
-  engine finds its pull request before it opens one. Titles, texts and labels are set
-  again until GitHub shows them, the label once for each commit: when the owner takes it
-  away, it stays away.
-- **A short delay at GitHub is no push.** When GitHub still shows a commit that the
-  delivery was at before, the engine waits.
+  engine finds its pull request before it opens one. It looks at the title, the text and
+  the label before it sets them.
+- **One at a time.** A retry or a cancel waits until the engine has done what it does with
+  a delivery at that moment, at most a minute. So nothing is done at GitHub for a delivery
+  that the owner has already cancelled.
+- **A short delay at GitHub is no push.** When GitHub shows a commit that the delivery was
+  at before, the engine waits 2 min. After that, somebody went back to it.
 - **Late is not lost.** After a long stop of the Hub, the engine first looks whether what
-  it waited for has come, and only then at the limit.
+  it waited for has come, and only then at the limit. A task that ends in the moment at
+  which the engine gives it up still counts.
+- **A commit without a report.** When a coding task fails after its push, the next one goes
+  on from that commit.
 
 A test kills the Hub before and after each change at GitHub and after each task that
 it makes, in a delivery that goes through every state. Another lets the runner die in

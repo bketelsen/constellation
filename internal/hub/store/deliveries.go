@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oklog/ulid/v2"
 
+	"github.com/bketelsen/constellation/internal/repourl"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -27,6 +29,9 @@ var (
 	// ErrStale is returned for a change of a delivery that someone else has
 	// changed since it was read.
 	ErrStale = errors.New("the delivery has changed meanwhile")
+	// ErrWrongRepo is returned for an approval of an issue in another repository
+	// than its project has.
+	ErrWrongRepo = errors.New("the issue is not in the project's repository")
 )
 
 // Approval is what the owner approved: an issue as it read at that moment.
@@ -74,10 +79,12 @@ type Delivery struct {
 	Head                string
 	PullTitle, PullBody string
 	Pull                int
-	// Coder is the vendor of the model that wrote the newest code.
-	Coder string
-	// ShownReady is the commit that got the label for the owner.
-	ShownReady string
+	// Coders are the vendors of the models that wrote the code since the last commit
+	// that a review has read. None of them may review it.
+	Coders []string
+	// Trying are the vendors whose coding task has not reported a commit: one can
+	// still appear on the branch.
+	Trying []string
 }
 
 // The kinds of evidence, beside the four kinds of a step.
@@ -104,6 +111,18 @@ type DeliveryTask struct {
 	Step runner.Step
 }
 
+// DeliveryChange is the next form of a delivery and what goes with it.
+type DeliveryChange struct {
+	Delivery Delivery
+	// Task is the task that it waits for from now on.
+	Task *DeliveryTask
+	// Results is the evidence that led here.
+	Results []DeliveryResult
+	// GivesUp says that the change is only right while the task that the delivery
+	// waited for has not ended.
+	GivesUp bool
+}
+
 // Admit stores a delivery for an approved issue. It waits until then for the
 // engine to take it up. An approval that was seen before, or an issue with an open
 // delivery, gets the delivery that there is, and created is false.
@@ -117,8 +136,12 @@ func (s *Store) Admit(ctx context.Context, a Approval, until time.Time) (d Deliv
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if _, err := currentProject(ctx, tx, a.Project); err != nil {
+		p, err := currentProject(ctx, tx, a.Project)
+		if err != nil {
 			return err
+		}
+		if name := repourl.GitHub(p.Spec.Repo); name == "" || !strings.EqualFold(name, a.Repo) {
+			return fmt.Errorf("%w: %s of %s", ErrWrongRepo, a.Repo, a.Project)
 		}
 		err = tx.QueryRowContext(ctx, "SELECT id FROM deliveries WHERE repo = ? COLLATE NOCASE AND issue = ? AND waits_for <> 'nothing'", a.Repo, a.Issue).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -144,11 +167,12 @@ func (s *Store) Admit(ctx context.Context, a Approval, until time.Time) (d Deliv
 	return d, created, err
 }
 
-// SaveDelivery stores the next form of a delivery, in one transaction with the
-// task that it now waits for, the evidence that led there and the event that
-// reports it. It returns ErrStale when d does not come from the newest form. The
-// task that the delivery no longer waits for is cancelled if it has not ended.
-func (s *Store) SaveDelivery(ctx context.Context, d Delivery, task *DeliveryTask, results ...DeliveryResult) (Delivery, error) {
+// SaveDelivery stores a change of a delivery, with the event that reports it, in
+// one transaction. It returns ErrStale when the change does not come from the
+// newest form. The task that the delivery no longer waits for is cancelled if it
+// has not ended.
+func (s *Store) SaveDelivery(ctx context.Context, c DeliveryChange) (Delivery, error) {
+	d, task := c.Delivery, c.Task
 	d.Reason = clip(d.Reason)
 	findings, err := formatFindings(d.Findings)
 	if err != nil {
@@ -170,11 +194,15 @@ func (s *Store) SaveDelivery(ctx context.Context, d Delivery, task *DeliveryTask
 			}
 		}
 		if before := old[0].TaskID; before != "" && before != d.TaskID {
-			if _, _, err := s.cancel(ctx, tx, before); err != nil && !errors.Is(err, ErrFinished) {
+			_, _, err := s.cancel(ctx, tx, before)
+			if errors.Is(err, ErrFinished) && c.GivesUp {
+				return ErrStale
+			}
+			if err != nil && !errors.Is(err, ErrFinished) {
 				return err
 			}
 		}
-		for _, r := range results {
+		for _, r := range c.Results {
 			verdict := "changes"
 			if r.Pass {
 				verdict = "pass"
@@ -193,9 +221,9 @@ func (s *Store) SaveDelivery(ctx context.Context, d Delivery, task *DeliveryTask
 			until = new(d.Until.UnixMilli())
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET rev = rev + 1, state = ?, waits_for = ?, task_id = nullif(?, ''), until = ?, reason = ?, resume = ?, round = ?, tries = ?,
-			level = ?, plan = ?, findings = ?, head = ?, pull_title = ?, pull_body = ?, pull = nullif(?, 0), coder = ?, shown_ready = ? WHERE id = ?`,
+			level = ?, plan = ?, findings = ?, head = ?, pull_title = ?, pull_body = ?, pull = nullif(?, 0), coders = ?, trying = ? WHERE id = ?`,
 			string(d.State), string(d.WaitsFor), d.TaskID, until, d.Reason, string(d.Resume), d.Round, d.Tries,
-			d.Level, d.Plan, findings, d.Head, d.PullTitle, d.PullBody, d.Pull, d.Coder, d.ShownReady, d.ID); err != nil {
+			d.Level, d.Plan, findings, d.Head, d.PullTitle, d.PullBody, d.Pull, formatList(d.Coders), formatList(d.Trying), d.ID); err != nil {
 			return err
 		}
 		return s.reportDelivery(ctx, tx, d.ID, d)
@@ -263,9 +291,7 @@ func (s *Store) DeliveryResults(ctx context.Context, id string) ([]DeliveryResul
 		if err := rows.Scan(&r.Kind, &r.Head, &r.Pass, &findings, &r.TaskID, &r.Model, &at); err != nil {
 			return nil, err
 		}
-		if err := wire.Runner.Decode([]byte(findings), &r.Findings); err != nil {
-			return nil, fmt.Errorf("delivery %s: %w", id, err)
-		}
+		r.Findings = readFindings(findings)
 		r.At = time.UnixMilli(at).UTC()
 		out = append(out, r)
 	}
@@ -279,7 +305,7 @@ type querier interface {
 
 func deliveries(ctx context.Context, db querier, where string, args ...any) ([]Delivery, error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, rev, project_id, repo, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, coalesce(task_id, ''), coalesce(until, 0),
-		reason, resume, round, tries, level, plan, findings, head, pull_title, pull_body, coalesce(pull, 0), coder, shown_ready FROM deliveries `+where, args...)
+		reason, resume, round, tries, level, plan, findings, head, pull_title, pull_body, coalesce(pull, 0), coders, trying FROM deliveries `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -287,14 +313,18 @@ func deliveries(ctx context.Context, db querier, where string, args ...any) ([]D
 	var out []Delivery
 	for rows.Next() {
 		var d Delivery
-		var findings string
+		var findings, coders, trying string
 		var created, until int64
 		if err := rows.Scan(&d.ID, &d.Rev, &d.Approval.Project, &d.Approval.Repo, &d.Approval.Issue, &d.Approval.Title, &d.Approval.Body, &d.Approval.By, &created,
 			&d.State, &d.WaitsFor, &d.TaskID, &until, &d.Reason, &d.Resume, &d.Round, &d.Tries, &d.Level, &d.Plan, &findings, &d.Head,
-			&d.PullTitle, &d.PullBody, &d.Pull, &d.Coder, &d.ShownReady); err != nil {
+			&d.PullTitle, &d.PullBody, &d.Pull, &coders, &trying); err != nil {
 			return nil, err
 		}
-		if err := wire.Runner.Decode([]byte(findings), &d.Findings); err != nil {
+		d.Findings = readFindings(findings)
+		if d.Coders, err = parseList(coders); err != nil {
+			return nil, fmt.Errorf("delivery %s: %w", d.ID, err)
+		}
+		if d.Trying, err = parseList(trying); err != nil {
 			return nil, fmt.Errorf("delivery %s: %w", d.ID, err)
 		}
 		d.CreatedAt = time.UnixMilli(created).UTC()
@@ -306,13 +336,40 @@ func deliveries(ctx context.Context, db querier, where string, args ...any) ([]D
 	return out, rows.Err()
 }
 
-// maxFindings is the most that the schema lets a list have.
-const maxFindings = 100
-
+// formatFindings refuses what parseFindings could not read again. The list can be
+// longer than the one of a single result, because it can come from several.
 func formatFindings(list runner.Findings) (string, error) {
 	if len(list) == 0 {
 		return "[]", nil
 	}
-	raw, err := json.Marshal(list[:min(len(list), maxFindings)])
+	raw, err := json.Marshal(list)
+	if err == nil {
+		_, err = parseFindings(string(raw))
+	}
 	return string(raw), err
+}
+
+func parseFindings(raw string) (list runner.Findings, err error) {
+	items, err := parseItems(raw)
+	if err != nil {
+		return nil, err
+	}
+	for i, item := range items {
+		var f runner.Finding
+		if err := wire.Runner.Decode(item, &f); err != nil {
+			return nil, fmt.Errorf("finding %d: %w", i+1, err)
+		}
+		list = append(list, f)
+	}
+	return list, nil
+}
+
+// readFindings never fails: a list that a later schema refuses must not stop the
+// delivery that has it, nor the others.
+func readFindings(raw string) runner.Findings {
+	list, err := parseFindings(raw)
+	if err != nil {
+		return runner.Findings{{Title: "The stored findings cannot be read", Detail: err.Error()}}
+	}
+	return list
 }

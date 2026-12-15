@@ -125,7 +125,7 @@ answers a `ProjectVersion`: the spec, its version, author, reason and time.
 
 | Request | Answer |
 | --- | --- |
-| `POST /v1/projects` with an `ApplyProject` | 201: saved as a new version. 200: the current version already says the same, and nothing was written. 400: the spec breaks the schema, whose error is in the answer, or its `repo` is not allowed. 409: the project has another owner. 413: over 64 KiB |
+| `POST /v1/projects` with an `ApplyProject` | 201: saved as a new version. 200: the current version already says the same, and nothing was written. 400: the spec breaks the schema, whose error is in the answer, or its `repo` is not allowed. 409: the project has another owner, or the spec another `repo` while the project has an open [delivery](deliveries.md). 413: over 64 KiB |
 | `GET /v1/projects/{project}` | 200: the current version, or the one of `?version=N`. 404: there is none |
 
 - Specs are compared with their defaults filled in, so a spelled-out default or

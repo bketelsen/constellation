@@ -101,7 +101,7 @@ func TestOpenDeliveryHasOneNextStep(t *testing.T) {
 func TestSaveDelivery(t *testing.T) {
 	s, _, d := admitted(t)
 	d.State, d.WaitsFor, d.Reason = events.DeliveryStateStateCoding, events.DeliveryStateWaitsForTask, "the coder"
-	first, err := s.SaveDelivery(ctx, d, step(d), store.DeliveryResult{Kind: "plan", Pass: true, Model: "m"})
+	first, err := s.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Task: step(d), Results: []store.DeliveryResult{{Kind: "plan", Pass: true, Model: "m"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,21 +111,24 @@ func TestSaveDelivery(t *testing.T) {
 
 	// Who read an older form changes nothing: no task, no evidence, no event.
 	before := count(t, s)
-	if _, err := s.SaveDelivery(ctx, d, step(d), store.DeliveryResult{Kind: "ci", Head: "x"}); !errors.Is(err, store.ErrStale) {
+	if _, err := s.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Task: step(d), Results: []store.DeliveryResult{{Kind: "ci", Head: "x"}}}); !errors.Is(err, store.ErrStale) {
 		t.Errorf("a stale change: %v", err)
 	}
 	// Nor does a change of which one part is refused.
-	bad := first
-	bad.Head = "not a commit"
-	if _, err := s.SaveDelivery(ctx, bad, step(d), store.DeliveryResult{Kind: "ci", Head: "x"}); err == nil {
-		t.Error("the event of the change does not fit the schema, and it is stored")
+	headless, untitled := first, first
+	headless.Head = "not a commit"
+	untitled.Findings = runner.Findings{{Title: "", Detail: "no title"}}
+	for _, bad := range []store.Delivery{headless, untitled} {
+		if _, err := s.SaveDelivery(ctx, store.DeliveryChange{Delivery: bad, Task: step(d), Results: []store.DeliveryResult{{Kind: "ci", Head: "x"}}}); err == nil {
+			t.Error("what does not fit the schema is stored")
+		}
 	}
 	if got := count(t, s); got != before {
 		t.Errorf("a refused change wrote something: %v, before %v", got, before)
 	}
 
 	// The second task replaces the first, which must not go on.
-	second, err := s.SaveDelivery(ctx, first, step(d))
+	second, err := s.SaveDelivery(ctx, store.DeliveryChange{Delivery: first, Task: step(d)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +138,7 @@ func TestSaveDelivery(t *testing.T) {
 	for i := range 130 {
 		second.Findings = append(second.Findings, runner.Finding{Title: "f", Detail: "d", Line: new(i + 1)})
 	}
-	if third, err := s.SaveDelivery(ctx, second, nil); err != nil || len(third.Findings) != 100 || third.TaskID != second.TaskID {
+	if third, err := s.SaveDelivery(ctx, store.DeliveryChange{Delivery: second}); err != nil || len(third.Findings) != 130 || third.TaskID != second.TaskID {
 		t.Errorf("%d findings, task %s, %v", len(third.Findings), third.TaskID, err)
 	}
 }

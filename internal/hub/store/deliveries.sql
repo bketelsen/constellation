@@ -30,8 +30,8 @@ CREATE TABLE deliveries (
   pull_title  TEXT NOT NULL DEFAULT '',
   pull_body   TEXT NOT NULL DEFAULT '',
   pull        INTEGER, -- the pull request's number, once it has one
-  coder       TEXT NOT NULL DEFAULT '', -- vendor of the model that wrote the newest code
-  shown_ready TEXT NOT NULL DEFAULT '', -- the commit that got the ready-for-human label
+  coders      TEXT NOT NULL DEFAULT '[]', -- vendors of the code since the last one that a review read
+  trying      TEXT NOT NULL DEFAULT '[]', -- vendors that may still have pushed a commit that nobody reported
 
   CHECK (CASE waits_for
     WHEN 'task'    THEN task_id IS NOT NULL AND until IS NOT NULL AND state IN ('planning', 'coding', 'verifying')

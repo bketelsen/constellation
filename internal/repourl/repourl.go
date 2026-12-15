@@ -13,6 +13,23 @@ import (
 // it can look like an option or like the helper syntax <transport>::<address>.
 var scpLike = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9_./~][^\x00-\x20\x7f]*$`)
 
+// GitHub returns owner/name of a clone URL at github.com, in lower case because
+// GitHub does not tell case apart, or "" for every other URL.
+func GitHub(repo string) string {
+	var host, path string
+	if scpLike.MatchString(repo) {
+		_, rest, _ := strings.Cut(repo, "@")
+		host, path, _ = strings.Cut(rest, ":")
+	} else if u, err := url.Parse(repo); err == nil && (u.Scheme == "https" || u.Scheme == "ssh") {
+		host, path = u.Hostname(), u.Path
+	}
+	path = strings.ToLower(strings.TrimSuffix(strings.Trim(path, "/"), ".git"))
+	if owner, name, ok := strings.Cut(path, "/"); !strings.EqualFold(host, "github.com") || !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+		return ""
+	}
+	return path
+}
+
 // Check allows only clone URLs that cannot run a command on the runner, and that
 // hold no credential: it would stay in the registry, whose versions never
 // change, and in the checkout, where the agent's commands can read it. Its

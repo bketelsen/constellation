@@ -18,6 +18,12 @@ func formatFacts(facts any) string {
 	return string(raw)
 }
 
+// parseItems returns each item of a list as it is, for a decoder that knows it.
+func parseItems(raw string) (items []json.RawMessage, err error) {
+	err = json.Unmarshal([]byte(raw), &items)
+	return items, err
+}
+
 func parseList(raw string) (list []string, err error) {
 	err = json.Unmarshal([]byte(raw), &list)
 	return list, err

@@ -4,6 +4,8 @@ The JSON Schemas (draft 2020-12) in this directory are the single source of
 the wire formats between the Hub, runners, the pi sidecar and plugins. Go and
 TypeScript types are generated from them; never edit the generated files.
 
+How the Hub uses them: [design: Hub core](../docs/design/hub-core.md).
+
 | Schema | Root type | Contract |
 | --- | --- | --- |
 | [events.schema.json](events.schema.json) | `Event` | The event log: envelope (`id`, `seq`, `stream`) and one payload per event type |

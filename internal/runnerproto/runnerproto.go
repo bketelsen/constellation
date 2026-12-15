@@ -1,0 +1,76 @@
+// Package runnerproto frames the messages of schema/runner.schema.json for both
+// ends of the runner connection, the Hub and the runner's Hub client.
+package runnerproto
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+
+	"github.com/oklog/ulid/v2"
+
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/wire"
+)
+
+const (
+	// Path is where the Hub serves runner connections.
+	Path = "/v1/runner"
+	// Subprotocol is the WebSocket subprotocol that carries the protocol version.
+	Subprotocol = string(runner.SubprotocolConstellationRunnerV1)
+	// MaxMessageBytes is the largest message either side sends or reads.
+	MaxMessageBytes = 4 << 20
+)
+
+// ErrTooLarge is returned for a message above MaxMessageBytes.
+var ErrTooLarge = errors.New("message too large")
+
+// tags maps each payload type to its message type.
+var tags = func() map[reflect.Type]runner.MessageType {
+	m := map[reflect.Type]runner.MessageType{}
+	for tag, newData := range runner.DataTypes {
+		m[reflect.TypeOf(newData()).Elem()] = runner.MessageType(tag)
+	}
+	return m
+}()
+
+// Encode frames a payload such as runner.LeaseAccept. It checks the frame
+// against the schema, so a bad value fails here and not at the other end.
+func Encode(data any) ([]byte, error) {
+	tag, ok := tags[reflect.TypeOf(data)]
+	if !ok {
+		return nil, fmt.Errorf("%T is not a runner message", data)
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
+	frame, err := json.Marshal(runner.Message{Type: tag, ID: events.Ulid(ulid.Make().String()), Data: raw})
+	if err != nil {
+		return nil, err
+	}
+	if len(frame) > MaxMessageBytes {
+		return nil, fmt.Errorf("%w: %s of %d bytes", ErrTooLarge, tag, len(frame))
+	}
+	var check runner.Message
+	if err := wire.Runner.Decode(frame, &check); err != nil {
+		return nil, err
+	}
+	return frame, nil
+}
+
+// Decode validates a frame and returns a pointer to its payload, for example
+// *runner.Hello.
+func Decode(frame []byte) (any, error) {
+	var msg runner.Message
+	if err := wire.Runner.Decode(frame, &msg); err != nil {
+		return nil, err
+	}
+	data := runner.DataTypes[string(msg.Type)]()
+	if err := wire.Runner.Decode(msg.Data, data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}

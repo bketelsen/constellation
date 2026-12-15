@@ -1,0 +1,340 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+)
+
+var (
+	// ErrLeaseLost is returned for a lease that the runner does not hold: it
+	// expired, the task ended, or it never was this runner's.
+	ErrLeaseLost = errors.New("lease lost")
+	// ErrBadEvent is returned for an event that breaks the order of its stream.
+	ErrBadEvent = errors.New("bad event")
+)
+
+// Minute is the window of the provider rate limit.
+const Minute = time.Minute
+
+// Waiting is a queued task as the scheduler sees it.
+type Waiting struct {
+	ID, Owner, Project, Provider, Reason string
+	// ProjectSlots is the limit in the pinned project spec, 0 for none.
+	ProjectSlots int
+}
+
+// Usage counts the slots that tasks hold.
+type Usage struct {
+	Global                    int
+	Owners, Projects, Runners map[string]int
+	// Starts are the task starts of each provider in the last Minute, oldest first.
+	Starts map[string][]time.Time
+}
+
+// Board is what one scheduler pass decides on.
+type Board struct {
+	Waiting []Waiting // in the order they run
+	Usage   Usage
+	// NextExpiry is the first end of a lease, zero without leases.
+	NextExpiry time.Time
+}
+
+// ProjectKey names a project in Usage.
+func ProjectKey(owner, project string) string { return owner + "/" + project }
+
+// Board reads the queue and the slots in use at one moment.
+func (s *Store) Board(ctx context.Context) (b Board, err error) {
+	b.Usage = Usage{Owners: map[string]int{}, Projects: map[string]int{}, Runners: map[string]int{}, Starts: map[string][]time.Time{}}
+	t, err := s.read.BeginTx(ctx, nil)
+	if err != nil {
+		return b, err
+	}
+	defer t.Rollback() //nolint:errcheck // a read has nothing to undo
+	scan := func(query string, args []any, row func(*sql.Rows) error) {
+		if err != nil {
+			return
+		}
+		var rows *sql.Rows
+		if rows, err = t.QueryContext(ctx, query, args...); err != nil {
+			return
+		}
+		for err == nil && rows.Next() {
+			err = row(rows)
+		}
+		err = errors.Join(err, rows.Err(), rows.Close())
+	}
+	scan("SELECT id, owner, project_id, provider, reason, project_slots FROM tasks WHERE state = 'queued' ORDER BY priority, ord", nil, func(r *sql.Rows) error {
+		var w Waiting
+		err := r.Scan(&w.ID, &w.Owner, &w.Project, &w.Provider, &w.Reason, &w.ProjectSlots)
+		b.Waiting = append(b.Waiting, w)
+		return err
+	})
+	scan("SELECT owner, project_id, runner_id, lease_until FROM tasks WHERE lease_until IS NOT NULL ORDER BY lease_until DESC", nil, func(r *sql.Rows) error {
+		var owner, project, runnerID string
+		var until int64
+		err := r.Scan(&owner, &project, &runnerID, &until)
+		b.Usage.Take(owner, project, runnerID)
+		b.NextExpiry = time.UnixMilli(until)
+		return err
+	})
+	scan("SELECT provider, at FROM provider_starts WHERE at > ? ORDER BY at", []any{s.clock.Now().Add(-Minute).UnixMilli()}, func(r *sql.Rows) error {
+		var provider string
+		var at int64
+		err := r.Scan(&provider, &at)
+		b.Usage.Starts[provider] = append(b.Usage.Starts[provider], time.UnixMilli(at))
+		return err
+	})
+	return b, err
+}
+
+// Take counts one more running task.
+func (u *Usage) Take(owner, project, runnerID string) {
+	u.Global++
+	u.Owners[owner]++
+	u.Projects[ProjectKey(owner, project)]++
+	u.Runners[runnerID]++
+}
+
+// Lease gives a queued task to a runner until a moment and returns the offer to
+// send, without its leaseTtlMs.
+func (s *Store) Lease(ctx context.Context, taskID, runnerID string, until time.Time) (runner.LeaseOffer, error) {
+	leaseID := ulid.Make().String()
+	err := s.tx(ctx, func(tx *tx) error {
+		ok, err := update(ctx, tx, `UPDATE tasks SET state = 'leased', reason = '', attempts = attempts + 1, runner_id = ?1, lease_id = ?2, lease_until = ?3
+			WHERE id = ?4 AND state = 'queued' AND EXISTS (SELECT 1 FROM tokens WHERE id = ?1 AND revoked_at IS NULL)`,
+			runnerID, leaseID, until.UnixMilli(), taskID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrNotQueued
+		}
+		now := s.clock.Now()
+		if _, err := update(ctx, tx, "DELETE FROM provider_starts WHERE at <= ?", now.Add(-Minute).UnixMilli()); err != nil {
+			return err
+		}
+		if _, err := update(ctx, tx, "INSERT INTO provider_starts SELECT lease_id, provider, ? FROM tasks WHERE id = ? AND provider <> ''", now.UnixMilli(), taskID); err != nil {
+			return err
+		}
+		return s.report(ctx, tx, taskID, events.TaskStateLeased, "")
+	})
+	if err != nil {
+		return runner.LeaseOffer{}, err
+	}
+	t, err := s.Task(ctx, taskID)
+	if err != nil {
+		return runner.LeaseOffer{}, err
+	}
+	offer := runner.LeaseOffer{TaskID: events.Ulid(taskID), LeaseID: events.Ulid(leaseID), Attempt: t.Attempts, Spec: t.Spec}
+	err = s.read.QueryRowContext(ctx, "SELECT coalesce(max(seq), 0) FROM events WHERE stream = ?", taskStream+taskID).Scan(&offer.LastSeq)
+	return offer, err
+}
+
+// held is the task of a lease. Not live: its runner finished it.
+type held struct {
+	taskID     string
+	live       bool
+	cancelling bool
+	state      events.TaskState
+}
+
+func find(ctx context.Context, tx *tx, runnerID, leaseID string) (h held, err error) {
+	err = tx.QueryRowContext(ctx, "SELECT id, lease_until IS NOT NULL, cancelling, state FROM tasks WHERE lease_id = ? AND runner_id = ?", leaseID, runnerID).
+		Scan(&h.taskID, &h.live, &h.cancelling, &h.state)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrLeaseLost
+	}
+	return h, err
+}
+
+// Accept marks a leased task as running and extends its lease. It reports
+// whether the task should be cancelled. A repeat is harmless.
+func (s *Store) Accept(ctx context.Context, runnerID, leaseID string, until time.Time) (cancelling bool, err error) {
+	err = s.tx(ctx, func(tx *tx) error {
+		h, err := find(ctx, tx, runnerID, leaseID)
+		if err != nil || !h.live {
+			return err
+		}
+		cancelling = h.cancelling
+		if _, err := update(ctx, tx, "UPDATE tasks SET lease_until = ?, state = iif(state = 'leased', 'running', state) WHERE id = ?", until.UnixMilli(), h.taskID); err != nil {
+			return err
+		}
+		if h.state != events.TaskStateLeased {
+			return nil
+		}
+		return s.report(ctx, tx, h.taskID, events.TaskStateRunning, "")
+	})
+	return cancelling, err
+}
+
+// Reject puts an offered task back in its place in the queue. The attempt does
+// not count. It returns the task's id.
+func (s *Store) Reject(ctx context.Context, runnerID, leaseID, reason string) (taskID string, err error) {
+	err = s.tx(ctx, func(tx *tx) error {
+		h, err := find(ctx, tx, runnerID, leaseID)
+		if err != nil {
+			return err
+		}
+		if taskID = h.taskID; h.state != events.TaskStateLeased {
+			return ErrLeaseLost
+		}
+		if _, err := update(ctx, tx, "DELETE FROM provider_starts WHERE lease_id = ?", leaseID); err != nil {
+			return err
+		}
+		if _, err := update(ctx, tx, "UPDATE tasks SET attempts = attempts - 1 WHERE id = ?", taskID); err != nil {
+			return err
+		}
+		if h.cancelling {
+			return s.release(ctx, tx, taskID, events.TaskStateCancelled, "")
+		}
+		return s.release(ctx, tx, taskID, events.TaskStateQueued, clip("runner rejected it: "+reason))
+	})
+	return taskID, err
+}
+
+// Heartbeat extends the leases that a runner still works on. It returns those
+// that it lost, and those whose task should be cancelled.
+func (s *Store) Heartbeat(ctx context.Context, runnerID string, leaseIDs []events.Ulid, until time.Time) (lost, cancelling []events.Ulid, err error) {
+	err = s.tx(ctx, func(tx *tx) error {
+		if _, err := update(ctx, tx, "UPDATE runners SET last_seen = ? WHERE id = ?", s.clock.Now().UnixMilli(), runnerID); err != nil {
+			return err
+		}
+		for _, id := range leaseIDs {
+			h, err := find(ctx, tx, runnerID, string(id))
+			if errors.Is(err, ErrLeaseLost) {
+				lost = append(lost, id)
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if !h.live {
+				continue // finished; the runner has not read the task.ack yet
+			}
+			if _, err := update(ctx, tx, "UPDATE tasks SET lease_until = ? WHERE id = ?", until.UnixMilli(), h.taskID); err != nil {
+				return err
+			}
+			if h.cancelling {
+				cancelling = append(cancelling, id)
+			}
+		}
+		return nil
+	})
+	return lost, cancelling, err
+}
+
+// AppendTaskEvent stores one event of a runner under its lease. The seq must be
+// the next one; a repeat of a stored event changes nothing.
+func (s *Store) AppendTaskEvent(ctx context.Context, runnerID, leaseID string, ev *events.Event) error {
+	return s.tx(ctx, func(tx *tx) error {
+		h, err := find(ctx, tx, runnerID, leaseID)
+		if err != nil {
+			return err
+		}
+		if ev.Stream != taskStream+h.taskID {
+			return fmt.Errorf("%w: stream %s is not the task's", ErrBadEvent, ev.Stream)
+		}
+		last, err := lastSeq(ctx, tx, ev.Stream)
+		if err != nil {
+			return err
+		}
+		var known string // where this id is in the log
+		err = tx.QueryRowContext(ctx, "SELECT stream || ' ' || seq FROM events WHERE id = ?", string(ev.ID)).Scan(&known)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		switch {
+		case known == fmt.Sprintf("%s %d", ev.Stream, ev.Seq):
+			return nil
+		case known != "":
+			return fmt.Errorf("%w: id %s is already at %s", ErrBadEvent, ev.ID, known)
+		case !h.live:
+			return ErrLeaseLost
+		case ev.Seq != last+1:
+			return fmt.Errorf("%w: seq %d, want %d", ErrBadEvent, ev.Seq, last+1)
+		}
+		return insert(ctx, tx, ev)
+	})
+}
+
+// CheckLease returns ErrLeaseLost unless the runner holds the lease.
+func (s *Store) CheckLease(ctx context.Context, runnerID, leaseID string) error {
+	return s.tx(ctx, func(tx *tx) error {
+		h, err := find(ctx, tx, runnerID, leaseID)
+		if err == nil && !h.live {
+			err = ErrLeaseLost
+		}
+		return err
+	})
+}
+
+// Finish stores the result of a task and frees its slots. A repeat under the
+// same lease changes nothing.
+func (s *Store) Finish(ctx context.Context, runnerID string, done *runner.TaskDone) error {
+	return s.tx(ctx, func(tx *tx) error {
+		h, err := find(ctx, tx, runnerID, string(done.LeaseID))
+		if err != nil || !h.live {
+			return err
+		}
+		state, reason := events.TaskState(done.Status), ""
+		if state == events.TaskStateFailed {
+			reason = clip(done.Summary)
+		}
+		_, err = update(ctx, tx, "UPDATE tasks SET state = ?, reason = ?, lease_until = NULL, summary = ?, artifacts = ? WHERE id = ?",
+			string(state), reason, done.Summary, formatList(done.Artifacts), h.taskID)
+		if err != nil {
+			return err
+		}
+		return s.report(ctx, tx, h.taskID, state, reason)
+	})
+}
+
+// Expire ends every lease whose time is up. The task goes back to its place in
+// the queue, or fails after maxAttempts leases, or ends as cancelled when that
+// was asked. It returns the tasks it took.
+func (s *Store) Expire(ctx context.Context, maxAttempts int) (taskIDs []string, err error) {
+	err = s.tx(ctx, func(tx *tx) error {
+		taskIDs = nil
+		for {
+			var id string
+			var attempts int
+			var cancelling bool
+			err := tx.QueryRowContext(ctx, "SELECT id, attempts, cancelling FROM tasks WHERE lease_until <= ? ORDER BY lease_until LIMIT 1", s.clock.Now().UnixMilli()).
+				Scan(&id, &attempts, &cancelling)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			state, reason := events.TaskStateQueued, fmt.Sprintf("lease %d of %d lost", attempts, maxAttempts)
+			if cancelling {
+				state = events.TaskStateCancelled
+			} else if attempts >= maxAttempts {
+				state = events.TaskStateFailed
+			}
+			if err := s.release(ctx, tx, id, state, reason); err != nil {
+				return err
+			}
+			taskIDs = append(taskIDs, id)
+		}
+	})
+	return taskIDs, err
+}
+
+// ExtendLeases gives every lease at least until a moment. The Hub calls it when
+// it starts: no heartbeat could reach it while it was down.
+func (s *Store) ExtendLeases(ctx context.Context, until time.Time) error {
+	return s.tx(ctx, func(tx *tx) error {
+		_, err := update(ctx, tx, "UPDATE tasks SET lease_until = max(lease_until, ?) WHERE lease_until IS NOT NULL", until.UnixMilli())
+		return err
+	})
+}

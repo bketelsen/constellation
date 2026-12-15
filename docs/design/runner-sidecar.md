@@ -33,6 +33,13 @@ touch the messages.
   model's. An error, an invalid verdict, invalid arguments, no answer within
   the timeout and a lost connection all block the call, and the model sees the
   reason.
+- **Arguments that cannot be sent.** The model can write arguments that the
+  wire does not allow, at any depth: a number that the schema package refuses,
+  such as `1e300`, or a key that is not valid Unicode. Nesting has a limit of
+  500 levels. Such a call fails before the gate: the tool does not run, the
+  model sees the reason, `tool.finished` says `error` and the session goes on.
+  `tool.started` shows each refused number as text
+  ([`args.ts`](../../sidecar/src/args.ts)).
 - **Events.** The sidecar sends event bodies. The runner adds `id` (a ULID that
   always sorts after the one before it), `seq` (no gaps) and `stream`
   (`task/<task id>`).
@@ -49,6 +56,11 @@ touch the messages.
   sidecar reads them from a pipe at its start, closes it and keeps them in
   memory ([`auth.ts`](../../sidecar/src/auth.ts)). With no keys, the model kind
   `pi` uses pi's own sign-in, a file in the home directory.
+- **Core dumps.** The supervisor sets the core limit, soft and hard, to 1 and
+  its `coredump_filter` to 0, and the sidecar and the agent's commands inherit
+  both. A limit of 1 stops a dump to a file and to a program. A limit of 0
+  would not stop the second. The filter keeps the memory out of any other dump.
+  If this fails, the session does not start.
 - **End of a session.** `Close`, a cancelled context, a lost connection, an
   invalid message, a crash and SIGKILL of the sidecar all end the same way: the
   supervisor kills all that the session has left, and then the waiting calls
@@ -66,6 +78,8 @@ touch the messages.
   the commands that its tools run and removes its temporary directory. The
   runner kills a sidecar that does not exit in time.
 - After SIGKILL or a crash, the temporary directory `constellation-pi-*` stays.
+- A command of the agent cannot write a core dump of its own programs, and
+  cannot raise the limit.
 - Sessions run on Linux only. Elsewhere `Start` returns an error.
 - `make test-go` runs the session tests with the TypeScript source, so it
   needs `npm ci`. `make test-sidecar` builds the executable and runs the same
@@ -73,16 +87,21 @@ touch the messages.
 
 ## What commands can still reach
 
-There is no sandbox: the agent's commands run as the runner's user. A runner
-should have a user of its own, with nothing else in its home directory.
+There is no sandbox: the agent's commands run as the runner's user. So run a
+runner only on a dedicated host that you can throw away, or on a host that you
+explicitly trust with each task and each model key. The runner has a user of
+its own there, with nothing else in its home directory.
 
 Credentials that a command can still reach:
 
 - **Files of the user,** such as pi's sign-in file, the runner's configuration
   and SSH keys.
-- **The model keys in the sidecar's memory,** if the host sets
-  `kernel.yama.ptrace_scope` to 0 or has no Yama. From 1 on, a command cannot
-  attach to the sidecar.
+- **The model keys in the sidecar's memory.** SIGUSR1 makes Node.js open its
+  debugger on a local port, which a command can then use. If the host sets
+  `kernel.yama.ptrace_scope` to 0 or has no Yama, a command can also attach to
+  the sidecar.
+- **A core dump of the sidecar,** if a command first lowers its core limit to 0
+  and changes its `coredump_filter`, and the host gives core dumps to a program.
 - **The model keys in the pipe of another session,** in the moment between the
   start of that sidecar and its first read.
 - **The environment of other processes of the user,** for example the shell

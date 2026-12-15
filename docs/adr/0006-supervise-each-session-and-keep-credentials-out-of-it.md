@@ -29,6 +29,12 @@ before it starts anything and keeps them in memory. They are in no environment,
 argument or file. The runner marks itself as not dumpable, so that commands
 cannot read its environment or memory.
 
+**Core dumps.** Linux makes a process dumpable again when it starts a program,
+so that mark does not protect the sidecar. The supervisor sets two things that
+survive this: the core limit, soft and hard, is 1, which stops dumps to a file
+and to a program, and the `coredump_filter` is 0, which keeps the memory out of
+any other dump. The sidecar and all commands of the agent inherit both.
+
 **Processes.** Each session has a supervisor between the runner and the
 sidecar: the runner's own executable, started again. It is a Linux child
 subreaper, so each process of the session whose parent ends becomes its child.
@@ -47,8 +53,12 @@ A session needs Linux. On another system it does not start.
   the design doc lists.
 - Each session has one more small process.
 - The runner writes no core dumps, and only root can attach a debugger to it.
+- A crash in a session leaves no core dump, also not of the programs that the
+  agent builds and runs.
 - This is not a sandbox: commands still run as the runner's user and can read
-  that user's files.
+  that user's files. They can also attack the sidecar, as the design doc says.
+  So a runner belongs on a dedicated disposable host or on an explicitly
+  trusted one.
 
 ## Alternatives considered
 
@@ -56,6 +66,8 @@ A session needs Linux. On another system it does not start.
   nobody thought of.
 - **The model key in the sidecar's environment, deleted at start:** rejected
   because `/proc/<pid>/environ` keeps the first value.
+- **A core limit of 0:** rejected because Linux ignores it when the host gives
+  core dumps to a program, as systemd-coredump and apport do.
 - **Killing process groups:** rejected because each command has its own, and a
   process can leave it.
 - **The runner itself as the subreaper:** rejected because it could not tell

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "A runner takes each lease id at most once per connection, remembering held and completed leases through their acknowledgement, so a delayed duplicate offer cannot execute a finished task again.",
+  "evidence": "bketelsen/constellation#19, cross-vendor reviewer, review of head 568805b",
+  "promoted_to": "internal/runner/hubclient/offline_test.go"
+}

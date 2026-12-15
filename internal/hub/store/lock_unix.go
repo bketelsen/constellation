@@ -12,7 +12,11 @@ import (
 // lockDatabase takes a non-blocking exclusive flock on <db>.lock. The kernel
 // releases it when the process exits, so a crash never leaves a stale lock.
 func lockDatabase(path string) (*os.File, error) {
-	f, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0o600)
+	name, err := lockPath(path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}

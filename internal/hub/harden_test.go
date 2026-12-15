@@ -3,6 +3,8 @@ package hub_test
 import (
 	"context"
 	"database/sql"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -92,5 +94,45 @@ func TestOfferIsSentAgainAfterDroppedConnection(t *testing.T) {
 	m.finish(again.LeaseID, "ok")
 	if got := f.task(task); got.State != events.TaskStateDone || got.Summary != "ok" {
 		t.Errorf("task is %+v", got)
+	}
+}
+
+func TestCancelledOfferIsNotSentAgainAfterDroppedConnection(t *testing.T) {
+	f := start(t, hub.Limits{})
+	m := f.connected("a", 1)
+	task := f.create(spec("acme", "web"))
+	if first := expect[runner.LeaseOffer](m); string(first.TaskID) != task {
+		t.Fatalf("offered %s, want %s", first.TaskID, task)
+	}
+	if err := m.ws.CloseNow(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.hub.CancelTask(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	m.connect()
+	m.quiet() // no offer for the cancelled task may arrive before this answer
+	f.clock.Advance(ttl)
+	f.untilState(task, events.TaskStateCancelled, "lease 1 of 3 lost")
+}
+
+func TestSecondHubOnSymlinkedDatabaseIsRefused(t *testing.T) {
+	ctx := context.Background()
+	f := start(t, hub.Limits{})
+	alias := filepath.Join(t.TempDir(), "alias.db")
+	if err := os.Symlink(f.path, alias); err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.Open(ctx, alias, f.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := f.cfg
+	cfg.Store = second
+	if _, err := hub.New(ctx, cfg); err == nil || !strings.Contains(err.Error(), "already in use") {
+		t.Fatalf("second hub through a symlinked path: %v, want already in use", err)
+	}
+	if err := second.Close(); err != nil {
+		t.Error(err)
 	}
 }

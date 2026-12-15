@@ -11,7 +11,11 @@ import (
 // lockDatabase uses an exclusive create on non-Unix systems. A crash can leave
 // the lock file behind; remove <db>.lock after checking no hubd runs.
 func lockDatabase(path string) (*os.File, error) {
-	f, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	name, err := lockPath(path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, os.ErrExist) {
 		return nil, fmt.Errorf("database %s is already in use by another hubd (or a stale .lock file exists)", path)
 	}

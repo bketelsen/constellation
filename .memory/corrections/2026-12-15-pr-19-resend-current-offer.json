@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub",
+  "correction": "Resent offers reflect the task's current state: after reconnect the Hub resends only offers still leased to that runner, unexpired and not marked cancelled, so a task cancelled while the runner was away is not started.",
+  "evidence": "bketelsen/constellation#19, cross-vendor reviewer, review of head 568805b",
+  "promoted_to": "internal/hub/harden_test.go"
+}

@@ -79,10 +79,15 @@ func (c *Client) drop(id events.Ulid, cause error) {
 	}
 }
 
+// wall returns t on the wall clock, without a monotonic reading. A monotonic
+// clock stops while a machine sleeps, while the Hub's lease time keeps counting.
+func wall(t time.Time) time.Time { return t.Round(0) }
+
 // expireLeases forgets the leases that the Hub can no longer hold. This is the
 // lease handback after a long offline period or a machine sleep: the runner
 // stops the tasks instead of keeping slots and buffers for a lease that is gone.
 func (c *Client) expireLeases(now time.Time) {
+	now = wall(now)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var expired []*lease
@@ -105,9 +110,9 @@ func (c *Client) touchLeases(at time.Time) {
 	if c.ttl <= 0 {
 		return
 	}
-	until := at.Add(c.ttl)
+	until := wall(at).Add(c.ttl)
 	for _, l := range c.leases {
-		if until.After(l.deadline) {
+		if until.After(wall(l.deadline)) {
 			l.deadline = until
 		}
 	}
@@ -129,11 +134,11 @@ func (c *Client) earliestDeadline() time.Time {
 // to stop: when the Hub ends a lease, that task may run on for a moment.
 func (c *Client) take(ctx context.Context, offer *runner.LeaseOffer) {
 	defer c.poke()
-	for _, held := range c.leases {
-		if held.LeaseID == string(offer.LeaseID) {
-			return // repeated offer after the Hub dropped the connection
-		}
+	id := string(offer.LeaseID)
+	if _, ok := c.seen[id]; ok {
+		return // repeated offer for a lease this connection already took
 	}
+	c.seen[id] = struct{}{}
 	reason := ""
 	if c.running[string(offer.TaskID)] {
 		reason = "an earlier attempt is still stopping"
@@ -146,10 +151,10 @@ func (c *Client) take(ctx context.Context, offer *runner.LeaseOffer) {
 	}
 	var deadline time.Time
 	if c.ttl > 0 {
-		deadline = c.cfg.Clock.Now().Add(c.ttl)
+		deadline = wall(c.cfg.Clock.Now()).Add(c.ttl)
 	}
 	l := &lease{seq: offer.LastSeq, deadline: deadline, Task: Task{
-		ID: string(offer.TaskID), LeaseID: string(offer.LeaseID), Attempt: offer.Attempt, Spec: offer.Spec}}
+		ID: string(offer.TaskID), LeaseID: id, Attempt: offer.Attempt, Spec: offer.Spec}}
 	taskCtx, cancel := context.WithCancelCause(ctx)
 	l.cancel = cancel
 	c.leases = append(c.leases, l)
@@ -234,9 +239,9 @@ func (c *Client) write(ctx context.Context, ws *websocket.Conn, every time.Durat
 		defer cancel()
 		return ws.Write(ctx, websocket.MessageText, raw)
 	}
-	beat := c.cfg.Clock.Now() // at once: a lease may be close to its end
+	beat := wall(c.cfg.Clock.Now()) // at once: a lease may be close to its end
 	for {
-		now := c.cfg.Clock.Now()
+		now := wall(c.cfg.Clock.Now())
 		c.expireLeases(now)
 		// Asked before each message: a long backlog must not delay a heartbeat.
 		if !now.Before(beat) {

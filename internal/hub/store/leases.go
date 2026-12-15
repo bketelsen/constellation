@@ -148,11 +148,13 @@ func (s *Store) Lease(ctx context.Context, taskID, runnerID string, until time.T
 
 // Offers returns the offers that a runner has not accepted yet, for a runner
 // that just connected. The Hub sends them again so a connection that dropped
-// after the lease was stored does not hold the task until its lease ends.
+// after the lease was stored does not hold the task until its lease ends. A
+// task cancelled while the runner was away is not offered again: it ends when
+// its lease runs out.
 func (s *Store) Offers(ctx context.Context, runnerID string, now time.Time) ([]runner.LeaseOffer, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT id, lease_id, attempts, spec, lease_until,
 		coalesce((SELECT max(seq) FROM events WHERE stream = 'task/' || tasks.id), 0)
-		FROM tasks WHERE state = 'leased' AND runner_id = ? AND lease_until > ? ORDER BY priority, ord`, runnerID, now.UnixMilli())
+		FROM tasks WHERE state = 'leased' AND cancelling = 0 AND runner_id = ? AND lease_until > ? ORDER BY priority, ord`, runnerID, now.UnixMilli())
 	if err != nil {
 		return nil, err
 	}

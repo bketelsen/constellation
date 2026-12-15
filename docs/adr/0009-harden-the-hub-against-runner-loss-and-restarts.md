@@ -18,19 +18,26 @@ The runner's Hub client keeps unacknowledged events per lease up to a cap
 (16 MiB by default, `Config.MaxBufferedBytes`). An event past the cap fails
 with `ErrBufferFull` and is not recorded. The client also tracks when the
 Hub's lease time has passed without contact: three heartbeats after the last
-heartbeat it sent. It then cancels the task with `ErrLeaseLost` and drops the
-lease, also when the machine wakes after a sleep longer than the lease. The
-wait before a reconnect attempt is drawn at random between half and all of the
-current backoff (1 to 30 seconds), so runners do not reconnect together.
+heartbeat it sent. Lease deadlines use wall-clock time without a monotonic
+reading, because a monotonic clock stops during suspend while the Hub's lease
+time keeps counting. The client then cancels the task with `ErrLeaseLost` and
+drops the lease, also when the machine wakes after a sleep longer than the
+lease. The wait before a reconnect attempt is drawn at random between half and
+all of the current backoff (1 to 30 seconds), so runners do not reconnect
+together.
 
-When a runner connects, the Hub sends again every `lease.offer` that is stored
-for that runner in the `leased` state and whose lease has not ended. A runner
-ignores a repeated offer with a lease id it already holds, so the resend and a
-racing original offer are both safe.
+When a runner connects, the Hub sends again every `lease.offer` that is still
+stored for that runner in the `leased` state, not marked cancelled, and whose
+lease has not ended. A task cancelled while its runner was away ends when its
+lease runs out instead of being offered again. A runner takes each lease id at
+most once per connection, including after the task finished and was
+acknowledged, so a delayed duplicate offer cannot run the task again.
 
 `hub.New` takes an exclusive OS file lock on `<database>.lock` for the
 lifetime of the store, and a second Hub on the same database fails to start.
-Token commands do not take the lock, so they still work while the Hub runs.
+The database path is made absolute and symlinks are resolved before deriving
+the lock path, so two paths to one database share the lock. Token commands do
+not take the lock, so they still work while the Hub runs.
 
 A queued task whose stored spec or artifacts cannot be read is marked `failed`
 with a reason that starts `unreadable task:` and the scheduler goes on to the

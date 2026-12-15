@@ -105,8 +105,12 @@ type Client struct {
 	leases  []*lease // held, oldest first
 	rejects []runner.LeaseReject
 	running map[string]bool // ids of the tasks that execute, also with a lost lease
-	ttl     time.Duration   // 3 heartbeats, from the welcome
-	tasks   sync.WaitGroup
+	// seen holds the lease ids that this connection has already taken. A
+	// delayed duplicate offer for a finished and acknowledged task must not
+	// start it again.
+	seen  map[string]struct{}
+	ttl   time.Duration // 3 heartbeats, from the welcome
+	tasks sync.WaitGroup
 }
 
 // lease is a task this runner holds, until the Hub has its result. The frames
@@ -153,7 +157,8 @@ func New(cfg Config) (*Client, error) {
 		httpClient = *cfg.HTTPClient
 	}
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient, wake: make(chan struct{}, 1), running: map[string]bool{}}, nil
+	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient, wake: make(chan struct{}, 1),
+		running: map[string]bool{}, seen: map[string]struct{}{}}, nil
 }
 
 // permanent is an error that a new connection would only meet again.
@@ -182,7 +187,7 @@ func (c *Client) Run(ctx context.Context) error {
 		}
 		delay := retryDelay(backoff)
 		c.cfg.Logger.Warn("no connection to the Hub", "error", err, "retryIn", delay)
-		retryAt := c.cfg.Clock.Now().Add(delay)
+		retryAt := wall(c.cfg.Clock.Now()).Add(delay)
 		for {
 			wake := retryAt
 			if deadline := c.earliestDeadline(); !deadline.IsZero() && deadline.Before(wake) {
@@ -193,7 +198,7 @@ func (c *Client) Run(ctx context.Context) error {
 				return nil
 			case <-c.cfg.Clock.At(wake):
 			}
-			now := c.cfg.Clock.Now()
+			now := wall(c.cfg.Clock.Now())
 			c.expireLeases(now)
 			if !now.Before(retryAt) {
 				break
@@ -221,6 +226,10 @@ func (c *Client) connect(ctx context.Context) (welcomed bool, err error) {
 		l.sentAccept, l.sentDone, l.sentSeq = false, false, 0
 	}
 	c.rejects = nil // the Hub ends an offer that nobody accepts
+	clear(c.seen)   // lease ids are unique to one connection's offers
+	for _, l := range c.leases {
+		c.seen[l.LeaseID] = struct{}{} // also remember held leases through their ack
+	}
 	c.mu.Unlock()
 	c.expireLeases(c.cfg.Clock.Now())
 

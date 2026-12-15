@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sync"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
@@ -73,6 +74,20 @@ func dsn(path, query string) string {
 func (s *Store) Close() error {
 	err := errors.Join(s.read.Close(), s.write.Close())
 	return errors.Join(err, s.Unlock())
+}
+
+// lockPath resolves symlinks and makes the database path absolute before
+// deriving <db>.lock, so two paths to the same database share one lock.
+func lockPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", err
+	}
+	return real + ".lock", nil
 }
 
 // Lock makes this process the only Hub on the database. The lock is an OS file

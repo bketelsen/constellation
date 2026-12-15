@@ -134,3 +134,44 @@ func TestRepeatedOfferForTheSameLeaseIsIgnored(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestRepeatedOfferAfterAcknowledgedResultIsIgnored(t *testing.T) {
+	f := newFakeHub(t)
+	fake := clock.NewFake(epoch)
+	calls, ended, stop := client(t, hubclient.Config{URL: f.url, Token: "t", Hello: hello(string(newID()), 2), Clock: fake})
+	p := f.welcome()
+	expect[runner.Heartbeat](p)
+
+	oldTask := newID()
+	oldLease := p.offer(oldTask, 0)
+	oldRun := get(t, calls, "first call")
+	expect[runner.LeaseAccept](p)
+	oldRun.end(hubclient.Result{Status: runner.TaskDoneStatusDone}, nil)
+	expect[runner.TaskDone](p)
+	p.send(runner.TaskAck{LeaseID: oldLease})
+
+	otherTask := newID()
+	otherLease := p.offer(otherTask, 0)
+	otherRun := get(t, calls, "second call")
+	if got := expect[runner.LeaseAccept](p); got.LeaseID != otherLease {
+		t.Fatalf("accepted %s, want %s", got.LeaseID, otherLease)
+	}
+
+	p.send(runner.LeaseOffer{TaskID: oldTask, LeaseID: oldLease, Attempt: 1, LeaseTtlMs: 15000, LastSeq: 0, Spec: spec()})
+	nextTask := newID()
+	nextLease := p.offer(nextTask, 0)
+	nextRun := get(t, calls, "third call")
+	if nextRun.task.ID != string(nextTask) {
+		t.Fatalf("started task %s, want %s: the old lease ran again", nextRun.task.ID, nextTask)
+	}
+	if got := expect[runner.LeaseAccept](p); got.LeaseID != nextLease {
+		t.Fatalf("accepted %s, want %s", got.LeaseID, nextLease)
+	}
+
+	otherRun.end(hubclient.Result{}, context.Canceled)
+	nextRun.end(hubclient.Result{}, context.Canceled)
+	stop()
+	if err := get(t, ended, "end of Run"); err != nil {
+		t.Error(err)
+	}
+}

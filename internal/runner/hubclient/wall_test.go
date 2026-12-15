@@ -26,14 +26,14 @@ func TestLeaseDeadlineUsesWallClock(t *testing.T) {
 	fake := clock.NewFake(base)
 	c := &Client{
 		cfg:  Config{Clock: fake, Hello: runner.Hello{Slots: 1}, Executor: waitExecutor{}, Logger: slog.New(slog.DiscardHandler)},
-		wake: make(chan struct{}, 1), running: map[string]bool{}, seen: map[string]struct{}{}, ttl: time.Second,
+		wake: make(chan struct{}, 1), running: map[string]bool{}, seen: map[string]struct{}{}, beat: time.Second, heard: base.Round(0),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer func() {
 		cancel()
 		c.tasks.Wait()
 	}()
-	offer := &runner.LeaseOffer{TaskID: events.Ulid(ulid.Make().String()), LeaseID: events.Ulid(ulid.Make().String()), Attempt: 1}
+	offer := &runner.LeaseOffer{TaskID: events.Ulid(ulid.Make().String()), LeaseID: events.Ulid(ulid.Make().String()), Attempt: 1, LeaseTtlMs: 3000}
 	c.take(ctx, offer)
 
 	c.mu.Lock()
@@ -47,7 +47,16 @@ func TestLeaseDeadlineUsesWallClock(t *testing.T) {
 	if !reflect.DeepEqual(deadline, deadline.Round(0)) {
 		t.Fatalf("lease deadline %v keeps a monotonic reading; suspend time would not expire it", deadline)
 	}
-	if !deadline.Equal(base.Add(time.Second)) {
-		t.Errorf("lease deadline is %v, want %v", deadline, base.Add(time.Second))
+	if !deadline.Equal(base.Add(2 * time.Second)) {
+		t.Errorf("lease deadline is %v, want %v", deadline, base.Add(2*time.Second))
+	}
+
+	// Nothing here runs the timers, as in the first moment after a machine sleep.
+	if !l.Held() {
+		t.Error("a new lease is not held")
+	}
+	fake.Advance(time.Hour)
+	if l.Held() {
+		t.Error("the lease is held after its deadline, before the timer has ended the task")
 	}
 }

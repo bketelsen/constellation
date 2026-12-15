@@ -13,26 +13,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bketelsen/constellation/internal/runner/sidecartest"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
 
 // These tests run the real sidecar and pi with the scripted model. The sidecar
-// is the TypeScript source on the host's Node, or the command in SIDECAR_CMD
-// (space-separated), such as the single executable.
+// is the TypeScript source or the command in SIDECAR_CMD, see sidecartest.
 
-func sidecarCommand(t *testing.T) []string {
-	t.Helper()
-	if command := strings.Fields(os.Getenv("SIDECAR_CMD")); len(command) > 0 {
-		return command
-	}
-	source, err := filepath.Abs("../../../sidecar/src/main.ts")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return []string{"node", "--disable-sigusr1", "--no-global-search-paths", source}
-}
+func sidecarCommand(t *testing.T) []string { return sidecartest.Command(t) }
 
 // withKeys adds model keys and a sidecar that can get them: the command in
 // SIDECAR_KEYS_CMD, installed as on a real host (make test-keys), or else
@@ -92,6 +82,8 @@ func git(t *testing.T, dir string, args ...string) string {
 	return string(out)
 }
 
+const taskID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+
 type step = sidecar.ModelScriptElem
 
 func text(s string) step { return step{"text": s} }
@@ -125,7 +117,7 @@ func modify(args sidecar.VerdictArgs) sidecar.Verdict {
 
 // record keeps what a session reported. Read it after Prompt or Close returned.
 type record struct {
-	events []events.Event
+	events []events.Body
 	after  []sidecar.ToolAfterParams
 }
 
@@ -139,11 +131,12 @@ func start(t *testing.T, cfg Config) (*Session, *record) {
 	cfg.TaskID, cfg.AgentID = taskID, "agent"
 	cfg.Env = append(cfg.Env, "TMPDIR="+t.TempDir())
 	onEvent := cfg.OnEvent
-	cfg.OnEvent = func(event events.Event) {
+	cfg.OnEvent = func(event events.Body) error {
 		got.events = append(got.events, event)
 		if onEvent != nil {
-			onEvent(event)
+			return onEvent(event)
 		}
+		return nil
 	}
 	cfg.OnToolAfter = func(call sidecar.ToolAfterParams) { got.after = append(got.after, call) }
 	if cfg.Gate == nil {
@@ -157,7 +150,7 @@ func start(t *testing.T, cfg Config) (*Session, *record) {
 	return s, got
 }
 
-func data[T any](t *testing.T, event events.Event) T {
+func data[T any](t *testing.T, event events.Body) T {
 	t.Helper()
 	var v T
 	if err := wire.Events.Decode(event.Data, &v); err != nil {
@@ -187,7 +180,7 @@ func TestSession(t *testing.T) {
 		}
 		return allow(), nil
 	}
-	s, got := start(t, Config{Dir: dir, LastSeq: 7, Gate: gate, Model: scripted(
+	s, got := start(t, Config{Dir: dir, Gate: gate, Model: scripted(
 		step{"text": "Working on it.", "toolCalls": []map[string]any{
 			bash("echo hello && git status --short"),
 			bash("rm -rf src"),
@@ -237,8 +230,7 @@ func TestSession(t *testing.T) {
 		t.Errorf("Close: %v", err)
 	}
 
-	checkStamps(t, got.events, 8)
-	for _, turn := range [][]events.Event{got.events[:first], got.events[first:]} {
+	for _, turn := range [][]events.Body{got.events[:first], got.events[first:]} {
 		if turn[0].Type != events.EventTypeTurnStarted || turn[len(turn)-1].Type != events.EventTypeTurnFinished {
 			t.Errorf("a turn goes from %s to %s", turn[0].Type, turn[len(turn)-1].Type)
 		}

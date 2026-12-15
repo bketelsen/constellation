@@ -4,7 +4,9 @@ Living document. Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-thro
 [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md),
 [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md),
 [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md),
-[ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md).
+[ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md),
+[ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md),
+[ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
@@ -13,6 +15,7 @@ The Hub queues tasks, gives each to a runner when every slot limit allows it,
 and keeps what the runner reports in an event log that clients can follow.
 
 ```
+client ─── POST /v1/tasks ───► Hub
 client ◄── SSE /v1/events ──── Hub ◄──── WebSocket /v1/runner ──── runner
                                 │          leases, events          hubclient ──► Executor
                                 ▼
@@ -37,10 +40,13 @@ client ◄── SSE /v1/events ──── Hub ◄──── WebSocket /v1/r
   unchanged row is not decoded again on every scheduler pass; a changed or
   corrupt row misses the cache and is checked again.
 - **[`internal/hub`](../../internal/hub/hub.go)** has the scheduler, the runner
-  connections and the event stream. `CreateTask` and `CancelTask` are its Go
-  interface; there is no HTTP API for them yet.
+  connections and the endpoints for clients. `CancelTask` is a Go method only;
+  there is no endpoint for it yet.
 - **[`internal/runner/hubclient`](../../internal/runner/hubclient/hubclient.go)**
-  is the runner's side. It hands each leased task to an `Executor`.
+  is the runner's side. It hands each leased task to an `Executor`, which is
+  [`internal/runner/executor`](runner-sidecar.md) in the runner program. It is
+  the only part of the runner that gives events their `id`, `seq` and `stream`
+  (ADR-0013).
 - **[`internal/runnerproto`](../../internal/runnerproto/runnerproto.go)** frames
   the messages for both sides.
 
@@ -83,8 +89,30 @@ runner with the most free slots gets the task.
 - A queued task whose stored spec or artifacts cannot be read is marked
   `failed` with the reason `unreadable task: ...`; the pass goes on with the
   next queued task instead of stalling.
-- `hubd` has no matching yet: its `Match` refuses every runner, so no task
-  starts.
+- `hubd` matches with [`MatchProject`](../../internal/hub/match.go). It checks in
+  this order, and the first check that fails is the task's `reason`:
+  1. **Isolation.** A project gets a runner that was registered as `sandbox`,
+     unless its spec says `runner.isolation: host`. Then both kinds fit.
+  2. **Owner and project.** Each list from the registration must have the
+     project's owner or name. An empty list allows all.
+  3. **Labels.** The runner must have each label of `runner.labels`.
+  4. **What no runner does yet.** A project with `runner.resources`, `hooks`,
+     `gates`, `secrets` or `tools.mcp` waits in the queue, with a reason that
+     names the field. It does not run without them.
+
+### New tasks
+
+`POST /v1/tasks` queues a task. The body is a `TaskSpec` of
+[`runner.schema.json`](../../schema/runner.schema.json) and is read through
+`pkg/wire`, so an unknown or duplicate field is refused. The answer is 201 with
+`{"id": "<task id>"}`. The events of the task are in the streams `task/<id>` and
+`task-state/<id>`.
+
+- 400: the body is not a `TaskSpec`. 401 and 403: see [Tokens](#tokens). 413: the
+  task does not fit into the message that offers it to a runner.
+- The client sends the whole project spec, because there is no project registry
+  yet. Each client token can start a task for each owner and project, with each
+  repository. So a client token is worth as much as access to the runners.
 
 ### Leases
 
@@ -114,7 +142,12 @@ task finished and was acknowledged, so a delayed duplicate offer cannot run
 the task again. The runner's client keeps unacknowledged
 events per lease up to `Config.MaxBufferedBytes` (16 MiB by default); an event
 past the cap fails with `ErrBufferFull` without taking a sequence number. It
-tracks the lease time from the last heartbeat it sent on the wall clock, which
+ends a task two heartbeats after it sent the newest message that the Hub
+answered, so one heartbeat before the Hub can give the task away. In that time
+the task's processes are killed
+([ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md); what this
+does not cover is in [Runner and sidecar](runner-sidecar.md#after-a-lost-lease)).
+The client measures on the wall clock, which
 counts suspend time. A timer that counts suspend time itself (`CLOCK_BOOTTIME`
 on Linux) wakes its wait after a machine sleep, and a goroutine of its own
 checks lease expiry independently of the connection and of a reconnect dial in
@@ -169,6 +202,10 @@ same URL again later.
   client|runner NAME` ends the token.
 - `hubd serve` listens on `127.0.0.1:8484`. It has no TLS: put a proxy with TLS
   in front of any other address. `-limits FILE` reads the slot limits.
+- `-heartbeat TIME` sets the time between a runner's heartbeats, 5 seconds by
+  default. A lease is three of them. A task goes on without a connection for one
+  to two of them, so a longer time helps with unstable connections, and the task
+  of a lost runner then waits longer for its next attempt.
 - The database is `hub.db` with `-wal` and `-shm` beside it. `hubd serve`
   holds an exclusive lock on `hub.db.lock` and refuses to start while another
   `hubd serve` has it; the path is made absolute and symlinks are resolved
@@ -182,5 +219,5 @@ same URL again later.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md)
 - Contracts: [schema/README.md](../../schema/README.md), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)

@@ -39,6 +39,8 @@ var (
 	// cannot be read. The task cannot run, and the scheduler must not let it
 	// hold up the queue.
 	ErrUnreadable = errors.New("the stored task cannot be read")
+	// ErrSpecTooLarge is returned for a task that no lease offer can carry.
+	ErrSpecTooLarge = errors.New("the task is too large for a lease offer")
 )
 
 // maxSpecBytes leaves room for the rest of the offer that carries the spec.
@@ -116,7 +118,7 @@ func (s *Store) CreateTask(ctx context.Context, spec runner.TaskSpec, p Priority
 		return Task{}, err
 	}
 	if len(raw) > maxSpecBytes {
-		return Task{}, fmt.Errorf("a task spec of %d bytes does not fit in a lease offer", len(raw))
+		return Task{}, fmt.Errorf("%w: %d bytes, the most is %d", ErrSpecTooLarge, len(raw), maxSpecBytes)
 	}
 	if err := wire.Runner.Decode(raw, &spec); err != nil {
 		return Task{}, err

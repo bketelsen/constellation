@@ -24,6 +24,8 @@ Docs are split by the question they answer:
 - [0009 — Harden the Hub against runner loss and restarts](adr/0009-harden-the-hub-against-runner-loss-and-restarts.md)
 - [0010 — Serve a state snapshot beside the event stream](adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)
 - [0011 — Add runner protocol v2 for resent lease offers](adr/0011-add-runner-protocol-v2-for-resent-offers.md)
+- [0012 — End a task one heartbeat before its lease](adr/0012-end-a-task-one-heartbeat-before-its-lease.md)
+- [0013 — Stamp events only in the Hub client](adr/0013-stamp-events-only-in-the-hub-client.md)
 
 ### Org-wide decisions
 
@@ -38,7 +40,7 @@ Docs are split by the question they answer:
 - [Product vision](design/vision.md) — intended users, experience and scope
 - [Agent-ready repository](design/agent-ready-repository.md)
 - [Hub core](design/hub-core.md) — event log, tasks, scheduler, runner connections and event stream
-- [Runner and sidecar](design/runner-sidecar.md)
+- [Runner and sidecar](design/runner-sidecar.md) — the runner program, its checkouts, the agent session and its limits
 
 ### Specs
 

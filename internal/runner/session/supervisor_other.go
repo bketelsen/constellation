@@ -5,16 +5,18 @@ package session
 import (
 	"errors"
 	"os/exec"
-	"time"
 )
 
 // supervisor exists only on Linux: no other system here has a way to find
 // every process that a session has left behind.
 type supervisor struct{ *exec.Cmd }
 
-func newSupervisor([]string, time.Duration, []byte) (*supervisor, error) {
-	return nil, errors.New("sessions need Linux, where the runner can stop every process that the agent started")
-}
+var errNeedsLinux = errors.New("sessions need Linux, where the runner can stop every process that the agent started")
+
+// HideProcess fails where no session can run.
+func HideProcess() error { return errNeedsLinux }
+
+func newSupervisor([]string, []byte) (*supervisor, error) { return nil, errNeedsLinux }
 
 func checkKeyHandoff([]string) error { return nil } // newSupervisor refuses
 

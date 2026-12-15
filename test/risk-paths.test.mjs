@@ -12,8 +12,9 @@ const handlesCredentials = /CredentialStore|ModelRuntime|model-?auth|\/auth\.ts|
 
 test("the runner's and the sidecar's credential and environment code is L1", () => {
   const files = globSync(["cmd/runner/**/*.go", "internal/runner/**/*.go", "sidecar/src/**/*.ts"], { cwd: root })
-    .filter((file) => !file.endsWith("_test.go") && handlesCredentials.test(readFileSync(root + file, "utf8")));
-  for (const known of ["sidecar/src/auth.ts", "sidecar/src/main.ts", "sidecar/src/session.ts", "internal/runner/session/environment.go"]) {
+    .filter((file) => !file.endsWith("_test.go") && !file.startsWith("internal/runner/sidecartest/")) // only tests use it
+    .filter((file) => handlesCredentials.test(readFileSync(root + file, "utf8")));
+  for (const known of ["cmd/runner/main.go", "sidecar/src/auth.ts", "sidecar/src/main.ts", "sidecar/src/session.ts", "internal/runner/session/environment.go"]) {
     assert.ok(files.includes(known), `the guard misses ${known}`);
   }
   const list = JSON.parse(readFileSync(`${root}.github/risk-paths.json`, "utf8"));

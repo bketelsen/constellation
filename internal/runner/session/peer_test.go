@@ -3,12 +3,11 @@ package session
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -34,7 +33,6 @@ func TestMain(m *testing.M) {
 			case "DIE":
 				os.Exit(3)
 			case "HANG":
-				signal.Ignore(syscall.SIGTERM)
 				_ = os.Stdin.Close()
 				// A pipe with its writer kept open blocks without a timer on
 				// every platform until the supervisor kills the process.
@@ -87,9 +85,9 @@ func TestProtocolViolations(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			var got []events.Event
+			var got []events.Body
 			s, err := startFake(t, fakeReady+good+"prompt "+c.line+"\n"+good, func(cfg *Config) {
-				cfg.OnEvent = func(event events.Event) { got = append(got, event) }
+				cfg.OnEvent = func(event events.Body) error { got = append(got, event); return nil }
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -104,6 +102,29 @@ func TestProtocolViolations(t *testing.T) {
 				t.Errorf("%d events, want only the one before the violation", len(got))
 			}
 		})
+	}
+}
+
+// An event that nobody could record ends the session, and the error says so
+// instead of blaming the sidecar.
+func TestEventNotRecorded(t *testing.T) {
+	full := errors.New("the buffer is full")
+	event := `prompt {"jsonrpc":"2.0","method":"event","params":{` + delta + `}}` + "\n"
+	offered := 0
+	s, err := startFake(t, fakeReady+event+event, func(cfg *Config) {
+		cfg.OnEvent = func(events.Body) error { offered++; return full }
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Prompt("go"); !errors.Is(err, full) || !strings.Contains(err.Error(), "text.delta was not recorded") || strings.Contains(err.Error(), "protocol") {
+		t.Errorf("Prompt: %v, want the reason", err)
+	}
+	if offered != 1 {
+		t.Errorf("%d events were offered, want none after the first", offered)
+	}
+	if err := s.Close(); !errors.Is(err, full) {
+		t.Errorf("Close: %v, want the reason", err)
 	}
 }
 
@@ -162,7 +183,7 @@ func TestClose(t *testing.T) {
 	}
 }
 
-// A sidecar that ignores the shutdown request and SIGTERM is killed.
+// A sidecar that ignores the shutdown request is killed.
 func TestCloseKills(t *testing.T) {
 	s, err := startFake(t, fakeReady+"shutdown HANG", func(cfg *Config) { cfg.grace = 50 * time.Millisecond })
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -389,7 +390,7 @@ func TestModelKeySockets(t *testing.T) {
 	before := openSockets(t)
 	keys := bytes.Repeat([]byte("k"), 1<<20) // more than a socket holds
 	launch := func(script string, out io.Writer) *supervisor {
-		s, err := newSupervisor([]string{"sh", "-c", script}, time.Second, keys)
+		s, err := newSupervisor([]string{"sh", "-c", script}, keys)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -406,7 +407,7 @@ func TestModelKeySockets(t *testing.T) {
 		t.Errorf("sockets and bytes of keys in another session: %s, want 1 and all; %v", got, err)
 	}
 	unread.stop()
-	if state, err := unread.wait(); err != nil || state != "signal: terminated" {
+	if state, err := unread.wait(); err != nil || state != "signal: killed" {
 		t.Errorf("%s, %v", state, err)
 	}
 	for end := time.Now().Add(10 * time.Second); openSockets(t) != before; time.Sleep(time.Millisecond) {
@@ -552,21 +553,26 @@ func TestNoProcessOutlivesSession(t *testing.T) {
 	}
 }
 
-// Ending the context stops the command that a tool runs.
+// Ending the context stops the command that a tool runs, at once: the command
+// gets no SIGTERM, which would give it time to go on (ADR-0012).
 func TestCancelStopsTools(t *testing.T) {
 	dir := checkout(t)
 	alive := newLifeline(t, dir)
 	var s *Session
 	s, _ = start(t, Config{
-		Dir: dir, Model: scripted(calls(bash("exec 3>alive; echo up; exec sleep 600")), text("never")),
-		OnEvent: func(event events.Event) {
+		Dir: dir, Model: scripted(calls(bash("trap 'touch asked' TERM; exec 3>alive; echo up; sleep 600 & wait")), text("never")),
+		OnEvent: func(event events.Body) error {
 			if event.Type == events.EventTypeToolOutput && strings.Contains(string(event.Data), "up") {
 				s.stop()
 			}
+			return nil
 		},
 	})
 	if _, err := s.Prompt("go"); err == nil || !strings.Contains(err.Error(), "stopped") || alive.held(t) {
 		t.Errorf("Prompt: %v, want a stop, or the command still runs", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "asked")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the command got a SIGTERM before its end: %v", err)
 	}
 }
 
@@ -631,3 +637,46 @@ func TestSupervisorKilled(t *testing.T) {
 		t.Errorf("Close: %v, want ErrLeftover", err)
 	}
 }
+
+// Run is for the programs that the runner starts itself: they get no variable
+// of the runner that is not on the list, and leave no process. A cancel kills
+// them without a SIGTERM, as it does with the sidecar.
+func TestRun(t *testing.T) {
+	t.Setenv("A_NAME_THAT_NO_LIST_KNOWS", "canary")
+	dir := t.TempDir()
+	alive := newLifeline(t, dir)
+	var out bytes.Buffer
+	if err := Run(t.Context(), dir, []string{"EXTRA=given"}, &out, "sh", "-c", "env; echo problem >&2; "+leave+"; exit 3"); err == nil || err.Error() != "sh: exit status 3" {
+		t.Errorf("Run: %v, want the exit status", err)
+	}
+	if alive.held(t) {
+		t.Error("a process is left")
+	}
+	if s := out.String(); !strings.Contains(s, "EXTRA=given") || !strings.Contains(s, "problem") || strings.Contains(s, "canary") {
+		t.Errorf("output: %s", s)
+	}
+	if err := Run(t.Context(), dir, nil, nil, "true"); err != nil {
+		t.Error(err)
+	}
+	if err := Run(t.Context(), dir, nil, nil, "/missing/program"); err == nil || !strings.Contains(err.Error(), "start: ") {
+		t.Errorf("a program that does not exist: %v", err)
+	}
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	why := errors.New("the reason")
+	up := writer(func() { cancel(why) })
+	if err := Run(ctx, dir, nil, up, "sh", "-c", `trap "touch asked" TERM; exec 3>alive; echo up; sleep 600 & wait`); !errors.Is(err, why) || errors.Is(err, ErrLeftover) {
+		t.Errorf("cancelled: %v, want the reason", err)
+	}
+	if alive.held(t) {
+		t.Error("a process is left after the cancel")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "asked")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the program got a SIGTERM before its end: %v", err)
+	}
+}
+
+// writer calls a function for each write.
+type writer func()
+
+func (w writer) Write(p []byte) (int, error) { w(); return len(p), nil }

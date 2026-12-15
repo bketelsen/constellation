@@ -73,6 +73,26 @@
       "why": "auth: the guarded snapshot endpoint reads Hub state for a client token"
     },
     {
+      "glob": "internal/hub/match.go",
+      "level": "L1",
+      "why": "auth: decides from the stored trust which runner may get a project's task"
+    },
+    {
+      "glob": "internal/hub/tasks.go",
+      "level": "L1",
+      "why": "auth: the guarded endpoint that starts a task for a client token"
+    },
+    {
+      "glob": "cmd/runner/main.go",
+      "level": "L1",
+      "why": "secrets and credentials: takes the runner's token and hides it from the agent's commands"
+    },
+    {
+      "glob": "internal/runner/executor/**",
+      "level": "L1",
+      "why": "secrets and credentials: the clone with the sign-in of the runner's user, the repository URLs it accepts, and the gate of the lease"
+    },
+    {
       "glob": "internal/runner/hubclient/hubclient.go",
       "level": "L1",
       "why": "auth: sends the runner's token to the Hub"

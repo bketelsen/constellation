@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 )
 
 // Each session has a supervisor: this program, started again under another
@@ -140,14 +139,23 @@ type supervisor struct {
 	theirs           []*os.File // the supervisor's ends
 }
 
+// HideProcess closes this process's files in /proc, such as the environment it
+// started with, and its memory to the other programs of its user: a command of
+// the agent is one of them. Each session does this too. A program that gets a
+// credential in its environment calls it first of all.
+func HideProcess() error {
+	if err := prctl(prSetDumpable, 0); err != nil {
+		return fmt.Errorf("hide this process from the agent's commands: %w", err)
+	}
+	return nil
+}
+
 // newSupervisor prepares a supervisor for the sidecar command. The caller sets
 // the directory, the environment and the standard files. modelAuth is empty when
 // there are no keys.
-func newSupervisor(command []string, grace time.Duration, modelAuth []byte) (*supervisor, error) {
-	// A command of the agent runs as the same user as this process and could
-	// read the environment it started with, and its memory, through /proc.
-	if err := prctl(prSetDumpable, 0); err != nil {
-		return nil, fmt.Errorf("hide this process from the agent's commands: %w", err)
+func newSupervisor(command []string, modelAuth []byte) (*supervisor, error) {
+	if err := HideProcess(); err != nil {
+		return nil, err
 	}
 	stopTheirs, stopOurs, stopErr := os.Pipe()
 	reportOurs, reportTheirs, reportErr := os.Pipe()
@@ -160,7 +168,7 @@ func newSupervisor(command []string, grace time.Duration, modelAuth []byte) (*su
 		_ = authOurs.Close()
 	}()
 	s := &supervisor{Cmd: exec.Command("/proc/self/exe"), stopping: stopOurs, report: reportOurs}
-	s.Args = append([]string{supervisorName, grace.String()}, command...)
+	s.Args = append([]string{supervisorName}, command...)
 	if len(modelAuth) > 0 {
 		s.Args = append(s.Args, fmt.Sprintf("--model-auth-fd=%d", sidecarModelAuthFD))
 	}
@@ -193,8 +201,9 @@ func (s *supervisor) start() error {
 	return err
 }
 
-// stop asks for the end of the session: SIGTERM for the sidecar, SIGKILL after
-// the grace time, then SIGKILL for all that is left.
+// stop kills all processes of the session. They get no SIGTERM first: the task
+// may be about to run on another runner, and then each moment more is one in
+// which a command could still push (ADR-0012).
 func (s *supervisor) stop() { _ = s.stopping.Close() }
 
 // wait returns how the sidecar ended, such as "exit status 0", when all
@@ -215,21 +224,17 @@ func (s *supervisor) wait() (string, error) {
 // The supervisor's side runs from init, so that each program that can start a
 // session can also be its supervisor.
 func init() {
-	if len(os.Args) > 2 && os.Args[0] == supervisorName {
+	if len(os.Args) > 1 && os.Args[0] == supervisorName {
 		report := os.NewFile(reportFD, "report")
-		_, _ = report.WriteString(supervise(os.Args[1], os.Args[2:]))
+		_, _ = report.WriteString(supervise(os.Args[1:]))
 		os.Exit(0)
 	}
 }
 
 // supervise runs the sidecar command and returns the report.
-func supervise(grace string, command []string) string {
+func supervise(command []string) string {
 	for _, fd := range []int{stopFD, reportFD, modelAuthFD} {
 		syscall.CloseOnExec(fd)
-	}
-	stopGrace, err := time.ParseDuration(grace)
-	if err != nil {
-		return reportEnded + err.Error()
 	}
 	if err := prctl(prSetChildSubreaper, 1); err != nil {
 		return reportEnded + "become a subreaper: " + err.Error()
@@ -271,8 +276,7 @@ func supervise(grace string, command []string) string {
 		case <-stop:
 		case <-signals:
 		}
-		_ = sidecar.Process.Signal(syscall.SIGTERM)
-		time.AfterFunc(stopGrace, func() { _ = sidecar.Process.Kill() })
+		_ = sidecar.Process.Kill() // the rest follows once it is gone
 	}()
 
 	var status syscall.WaitStatus

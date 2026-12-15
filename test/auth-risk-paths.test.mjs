@@ -1,5 +1,6 @@
-// Code that checks who a client or a runner is, that carries their tokens, or
-// that revokes them must be on the high-risk path list at L1.
+// Code that checks who a client or a runner is, what it is trusted with, that
+// carries their tokens, or that revokes them must be on the high-risk path list
+// at L1.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { globSync, readFileSync } from "node:fs";
@@ -7,9 +8,10 @@ import { fileURLToPath } from "node:url";
 import { levelOfFile } from "../scripts/lib/risk-paths.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-// The auth package and its tokens, the header that carries one, and the
-// database table that keeps and revokes them; also what a runner may write.
-const handlesIdentity = /\bauth\.\w|\bToken\b|\bAuthorization\b|\bBearer\b|\.Revoke\(|\btokens\b|\brevoked_at\b|\bfunc RunnerMayWrite\b|\bplaintext\b/;
+// The auth package and its tokens, the trust that the Hub stored with them, the
+// header that carries one, and the database table that keeps and revokes them;
+// also what a runner may write.
+const handlesIdentity = /\bauth\.\w|\bToken\b|\bAuthorization\b|\bBearer\b|\.Revoke\(|\btokens\b|\bTrust\b|\brevoked_at\b|\bfunc RunnerMayWrite\b|\bplaintext\b/;
 const code = (file) => readFileSync(root + file, "utf8").replace(/(\/\/|--).*/g, "");
 
 test("the code that enforces identity, carries tokens or revokes them is L1", () => {
@@ -17,11 +19,14 @@ test("the code that enforces identity, carries tokens or revokes them is L1", ()
     .filter((file) => !file.endsWith("_test.go") && handlesIdentity.test(code(file)));
   for (const known of [
     "cmd/hubd/main.go",
+    "cmd/runner/main.go",
     "internal/hub/auth/auth.go",
     "internal/hub/guard.go",
     "internal/hub/hub.go",
+    "internal/hub/match.go",
     "internal/hub/runners.go",
     "internal/hub/sse.go",
+    "internal/hub/tasks.go",
     "internal/hub/store/leases.go",
     "internal/hub/store/schema.sql",
     "internal/hub/store/tokens.go",

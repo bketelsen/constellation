@@ -1,13 +1,17 @@
 # Runner and sidecar
 
 Living document. Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md),
-[ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md).
+[ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md),
+[ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md),
+[ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
 
-The runner starts one sidecar process per task. The sidecar runs a pi session
-in the task's checkout and asks the runner before each tool call:
+The runner program leases tasks from the [Hub](hub-core.md). For each task it
+makes a fresh checkout of the project's branch, runs the prompt in a session
+there, sends the events to the Hub and removes the checkout. A session is one
+sidecar process. The sidecar runs pi and asks the runner before each tool call:
 
 ```
 runner (Go) ── JSON-RPC on stdio ──► sidecar (TypeScript) ──► pi ──► model, tools
@@ -21,18 +25,26 @@ touch the messages.
 
 ## Design
 
+- **[`cmd/runner`](../../cmd/runner/main.go)** reads the flags and the token,
+  tells the Hub what the machine has, and connects the two parts below.
+- **[`internal/runner/executor`](../../internal/runner/executor/executor.go)**
+  runs one task: checkout, session, result, cleanup. The Hub client
+  ([Hub core](hub-core.md)) calls it.
 - **[`internal/runner/session`](../../internal/runner/session/session.go)** is
   the runner's side. `Start` starts the process and does the `initialize`
   handshake, `Prompt` runs one turn and `Close` shuts down. It does not talk to
-  the Hub and starts no containers: the caller gives it a checkout, a `Gate`
-  and an event callback.
+  the Hub and starts no containers: the executor gives it a checkout, a `Gate`
+  and an event callback. `Run` runs one other program, `git clone`, with the
+  same supervisor.
 - **[`sidecar/`](../../sidecar/src/main.ts)** is the other side. pi reads no
   settings, extensions, skills or context files of the host.
 - **Gate.** The sidecar holds each tool call until the runner answers `allow`,
   `deny` or `modify`. It validates modified arguments as pi validates the
   model's. An error, an invalid verdict, invalid arguments, no answer within
   the timeout and a lost connection all block the call, and the model sees the
-  reason.
+  reason. The runner program's gate allows each call as long as the runner surely
+  holds the task's lease. It checks nothing else: a project's hooks and gates do
+  not exist yet, and the Hub gives no project that has some to a runner.
 - **Arguments that cannot be sent.** The model can write arguments that the
   wire does not allow, at any depth: a number that the schema package refuses,
   such as `1e300`, or a key that is not valid Unicode. Nesting has a limit of
@@ -40,9 +52,10 @@ touch the messages.
   model sees the reason, `tool.finished` says `error` and the session goes on.
   `tool.started` shows each refused number as text
   ([`args.ts`](../../sidecar/src/args.ts)).
-- **Events.** The sidecar sends event bodies. The runner adds `id` (a ULID that
-  always sorts after the one before it), `seq` (no gaps) and `stream`
-  (`task/<task id>`).
+- **Events.** The sidecar sends event bodies, and the session hands them on. Only
+  the Hub client adds `id`, `seq` and `stream` (ADR-0013). When it does not take
+  an event, because its buffer is full, the type is not allowed or the lease is
+  lost, the session ends.
 - **Wire input.** Each side validates all that it reads against `schema/`: the
   runner through `pkg/wire`, the sidecar through `ts/schema/lib/wire.ts`. The
   runner ends the session on the first invalid message, for example an event
@@ -67,24 +80,108 @@ touch the messages.
   two Node options (ADR-0006). A command can lower a sidecar's core limit to 0.
   That brings no memory into a dump, because the filter stays.
 - **End of a session.** `Close`, a cancelled context, a lost connection, an
-  invalid message, a crash and SIGKILL of the sidecar all end the same way: the
-  supervisor kills all that the session has left, and then the waiting calls
-  return. Each supervisor sees only its own descendants, so other sessions go
+  invalid message, an event that was not taken, a crash and SIGKILL of the sidecar
+  all end the same way: the supervisor kills all that the session has left, and
+  then the waiting calls return. `Close` gives the sidecar 5 seconds to exit by
+  itself. A cancelled context gives no time: the processes get SIGKILL (ADR-0012). Each supervisor sees only its own descendants, so other sessions go
   on. If the runner dies, the supervisor does the same. If processes may be
   left, the error is an `ErrLeftover`, and the task must not be tried again on
   this host before somebody has looked.
 - **Scripted model.** `model.kind: "scripted"` replays steps through pi's fake
   provider. The tests use it, with no network and no credentials.
 
+### A task
+
+1. **Directory.** The task gets a directory `constellation-task-*` in the
+   runner's work directory, with `repo` for the checkout and `tmp` as the
+   `TMPDIR` of git, the sidecar and the commands.
+2. **Clone.** `git clone --branch` of the project's `repo` and `branch`. The URL
+   must be like `https://host/path`, `ssh://user@host/path`, `user@host:path` or
+   `file:///path`. A password, a user name in an `https` URL, a query and any
+   other transport are refused, because git would write them to the checkout or
+   run a command for them ([`clone.go`](../../internal/runner/executor/clone.go)).
+   git uses the sign-in of the runner's user, such as a credential helper or an
+   SSH key without a passphrase, and asks for no password. `SSH_AUTH_SOCK` is not
+   passed on. The host keys must be known: in a runner that was started in a
+   terminal, ssh asks there about an unknown one, and the task waits.
+3. **Session.** One prompt. The agent's last answer is the result's summary.
+4. **Cleanup.** The directory is removed, however the task ended. What the agent
+   did not push is gone.
+
+| What happens | The task |
+| --- | --- |
+| The clone fails, the sidecar crashes or an event is not taken | `failed` with the reason; the Hub does not try it again |
+| Processes may be left (`ErrLeftover`) | `failed` with that text; look at the host |
+| The Hub cancels it | its processes are killed, then `cancelled` |
+| The lease is lost | its processes are killed and nothing more is reported; the Hub requeues it |
+| The runner gets SIGTERM or SIGINT | the same, and the runner exits with 0; the Hub requeues it when the lease ends |
+| The runner is killed | the supervisor kills the session; the next runner in this work directory removes the task's directory |
+
+A clone and a turn have no time limit. Only a cancellation or the end of the
+lease ends one that hangs.
+
+### After a lost lease
+
+A task whose lease is lost can run on another runner soon. So this runner kills
+the task's processes one heartbeat before the Hub can give the task away
+(ADR-0012). Three tests prove this, none of them by how long something takes:
+
+- **The margin:** on a fake clock, the runner ends a task exactly one heartbeat
+  before the earliest moment at which the Hub can end its lease
+  ([`fence_test.go`](../../internal/runner/hubclient/fence_test.go)).
+- **The kill:** neither the sidecar nor a command gets a SIGTERM first
+  ([`supervisor_linux_test.go`](../../internal/runner/session/supervisor_linux_test.go)).
+- **The result:** real programs run `git push` in two endless loops, and the
+  connection is cut. The Hub's clock stands still until the processes are gone.
+  Then the lease ends, another runner gets the task, and nothing new has arrived
+  ([`process_linux_test.go`](../../cmd/runner/process_linux_test.go)).
+
+This does not cover:
+
+- **The moment after a machine sleep.** When the lease ended during the sleep, a
+  command that was already running goes on until the runner's timer has run and
+  the kill has arrived. The gate blocks new tool calls in this moment.
+- **A push that the remote has already received.** The server can still finish
+  it after its client was killed. The margin covers this only when the server
+  needs less than the rest of the margin.
+- **A process that the session cannot end,** see
+  [What commands can still reach](#what-commands-can-still-reach).
+- **A runner process that hangs or was stopped with SIGSTOP** while its session
+  goes on. A command of the agent can do that to it.
+- **A clock that jumps.** When the wall clock of the runner is set back, or that
+  of the Hub is set forward, by more than the margin, the runner is late.
+- **A host that needs longer than one heartbeat to kill the processes,** for
+  example because of a dead disk or too much load.
+
 ## Operational notes
 
+- Start the runner with the token from `hubd token runner`:
+
+  ```
+  CONSTELLATION_RUNNER_TOKEN=... runner -hub https://hub.example -work /var/lib/runner constellation-sidecar
+  ```
+
+  `-slots` is how many tasks it takes at once, 1 by default. `-labels A,B` adds
+  labels to `os:`, `arch:` and `tool:`, which the runner finds itself.
+- **The token.** The runner hides its environment before it does anything else,
+  and no session gets the variable. But the token must not be in a file that the
+  runner's user can read, on a command line, or in the environment of another
+  process of that user, such as a shell. With systemd, use an `EnvironmentFile`
+  that only root can read. For the first milliseconds of the runner, until it has
+  hidden itself, a program of its user that waits for this can read the token. So
+  a process that outlived a task must be gone before the runner starts again.
+- One runner uses a work directory at a time; a second one does not start. At its
+  start, the runner removes each `constellation-task-*` there.
+- The runner program passes no model keys yet. Only the scripted model and pi's
+  own sign-in work through the Hub.
 - The sidecar's log goes to stderr; stdout carries only protocol messages.
 - It exits when stdin closes, after `shutdown`, and on SIGTERM. Each way stops
   the commands that its tools run and removes its temporary directory. The
-  runner kills a sidecar that does not exit in time.
+  runner uses the first two, and kills a sidecar that does not exit in time.
 - SIGUSR1 stays pending in a running sidecar. In its first milliseconds it ends
   the process, and the session ends as after a crash.
-- After SIGKILL or a crash, the temporary directory `constellation-pi-*` stays.
+- After SIGKILL or a crash, the temporary directory `constellation-pi-*` stays in
+  `TMPDIR`. The runner program removes it with the task.
 - `make test-go` runs the session tests with the TypeScript source, so it
   needs `npm ci`. `make test-sidecar` builds the executable and runs the same
   tests against it. `SIDECAR_CMD` selects any other command.
@@ -120,8 +217,8 @@ its own there, with nothing else in its home directory and no `sudo`.
 
 What a command can still reach:
 
-- **Files of the user,** such as pi's sign-in file, the runner's configuration
-  and SSH keys.
+- **Files of the user,** such as pi's sign-in file, git's sign-in, SSH keys and
+  the checkouts of other tasks.
 - **The protocol pipes of another session while its supervisor starts.** For the
   first milliseconds a command can open the supervisor's stdin, stdout, stop and
   report pipes through `/proc`. They carry no model keys, but the command could
@@ -142,5 +239,5 @@ one that waits for a dead disk, holds the session open.
 
 ## References
 
-- Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md), [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md)
+- Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md), [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md)
 - Contracts: [schema/README.md](../../schema/README.md), [sidecar.schema.json](../../schema/sidecar.schema.json), [events.schema.json](../../schema/events.schema.json)

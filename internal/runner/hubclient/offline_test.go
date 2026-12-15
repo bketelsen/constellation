@@ -75,7 +75,7 @@ func TestLeaseEndsLocallyAfterLongOfflineOrSleep(t *testing.T) {
 
 	// One jump stands for a machine sleep: the lease time has passed with no
 	// contact with the Hub.
-	fake.Advance(15*time.Second + time.Second)
+	fake.Advance(time.Hour)
 	get(t, run.ctx.Done(), "end of the task")
 	if cause := context.Cause(run.ctx); !errors.Is(cause, hubclient.ErrLeaseLost) {
 		t.Errorf("cause is %v, want ErrLeaseLost", cause)
@@ -102,7 +102,7 @@ func TestSleepEndsALeaseOnALiveConnection(t *testing.T) {
 	run := get(t, calls, "call")
 	expect[runner.LeaseAccept](p)
 
-	fake.Advance(16 * time.Second) // longer than three heartbeats, in one jump
+	fake.Advance(16 * time.Second) // longer than the lease, in one jump
 	get(t, run.ctx.Done(), "end of the task")
 	if cause := context.Cause(run.ctx); !errors.Is(cause, hubclient.ErrLeaseLost) {
 		t.Errorf("cause is %v, want ErrLeaseLost", cause)
@@ -291,20 +291,20 @@ func TestLeaseExpiresDuringStalledReconnectDial(t *testing.T) {
 	}
 
 	get(t, fake.armed, "reconnect wait armed")
-	fake.Advance(time.Second) // past the initial backoff, before the 15 s lease deadline
+	fake.Advance(time.Second) // past the initial backoff, before the lease deadline, two heartbeats after the first one
 	get(t, dialling, "stalled reconnect dial")
 	select {
 	case <-run.ctx.Done():
 		t.Fatal("task was cancelled before the lease deadline")
 	default:
 	}
-	fake.Advance(14*time.Second - time.Nanosecond)
+	fake.Advance(9*time.Second - time.Nanosecond)
 	select {
 	case <-run.ctx.Done():
 		t.Fatal("task was cancelled before the lease deadline")
 	default:
 	}
-	fake.Advance(time.Nanosecond) // exactly 15 s after the lease was taken
+	fake.Advance(time.Nanosecond) // one heartbeat before the Hub ends the lease
 	get(t, run.ctx.Done(), "task cancelled at the lease deadline")
 	if cause := context.Cause(run.ctx); !errors.Is(cause, hubclient.ErrLeaseLost) {
 		t.Errorf("cause is %v, want ErrLeaseLost", cause)

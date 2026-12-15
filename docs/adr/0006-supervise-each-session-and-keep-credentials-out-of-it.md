@@ -31,9 +31,13 @@ cannot read its environment or memory.
 
 **Core dumps.** Linux makes a process dumpable again when it starts a program,
 so that mark does not protect the sidecar. The supervisor sets two things that
-survive this: the core limit, soft and hard, is 1, which stops dumps to a file
-and to a program, and the `coredump_filter` is 0, which keeps the memory out of
-any other dump. The sidecar and all commands of the agent inherit both.
+survive this, and the sidecar and all commands of the agent inherit both:
+
+- The core limit, soft and hard, is 1, which stops dumps to a file and to a
+  program. If the runner starts with a hard limit of 0, the limit stays 0, which
+  stops only dumps to a file. No limit stops a dump to a socket.
+- The `coredump_filter` is 0. It keeps the memory, and so the model keys, out of
+  each dump that the limit does not stop.
 
 **Debugger.** On SIGUSR1, Node.js opens a debugger on a local port, and with it
 each command could read the model keys. The sidecar always runs with Node's
@@ -59,8 +63,13 @@ A session needs Linux. On another system it does not start.
   the design doc lists.
 - Each session has one more small process.
 - The runner writes no core dumps, and only root can attach a debugger to it.
-- A crash in a session leaves no core dump, also not of the programs that the
-  agent builds and runs.
+- A crash in a session leaves no core dump with memory in it, also not of the
+  programs that the agent builds and runs. With an inherited hard limit of 0 and
+  a collector behind a pipe, or with one behind a socket, a small dump remains.
+- The filter does not cover the registers of each thread, which such a dump has.
+  A crash while a key is copied or encrypted could leave a part of it there.
+- The filter does not bind a collector that runs as root and reads the crashed
+  process through `/proc` itself.
 - Nobody can attach Node's debugger to a running sidecar with SIGUSR1. The
   signal has no effect on it.
 - This is not a sandbox: commands still run as the runner's user and can read

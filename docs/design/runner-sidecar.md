@@ -59,7 +59,9 @@ touch the messages.
 - **Core dumps.** The supervisor sets the core limit, soft and hard, to 1 and
   its `coredump_filter` to 0, and the sidecar and the agent's commands inherit
   both. A limit of 1 stops a dump to a file and to a program. A limit of 0
-  would not stop the second. The filter keeps the memory out of any other dump.
+  would not stop the second. If the runner starts with a hard limit of 0, the
+  limit stays 0. The filter keeps the memory out of any dump that the limit does
+  not stop, so that it has little more than the registers of each thread.
   If this fails, the session does not start.
 - **Debugger.** SIGUSR1 makes Node.js open its debugger on a local port, where
   any program of the user can read the memory. The option `--disable-sigusr1`

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "governance",
+  "correction": "The risk section of a pull request body declares the computed level as level:L1 to level:L4, and at L1 its list of matched paths also has changed test files and the old paths of moved files. The body said only \"Risk tier: high\" and gave no reason for the L1 path cmd/hub/main_test.go, whose test had moved to another package.",
+  "evidence": "bketelsen/constellation#61, cross-vendor reviewer, blocking finding on head a090f94",
+  "promoted_to": "AGENTS.md"
+}

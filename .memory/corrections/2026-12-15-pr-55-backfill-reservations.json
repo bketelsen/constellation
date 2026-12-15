@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub store",
+  "correction": "A migration that adds a column derived from data that a row already has fills it for the existing rows, not only with a default. Without the fill, running and queued tasks reserved no CPU or memory after the upgrade and the scheduler could overbook their runner. A test opens an old database with queued, leased and running tasks.",
+  "evidence": "bketelsen/constellation#55, cross-vendor reviewer, review of head bb117d1",
+  "promoted_to": "internal/hub/store/projects_test.go"
+}

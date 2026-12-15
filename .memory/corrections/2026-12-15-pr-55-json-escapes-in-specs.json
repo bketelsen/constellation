@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub command",
+  "correction": "Input that may be JSON is read as JSON, not through the YAML parser: YAML is not a full superset, and its escapes cannot be surrogate pairs, so a valid project file was refused before it reached the Hub. Tests apply a valid JSON project with such a pair and refuse half of one.",
+  "evidence": "bketelsen/constellation#55, cross-vendor reviewer, review of head bb117d1",
+  "promoted_to": "cmd/hub/yaml_test.go"
+}

@@ -23,7 +23,13 @@ CREATE TRIGGER project_versions_no_delete BEFORE DELETE ON project_versions BEGI
 -- Until its first lease a task is not pinned: it follows its project's current
 -- version. A task from before this table has no project to follow.
 ALTER TABLE tasks ADD COLUMN pinned INTEGER NOT NULL DEFAULT 1;
--- What the task reserves on its runner, from the same spec.
+-- What the task reserves on its runner, from the same spec. Tasks from before
+-- these columns may still run, so theirs come from the specs that they have. The
+-- Hub fails a task with an unreadable spec later, so it must not stop this.
 ALTER TABLE tasks ADD COLUMN memory_mib INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tasks ADD COLUMN cpus INTEGER NOT NULL DEFAULT 0;
+UPDATE tasks SET
+  memory_mib = coalesce(json_extract(spec, '$.project.runner.resources.memoryMiB'), 0),
+  cpus       = coalesce(json_extract(spec, '$.project.runner.resources.cpus'), 0)
+WHERE json_valid(spec);
 CREATE INDEX tasks_unpinned ON tasks (project_id) WHERE pinned = 0;

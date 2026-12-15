@@ -55,9 +55,10 @@ loopback address and not through a proxy, and no redirect is followed.
 | `hub tail TASK` | Prints the task from its first event until it ends |
 
 `-` as a file or prompt reads the standard input. The file of `project apply` is
-one YAML document. A repeated key is an error, and a date stays text. The Hub, not
-the client, checks the spec against the schema, and its answer names the field
-that is wrong.
+one YAML or JSON document. A repeated key is an error, and a date stays text. JSON
+goes to the Hub as it is, with every `\u` escape that JSON allows, also the pairs
+that stand for one character. The Hub, not the client, checks the spec against the
+schema, and its answer names the field that is wrong.
 
 ### Following a task
 
@@ -118,4 +119,5 @@ script and a careful reader use the exit code.
 
 - Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [events.schema.json](../../schema/events.schema.json)
+- Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
 - The Hub's side: [Hub core](hub-core.md)

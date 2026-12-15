@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bketelsen/constellation/pkg/schema/project"
+	"github.com/bketelsen/constellation/pkg/wire"
 )
 
 // What hub project get prints is what hub project apply reads, and nothing in it
@@ -46,7 +47,13 @@ func TestProjectSurvivesYAML(t *testing.T) {
 func TestToJSON(t *testing.T) {
 	for name, tc := range map[string]struct{ in, want string }{
 		"YAML":       {"project: web\ncontext: [a, b] # why\n", `{"context":["a","b"],"project":"web"}`},
-		"JSON":       {`{"project": "web", "limits": {"turns": 3}}`, `{"limits":{"turns":3},"project":"web"}`},
+		"JSON":       {`{"project": "web", "limits": {"turns": 3}}`, `{"project": "web", "limits": {"turns": 3}}`},
+		"pair":       {`{"\ud83d\uDE00": "\\\uD83D\ude00 \/\u007f"}`, `{"\ud83d\uDE00": "\\\uD83D\ude00 \/\u007f"}`},
+		"no pair":    {`{"a": "\\ud83d"}`, `{"a": "\\ud83d"}`},
+		"high half":  {`{"a": "\ud83d \ude00"}`, `\ud83d is half a character`},
+		"low half":   {`{"a": "\ud83d\ude00\ude00"}`, `\ude00 is half a character`},
+		"JSON twice": {`{"a": {"b": "\ud83d\ude00", "b": 1}}`, "duplicate object key"},
+		"not UTF-8":  {"{\"a\": \"\xff\"}", "yaml:"},
 		"dates":      {"a: 2001-01-01\nyes: no\n", `{"a":"2001-01-01","yes":"no"}`},
 		"alias":      {"a: &x [1]\nb: *x\n", `{"a":[1],"b":[1]}`},
 		"twice":      {"a: 1\na: 2\n", "already defined"},
@@ -64,5 +71,21 @@ func TestToJSON(t *testing.T) {
 		if ok := string(got) == tc.want; !ok && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 			t.Errorf("%s: %s, want %s", name, got, tc.want)
 		}
+	}
+}
+
+// A valid project in JSON reaches the Hub with the characters that its escapes
+// mean.
+func TestJSONProjectKeepsItsCharacters(t *testing.T) {
+	raw, err := toJSON([]byte(`{"project": "web", "owner": "acme", "repo": "r", "gates": [{"name": "hi", "run": "echo \ud83d\ude00 \u00e9"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec project.ProjectSpec
+	if err := wire.Project.Decode(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	if got := *spec.Gates[0].Run; got != "echo 😀 é" {
+		t.Errorf("the gate runs %q", got)
 	}
 }

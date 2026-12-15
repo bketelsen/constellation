@@ -4,14 +4,34 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/bketelsen/constellation/pkg/jsonint"
 )
+
+// escapes finds each escape of a JSON text: a surrogate pair such as
+// \ud83d\ude00, the half of one, or any other. Only a half has a first group.
+var escapes = regexp.MustCompile(`\\(?:u[dD][89abAB][[:xdigit:]]{2}\\u[dD][c-fC-F][[:xdigit:]]{2}|(u[dD][89a-fA-F][[:xdigit:]]{2})|.)`)
 
 // toJSON reads one YAML document, which can be JSON. The Hub checks what it says.
 func toJSON(raw []byte) (json.RawMessage, error) {
+	// JSON stays as it is, because YAML does not have all of it: its \u escapes
+	// cannot be surrogate pairs. Like YAML, it must be UTF-8 and repeat no key, and
+	// a half of a pair, which Go reads as U+FFFD, is an error.
+	if utf8.Valid(raw) && json.Valid(raw) {
+		for _, m := range escapes.FindAllSubmatch(raw, -1) {
+			if m[1] != nil {
+				return nil, fmt.Errorf("the escape %s is half a character", m[0])
+			}
+		}
+		return jsonint.Canonical(raw)
+	}
 	documents := yaml.NewDecoder(bytes.NewReader(raw))
 	var document yaml.Node
 	if err := documents.Decode(&document); errors.Is(err, io.EOF) {

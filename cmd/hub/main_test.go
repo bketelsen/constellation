@@ -111,6 +111,7 @@ func TestRequests(t *testing.T) {
 		return path
 	}
 	model, spec := write("model.json", `{"kind": "scripted", "script": [{"text": "hi"}]}`), write("project.yaml", "project: web\nowner: acme\nrepo: r\n")
+	emoji := write("project.json", `{"project": "web", "owner": "acme", "repo": "r", "gates": [{"name": "hi", "run": "echo \ud83d\ude00 \u00e9"}]}`)
 	version := `{"version":2,"author":"laptop","reason":"a\u001bb","createdAt":"2026-01-02T03:04:05Z","spec":{"project":"web","owner":"acme","repo":"https://host/web.git"}}`
 	task := `{"id":"` + taskID + `"}`
 	for _, tc := range []struct {
@@ -124,6 +125,8 @@ func TestRequests(t *testing.T) {
 			request: `POST /v1/tasks {"agentId":"other","model":{"kind":"scripted","script":[{"text":"hi"}]},"project":"web","prompt":"read\nthis"}`},
 		{args: []string{"project", "apply", "-f", spec, "-reason", "new host"}, answer: version, want: "web: unchanged, still version 2\n",
 			request: `POST /v1/projects {"spec":{"owner":"acme","project":"web","repo":"r"},"reason":"new host"}`},
+		{args: []string{"project", "apply", "-f", emoji}, answer: version, want: "web: unchanged, still version 2\n",
+			request: `POST /v1/projects {"spec":{"project":"web","owner":"acme","repo":"r","gates":[{"name":"hi","run":"echo \ud83d\ude00 \u00e9"}]}}`},
 		{args: []string{"project", "apply", "-f", "-"}, stdin: `{"a": 1}`, answer: version, want: "web: unchanged, still version 2\n",
 			request: `POST /v1/projects {"spec":{"a":1}}`},
 		{args: []string{"project", "get", "web"}, answer: version, request: "GET /v1/projects/web ",

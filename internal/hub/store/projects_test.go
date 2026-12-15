@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -119,9 +121,10 @@ func TestProjectCannotGrowATaskPastAnOffer(t *testing.T) {
 	}
 }
 
-// A database from before the registry opens, and its queued task keeps the spec
-// that it came with.
-func TestOldTaskKeepsItsSpec(t *testing.T) {
+// openOld opens a database from before the registry, with the rows that the
+// statements add.
+func openOld(t *testing.T, rows ...string) *store.Store {
+	t.Helper()
 	schema, err := os.ReadFile("schema.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -131,10 +134,7 @@ func TestOldTaskKeepsItsSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range []string{string(schema), "PRAGMA user_version = 1",
-		`INSERT INTO tasks (id, project_id, project_version, project_slots, owner, agent_id, provider, spec, priority, state, created_at) VALUES
-		('01JF8Z5Y0Q4M3V7K2N6P9R1T3W', 'web', 7, 0, 'acme', 'coder', '',
-		'{"agentId":"coder","prompt":"Fix it.","projectVersion":7,"model":{"kind":"scripted","script":[{}]},"project":{"project":"web","owner":"acme","repo":"old"}}', 0, 'queued', 0)`} {
+	for _, step := range append([]string{string(schema), "PRAGMA user_version = 1"}, rows...) {
 		if _, err := db.ExecContext(ctx, step); err != nil {
 			t.Fatal(err)
 		}
@@ -146,12 +146,68 @@ func TestOldTaskKeepsItsSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close() //nolint:errcheck // the test is over
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+// The queued task of an old database keeps the spec that it came with.
+func TestOldTaskKeepsItsSpec(t *testing.T) {
+	s := openOld(t, `INSERT INTO tasks (id, project_id, project_version, project_slots, owner, agent_id, provider, spec, priority, state, created_at) VALUES
+		('01JF8Z5Y0Q4M3V7K2N6P9R1T3W', 'web', 7, 0, 'acme', 'coder', '',
+		'{"agentId":"coder","prompt":"Fix it.","projectVersion":7,"model":{"kind":"scripted","script":[{}]},"project":{"project":"web","owner":"acme","repo":"old"}}', 0, 'queued', 0)`)
 	if _, _, err := s.ApplyProject(ctx, taskSpec.Project, "laptop", ""); err != nil {
 		t.Fatal(err)
 	}
 	task, err := s.Task(ctx, "01JF8Z5Y0Q4M3V7K2N6P9R1T3W")
 	if err != nil || task.Spec.ProjectVersion != 7 || task.Spec.Project.Repo != "old" {
 		t.Errorf("the task is %+v, %v", task, err)
+	}
+}
+
+// The tasks of an old database reserve what their specs ask for, in each state
+// and when a queued one gets its lease, so the scheduler does not overbook their
+// runner. A spec that is not JSON reserves nothing and does not stop the Hub.
+func TestOldTasksReserveResources(t *testing.T) {
+	task := func(id, resources, state, runner, lease, until string) string {
+		return fmt.Sprintf(`INSERT INTO tasks (id, project_id, project_version, project_slots, owner, agent_id, provider, spec, priority, state, runner_id, lease_id, lease_until, created_at) VALUES
+			('%s', 'web', 1, 0, 'acme', 'coder', '',
+			'{"agentId":"coder","prompt":"Fix it.","projectVersion":1,"model":{"kind":"scripted","script":[{}]},"project":{"project":"web","owner":"acme","repo":"r"%s}}',
+			0, '%s', %s, %s, %s, 0)`, id, resources, state, runner, lease, until)
+	}
+	until := time.Date(2026, 12, 15, 13, 0, 0, 0, time.UTC)
+	ms := strconv.FormatInt(until.UnixMilli(), 10)
+	s := openOld(t,
+		"INSERT INTO tokens (id, kind, name, hash, created_at) VALUES ('r1', 'runner', 'a', x'00', 0)",
+		"INSERT INTO runners (id, isolation, allow_owners, allow_projects, max_slots) VALUES ('r1', 'sandbox', '[]', '[]', 0)",
+		task("running", `,"runner":{"resources":{"cpus":2,"memoryMiB":1024}}`, "running", "'r1'", "'l1'", ms),
+		task("leased", `,"runner":{"resources":{"cpus":1}}`, "leased", "'r1'", "'l2'", ms),
+		task("queued", `,"runner":{"resources":{"cpus":4,"memoryMiB":2048}}`, "queued", "NULL", "NULL", "NULL"),
+		task("nothing", "", "queued", "NULL", "NULL", "NULL"),
+		task("broken", "", "queued", "NULL", "NULL", "NULL"),
+		"UPDATE tasks SET spec = '{' WHERE id = 'broken'")
+
+	b, err := s.Board(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	needs := map[string]store.Resources{}
+	for _, w := range b.Waiting {
+		needs[w.ID] = w.Needs
+	}
+	if want := map[string]store.Resources{"queued": {MemoryMiB: 2048, CPUs: 4}, "nothing": {}, "broken": {}}; !reflect.DeepEqual(needs, want) {
+		t.Errorf("the queued tasks need %v, want %v", needs, want)
+	}
+	if got, want := b.Usage.Reserved["r1"], (store.Resources{MemoryMiB: 1024, CPUs: 3}); got != want {
+		t.Errorf("the runner has reserved %v, want %v", got, want)
+	}
+
+	if _, err := s.Lease(ctx, "queued", 1, "r1", until); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = s.Board(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := b.Usage.Reserved["r1"], (store.Resources{MemoryMiB: 3072, CPUs: 7}); got != want {
+		t.Errorf("after the lease the runner has reserved %v, want %v", got, want)
 	}
 }

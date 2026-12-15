@@ -64,6 +64,8 @@ jobs:
           install_args: node go
           cache: true
       - run: npm ci --ignore-scripts
+      # From source: the job verify does this on linux-x64 only.
+      - run: go test -v -run '^Test(CommandsCannot|ModelKey)' ./internal/runner/session
       - run: make test-sidecar
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -27,13 +27,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # Node comes from mise.toml and mise.lock (ADR-0043), checksum-verified,
-      # the same way a developer's `mise install` does.
+      # Node and Go come from mise.toml and mise.lock (ADR-0043),
+      # checksum-verified, the same way a developer's `mise install` does.
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install: true
-          install_args: node
+          install_args: node go
           cache: true
+      - run: npm ci --ignore-scripts
       - run: make ci BASE="$BASE"
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || '' }}

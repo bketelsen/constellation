@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "data-loss",
+  "correction": "Code that deletes files finds them with os.ReadDir and a check of each name, never with filepath.Glob on a path that a user gives: a bracket, star or question mark in the path is read as a pattern and matches the directory of another runner.",
+  "evidence": "bketelsen/constellation#50, cross-vendor reviewer, review of head a7a1b2b",
+  "promoted_to": "internal/runner/executor/executor_test.go"
+}

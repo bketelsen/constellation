@@ -36,11 +36,16 @@ func task(repo, branch string, steps ...sidecar.ModelScriptElem) hubclient.Task 
 }
 
 // taskDirs returns the directories of tasks in a work directory.
-func taskDirs(t *testing.T, work string) []string {
+func taskDirs(t *testing.T, work string) (dirs []string) {
 	t.Helper()
-	dirs, err := filepath.Glob(filepath.Join(work, taskPrefix+"*"))
+	entries, err := os.ReadDir(work)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), taskPrefix) {
+			dirs = append(dirs, entry.Name())
+		}
 	}
 	return dirs
 }
@@ -178,6 +183,29 @@ func TestWorkDirectory(t *testing.T) {
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Error(err)
+	}
+}
+
+// The path of a work directory is not a pattern. Each of these, read as one, also
+// matches the directory of another runner.
+func TestWorkDirectoryIsNoPattern(t *testing.T) {
+	for _, name := range []string{"work[12]", "work?", "work*", `work\1`} {
+		t.Run(name, func(t *testing.T) {
+			parent := t.TempDir()
+			own, other := filepath.Join(parent, name), filepath.Join(parent, "work1")
+			for _, work := range []string{own, other} {
+				if err := os.MkdirAll(filepath.Join(work, taskPrefix+"old", "repo"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			newExecutor(t, own)
+			if dirs := taskDirs(t, own); len(dirs) > 0 {
+				t.Errorf("%v stays in the runner's own directory", dirs)
+			}
+			if len(taskDirs(t, other)) != 1 {
+				t.Error("the runner removed a task of another runner")
+			}
+		})
 	}
 }
 

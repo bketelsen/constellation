@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "testing",
+  "correction": "A test that nothing happens after an event takes its baseline before the event and proves that order with the state of the server, not with a read after the event: what happens between the event and the first read is otherwise part of the baseline.",
+  "evidence": "bketelsen/constellation#50, cross-vendor reviewer, review of head a7a1b2b",
+  "promoted_to": "cmd/runner/process_linux_test.go"
+}

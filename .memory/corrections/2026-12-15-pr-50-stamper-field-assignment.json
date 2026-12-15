@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "testing",
+  "correction": "A guard that allows one place to do something compares each use of the type, the fields and the package inside the allowed code with an exact list, not only one way to write it: a composite literal and an assignment to a field do the same. Its own test adds each other way to the real code in memory and expects a failure.",
+  "evidence": "bketelsen/constellation#50, cross-vendor reviewer, review of head a7a1b2b",
+  "promoted_to": "test/event-stamper.test.mjs"
+}

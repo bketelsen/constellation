@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
@@ -65,13 +66,17 @@ func New(cfg Config) (*Executor, error) {
 		return nil, fmt.Errorf("work directory %s: another runner uses it: %w", dir, err)
 	}
 	e := &Executor{cfg: cfg, lock: lock}
-	old, err := filepath.Glob(filepath.Join(dir, taskPrefix+"*"))
+	// Not a glob: one would also read a pattern in dir itself, such as a[bc], and
+	// find the tasks of another runner.
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		e.Close()
 		return nil, fmt.Errorf("work directory: %w", err)
 	}
-	for _, path := range old {
-		e.remove(path)
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), taskPrefix) {
+			e.remove(filepath.Join(dir, entry.Name()))
+		}
 	}
 	return e, nil
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
+	"github.com/bketelsen/constellation/pkg/schema/snapshot"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
 
@@ -215,6 +216,21 @@ func (s *system) start(name, remote string, steps ...sidecar.ModelScriptElem) *s
 	}
 	events := s.request(http.MethodGet, "/v1/events?stream=task/"+task.ID+"&stream=task-state/"+task.ID, nil).Body
 	return &stream{s.t, events, bufio.NewScanner(events)}
+}
+
+// state asks the Hub for the state of its only task now. The event stream can be
+// behind it.
+func (s *system) state() events.TaskState {
+	s.t.Helper()
+	raw, err := io.ReadAll(s.request(http.MethodGet, "/v1/snapshot", nil).Body)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var now snapshot.Snapshot
+	if err := wire.Snapshot.Decode(raw, &now); err != nil || len(now.Tasks) != 1 {
+		s.t.Fatalf("%v, want one task in %s", err, raw)
+	}
+	return now.Tasks[0].State
 }
 
 // stream is the event stream of one task.
@@ -471,21 +487,22 @@ END
 	wait(t, alive.started, "the pushes")
 
 	way.cut()
-	task.until("task.state queued (lease 1 of 3 lost)")
+	wait(t, alive.gone, "the end of the commands")
 	refs := func() string { return sidecartest.Git(t, remote, "for-each-ref") }
 	before := refs()
-	select {
-	case <-alive.gone:
-	default:
-		t.Error("the commands still run when the Hub gives the task away")
+	// The Hub still counts the task as running, so it gives the task away only after
+	// the commands have ended and after this look at the remote: no push can hide
+	// between the two.
+	if state := s.state(); state != events.TaskStateRunning {
+		t.Errorf("the task is %s when its commands have ended, want running", state)
 	}
-	wait(t, alive.gone, "the end of the session")
-	if after := refs(); after != before {
-		t.Errorf("%d new pushes after the Hub gave the task away", strings.Count(after, "\n")-strings.Count(before, "\n"))
-	}
+	task.until("task.state queued (lease 1 of 3 lost)")
 	if !strings.Contains(before, "/near/3\n") || !strings.Contains(before, "/far/") {
 		t.Errorf("the commands did not push:\n%s", before)
 	}
 	s.runner(s.register("other"), s.hub.first, t.TempDir())
 	task.until("task.state done")
+	if after := refs(); after != before {
+		t.Errorf("%d new pushes after the commands had ended", strings.Count(after, "\n")-strings.Count(before, "\n"))
+	}
 }

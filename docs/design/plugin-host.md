@@ -173,3 +173,4 @@ an event, the Hub's log or a terminal.
 - Contracts: [plugin.schema.json](../../schema/plugin.schema.json), [events.schema.json](../../schema/events.schema.json), [schema/README.md](../../schema/README.md)
 - Around it: [Hub core](hub-core.md)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
+- Intent: [design and build plan — Phase 1](../plans/design-and-build-plan.md#phase-1-hub-one-runner-one-agent-no-ui); later phases that change it: [Phase 3](../plans/design-and-build-plan.md#phase-3-hooks-and-gates), [Phase 4](../plans/design-and-build-plan.md#phase-4-org-messaging-memory), [Phase 5](../plans/design-and-build-plan.md#phase-5-routines-and-workflows), [Phase 7](../plans/design-and-build-plan.md#phase-7-plugin-api-v1-stable)

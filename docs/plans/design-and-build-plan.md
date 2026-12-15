@@ -1,6 +1,6 @@
 # Plan: Design and build plan
 
-This plan holds the intent for the whole product: what Constellation is, how its parts fit together, and the phases that build it. The [roadmap](roadmap.md) tracks the current phase in detail; this document describes all of them. The control-plane service is called the **Hub** below. Last updated: 2026-12-15, with what Phase 1 settled up to PR #55.
+This plan holds the intent for the whole product: what Constellation is, how its parts fit together, and the phases that build it. The [roadmap](roadmap.md) tracks the current phase in detail; this document describes all of them. The control-plane service is called the **Hub** below. Last updated: 2026-12-15, with what Phase 1 settled up to PR #61.
 
 **Which document wins:** for what is already built, the [ADRs](../README.md#decisions-adrs) (decisions), the [design docs](../README.md#design) (how it works) and the [schemas](../../schema/README.md) (exact messages) are right. If this plan disagrees with them on something built, the plan is out of date. A later phase that needs to change a built decision writes a new ADR.
 
@@ -42,7 +42,7 @@ The UI is a projection of the Hub's event log. It never decides anything.
 
 ## 3. Architecture
 
-**Status:** this is the target. Built: the event log, the project registry, the scheduler, the runner, the event stream and the command-line client ([Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md)). Planned: the rest.
+**Status:** this is the target. Built: the event log, the project registry, the scheduler, the runner, the event stream, the command-line client and the first part of the plugin host ([Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md)). Planned: the rest.
 
 ```mermaid
 flowchart TB
@@ -257,7 +257,7 @@ A separate, versioned contract from the event format in section 6, with its own 
 
 ## 6. Event format (one schema for Hub, Runner and UI)
 
-**Status:** the format, the generated types and the mapping of pi events are built. Today a runner sends only the eight types of an agent turn ([ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md)), and the Hub adds `task.state`. The other types are defined, but nothing sends them yet. Fetching the full output of a clipped `tool.output` is planned for Phase 2.
+**Status:** the format, the generated types and the mapping of pi events are built. Today a runner sends only the eight types of an agent turn ([ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md)), and the Hub adds `task.state` and `plugin.state`. The other types are defined, but nothing sends them yet. Fetching the full output of a clipped `tool.output` is planned for Phase 2.
 
 Defined **once** as JSON Schema in `schema/` and **generated** for Go (Hub, runner) and TypeScript (sidecar, UI). CI regenerates and fails on any diff. No hand-copied types.
 
@@ -352,7 +352,7 @@ As tested in the trial, with pi 1.10.0. `sidecar/src/events.ts` holds the curren
 
 ## 8. Extensibility
 
-**Status:** hooks, gates and MCP are planned; a project that asks for them waits in the queue (section 10.1). The first part of the plugin host is in review (PR #61).
+**Status:** hooks, gates and MCP are planned; a project that asks for them waits in the queue (section 10.1). The first part of the plugin host is built (section 8.4).
 
 ### 8.1 Hook events
 `task.queued`, `task.started`, `turn.started`, `tool.before`, `tool.after`, `message.sent`, `task.gate`, `task.finished`, `approval.requested`.
@@ -381,7 +381,9 @@ hooks:
 - Which gates a project has, and where they come from, is set by the project registry (section 10.3).
 
 ### 8.4 Plugins (Hub side)
-This follows decision 12, which is still proposed. The plugin interface comes in Phase 1, so every later feature is built on it instead of being bolted on afterwards.
+**Status:** the first part is built ([Plugin host](../design/plugin-host.md), [ADR-0017](../adr/0017-run-approved-plugins-as-unsandboxed-child-processes.md)): manifests, approval with `hubd plugin approve`, start, restart and stop, event subscribers, and the call `tasks.get`. The Hub refuses a manifest that asks for anything else, such as a hook or a secret. Planned in Phase 1: the `task.queued` hook, the Go SDK and an example plugin. The other extension points come with the phases in the table.
+
+The plugin interface comes in Phase 1, so every later feature is built on it instead of being bolted on afterwards.
 
 **How a plugin runs**
 - **A separate program**, started by the Hub, talking newline-delimited JSON-RPC 2.0 over stdin/stdout: the same pattern as the runner ↔ sidecar contract (section 5.1). Any language works, a crash cannot take the Hub down, and adding one needs no Hub rebuild.
@@ -390,7 +392,7 @@ This follows decision 12, which is still proposed. The plugin interface comes in
 
 **Manifest (`plugin.yaml`)**
 ```yaml
-# example
+# an example for Phase 5: the Hub refuses `notifier` and `secrets` today
 id: ntfy-notify
 version: 0.1.0
 protocolVersion: 1
@@ -401,8 +403,8 @@ permissions:
   hub: [tasks.read]          # Hub API calls the plugin may make
   secrets: [NTFY_TOKEN]      # names only, handed over at start
 ```
-- Secrets reach the plugin as environment variables at start. A hook's `modify` is a JSON merge patch. Hook timeout: 5 s by default, 60 s at most.
-- The user approves the manifest on install. The Hub refuses anything the manifest didn't declare.
+- **Planned:** secrets reach the plugin as environment variables at start, never a provider sign-in or key. A hook's `modify` is a JSON merge patch. Hook timeout: 5 s by default, 60 s at most.
+- **Built:** the user approves the exact manifest, by its digest; any change to the file needs a new approval. The Hub refuses anything the manifest didn't declare. The approval does not cover the program's content.
 
 **Extension points** (one registry inside the Hub)
 
@@ -419,9 +421,9 @@ permissions:
 | UI card | `ui.block` data, never plugin-shipped UI code | Phase 7 |
 | Provisioner | Creates a machine (Incus, cloud, Coder workspace via its API), starts a runner on it with a one-time token, removes it when idle | Later |
 
-- **Built-ins use the same registry.** The Hub's own cron trigger, catalog gates and Go detector register through the same Go interfaces; external plugins go through a JSON-RPC adapter. If a built-in can't be written as a plugin, the interface is missing something.
+- **Built-ins use the same registry.** The registry is built; nothing built in uses it yet. The Hub's own cron trigger, catalog gates and Go detector register through the same Go interfaces; external plugins go through a JSON-RPC adapter. If a built-in can't be written as a plugin, the interface is missing something.
 
-**Lifecycle:** install (manifest approved) → start → `initialize {protocolVersion, granted}` → register → health ping. A crashed plugin restarts with backoff and is disabled after N crashes. Every change emits `plugin.state`.
+**Lifecycle:** install (manifest approved) → start → `initialize {protocolVersion, granted}` → register → health ping. A crashed plugin restarts with backoff and is disabled after 5 crashes in a row, until the Hub starts again. Every change emits `plugin.state`.
 
 **Trust:** plugins run on the Hub host as the Hub's user and are not sandboxed. Install only trusted ones. Running them in a container or WASM is a later option.
 
@@ -650,7 +652,7 @@ Borrowed from OpenBot, which has both. The good parts are kept, and its weak spo
 
 ## 12. Data model (first cut)
 
-**Status:** the target. What exists is in [`schema.sql`](../../internal/hub/store/schema.sql) and [`projects.sql`](../../internal/hub/store/projects.sql), with other names and columns in places. Today a task stores its pinned spec, not a resolved plan.
+**Status:** the target. What exists is in [`schema.sql`](../../internal/hub/store/schema.sql), [`projects.sql`](../../internal/hub/store/projects.sql) and [`plugins.sql`](../../internal/hub/store/plugins.sql), with other names and columns in places. Today a task stores its pinned spec, not a resolved plan.
 
 | Table | Key fields |
 |---|---|
@@ -717,7 +719,7 @@ Each phase is usable on its own and ends with checks that can be run, not judged
 
 ### Phase 1: Hub, one runner, one agent (no UI)
 - **Trial: done 2026-12-14.** All 4 checks passed: stdio JSON-RPC, the tool gate, event mapping, and the single executable on a host without Node.
-- **Implements:** [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md). Contracts: [events.schema.json](../../schema/events.schema.json), [sidecar.schema.json](../../schema/sidecar.schema.json), [runner.schema.json](../../schema/runner.schema.json), [project.schema.json](../../schema/project.schema.json), [api.schema.json](../../schema/api.schema.json), [snapshot.schema.json](../../schema/snapshot.schema.json), [plugin.schema.json](../../schema/plugin.schema.json). The design doc of the plugin host comes with PR #61.
+- **Implements:** [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md). Contracts: [events.schema.json](../../schema/events.schema.json), [sidecar.schema.json](../../schema/sidecar.schema.json), [runner.schema.json](../../schema/runner.schema.json), [project.schema.json](../../schema/project.schema.json), [api.schema.json](../../schema/api.schema.json), [snapshot.schema.json](../../schema/snapshot.schema.json), [plugin.schema.json](../../schema/plugin.schema.json).
 - Hub (Go): event log, tasks table, scheduler with slot limits, runner WebSocket, SSE stream, token auth.
 - Runner (Go) + sidecar (TS): hello / lease / heartbeat / events / done; runs a pi session on a local checkout; stamps event ids (ULID) and `seq`.
 - `schema/` with JSON Schema for the event format (section 6) **and** the sidecar protocol (section 5.1), with generators for Go and TypeScript.
@@ -726,12 +728,12 @@ Each phase is usable on its own and ends with checks that can be run, not judged
 - CLI client (Go): `hub task new`, `hub tail <task>`, `hub project apply`, `hub project get`. List and cancel commands come later.
 - Registry core (section 10): project spec JSON Schema in `schema/`; `projects` + `project_versions`; `hub project apply -f project.yaml` and `hub project get`; the scheduler leases by the spec's `runner` block, and the first lease pins the spec on the task. The resolved plan comes with gates in Phase 3.
 - Plugin host skeleton (section 8.4): extension registry, `plugin.yaml` manifest, JSON-RPC stdio host with `initialize`, restart with backoff; event subscriber and `task.queued` hook points; plugin schema in `schema/` with a Go SDK.
-- **Progress, 2026-12-15:** schemas, Hub core, runner, sidecar, CLI and registry are merged, main CI is green. Open: the plugin host (PR #61, in review), and the real-model and no-Node runs. Ticks below: the named test exists and main's CI passed [read].
+- **Progress, 2026-12-15:** schemas, Hub core, runner, sidecar, CLI, registry and the first part of the plugin host are merged, main CI is green. Open: the `task.queued` hook, the Go SDK, the example plugin, and the real-model and no-Node runs. Ticks below: the named test exists and main's CI passed [read].
 - **Done when:**
   - [x] Trial: deny/modify gate, event mapping, and SEA on a host without Node [ran].
   - [ ] An example plugin receives `task.state` events, and its `task.queued` hook can deny a task (test).
   - [ ] A plugin that hangs past its timeout counts as deny; one that crashes is restarted, then disabled after N crashes, and the Hub keeps running (test).
-  - [ ] A plugin call outside its granted manifest permissions is refused (test).
+  - [x] A plugin call outside its granted manifest permissions is refused (test).
   - [ ] One real-model run passes the same gate and event tests (not done in the trial).
   - [ ] The SEA is rerun on a host without Node after the trial's gate fix (the trial's Incus run predates it).
   - [x] A task started from the CLI runs on a runner and streams events to `hub tail` (scripted model; not yet tried outside the tests and CI).
@@ -755,7 +757,7 @@ Each phase is usable on its own and ends with checks that can be run, not judged
   - [ ] Dropping and restoring the connection mid-stream leaves the transcript correct (test).
 
 ### Phase 3: Hooks and gates
-- **Implements:** a design doc for hooks and gates, to be written first, with an ADR for decision 9. It changes [Hub core](../design/hub-core.md#scheduler) and [Runner and sidecar](../design/runner-sidecar.md#design). Contracts: [project.schema.json](../../schema/project.schema.json) (`gates`, `hooks`), [runner.schema.json](../../schema/runner.schema.json) (`hook.result`), [events.schema.json](../../schema/events.schema.json) (`hook.ran`), [plugin.schema.json](../../schema/plugin.schema.json) (`hook`).
+- **Implements:** a design doc for hooks and gates, to be written first, with an ADR for decision 9. It changes [Hub core](../design/hub-core.md#scheduler), [Runner and sidecar](../design/runner-sidecar.md#design) and [Plugin host](../design/plugin-host.md). Contracts: [project.schema.json](../../schema/project.schema.json) (`gates`, `hooks`), [runner.schema.json](../../schema/runner.schema.json) (`hook.result`), [events.schema.json](../../schema/events.schema.json) (`hook.ran`), [plugin.schema.json](../../schema/plugin.schema.json) (`hook`).
 - Script hooks on runner and Hub; `.hub/hooks.yaml` per project; gates before `done`.
 - Gate catalog; gates resolved from the registry at lease time; repo file read from the base commit and add-only; baseline gate run for new projects (section 10).
 - **Done when:**
@@ -766,7 +768,7 @@ Each phase is usable on its own and ends with checks that can be run, not judged
   - [ ] A repo file that tries to remove or loosen a registry gate is ignored for that gate and flagged in the task view (test).
 
 ### Phase 4: Org, messaging, memory
-- **Implements:** a design doc for org, messaging and memory, to be written first, with ADRs for decisions 10 and 11. It changes [Hub core](../design/hub-core.md#projects) and [Runner and sidecar](../design/runner-sidecar.md#design). Contracts: [runner.schema.json](../../schema/runner.schema.json) (`tool.call`), [events.schema.json](../../schema/events.schema.json) (`message.sent`, `memory.changed`, `project.proposed`, `project.changed`), [project.schema.json](../../schema/project.schema.json).
+- **Implements:** a design doc for org, messaging and memory, to be written first, with ADRs for decisions 10 and 11. It changes [Hub core](../design/hub-core.md#projects), [Runner and sidecar](../design/runner-sidecar.md#design) and [Plugin host](../design/plugin-host.md). Contracts: [runner.schema.json](../../schema/runner.schema.json) (`tool.call`), [events.schema.json](../../schema/events.schema.json) (`message.sent`, `memory.changed`, `project.proposed`, `project.changed`), [project.schema.json](../../schema/project.schema.json).
 - Chief, owners, projects; tool bridge for `send_message`, `memory_*`, `ask_user`; threads and group chats; loop guards; scoped memory.
 - Registry agent tools (`project_list`, `project_get`, `project_detect`, `project_propose`), the tighten/weaken classifier, and the repo detector (section 10.4-10.5).
 - **Done when:**
@@ -779,7 +781,7 @@ Each phase is usable on its own and ends with checks that can be run, not judged
   - [ ] An owner cannot propose changes to another owner's projects (test).
 
 ### Phase 5: Routines and workflows
-- **Implements:** a design doc for routines and workflows, to be written first, with an ADR for decision 13. It changes [Hub core](../design/hub-core.md#new-tasks). Contracts: [events.schema.json](../../schema/events.schema.json) (`routine.run`, `workflow.run`, `workflow.step`), [plugin.schema.json](../../schema/plugin.schema.json) (`trigger`, `notifier`). The workflow spec needs a new schema.
+- **Implements:** a design doc for routines and workflows, to be written first, with an ADR for decision 13. It changes [Hub core](../design/hub-core.md#new-tasks) and [Plugin host](../design/plugin-host.md). Contracts: [events.schema.json](../../schema/events.schema.json) (`routine.run`, `workflow.run`, `workflow.step`), [plugin.schema.json](../../schema/plugin.schema.json) (`trigger`, `notifier`). The workflow spec needs a new schema.
 - Routines (section 11.1): schedule, webhook, event and manual triggers; `report`, `overlap`, `missed` and `check`; run timeline; agent tools; built-in schedule trigger registered as a plugin point.
 - Workflows (section 11.2): spec with versions and proposals; step kinds `agent`, `task`, `check`, `condition`, `approval`, `output`; answer fields; per-step retries; read-only run graph and YAML view.
 - **Done when:**
@@ -811,7 +813,7 @@ Each phase is usable on its own and ends with checks that can be run, not judged
   - [ ] The desktop app is the same page as the web UI, with no forked components.
 
 ### Phase 7: Plugin API v1 (stable)
-- **Implements:** the design doc of the plugin host, which comes with PR #61. Contracts: [plugin.schema.json](../../schema/plugin.schema.json), [events.schema.json](../../schema/events.schema.json) (`ui.block`).
+- **Implements:** [Plugin host](../design/plugin-host.md). Contracts: [plugin.schema.json](../../schema/plugin.schema.json), [events.schema.json](../../schema/events.schema.json) (`ui.block`).
 - The interface has existed since Phase 1, and each phase added its extension points. This phase freezes v1: `ui.block` cards, a TypeScript SDK, install/approve UI in Settings, docs, and removing `@experimental` from what is ready.
 - **Done when:**
   - [ ] An example plugin adds a tool, a hook, a gate and a card, installed without a Hub rebuild.
@@ -838,7 +840,7 @@ Each phase is usable on its own and ends with checks that can be run, not judged
 | 9 | Project config authority | **Hub registry is the source of truth**; repo `.hub/hooks.yaml` can only add, read from the base commit | **Proposed.** The registry is built; the rule for the repo file is not (Phase 3) | Agents cannot weaken their own checks |
 | 10 | Agent edits to the registry | **Ratchet:** stricter changes apply at once; weaker ones need the user's approval | **Proposed.** Not built (Phase 4) | Agents stay useful at setup without lowering the bar |
 | 11 | Default isolation | **`sandbox`** (runners registered as disposable) for new projects; `host` is opt-in by a human | **Proposed.** The `sandbox` default is built; "only a person picks `host`" is not (Phase 4) | Safe default; the laptop is a deliberate choice |
-| 12 | Hub plugins | **Out-of-process, JSON-RPC over stdio, manifest with granted permissions; interface from Phase 1** | **Proposed.** In review (PR #61) | Any language, crash-isolated, no rebuild; same pattern as the sidecar |
+| 12 | Hub plugins | **Out-of-process, JSON-RPC over stdio, manifest with granted permissions; interface from Phase 1** | **Accepted;** [ADR-0017](../adr/0017-run-approved-plugins-as-unsandboxed-child-processes.md). The first part is built; hooks and the other extension points are not | Any language, crash-isolated, no rebuild; same pattern as the sidecar |
 | 13 | Routines and workflows | **Borrow OpenBot's model; both event-sourced; structured report/overlap fields; workflows versioned like project specs; YAML + read-only graph before any canvas** | **Proposed.** Not built (Phase 5) | Proven model, minus its weak spots; keeps UI cost low |
 | 14 | Runner hosts (2026-12-15) | **Any machine that runs the runner and reaches the Hub**; no runner kind; match by labels; trust set on the Hub at registration | Matching and trust are built; [Hub core](../design/hub-core.md#scheduler). Packaging is not (Phase 6) | Podman, Incus, cloud VM and laptop are all the same; the runner stays simple |
 
@@ -852,7 +854,7 @@ The repository owner decides these. An answer that changes the architecture beco
 | A | When do Hub-held **API keys** reach runners? | No phase before 6 builds it. Until then a real model needs pi's own sign-in on the runner | Build the API-key part right after Phase 1; keep plan sign-ins in Phase 6 |
 | B | **macOS and Windows runners?** | Sessions need Linux; a Mac or Windows laptop needs a Linux VM or container | Stay Linux-only for now; decision 14 then means "any Linux machine" |
 | C | **Git sign-in** for private repos on new runners | Each runner uses the git sign-in of its own user, so a new runner still needs one | Hand out a short-lived git token per task, in the same phase as A |
-| D | Decisions 9-13 | Proposed, not confirmed one by one. Parts of 9, 11 and 12 are built or in review; the controls in 9, 10 and 11 that limit agents are not | Confirm as they are |
+| D | Decisions 9, 10, 11 and 13 | Proposed, not confirmed one by one. Parts of 9 and 11 are built; the controls in 9, 10 and 11 that limit agents are not | Confirm as they are |
 
 ---
 
@@ -894,5 +896,5 @@ The repository owner decides these. An answer that changes the architecture beco
 
 ## References
 
-- Implements: [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [schema/README.md](../../schema/README.md). Later phases have no design docs yet; each one adds its own.
+- Implements: [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md), [schema/README.md](../../schema/README.md). Later phases have no design docs yet; each one adds its own.
 - Current phase: [roadmap, Phase 1](roadmap.md#phase-1--hub-one-runner-one-agent)

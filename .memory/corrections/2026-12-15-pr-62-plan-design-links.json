@@ -1,7 +1,7 @@
 {
   "date": "2026-12-15",
   "scope": "docs",
-  "correction": "Each phase of the design and build plan has an Implements line that links its contracts, and that line and the design docs link each other. The plan was added without links from the design docs of Phase 1, and its later phases did not name the design docs and contracts that they change. A test compares both directions and the anchor of each phase.",
+  "correction": "Each phase of the design and build plan has an Implements item that links a design doc or a contract, and that item and the design docs link each other. The plan was added without links from the design docs of Phase 1, and its later phases did not name the design docs and contracts that they change. A test compares both directions and the anchor of each phase.",
   "evidence": "bketelsen/constellation#62, cross-vendor reviewer, review of head 00b3242",
   "promoted_to": "test/doc-backlinks.test.mjs"
 }

@@ -1586,7 +1586,8 @@ type ToolOutput struct {
 	// CallID corresponds to the JSON schema field "callId".
 	CallID string `json:"callId"`
 
-	// Clipped output; the full output is fetched on expand.
+	// All output so far for this call, cut at 2,000 characters; the full output is
+	// fetched on expand.
 	Chunk string `json:"chunk"`
 }
 

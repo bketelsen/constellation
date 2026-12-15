@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["ts/schema/src"]
+  "include": ["ts/schema/src", "ts/schema/test"]
 }

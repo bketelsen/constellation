@@ -1,7 +1,7 @@
 # Product vision
 
-Status: Draft, 2026-12-15. Written from the owner's answers of that day; the
-owner has not approved the text yet.
+Status: Approved by the owner on 2026-12-15, with the roadmap, in
+[pull request 64](https://github.com/bketelsen/constellation/pull/64).
 
 ## Who it serves
 

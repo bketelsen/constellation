@@ -53,7 +53,7 @@ touch the messages.
   lists, and those that the caller adds in `Config.Env`. A credential must not
   be in `Config.Env`.
 - **Model credentials.** `Config.ModelAuth` holds API keys by provider. The
-  sidecar reads them from a pipe at its start, closes it and keeps them in
+  sidecar reads them from a socket at its start, closes it and keeps them in
   memory ([`auth.ts`](../../sidecar/src/auth.ts)). With no keys, the runner
   does not offer any, and the model kind `pi` uses pi's own sign-in, a file in
   the home directory.
@@ -148,12 +148,12 @@ Credentials that a command can still reach:
 
 - **Files of the user,** such as pi's sign-in file, the runner's configuration
   and SSH keys.
-- **The model keys in the pipe of another session,** while its supervisor
-  starts. For the first milliseconds the supervisor is an ordinary process of
-  the user, and the keys are already in its pipe. A command that waits for this
-  moment gets them each time. The other session then fails to start, because
-  its sidecar finds the pipe empty. Once the supervisor has hidden itself, the
-  pipe is out of reach, also at the sidecar.
+- **The model keys of another session while its supervisor starts,** if the
+  host sets `kernel.yama.ptrace_scope` to 0 or has no Yama. For the first
+  milliseconds the supervisor is an ordinary process of the user. A command
+  that waits for this moment can then attach to it, or copy its socket with
+  `pidfd_getfd` and take the keys. The other session fails to start. From 1 on,
+  Linux refuses both.
 - **The model keys of later sessions,** if the runner's user can write the
   sidecar's executable or its directory: a command can put another program
   there.

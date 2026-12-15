@@ -44,7 +44,7 @@ type Config struct {
 	// them, so a credential must not be here.
 	Env []string
 	// ModelAuth has an API key for each model provider, by pi's provider id.
-	// The sidecar receives them through a pipe and keeps them in memory. It
+	// The sidecar receives them through a socket and keeps them in memory. It
 	// refuses them, and Start fails, when this process's user can read the
 	// program in Command or is root: other programs of the user could then read
 	// that memory. Without keys, a model of kind pi uses pi's own sign-in on

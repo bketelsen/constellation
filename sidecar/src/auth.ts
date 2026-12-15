@@ -1,4 +1,4 @@
-// The model's credentials. They come from the runner through a pipe and stay in
+// The model's credentials. They come from the runner through a socket and stay in
 // this process's memory: the agent's commands get this process's environment
 // and can read its command line.
 import { closeSync, readFileSync, statSync } from "node:fs";

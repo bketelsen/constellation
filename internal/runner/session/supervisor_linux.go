@@ -56,7 +56,7 @@ func newSupervisor(command []string, grace time.Duration, modelAuth []byte) (*su
 	}
 	stopTheirs, stopOurs, stopErr := os.Pipe()
 	reportOurs, reportTheirs, reportErr := os.Pipe()
-	authTheirs, authOurs, authErr := os.Pipe()
+	authTheirs, authOurs, authErr := socketPair()
 	if err := errors.Join(stopErr, reportErr, authErr); err != nil {
 		return nil, err
 	}
@@ -72,6 +72,17 @@ func newSupervisor(command []string, grace time.Duration, modelAuth []byte) (*su
 	s.theirs = []*os.File{stopTheirs, reportTheirs, authTheirs}
 	s.ExtraFiles = s.theirs
 	return s, nil
+}
+
+// socketPair is like os.Pipe, for the model keys. The supervisor is open to its
+// user's other programs until it has hidden itself. They could open a pipe of
+// it through /proc/<pid>/fd and read the keys, but Linux opens no socket there.
+func socketPair() (theirs, ours *os.File, err error) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, os.NewSyscallError("socketpair", err)
+	}
+	return os.NewFile(uintptr(fds[0]), "model auth"), os.NewFile(uintptr(fds[1]), "model auth"), nil
 }
 
 // start starts the supervisor, which starts the sidecar.

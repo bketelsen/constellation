@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -197,6 +199,164 @@ func TestCommandsCannotOpenSidecar(t *testing.T) {
 	})
 	if want := "program readable limit lowered Max core file size 0 0 bytes 00000000"; ok && seen != want {
 		t.Errorf("the commands got %q, want %q", seen, want)
+	}
+}
+
+// A command that waits for the supervisors of other sessions gets no model key
+// from them, and those sessions work. Their keys are more than a socket holds
+// at once, so this also shows that all of them arrive.
+func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
+	if os.Getenv("TEST_ATTACK") != "" { // the command
+		attackSupervisors(t)
+		return
+	}
+	const sessions = 100
+	dir := checkout(t)
+	attack, _ := start(t, Config{Dir: dir, Model: scripted(
+		calls(bash("TEST_ATTACK=1 "+os.Args[0]+" -test.run='^"+t.Name()+"$' 2>&1")), reflect)})
+	result := make(chan string, 1)
+	go func() {
+		answer, err := attack.Prompt("go")
+		result <- fmt.Sprint(answer, err)
+	}()
+	for end := time.Now().Add(time.Minute); !exists(t, filepath.Join(dir, "ready")); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the command does not start")
+		}
+	}
+
+	cfg := Config{
+		Command: closedCommand(t), Dir: dir, TaskID: taskID, AgentID: "agent", Model: scripted(text("done")),
+		ModelAuth: map[string]string{"anthropic": "canary-" + rand.Text(), "other": strings.Repeat("x", 1<<19)},
+		Gate:      func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil },
+	}
+	var failed atomic.Int32
+	var running sync.WaitGroup
+	free := make(chan struct{}, 4) // sessions at a time
+	for range sessions {
+		free <- struct{}{}
+		running.Go(func() {
+			defer func() { <-free }()
+			s, err := Start(t.Context(), cfg)
+			if err == nil {
+				_, err = s.Prompt("go")
+				err = errors.Join(err, s.Close())
+			}
+			if err != nil && failed.Add(1) == 1 {
+				t.Errorf("the first session that failed: %v", err)
+			}
+		})
+	}
+	running.Wait()
+	if err := os.WriteFile(filepath.Join(dir, "stop"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report := <-result
+	_, counts, _ := strings.Cut(report, "attack: ")
+	var inTime, taken, sockets int
+	if _, err := fmt.Sscanf(counts, "%d in time, %d keys, %d sockets", &inTime, &taken, &sockets); err != nil {
+		t.Fatalf("%v: %s", err, report)
+	}
+	t.Logf("%d sessions, %d failed; the command reached %d supervisors in time, got the keys of %d and inherited %d sockets",
+		sessions, failed.Load(), inTime, taken, sockets)
+	if taken > 0 || sockets > 0 {
+		t.Error("the command got keys or sockets of other sessions")
+	}
+	if inTime < sessions/2 {
+		t.Error("the command was too late for most supervisors, so this proves nothing")
+	}
+}
+
+// attackSupervisors tries to open the model keys of each new supervisor, until
+// the file stop exists. An attempt is in time when the supervisor was still
+// open: the kernel then gives the file, or says that it is of a kind that it
+// cannot open (ENXIO). Once the supervisor has hidden itself, it says EACCES.
+func attackSupervisors(t *testing.T) {
+	inTime, taken, sockets := 0, 0, openSockets(t)
+	done := map[string]bool{}
+	for first := true; !exists(t, "stop"); first = false {
+		processes, err := filepath.Glob("/proc/[0-9]*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, process := range processes {
+			if first { // not of a session that this can attack
+				done[process] = true
+			}
+			if done[process] {
+				continue
+			}
+			command, _ := os.ReadFile(process + "/cmdline")
+			if !bytes.HasPrefix(command, []byte(supervisorName)) {
+				continue // can become one
+			}
+			done[process] = true
+			file, err := os.Open(fmt.Sprintf("%s/fd/%d", process, modelAuthFD))
+			if err == nil || errors.Is(err, syscall.ENXIO) {
+				inTime++
+			}
+			if err == nil {
+				if keys, _ := io.ReadAll(file); bytes.Contains(keys, []byte("canary-")) {
+					taken++
+				}
+				_ = file.Close()
+			}
+		}
+		if first {
+			if err := os.WriteFile("ready", nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	fmt.Printf("attack: %d in time, %d keys, %d sockets\n", inTime, taken, sockets)
+}
+
+// openSockets counts the sockets of this process, without its standard files.
+func openSockets(t *testing.T) (n int) {
+	t.Helper()
+	files, err := filepath.Glob("/proc/self/fd/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		target, _ := os.Readlink(file)
+		if len(filepath.Base(file)) > 1 || filepath.Base(file) > "2" {
+			n += strings.Count(target, "socket:")
+		}
+	}
+	return n
+}
+
+// The sockets for the model keys stay within their session, and do not hold the
+// runner up when a sidecar ends without reading its keys.
+func TestModelKeySockets(t *testing.T) {
+	before := openSockets(t)
+	keys := bytes.Repeat([]byte("k"), 1<<20) // more than a socket holds
+	launch := func(script string, out io.Writer) *supervisor {
+		s, err := newSupervisor([]string{"sh", "-c", script}, time.Second, keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Stdout = out
+		if err := s.start(); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	var out bytes.Buffer
+	unread := launch("exec sleep 600", nil)
+	_, err := launch("ls -l /proc/$$/fd | grep -c socket:; wc -c <&3", &out).wait()
+	if got := strings.Join(strings.Fields(out.String()), " "); err != nil || got != "1 1048576" {
+		t.Errorf("sockets and bytes of keys in another session: %s, want 1 and all; %v", got, err)
+	}
+	unread.stop()
+	if state, err := unread.wait(); err != nil || state != "signal: terminated" {
+		t.Errorf("%s, %v", state, err)
+	}
+	for end := time.Now().Add(10 * time.Second); openSockets(t) != before; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the runner still writes the keys")
+		}
 	}
 }
 

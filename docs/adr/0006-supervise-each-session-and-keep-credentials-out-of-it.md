@@ -23,8 +23,8 @@ A runner has several sessions at a time. It starts no containers or VMs.
 **Environment.** A session gets an allow list of the runner's variables, and
 what the caller adds by name. It never inherits the runner's environment.
 
-**Model keys.** The runner passes them to the sidecar through a pipe on an
-extra file descriptor. The sidecar reads them to the end, closes the pipe
+**Model keys.** The runner passes them to the sidecar through a socket on an
+extra file descriptor. The sidecar reads them to the end, closes the socket
 before it starts anything and keeps them in memory. They are in no environment,
 argument or file. The runner marks itself as not dumpable, so that commands
 cannot read its environment or memory.
@@ -104,6 +104,9 @@ A session needs Linux. On another system it does not start.
   core dumps to a program, as systemd-coredump and apport do.
 - **Only the core limit and the filter:** rejected because a command, as the
   same user, can change both on a dumpable sidecar and then crash it.
+- **A pipe for the model keys:** rejected because a command can open a pipe of
+  the supervisor through `/proc/<pid>/fd` before the supervisor has hidden
+  itself. Linux opens no socket there.
 - **`prctl(PR_SET_DUMPABLE, 0)` in the sidecar:** rejected because Node has no
   call for it. A native addon or a helper program would be new code to build
   and trust for each platform, and the sidecar would be open until the call.

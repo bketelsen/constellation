@@ -20,6 +20,10 @@ runner protocol is a versioned WebSocket with leases:
 | [snapshot.schema.json](snapshot.schema.json) | `Snapshot` | Hub -> client: open tasks and the event-log cursor at one consistent read, for `GET /v1/snapshot` ([ADR-0010](../docs/adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)) |
 | [api.schema.json](api.schema.json) | `ProjectVersion` | Client <-> Hub HTTP API: the bodies `ApplyProject`, `NewTask` and `TaskCreated`, and a version of a project ([ADR-0016](../docs/adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)) |
 
+A "design section" that a schema names is a section of the
+[design and build plan](../docs/plans/design-and-build-plan.md), which also says
+which phase uses the types that nothing sends yet.
+
 ## Rules the schemas enforce
 
 Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-of-range-whole-numbers.md).

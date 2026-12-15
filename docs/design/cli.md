@@ -120,4 +120,5 @@ script and a careful reader use the exit code.
 - Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
+- Intent: [design and build plan — Phase 1](../plans/design-and-build-plan.md#phase-1-hub-one-runner-one-agent-no-ui)
 - The Hub's side: [Hub core](hub-core.md)

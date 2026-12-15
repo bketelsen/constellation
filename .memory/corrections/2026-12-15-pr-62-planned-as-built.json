@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "docs",
+  "correction": "A plan describes a control or stored data as current only when the code on main does it: the plan said that only a person can choose host isolation and that a task stores a resolved plan, but each client token can change each project (ADR-0016) and a task stores only its pinned spec.",
+  "evidence": "bketelsen/constellation#62, cross-vendor reviewer, review of head 00b3242",
+  "promoted_to": "AGENTS.md"
+}

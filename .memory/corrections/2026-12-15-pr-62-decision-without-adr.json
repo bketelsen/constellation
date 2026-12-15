@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "docs",
+  "correction": "A plan calls a decision final only with a link to its ADR or to the design doc of what is built. Without one it is tentative, and the phase that builds it writes the ADR first.",
+  "evidence": "bketelsen/constellation#62, cross-vendor reviewer, review of head 00b3242",
+  "promoted_to": "AGENTS.md"
+}

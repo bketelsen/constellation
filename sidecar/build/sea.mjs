@@ -1,0 +1,48 @@
+// Builds the sidecar as a Node single executable for this platform, see
+// docs/adr/0004. Writes to sidecar/dist/:
+// - sidecar.cjs, the bundle, which also runs on plain Node 24;
+// - constellation-sidecar, the Node binary that runs this script with the
+//   bundle in it.
+import { execFileSync } from "node:child_process";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { VERSION as piVersion } from "@earendil-works/pi-coding-agent";
+import { build } from "esbuild";
+import postject from "postject";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const dist = `${root}sidecar/dist`;
+
+// The executable holds this Node, so it must be the pinned one.
+const pinned = /^node = "(.+)"$/m.exec(readFileSync(`${root}mise.toml`, "utf8"))?.[1];
+if (process.versions.node !== pinned) throw new Error(`Node ${process.versions.node} runs this build, mise.toml pins ${pinned}; run: mise install`);
+// On macOS the copy needs a new signature, and Windows needs another file name.
+if (process.platform !== "linux") throw new Error(`no single executable for ${process.platform} yet; use sidecar.cjs with Node 24`);
+
+rmSync(dist, { recursive: true, force: true });
+mkdirSync(dist, { recursive: true });
+
+await build({
+  entryPoints: [`${root}sidecar/src/main.ts`],
+  outfile: `${dist}/sidecar.cjs`,
+  bundle: true,
+  platform: "node",
+  target: "node24",
+  format: "cjs",
+  // A CommonJS bundle has no import.meta.url, which pi needs.
+  banner: { js: 'const importMetaUrl = require("node:url").pathToFileURL(__filename).href;' },
+  define: { "import.meta.url": "importMetaUrl", __PI_VERSION__: JSON.stringify(piVersion) },
+  legalComments: "external",
+  logLevel: "warning",
+});
+
+const blob = `${dist}/sea.blob`;
+const config = `${dist}/sea.json`;
+writeFileSync(config, JSON.stringify({ main: `${dist}/sidecar.cjs`, output: blob, disableExperimentalSEAWarning: true, useCodeCache: true }));
+execFileSync(process.execPath, ["--experimental-sea-config", config], { stdio: "inherit" });
+
+const executable = `${dist}/constellation-sidecar`;
+copyFileSync(process.execPath, executable);
+chmodSync(executable, 0o755);
+// The fuse is Node's fixed marker for "this binary has an application".
+await postject.inject(executable, "NODE_SEA_BLOB", readFileSync(blob), { sentinelFuse: "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2" });

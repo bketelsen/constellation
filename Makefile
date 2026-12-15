@@ -1,6 +1,6 @@
 NODE_MAJOR := $(shell node -p "process.versions.node.split('.')[0]" 2>/dev/null)
 
-.PHONY: verify check ci generate check-generated test-go test-ts
+.PHONY: verify check ci generate check-generated test-go test-ts sidecar test-sidecar
 
 verify:
 	@if ! command -v node >/dev/null 2>&1; then echo "FAIL: make verify requires Node.js 22 or later and make; run: mise install"; exit 1; fi
@@ -27,7 +27,18 @@ test-go:
 
 test-ts:
 	node_modules/.bin/tsc -p .
-	node --test 'ts/schema/test/*.test.ts'
+	node --test 'ts/schema/test/*.test.ts' 'sidecar/test/*.test.ts'
+
+# Builds the sidecar's single executable for this platform in sidecar/dist/.
+sidecar:
+	node sidecar/build/sea.mjs
+
+# Runs the session tests against a copy of that executable outside the
+# repository, with no Node in the PATH and no node_modules in reach.
+test-sidecar: sidecar
+	go test -c -o sidecar/dist/session.test ./internal/runner/session
+	@dir=$$(mktemp -d) && trap 'rm -rf "$$dir"' EXIT && cp sidecar/dist/constellation-sidecar "$$dir" && \
+		cd internal/runner/session && PATH=/usr/bin:/bin SIDECAR_CMD="$$dir/constellation-sidecar" "$(CURDIR)/sidecar/dist/session.test" -test.v
 
 ci: verify
 	@if [ -n "$(BASE)" ]; then node scripts/check-corrections.mjs --base "$(BASE)"; fi

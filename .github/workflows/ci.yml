@@ -38,3 +38,38 @@ jobs:
       - run: make ci BASE="$BASE"
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || '' }}
+
+  # The sidecar's single executable (ADR-0004), built and tested on each
+  # platform that it supports. Nothing is published.
+  sidecar:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-latest
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install: true
+          install_args: node go
+          cache: true
+      - run: npm ci --ignore-scripts
+      - run: make test-sidecar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: constellation-sidecar-${{ matrix.platform }}
+          path: |
+            sidecar/dist/constellation-sidecar
+            sidecar/dist/sidecar.cjs.LEGAL.txt
+          if-no-files-found: error
+          retention-days: 7

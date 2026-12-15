@@ -1334,6 +1334,12 @@ type TaskDone struct {
 	// lease is refused.
 	LeaseID events.Ulid `json:"leaseId"`
 
+	// With the status failed: the plan or the key that the model is used with has
+	// reached its limit, and for how long, as far as the runner knows. The Hub starts
+	// no task of that provider for a while, and the task counts as no attempt of its
+	// step.
+	LimitedForMs *int `json:"limitedForMs,omitzero"`
+
 	// Only for a step of a delivery: when it is done, and also when a code step
 	// failed or was cancelled after its push, with the commit. So a code step that
 	// the runner ends without a commit has pushed none.
@@ -1435,6 +1441,12 @@ func (j *TaskDone) UnmarshalJSON(value []byte) error {
 	}
 	if len(plain.Artifacts) > 1000 {
 		return fmt.Errorf("field %s length: must be <= %d", "artifacts", 1000)
+	}
+	if plain.LimitedForMs != nil && 9007199254740991 < *plain.LimitedForMs {
+		return fmt.Errorf("field %s: must be <= %v", "limitedForMs", 9007199254740991)
+	}
+	if plain.LimitedForMs != nil && 1 > *plain.LimitedForMs {
+		return fmt.Errorf("field %s: must be >= %v", "limitedForMs", 1)
 	}
 	*j = TaskDone(plain)
 	return nil

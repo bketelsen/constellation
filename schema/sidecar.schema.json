@@ -110,12 +110,12 @@
     },
     "EmptyParams": { "type": "object", "additionalProperties": false },
     "Model": {
-      "description": "pi: a model pi knows (provider and id). scripted: pi-ai's faux provider driven by script, for tests.",
+      "description": "pi: a model pi knows (provider and id). scripted: pi-ai's faux provider driven by script, for tests. claude, codex: a model (id) of Claude Code or Codex, which the runner starts itself (ADR-0019); the sidecar refuses these two.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind"],
       "properties": {
-        "kind": { "enum": ["pi", "scripted"] },
+        "kind": { "enum": ["pi", "scripted", "claude", "codex"] },
         "provider": { "type": "string", "minLength": 1 },
         "id": { "type": "string", "minLength": 1 },
         "script": {
@@ -128,6 +128,13 @@
         {
           "if": { "properties": { "kind": { "const": "pi" } } },
           "then": { "required": ["provider", "id"], "not": { "required": ["script"] } }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["claude", "codex"] } } },
+          "then": {
+            "required": ["id"],
+            "not": { "anyOf": [{ "required": ["provider"] }, { "required": ["script"] }] }
+          }
         },
         {
           "if": { "properties": { "kind": { "const": "scripted" } } },

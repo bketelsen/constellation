@@ -27,13 +27,13 @@ export type Call =
  */
 export type ProtocolVersion = 1;
 /**
- * pi: a model pi knows (provider and id). scripted: pi-ai's faux provider driven by script, for tests.
+ * pi: a model pi knows (provider and id). scripted: pi-ai's faux provider driven by script, for tests. claude, codex: a model (id) of Claude Code or Codex, which the runner starts itself (ADR-0019); the sidecar refuses these two.
  *
  * This interface was referenced by `sidecar.schema.json`'s JSON-Schema
  * via the `definition` "Model".
  */
 export type Model = {
-  kind: "pi" | "scripted";
+  kind: "pi" | "scripted" | "claude" | "codex";
   provider?: string;
   id?: string;
   /**

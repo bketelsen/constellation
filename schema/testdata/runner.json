@@ -19,6 +19,7 @@
     {"name": "task.done", "value": {"type": "task.done", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y", "status": "done", "summary": "Fixed.", "artifacts": ["branch:fix-typo"]}}},
     {"name": "task.done with the result of a step", "value": {"type": "task.done", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y", "status": "done", "summary": "One finding.", "artifacts": [], "result": {"kind": "review", "head": "8a2207100000000000000000000000000000abcd", "verdict": "changes", "findings": [{"title": "The error is dropped", "detail": "Close can fail.", "path": "main.go", "line": 7}]}}}},
     {"name": "task.done cancelled", "value": {"type": "task.done", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y", "status": "cancelled", "summary": "", "artifacts": []}}},
+    {"name": "task.done at the limit of a plan", "value": {"type": "task.done", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y", "status": "failed", "summary": "The plan is used up.", "artifacts": [], "limitedForMs": 1800000}}},
     {"name": "task.ack", "value": {"type": "task.ack", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y"}}}
   ],
   "invalid": [
@@ -43,6 +44,7 @@
     {"name": "event.ack before the first event", "goRejects": true, "value": {"type": "event.ack", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y", "seq": 0}}},
     {"name": "task.done with a result for a short commit", "goRejects": true, "value": {"type": "task.done", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y", "status": "done", "summary": "", "artifacts": [], "result": {"kind": "code", "head": "8a22071", "title": "fix: x", "body": ""}}}},
     {"name": "task.done with an active state", "goRejects": true, "value": {"type": "task.done", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y", "status": "running", "summary": "Fixed.", "artifacts": ["branch:fix-typo"]}}},
+    {"name": "task.done at a limit of no time", "goRejects": true, "value": {"type": "task.done", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y", "status": "failed", "summary": "The plan is used up.", "artifacts": [], "limitedForMs": 0}}},
     {"name": "data of another type", "value": {"type": "task.ack", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y", "reason": "x"}}},
     {"name": "message without id", "goRejects": true, "value": {"type": "task.ack", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y"}}},
     {"name": "message with an extra field", "value": {"type": "task.ack", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y"}, "protocolVersion": 1}}

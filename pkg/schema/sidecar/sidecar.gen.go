@@ -372,7 +372,8 @@ func (j *Method) UnmarshalJSON(value []byte) error {
 }
 
 // pi: a model pi knows (provider and id). scripted: pi-ai's faux provider driven
-// by script, for tests.
+// by script, for tests. claude, codex: a model (id) of Claude Code or Codex, which
+// the runner starts itself (ADR-0019); the sidecar refuses these two.
 type Model struct {
 	// ID corresponds to the JSON schema field "id".
 	ID *string `json:"id,omitzero"`
@@ -389,12 +390,16 @@ type Model struct {
 
 type ModelKind string
 
+const ModelKindClaude ModelKind = "claude"
+const ModelKindCodex ModelKind = "codex"
 const ModelKindPi ModelKind = "pi"
 const ModelKindScripted ModelKind = "scripted"
 
 var enumValues_ModelKind = []interface{}{
 	"pi",
 	"scripted",
+	"claude",
+	"codex",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

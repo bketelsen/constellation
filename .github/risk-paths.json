@@ -133,9 +133,9 @@
       "why": "supply chain: builds the executable that runners run"
     },
     {
-      "glob": "sidecar/src/auth.ts",
+      "glob": "sidecar/src/{auth,main,session}.ts",
       "level": "L1",
-      "why": "auth: gives the model's credentials to pi, and keeps them from the agent's commands"
+      "why": "auth: reads the model's credentials, keeps them for the session, gives them to pi, and keeps them from the agent's commands"
     },
     {
       "glob": "internal/runner/session/{session,environment}.go",

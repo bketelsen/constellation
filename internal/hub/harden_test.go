@@ -11,6 +11,7 @@ import (
 
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 )
@@ -94,6 +95,32 @@ func TestOfferIsSentAgainAfterDroppedConnection(t *testing.T) {
 	m.send(runner.LeaseAccept{LeaseID: again.LeaseID})
 	f.untilState(task, events.TaskStateRunning, "")
 	m.finish(again.LeaseID, "ok")
+	if got := f.task(task); got.State != events.TaskStateDone || got.Summary != "ok" {
+		t.Errorf("task is %+v", got)
+	}
+}
+
+func TestV1RunnerIsNotSentAnOfferAgain(t *testing.T) {
+	f := start(t, hub.Limits{})
+	m := f.connected("a", 1)
+	task := f.create(spec("acme", "web"))
+	first := expect[runner.LeaseOffer](m)
+	if string(first.TaskID) != task {
+		t.Fatalf("offered %s, want %s", first.TaskID, task)
+	}
+	if err := m.ws.CloseNow(); err != nil {
+		t.Fatal(err)
+	}
+	// A runner built before v2 offers only v1. It already took the offer and
+	// must not receive it again, or it rejects or restarts the work.
+	m.connectWith(runnerproto.SubprotocolV1)
+	m.quiet()
+	if got := f.task(task); got.State != events.TaskStateLeased || got.Attempts != 1 {
+		t.Errorf("task is %+v, want the first lease still held", got)
+	}
+	m.send(runner.LeaseAccept{LeaseID: first.LeaseID})
+	f.untilState(task, events.TaskStateRunning, "")
+	m.finish(first.LeaseID, "ok")
 	if got := f.task(task); got.State != events.TaskStateDone || got.Summary != "ok" {
 		t.Errorf("task is %+v", got)
 	}

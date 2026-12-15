@@ -246,12 +246,12 @@ func TestLeaseExpiresDuringStalledReconnectDial(t *testing.T) {
 	stopServer := make(chan struct{})
 	var dialOnce sync.Once
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{runnerproto.Subprotocol}})
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: runnerproto.Subprotocols})
 		if err != nil {
 			t.Error(err)
 			return
 		}
-		conns <- &peer{t, ws}
+		conns <- &peer{t, ws, ws.Subprotocol()}
 		<-stopServer
 		_ = ws.CloseNow()
 	}))

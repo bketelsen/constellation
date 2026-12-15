@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "risk-paths",
+  "correction": "The files of the Hub's endpoints and of its client that handle tokens or guard an endpoint are L1 in the pull request that adds them: cmd/hubd/main.go, internal/hub/{guard,hub,runners,sse}.go and internal/runner/hubclient/hubclient.go. Only guard.go was on the list at the review.",
+  "evidence": "bketelsen/constellation#13, cross-vendor reviewer, review of head 7ec184136d189ea1328a27150c69209712291d76",
+  "promoted_to": "test/auth-risk-paths.test.mjs"
+}

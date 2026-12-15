@@ -71,8 +71,3 @@ file. A core update is a copy from the pinned core commit, not a manual edit.
   line of `.memory/corrections.jsonl`)
 - Note, 2026-12-12: the pull request template names the risk tiers low, medium
   and high; "tier 3" above is the high tier
-- Note, 2026-12-15: the schema contracts added `package.json`, the
-  generated-code check and the Go and TypeScript tests, so `make verify` now
-  needs `npm ci --ignore-scripts` and the pinned Go toolchain. The repository's
-  GitHub settings are not files in git; see
-  [repository settings](../new-repository.md) for the labels and branch ruleset.

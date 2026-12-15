@@ -2,6 +2,17 @@
 
 [Back to the README](../README.md).
 
+## Gate prerequisites
+
+On a checkout of this repository, `make verify` runs the template gate, checks
+that the generated Go and TypeScript code matches the schemas, and runs
+`go vet`, `go test`, `tsc` and the TypeScript tests. It needs Node.js 22 or
+later, `make`, the Go toolchain pinned in `mise.toml`, and the npm packages
+installed with `npm ci --ignore-scripts`. `mise install` provisions the pinned
+Node.js and Go versions.
+
+## GitHub settings
+
 The gate, risk-path list and PR triage caller live in files in this repository.
 Four settings for `bketelsen/constellation` live in GitHub instead and a
 repository admin applies them.

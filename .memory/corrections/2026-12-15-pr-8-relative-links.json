@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "docs",
+  "correction": "Relative Markdown links in the adapted docs resolve from the file's own directory; the docs test checks that every target exists.",
+  "evidence": "bketelsen/constellation#8, cross-review round 1 of head ea6f02a",
+  "promoted_to": "test/repository-docs.test.mjs"
+}

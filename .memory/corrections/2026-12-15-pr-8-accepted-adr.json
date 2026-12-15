@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "docs",
+  "correction": "Accepted ADRs stay byte-identical to main; current facts go in a living doc or a new ADR, and the docs test guards ADR-0003's accepted text.",
+  "evidence": "bketelsen/constellation#8, cross-review round 1 of head ea6f02a and round 2 of head 47fa8be",
+  "promoted_to": "test/repository-docs.test.mjs"
+}

@@ -23,7 +23,7 @@ Docs are split by the question they answer:
 
 ### Guides
 
-- [After you create a repository from this template](new-repository.md)
+- [Repository settings](new-repository.md)
 
 ### Design
 

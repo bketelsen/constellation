@@ -31,8 +31,8 @@ Node.js and Go come from `mise.toml` and `mise.lock`.
 
 ```sh
 mise install
-npm ci --ignore-scripts
-make ci
+if [ -f package.json ]; then mise exec -- npm ci --ignore-scripts; fi
+mise exec -- make ci
 ```
 
 `make verify` runs the template checks, regenerates the Go and TypeScript types and fails on any difference, then runs `go vet`, `go test`, `tsc` and the Node tests. After you change a schema, run `make generate` and commit the schema and the generated files together.

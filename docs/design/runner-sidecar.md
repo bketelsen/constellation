@@ -100,9 +100,10 @@ touch the messages.
    `file:///path`. A password, a user name in an `https` URL, a query and any
    other transport are refused, because git would write them to the checkout or
    run a command for them ([`clone.go`](../../internal/runner/executor/clone.go)).
-   git asks nobody for a password. It uses the sign-in of the runner's user, such
-   as a credential helper or an SSH key without a passphrase. `SSH_AUTH_SOCK` is
-   not passed on.
+   git uses the sign-in of the runner's user, such as a credential helper or an
+   SSH key without a passphrase, and asks for no password. `SSH_AUTH_SOCK` is not
+   passed on. The host keys must be known: in a runner that was started in a
+   terminal, ssh asks there about an unknown one, and the task waits.
 3. **Session.** One prompt. The agent's last answer is the result's summary.
 4. **Cleanup.** The directory is removed, however the task ended. What the agent
    did not push is gone.

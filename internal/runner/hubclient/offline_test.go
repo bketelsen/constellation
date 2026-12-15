@@ -3,12 +3,19 @@ package hubclient_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
+	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 )
 
@@ -202,6 +209,92 @@ func TestCancelBeforeResentOfferDoesNotStartWork(t *testing.T) {
 		t.Fatalf("accepted %s, want %s", got.LeaseID, nextLease)
 	}
 
+	run.end(hubclient.Result{}, context.Canceled)
+	stop()
+	if err := get(t, ended, "end of Run"); err != nil {
+		t.Error(err)
+	}
+}
+
+// retryClock signals when the client arms its first reconnect wait, so the
+// test can move the clock onto the dial without polling.
+type retryClock struct {
+	*clock.Fake
+	armed chan struct{}
+}
+
+func (c *retryClock) At(t time.Time) <-chan time.Time {
+	ch := c.Fake.At(t)
+	if t.After(epoch) && !t.After(epoch.Add(time.Second)) {
+		select {
+		case c.armed <- struct{}{}:
+		default:
+		}
+	}
+	return ch
+}
+
+func TestLeaseExpiresDuringStalledReconnectDial(t *testing.T) {
+	fake := &retryClock{Fake: clock.NewFake(epoch), armed: make(chan struct{}, 1)}
+	conns := make(chan *peer, 1)
+	dialling := make(chan struct{})
+	release := make(chan struct{})
+	stopServer := make(chan struct{})
+	var requests atomic.Int32
+	var dialOnce sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{runnerproto.Subprotocol}})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			conns <- &peer{t, ws}
+			<-stopServer
+			_ = ws.CloseNow()
+			return
+		}
+		dialOnce.Do(func() { close(dialling) })
+		<-release
+		http.Error(w, "stalled", http.StatusServiceUnavailable)
+	}))
+	var releaseOnce sync.Once
+	releaseDial := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(func() {
+		releaseDial()
+		close(stopServer)
+		srv.Close()
+	})
+
+	calls, ended, stop := client(t, hubclient.Config{URL: srv.URL, Token: "t", Hello: hello(string(newID()), 1), Clock: fake})
+	p := get(t, conns, "first connection")
+	expect[runner.Hello](p)
+	p.send(runner.Welcome{Config: runner.Config{HeartbeatMs: 5000, Slots: 1}})
+	expect[runner.Heartbeat](p)
+	p.offer(newID(), 0)
+	run := get(t, calls, "call")
+	expect[runner.LeaseAccept](p)
+	if err := p.ws.CloseNow(); err != nil {
+		t.Fatal(err)
+	}
+
+	get(t, fake.armed, "reconnect wait armed")
+	fake.Advance(time.Second) // past the initial backoff, before the 15 s lease deadline
+	get(t, dialling, "stalled reconnect dial")
+	fake.Advance(15 * time.Second)
+	select {
+	case <-run.ctx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("the task was not cancelled while the reconnect dial was stalled")
+	}
+	if cause := context.Cause(run.ctx); !errors.Is(cause, hubclient.ErrLeaseLost) {
+		t.Errorf("cause is %v, want ErrLeaseLost", cause)
+	}
+	if err := run.emit(delta("late")); !errors.Is(err, hubclient.ErrLeaseLost) {
+		t.Errorf("emit returned %v, want ErrLeaseLost", err)
+	}
+
+	releaseDial()
 	run.end(hubclient.Result{}, context.Canceled)
 	stop()
 	if err := get(t, ended, "end of Run"); err != nil {

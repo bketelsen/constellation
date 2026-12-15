@@ -1,6 +1,6 @@
 NODE_MAJOR := $(shell node -p "process.versions.node.split('.')[0]" 2>/dev/null)
 
-.PHONY: verify check ci generate test-go test-ts
+.PHONY: verify check ci generate check-generated test-go test-ts
 
 verify:
 	@if ! command -v node >/dev/null 2>&1; then echo "FAIL: make verify requires Node.js 22 or later and make; run: mise install"; exit 1; fi
@@ -8,6 +8,7 @@ verify:
 	node scripts/check-template.mjs
 	node --test test/*.test.mjs
 	@if [ ! -d node_modules ]; then echo "FAIL: run npm ci first (TypeScript generator and tests)"; exit 1; fi
+	./scripts/check-generated.sh
 	$(MAKE) --no-print-directory test-go test-ts
 
 check: verify
@@ -15,6 +16,10 @@ check: verify
 # Regenerates pkg/schema (Go) and ts/schema/src (TypeScript) from schema/.
 generate:
 	./scripts/generate.sh
+
+# Fails when the committed generated code is stale or incomplete.
+check-generated:
+	./scripts/check-generated.sh
 
 test-go:
 	go vet ./...

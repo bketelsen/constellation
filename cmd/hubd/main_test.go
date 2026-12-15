@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -110,6 +111,21 @@ func TestRunnerTokenTrustNote(t *testing.T) {
 		if !strings.Contains(note, want) {
 			t.Errorf("stderr %q does not say %q", note, want)
 		}
+	}
+}
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
+
+func TestRunnerTokenTrustNoteWriteFailure(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "hub.db")
+	var out bytes.Buffer
+	if err := run(context.Background(), []string{"token", "runner", "-db", db, "-isolation", "sandbox", "box"}, &out, failWriter{}); err != nil {
+		t.Fatalf("stderr write failure failed the command: %v", err)
+	}
+	if lines := strings.Split(out.String(), "\n"); len(lines) != 3 || lines[0] == "" || lines[1] == "" || lines[2] != "" {
+		t.Errorf("stdout %q, want the id, the token and a newline", out.String())
 	}
 }
 

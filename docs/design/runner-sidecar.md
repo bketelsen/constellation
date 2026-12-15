@@ -53,9 +53,13 @@ touch the messages.
   `tool.started` shows each refused number as text
   ([`args.ts`](../../sidecar/src/args.ts)).
 - **Events.** The sidecar sends event bodies, and the session hands them on. Only
-  the Hub client adds `id`, `seq` and `stream` (ADR-0013). When it does not take
-  an event, because its buffer is full, the type is not allowed or the lease is
-  lost, the session ends.
+  the Hub client adds `id`, `seq` and `stream` (ADR-0013). Usage counts and
+  durations from pi are clamped to non-negative safe integers up to `2^53-1`,
+  and a turn's sums saturate there, so an absurd provider value such as `1e300`
+  does not end the session. Costs are clamped to the same finite upper bound
+  that the wire reader accepts. When the session does not take an event, because
+  its buffer is full, the type is not allowed or the lease is lost, the session
+  ends.
 - **Wire input.** Each side validates all that it reads against `schema/`: the
   runner through `pkg/wire`, the sidecar through `ts/schema/lib/wire.ts`. The
   runner ends the session on the first invalid message, for example an event

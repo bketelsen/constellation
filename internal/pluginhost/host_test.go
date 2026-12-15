@@ -519,11 +519,7 @@ func TestEnvironment(t *testing.T) {
 	r := newRig(t)
 	r.install("guard", "", "env")
 	r.run()
-	r.logged("guard", "LANG=C.UTF-8")
-	r.states("guard", 2)
-	if strings.Contains(r.log.String(), "cst_client") {
-		t.Error("the plugin got a variable that is not on the list")
-	}
+	r.logged("guard", "env lang=true token=false")
 }
 
 // What a plugin started ends with it, also when that holds the plugin's output

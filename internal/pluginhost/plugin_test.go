@@ -50,7 +50,9 @@ func runPlugin(behavior string, args []string) {
 	case "wrong-hook":
 		hooks = `{"on": "task.queued"}`
 	case "env":
-		say("env %s", strings.Join(os.Environ(), " "))
+		// Not the values: the Hub clips a long line and drops lines over its limit.
+		_, token := os.LookupEnv("CONSTELLATION_TOKEN")
+		say("env lang=%t token=%t", os.Getenv("LANG") == "C.UTF-8", token)
 	case "hold": // keeps its end of the pipe open until it is killed
 		if _, err := os.OpenFile(args[0], os.O_WRONLY, 0); err != nil {
 			os.Exit(1)

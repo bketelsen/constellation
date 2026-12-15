@@ -292,7 +292,7 @@ func TestSourceTreeIsChecked(t *testing.T) {
 		"link out of it": {"ln -s /tmp node_modules/out", other, "node_modules/out must lead to"},
 	} {
 		root := t.TempDir()
-		cmd := exec.Command("sh", "-c", "umask 022; mkdir -p src node_modules/dep; touch node_modules/dep/index.js; ln -s ../src node_modules/self; "+c.change)
+		cmd := exec.Command("sh", "-c", "umask 022; chmod 755 .; mkdir -p src node_modules/dep; touch node_modules/dep/index.js; ln -s ../src node_modules/self; "+c.change)
 		cmd.Dir = root
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)

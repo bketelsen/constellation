@@ -7,6 +7,13 @@ import type * as events from "./events.gen.ts";
  */
 export type Name = string;
 /**
+ * A name such as gpu, or key:value such as os:linux, arch:amd64 or tool:go. Lowercase; each part at most 63 characters; compared exactly.
+ *
+ * This interface was referenced by `ProjectSpec`'s JSON-Schema
+ * via the `definition` "Label".
+ */
+export type Label = string;
+/**
  * A catalog gate (use) or an inline gate (name and run), never both. when tool.after needs match.
  *
  * This interface was referenced by `ProjectSpec`'s JSON-Schema
@@ -52,7 +59,7 @@ export interface ProjectSpec {
    */
   repo: string;
   branch?: string;
-  runner: Runner;
+  runner?: Runner;
   limits?: Limits;
   gates?: Gate[];
   hooks?: Hook[];
@@ -63,22 +70,22 @@ export interface ProjectSpec {
   secrets?: SecretName[];
 }
 /**
- * Lease requirement (section 10.2). isolation sandbox, the default, allows only docker or incus runners.
- *
- * This interface was referenced by `ProjectSpec`'s JSON-Schema
- * via the `definition` "Runner".
+ * Without it, any sandbox runner fits.
  */
 export interface Runner {
-  kind: "local" | "docker" | "incus";
   /**
-   * Docker image, or Incus image or profile.
+   * All must match the labels in the runner's hello.
    */
-  image?: string;
+  labels?: Label[];
+  /**
+   * Minimum trust. sandbox allows only runners registered as sandbox; host also allows host runners.
+   */
   isolation?: "sandbox" | "host";
-  labels?: string[];
   resources?: Resources;
 }
 /**
+ * Minimum free resources on the runner.
+ *
  * This interface was referenced by `ProjectSpec`'s JSON-Schema
  * via the `definition` "Resources".
  */
@@ -132,4 +139,21 @@ export interface Tools {
    * Names of MCP servers configured on the Hub.
    */
   mcp?: string[];
+}
+/**
+ * Lease requirement (sections 5.2 and 10.2): what the machine must have, not what it is. A runner fits when it reports every label, the Hub registered it with enough trust, and it has the resources free.
+ *
+ * This interface was referenced by `ProjectSpec`'s JSON-Schema
+ * via the `definition` "Runner".
+ */
+export interface Runner1 {
+  /**
+   * All must match the labels in the runner's hello.
+   */
+  labels?: Label[];
+  /**
+   * Minimum trust. sandbox allows only runners registered as sandbox; host also allows host runners.
+   */
+  isolation?: "sandbox" | "host";
+  resources?: Resources;
 }

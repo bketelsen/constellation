@@ -40,10 +40,13 @@ const prompt: Message = { jsonrpc: "2.0", id: 2, method: "prompt", params: { tex
 // @ts-expect-error prompt params are PromptParams.
 const badPrompt: Message = { jsonrpc: "2.0", id: 2, method: "prompt", params: { cwd: "/" } };
 
-const spec: ProjectSpec = { project: "web", owner: "acme", repo: "r", runner: { kind: "docker" } };
+const spec: ProjectSpec = { project: "web", owner: "acme", repo: "r", runner: { labels: ["os:linux", "tool:go"], isolation: "sandbox" } };
+const anyRunner: ProjectSpec = { project: "web", owner: "acme", repo: "r" };
+// @ts-expect-error runners have no kind.
+const kinded: ProjectSpec = { project: "web", owner: "acme", repo: "r", runner: { kind: "docker" } };
 
 test("generated types are usable values", () => {
-  for (const v of [event, mismatched, blocked, deny, decision, init, noVersion, prompt, badPrompt, spec]) {
+  for (const v of [event, mismatched, blocked, deny, decision, init, noVersion, prompt, badPrompt, spec, anyRunner, kinded]) {
     assert.equal(typeof v, "object");
   }
 });

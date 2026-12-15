@@ -29,6 +29,10 @@ TypeScript types are generated from them; never edit the generated files.
   (PromptBusy).
 - `initialize` carries `protocolVersion`; an unknown version fails with
   `-32002`.
+- A project's `runner` block says what the machine must have, not what it is:
+  every label in `labels` (lowercase `name` or `key:value`, such as `gpu` or
+  `os:linux`), at least `isolation` trust (`sandbox`, the default, or `host`)
+  and the minimum free `resources`. Without the block, any sandbox runner fits.
 
 ## Generated code
 

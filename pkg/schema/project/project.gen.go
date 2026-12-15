@@ -192,6 +192,24 @@ func (j *Hook) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A name such as gpu, or key:value such as os:linux, arch:amd64 or tool:go.
+// Lowercase; each part at most 63 characters; compared exactly.
+type Label string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Label) UnmarshalJSON(value []byte) error {
+	type Plain Label
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[a-z0-9][a-z0-9._-]{0,62}(:[a-z0-9][a-z0-9._-]{0,62})?$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^[a-z0-9][a-z0-9._-]{0,62}(:[a-z0-9][a-z0-9._-]{0,62})?$`)
+	}
+	*j = Label(plain)
+	return nil
+}
+
 type Limits struct {
 	// Slots corresponds to the JSON schema field "slots".
 	Slots *int `json:"slots,omitzero"`
@@ -287,8 +305,8 @@ type ProjectSpec struct {
 	// Clone URL.
 	Repo string `json:"repo"`
 
-	// Runner corresponds to the JSON schema field "runner".
-	Runner Runner `json:"runner"`
+	// Without it, any sandbox runner fits.
+	Runner *Runner `json:"runner,omitzero"`
 
 	// Names only; values stay in the Hub key store.
 	Secrets []SecretName `json:"secrets,omitzero"`
@@ -312,9 +330,6 @@ func (j *ProjectSpec) UnmarshalJSON(value []byte) error {
 	if _, ok := raw["repo"]; raw != nil && !ok {
 		return fmt.Errorf("field repo in ProjectSpec: required")
 	}
-	if _, ok := raw["runner"]; raw != nil && !ok {
-		return fmt.Errorf("field runner in ProjectSpec: required")
-	}
 	type Plain ProjectSpec
 	var plain Plain
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
@@ -333,6 +348,7 @@ func (j *ProjectSpec) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Minimum free resources on the runner.
 type Resources struct {
 	// Cpus corresponds to the JSON schema field "cpus".
 	Cpus *int `json:"cpus,omitzero"`
@@ -364,20 +380,16 @@ func (j *Resources) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Lease requirement (section 10.2). isolation sandbox, the default, allows only
-// docker or incus runners.
+// Lease requirement (sections 5.2 and 10.2): what the machine must have, not what
+// it is. A runner fits when it reports every label, the Hub registered it with
+// enough trust, and it has the resources free.
 type Runner struct {
-	// Docker image, or Incus image or profile.
-	Image *string `json:"image,omitzero"`
-
-	// Isolation corresponds to the JSON schema field "isolation".
+	// Minimum trust. sandbox allows only runners registered as sandbox; host also
+	// allows host runners.
 	Isolation RunnerIsolation `json:"isolation,omitzero"`
 
-	// Kind corresponds to the JSON schema field "kind".
-	Kind RunnerKind `json:"kind"`
-
-	// Labels corresponds to the JSON schema field "labels".
-	Labels []string `json:"labels,omitzero"`
+	// All must match the labels in the runner's hello.
+	Labels []Label `json:"labels,omitzero"`
 
 	// Resources corresponds to the JSON schema field "resources".
 	Resources *Resources `json:"resources,omitzero"`
@@ -413,54 +425,16 @@ func (j *RunnerIsolation) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-type RunnerKind string
-
-const RunnerKindDocker RunnerKind = "docker"
-const RunnerKindIncus RunnerKind = "incus"
-const RunnerKindLocal RunnerKind = "local"
-
-var enumValues_RunnerKind = []interface{}{
-	"local",
-	"docker",
-	"incus",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *RunnerKind) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := jsonint.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_RunnerKind {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_RunnerKind, v)
-	}
-	*j = RunnerKind(v)
-	return nil
-}
-
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *Runner) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["kind"]; raw != nil && !ok {
-		return fmt.Errorf("field kind in Runner: required")
-	}
 	type Plain Runner
 	var plain Plain
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
-	}
-	if plain.Image != nil && utf8.RuneCountInString(string(*plain.Image)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "image", 1)
 	}
 	if v, ok := raw["isolation"]; !ok || v == nil {
 		plain.Isolation = "sandbox"

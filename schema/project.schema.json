@@ -5,13 +5,13 @@
   "description": "One version of a project's spec in the registry (design section 10.1): where its tasks run and what must pass before they count as done. The version number is stored next to the spec, not in it.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["project", "owner", "repo", "runner"],
+  "required": ["project", "owner", "repo"],
   "properties": {
     "project": { "$ref": "#/$defs/Name" },
     "owner": { "$ref": "#/$defs/Name" },
     "repo": { "type": "string", "minLength": 1, "description": "Clone URL." },
     "branch": { "type": "string", "minLength": 1, "default": "main" },
-    "runner": { "$ref": "#/$defs/Runner" },
+    "runner": { "$ref": "#/$defs/Runner", "description": "Without it, any sandbox runner fits." },
     "limits": { "$ref": "#/$defs/Limits" },
     "gates": { "type": "array", "items": { "$ref": "#/$defs/Gate" } },
     "hooks": { "type": "array", "items": { "$ref": "#/$defs/Hook" } },
@@ -23,19 +23,20 @@
     "SecretName": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
     "Duration": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m|h)$", "description": "For example 30s or 15m." },
     "Runner": {
-      "description": "Lease requirement (section 10.2). isolation sandbox, the default, allows only docker or incus runners.",
-      "type": "object", "additionalProperties": false, "required": ["kind"],
+      "description": "Lease requirement (sections 5.2 and 10.2): what the machine must have, not what it is. A runner fits when it reports every label, the Hub registered it with enough trust, and it has the resources free.",
+      "type": "object", "additionalProperties": false,
       "properties": {
-        "kind": { "enum": ["local", "docker", "incus"] },
-        "image": { "type": "string", "minLength": 1, "description": "Docker image, or Incus image or profile." },
-        "isolation": { "enum": ["sandbox", "host"], "default": "sandbox" },
-        "labels": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "labels": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/Label" }, "description": "All must match the labels in the runner's hello." },
+        "isolation": { "enum": ["sandbox", "host"], "default": "sandbox", "description": "Minimum trust. sandbox allows only runners registered as sandbox; host also allows host runners." },
         "resources": { "$ref": "#/$defs/Resources" }
-      },
-      "if": { "required": ["isolation"], "properties": { "isolation": { "const": "host" } } },
-      "else": { "properties": { "kind": { "enum": ["docker", "incus"] } } }
+      }
+    },
+    "Label": {
+      "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,62}(:[a-z0-9][a-z0-9._-]{0,62})?$",
+      "description": "A name such as gpu, or key:value such as os:linux, arch:amd64 or tool:go. Lowercase; each part at most 63 characters; compared exactly."
     },
     "Resources": {
+      "description": "Minimum free resources on the runner.",
       "type": "object", "additionalProperties": false,
       "properties": { "memoryMiB": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "cpus": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 } }
     },

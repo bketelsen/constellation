@@ -16,10 +16,16 @@ test("the code that enforces identity, carries tokens or revokes them is L1", ()
   const files = globSync(["cmd/**/*.go", "internal/**/*.{go,sql}"], { cwd: root })
     .filter((file) => !file.endsWith("_test.go") && handlesIdentity.test(code(file)));
   for (const known of [
+    "cmd/hubd/main.go",
     "internal/hub/auth/auth.go",
+    "internal/hub/guard.go",
+    "internal/hub/hub.go",
+    "internal/hub/runners.go",
+    "internal/hub/sse.go",
     "internal/hub/store/leases.go",
     "internal/hub/store/schema.sql",
     "internal/hub/store/tokens.go",
+    "internal/runner/hubclient/hubclient.go",
     "internal/runnerproto/events.go",
   ]) {
     assert.ok(files.includes(known), `the guard misses ${known}`);

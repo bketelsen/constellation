@@ -1,9 +1,13 @@
 package hub_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
+	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -165,6 +169,49 @@ func TestHello(t *testing.T) {
 			}
 		})
 	}
+}
+
+type slowListener struct {
+	net.Listener
+	release chan struct{}
+}
+
+func (l slowListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	return slowConn{c, l.release}, err
+}
+
+// slowConn sends the welcome, but that write does not return until release.
+type slowConn struct {
+	net.Conn
+	release chan struct{}
+}
+
+func (c slowConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	if bytes.Contains(p, []byte(`"type":"welcome"`)) {
+		<-c.release
+	}
+	return n, err
+}
+
+// The Hub refuses a runner while its last write is not over. The runner must
+// learn the reason, or it would connect again.
+func TestRefusalArrivesDuringAWrite(t *testing.T) {
+	f := start(t, hub.Limits{})
+	srv := httptest.NewUnstartedServer(f.hub.Handler())
+	release := make(chan struct{})
+	srv.Listener = slowListener{srv.Listener, release}
+	srv.Start()
+	defer srv.Close()
+	f.url = srv.URL
+	m := f.connected("a", 1)
+	m.send(m.hello()) // a second one
+	for !strings.Contains(f.log.String(), "runner disconnected") {
+		runtime.Gosched()
+	}
+	close(release)
+	m.expectClosed("does not take")
 }
 
 func TestHubWantsTheSubprotocol(t *testing.T) {

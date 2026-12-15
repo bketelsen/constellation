@@ -297,7 +297,12 @@ func (c *conn) write(ws *websocket.Conn) {
 		case <-c.ctx.Done():
 			return
 		case frame := <-c.out:
-			ctx, cancel := context.WithTimeout(c.ctx, writeTimeout)
+			if c.ctx.Err() != nil {
+				return
+			}
+			// Not cancelled with c.ctx: that would close the socket before the
+			// runner can read why the Hub refuses it.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), writeTimeout)
 			err := ws.Write(ctx, websocket.MessageText, frame)
 			cancel()
 			if err != nil {

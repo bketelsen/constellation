@@ -45,17 +45,30 @@ func TestStepOfADelivery(t *testing.T) {
 	// Counts the tokens in all that a program in the sandbox can read, for each place. It
 	// prints numbers only, because the output of a test is public. The words are cut in two,
 	// because the command finds itself too, and grep starts only afterwards.
-	look := `count() {
-			all=$("${@:2}" 2>/dev/null | tr '\0' '\n')
-			n=$(grep -ac -e "cst_run""ner_" -e "ghs""_very" -e "$(printf 'x-access-token:ghs' | base64 | head -c 20)" <<< "$all")
-			echo "$1: $n in $(wc -l <<< "$all"), after $SECONDS s"
+	look := `export LC_ALL=C
+		count() {
+			timeout 20 "${@:2}" > /cache/seen 2>/dev/null
+			n=$(grep -ac -e "cst_run""ner_" -e "ghs""_very" -e "$(printf 'x-access-token:ghs' | base64 | head -c 20)" /cache/seen)
+			echo "$1: $n in $(stat -c %s /cache/seen) bytes, after $SECONDS s"
 			sum=$((sum + n))
 		}
-		descriptors() { for f in /proc/[0-9]*/fd/*; do [ -f "$f" ] && cat "$f"; done; }
-		count variables sh -c 'env; cat /proc/*/environ /proc/*/cmdline'
-		count descriptors descriptors
-		count files sh -c 'git config --list; find /work /home /tmp /run /etc -type f ! -path /run/constellation/init -exec cat {} +' # init is the runner's program
+		count variables sh -c 'env; cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline'
+		count descriptors sh -c 'for f in /proc/[0-9]*/fd/*; do case $(readlink "$f") in /cache/seen) ;; *) [ -f "$f" ] && cat "$f" ;; esac; done'
+		# init is the runner's own program.
+		count files sh -c 'git config --list; find /work /home /tmp /run /etc -type f ! -path /run/constellation/init -exec cat {} +'
 		echo "found: $sum"`
+	defer func() {
+		if !t.Failed() {
+			return
+		}
+		all, err := s.store.EventsAfter(context.WithoutCancel(ctx), 0, []string{"task/" + d.TaskID}, 1000)
+		for _, e := range all {
+			if e.Event.Type == events.EventTypeToolOutput {
+				t.Logf("%s", e.Event.Data)
+			}
+		}
+		t.Log(err)
+	}()
 	d.State, d.WaitsFor, d.Until, d.Trying = events.DeliveryStateStateCoding, events.DeliveryStateWaitsForTask, time.Now().Add(time.Hour), []string{"v"}
 	d, err = s.store.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Task: &store.DeliveryTask{
 		Task: api.NewTask{Project: "web", AgentID: "coder", Prompt: "go", Model: sidecartest.Scripted(

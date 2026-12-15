@@ -178,6 +178,8 @@ flowchart LR
 
 ## 5. Runner protocol (Hub ↔ Runner)
 
+**Status:** built ([Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md)), except the messages whose row names a later phase.
+
 One WebSocket per runner, opened **by the runner** with its token. The WebSocket subprotocol is the version: `constellation.runner.v2`, with `v1` still served. Exact shapes: [runner.schema.json](../../schema/runner.schema.json) ([ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md)).
 
 | Direction | Message | Purpose |
@@ -210,7 +212,7 @@ A runner is **the runner program on a machine that can reach the Hub**. Podman, 
 
 | What | Who sets it | Examples |
 |---|---|---|
-| **Facts** | Runner detects at start, sends in `hello` | os, arch, CPUs, free memory, tools on `PATH` with versions (git, go, node, podman…) |
+| **Facts** | Runner detects at start, sends in `hello` | os, arch, CPUs, free memory, which tools of a fixed list are on `PATH` (git, go, node, podman…). Tool versions are planned: the field exists, the runner leaves it empty |
 | **Labels** | Auto from facts (`os:linux`, `arch:arm64`, `tool:go`), plus free labels from the `-labels` flag | `gpu`, `big`, `team:infra` |
 | **Trust** | **The Hub, when a person registers the runner** and issues its token; the runner can't change it | `isolation: sandbox` (disposable, nothing personal on it) or `host` (a real machine with your files and sign-ins); optional owner/project allow-list |
 
@@ -224,6 +226,8 @@ A runner is **the runner program on a machine that can reach the Hub**. Podman, 
 - **Auth:** each runner has its own token, created with `hubd token runner` (trust, owners, projects and slots are set there) and revocable; UI later.
 
 ### 5.1 Sidecar protocol (Runner ↔ Sidecar)
+
+**Status:** built ([Runner and sidecar](../design/runner-sidecar.md)), except the methods whose row names a later phase.
 
 A separate, versioned contract from the event format in section 6, with its own JSON Schema in `schema/`. Newline-delimited JSON-RPC 2.0 over stdin/stdout, with requests in both directions.
 
@@ -252,6 +256,8 @@ A separate, versioned contract from the event format in section 6, with its own 
 ---
 
 ## 6. Event format (one schema for Hub, Runner and UI)
+
+**Status:** the format, the generated types and the mapping of pi events are built. Today a runner sends only the eight types of an agent turn ([ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md)), and the Hub adds `task.state`. The other types are defined, but nothing sends them yet. Fetching the full output of a clipped `tool.output` is planned for Phase 2.
 
 Defined **once** as JSON Schema in `schema/` and **generated** for Go (Hub, runner) and TypeScript (sidecar, UI). CI regenerates and fails on any diff. No hand-copied types.
 
@@ -321,7 +327,7 @@ As tested in the trial, with pi 1.10.0. `sidecar/src/events.ts` holds the curren
 
 ## 7. Scheduler and concurrency
 
-**Status:** built ([Hub core](../design/hub-core.md#scheduler)), except the `gated` state (Phase 3), the limit for chat turns (Phase 4) and the queue view (Phase 2). Until then, the reason why a task waits is in its `task.state` event and in `hub tail`.
+**Status:** built ([Hub core](../design/hub-core.md#scheduler)), except the `gated` state (Phase 3), the limit for chat turns (Phase 4), the queue view and the settings screens (Phase 2). The table says where each limit is set today. Until then, the reason why a task waits is in its `task.state` event and in `hub tail`.
 
 - **Task states:** `queued → leased → running → gated → done | failed | cancelled`.
 - **Lease:** the Hub offers a task to a runner that matches the project's `runner` block (labels, trust, resources; section 10.2); the runner must heartbeat; a lost lease requeues the task, and it fails after its 3rd lost lease. A task that fails on the runner (bad clone, sidecar crash) is not retried.
@@ -329,18 +335,18 @@ As tested in the trial, with pi 1.10.0. `sidecar/src/events.ts` holds the curren
 - **Defaults:** 4 tasks in total, 2 per owner, 1 per project.
 - **Slot limits stack**; a task starts only if every level has a free slot:
 
-| Level | Example | Configured in |
+| Level | Example | Set today in |
 |---|---|---|
-| Global | 4 running tasks | Hub settings |
-| Per runner | laptop 1, build VM 3 | Runner `hello.slots` (Hub can lower) |
-| Per owner | 2 | Owner settings |
-| Per project | 1 | Project settings |
-| Per model provider | N requests/min | Provider settings |
+| Global | 4 running tasks | The limits file of `hubd serve -limits` |
+| Per runner | laptop 1, build VM 3 | The runner's `hello.slots`; `hubd token runner -slots` can lower it |
+| Per owner | 2 running tasks | The limits file: one default, and a value per owner |
+| Per project | 1 running task | `limits.slots` of the project spec, else the default in the limits file |
+| Per model provider | N **task starts** per minute | The limits file. The Hub sees task starts, not each model request; no limit by default |
 
 - **Memory per slot:** each running task holds a pi sidecar of about 150 MiB before model or tool output grows [ran]. A runner should advertise no more than about 6 slots per free GiB.
 - **Chat turns** (chief, owners talking) do **not** use execution slots; they have their own small limit.
-- **Priority:** user-started > chief-delegated > scheduled. FIFO within a priority.
-- **UI:** a queue view showing running / waiting tasks and *why* each is waiting ("project slot full").
+- **Priority:** user-started > chief-delegated > scheduled. FIFO within a priority. The queue knows all three, but today every task is user-started; the others come with Phases 4 and 5.
+- **UI (planned, Phase 2):** a queue view showing running / waiting tasks and *why* each is waiting ("project slot full").
 
 ---
 

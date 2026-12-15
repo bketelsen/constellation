@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "docs",
+  "correction": "Text that a plan calls built names what a limit counts and where it is set, as the code does: the plan said that the limit of a model provider is requests per minute, but the Hub counts task starts per minute.",
+  "evidence": "bketelsen/constellation#62, cross-vendor reviewer, review of head 056740f",
+  "promoted_to": "AGENTS.md"
+}

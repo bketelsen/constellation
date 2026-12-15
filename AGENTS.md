@@ -162,8 +162,9 @@ anchors valid) and add the back-links on the targets. Use relative paths.
 No test can check these two, so check them by hand:
 
 - A plan states something as current only when the code on `main` does it. Read
-  the code or its design doc first, also for who is allowed to do what. Mark
-  everything else as planned and name its phase.
+  the code or its design doc first, also for who is allowed to do what, what a
+  limit counts and where it is set. Mark everything else as planned and name
+  its phase.
 - A plan calls a decision final only with a link to its ADR or to the design
   doc of what is built. Otherwise it says "tentative", or "proposed" when the
   owner has not confirmed it.

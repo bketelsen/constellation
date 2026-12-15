@@ -127,8 +127,22 @@ func TestPlugin(t *testing.T) {
 	if err := wire.Plugin.Decode(*msg.Params, params); err != nil {
 		t.Fatal(err)
 	}
-	if event := params.(*events.Event); event.Type != "task.state" {
-		t.Errorf("params decoded as %+v", event)
+	event := params.(*events.Event)
+	decodesData(t, wire.Plugin, string(event.Type), event.Data, &events.TaskStateChange{State: "done"})
+
+	for result, v := range map[string]any{
+		`{"protocolVersion":1,"id":"x","version":"1.0.0"}`: new(plugin.InitializeResult),
+		`{"subscriptions":["task.state"]}`:                 new(plugin.Registration),
+		`{"verdict":"allow"}`:                              new(plugin.HookVerdict),
+		`{}`:                                               new(plugin.EmptyParams),
+	} {
+		var resp plugin.Response
+		if err := wire.Plugin.Decode([]byte(`{"jsonrpc":"2.0","id":1,"result":`+result+`}`), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if err := wire.Plugin.Decode(resp.Result, v); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

@@ -216,7 +216,7 @@ export interface ToolOutputPayload {
 export interface ToolOutput {
   callId: string;
   /**
-   * Clipped output; the full output is fetched on expand.
+   * All output so far for this call, cut at 2,000 characters; the full output is fetched on expand.
    */
   chunk: string;
 }

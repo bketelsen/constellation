@@ -211,21 +211,21 @@ func (c *Client) take(ctx context.Context, offer *runner.LeaseOffer) {
 		// A task that the runner's own stop cut short has no result. The Hub
 		// gives it to another runner when the lease ends.
 		if ctx.Err() == nil && !l.lost {
-			l.done = encodeDone(offer.LeaseID, result)
+			l.done = c.encodeDone(offer.LeaseID, result)
 		}
 	}()
 }
 
 // encodeDone falls back to a failed result that says why the real one cannot be
 // sent, so that the task ends in any case.
-func encodeDone(id events.Ulid, r Result) []byte {
+func (c *Client) encodeDone(id events.Ulid, r Result) []byte {
 	if r.Artifacts == nil {
 		r.Artifacts = []string{}
 	}
-	raw, err := runnerproto.Encode(runner.TaskDone{LeaseID: id, Status: r.Status, Summary: r.Summary, Artifacts: r.Artifacts})
+	raw, err := c.encode(runner.TaskDone{LeaseID: id, Status: r.Status, Summary: r.Summary, Artifacts: r.Artifacts})
 	if err != nil {
 		why := err.Error()
-		raw, _ = runnerproto.Encode(runner.TaskDone{LeaseID: id, Status: runner.TaskDoneStatusFailed, //nolint:errcheck // always valid
+		raw, _ = c.encode(runner.TaskDone{LeaseID: id, Status: runner.TaskDoneStatusFailed, //nolint:errcheck // always valid
 			Summary: "the result cannot be sent: " + why[:min(len(why), 1000)], Artifacts: []string{}})
 	}
 	return raw
@@ -240,7 +240,7 @@ func (c *Client) emit(l *lease, b events.Body) error {
 	if l.lost || l.done != nil {
 		return ErrLeaseLost
 	}
-	raw, err := runnerproto.Encode(runner.TaskEvent{LeaseID: events.Ulid(l.LeaseID), Event: events.Event{
+	raw, err := c.encode(runner.TaskEvent{LeaseID: events.Ulid(l.LeaseID), Event: events.Event{
 		ID: events.Ulid(ulid.Make().String()), Seq: l.seq + 1, Stream: "task/" + l.ID, TS: b.TS, Type: b.Type, Data: b.Data}})
 	if err != nil {
 		return err
@@ -279,7 +279,7 @@ func (c *Client) write(ctx context.Context, ws *websocket.Conn, every time.Durat
 		c.expireLeases(now)
 		// Asked before each message: a long backlog must not delay a heartbeat.
 		if !now.Before(beat) {
-			raw, err := runnerproto.Encode(c.heartbeat())
+			raw, err := c.encode(c.heartbeat())
 			if err != nil {
 				return permanent{err}
 			}
@@ -333,12 +333,12 @@ func (c *Client) next() ([]byte, error) {
 	if len(c.rejects) > 0 {
 		reject := c.rejects[0]
 		c.rejects = c.rejects[1:]
-		return runnerproto.Encode(reject)
+		return c.encode(reject)
 	}
 	for _, l := range c.leases {
 		if !l.sentAccept {
 			l.sentAccept = true
-			return runnerproto.Encode(runner.LeaseAccept{LeaseID: events.Ulid(l.LeaseID)})
+			return c.encode(runner.LeaseAccept{LeaseID: events.Ulid(l.LeaseID)})
 		}
 		if n := len(l.events); n > 0 && l.events[n-1].seq > l.sentSeq {
 			f := l.events[max(0, l.sentSeq+1-l.events[0].seq)] // the seqs have no gaps

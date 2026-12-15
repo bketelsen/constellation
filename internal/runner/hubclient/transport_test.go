@@ -39,7 +39,9 @@ func TestPlaintextLoopbackTransportKeepsDefaultDialAndIdleLimits(t *testing.T) {
 	for _, raw := range []string{"http://127.0.0.1:8484", "ws://localhost:8484"} {
 		c, err := New(Config{
 			URL: raw, Token: "t", Hello: hello, Executor: nopExecutor{},
-			Clock: clock.NewFake(time.Unix(0, 0)), Logger: slog.New(slog.DiscardHandler),
+			Clock:   clock.NewFake(time.Unix(0, 0)),
+			Logger:  slog.New(slog.DiscardHandler),
+			FrameID: func() events.Ulid { return runnerID },
 		})
 		if err != nil {
 			t.Fatalf("New(%q) returned %v", raw, err)

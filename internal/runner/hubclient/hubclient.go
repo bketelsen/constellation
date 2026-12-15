@@ -83,6 +83,10 @@ type Config struct {
 	// HTTPClient opens the connection, for example with another root
 	// certificate. Its CheckRedirect is not used: no redirect is followed.
 	HTTPClient *http.Client
+	// FrameID returns the id of each message frame, including the hello that
+	// New validates. nil uses a new ULID from the real clock. It can be called
+	// from more than one goroutine, so it must be safe for concurrent use.
+	FrameID func() events.Ulid
 	// MaxBufferedBytes caps the unacknowledged events kept for one lease.
 	// 0 uses 16 MiB. An event that would pass the cap fails with ErrBufferFull.
 	MaxBufferedBytes int
@@ -160,7 +164,7 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := runnerproto.Encode(cfg.Hello); err != nil {
+	if _, err := encode(cfg, cfg.Hello); err != nil {
 		return nil, err
 	}
 	// A redirect could take the token to another server, or out of TLS.
@@ -179,6 +183,15 @@ func New(cfg Config) (*Client, error) {
 		wake: make(chan struct{}, 1), leaseChanged: make(chan struct{}, 1),
 		running: map[string]bool{}, seen: map[string]struct{}{}, cancelled: map[string]struct{}{}}, nil
 }
+
+func encode(cfg Config, data any) ([]byte, error) {
+	if cfg.FrameID == nil {
+		return runnerproto.Encode(data)
+	}
+	return runnerproto.EncodeWithID(data, cfg.FrameID())
+}
+
+func (c *Client) encode(data any) ([]byte, error) { return encode(c.cfg, data) }
 
 func loopbackDialer() *net.Dialer {
 	return &net.Dialer{Timeout: loopbackDialTimeout, KeepAlive: loopbackKeepAlive}
@@ -316,7 +329,7 @@ func (c *Client) dial(ctx context.Context) (*websocket.Conn, *runner.Welcome, er
 }
 
 func (c *Client) greet(ctx context.Context, ws *websocket.Conn) (*runner.Welcome, error) {
-	hello, err := runnerproto.Encode(c.cfg.Hello)
+	hello, err := c.encode(c.cfg.Hello)
 	if err != nil {
 		return nil, permanent{err}
 	}

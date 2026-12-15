@@ -47,6 +47,12 @@ var tags = func() map[reflect.Type]runner.MessageType {
 // Encode frames a payload such as runner.LeaseAccept. It checks the frame
 // against the schema, so a bad value fails here and not at the other end.
 func Encode(data any) ([]byte, error) {
+	return EncodeWithID(data, events.Ulid(ulid.Make().String()))
+}
+
+// EncodeWithID is Encode with a caller-chosen frame id. Tests that inject a
+// clock pass a deterministic id instead of reading the real clock.
+func EncodeWithID(data any, id events.Ulid) ([]byte, error) {
 	tag, ok := tags[reflect.TypeOf(data)]
 	if !ok {
 		return nil, fmt.Errorf("%T is not a runner message", data)
@@ -55,7 +61,7 @@ func Encode(data any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	frame, err := json.Marshal(runner.Message{Type: tag, ID: events.Ulid(ulid.Make().String()), Data: raw})
+	frame, err := json.Marshal(runner.Message{Type: tag, ID: id, Data: raw})
 	if err != nil {
 		return nil, err
 	}

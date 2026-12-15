@@ -30,6 +30,8 @@ Docs are split by the question they answer:
 - [0015 — Close the session's protocol pipes with socket pairs](adr/0015-close-session-protocol-pipes-with-sockets.md)
 - [0016 — Pin a task to its project version at the first lease](adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)
 - [0017 — Run approved plugins as unsandboxed child processes of the Hub](adr/0017-run-approved-plugins-as-unsandboxed-child-processes.md)
+- [0018 — Deliver changes through a state machine in the Hub](adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md)
+- [0019 — Run vendor agent programs beside pi, each task in a sandbox](adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md)
 
 ### Org-wide decisions
 

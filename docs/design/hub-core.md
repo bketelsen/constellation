@@ -264,3 +264,4 @@ with the caller's own `HTTPClient`, logs it and tries the same URL again later.
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Plugin host](plugin-host.md)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
+- Planned: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md) adds deliveries, in [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request). Nothing of it is built

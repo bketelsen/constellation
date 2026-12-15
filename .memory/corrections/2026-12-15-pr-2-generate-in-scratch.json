@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "ci",
+  "correction": "The generated-code check generates into a scratch directory outside the working tree and compares; a removed schema or a stale, missing or extra output fails the check and leaves git status unchanged.",
+  "evidence": "bketelsen/constellation#2, cross-vendor review round 2 of head a7ced03",
+  "promoted_to": "test/check-generated.test.mjs"
+}

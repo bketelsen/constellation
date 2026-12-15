@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "ci",
+  "correction": "The generated-code check never deletes or rewrites files in the working tree; a stray file in a generated directory fails the check and stays where it was.",
+  "evidence": "bketelsen/constellation#2, cross-vendor review round 1 of head 508cbdb",
+  "promoted_to": "test/check-generated.test.mjs"
+}

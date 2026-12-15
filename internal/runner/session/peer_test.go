@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"strings"
 	"sync"
 	"syscall"
@@ -70,12 +69,14 @@ func TestMain(m *testing.M) {
 				_ = os.Stdin.Close()
 				fakeBlock()
 			case "LEFTOVER":
-				signal.Ignore(syscall.SIGTERM)
-				if process, err := os.FindProcess(os.Getppid()); err != nil || process.Kill() != nil {
+				// The test pauses the supervisor. Kill it only once Start
+				// closes stdin after the handshake timeout.
+				pid := os.Getppid()
+				fmt.Fprintf(os.Stderr, "supervisor %d\n", pid)
+				_, _ = io.Copy(io.Discard, os.Stdin)
+				if syscall.Kill(pid, syscall.SIGKILL) != nil {
 					os.Exit(5)
 				}
-				fakeStall()
-				_, _ = io.Copy(io.Discard, os.Stdin)
 				os.Exit(0)
 			case "KILLSUPERVISOR":
 				if err := leaveStdoutOpen(); err != nil {
@@ -242,7 +243,27 @@ func startPastStall(t *testing.T, script string, cfg Config, timeout time.Durati
 	case err := <-result:
 		t.Fatalf("Start returned before the sidecar stalled: %v", err)
 	case line := <-ready:
-		if line != fakeStallSignal {
+		if script == "initialize LEFTOVER" {
+			// Wait for SIGSTOP to take effect before advancing the clock,
+			// so the supervisor cannot kill the fake during cleanup.
+			var pid int
+			if _, err := fmt.Sscanf(line, "supervisor %d", &pid); err != nil || pid <= 0 {
+				t.Fatalf("invalid supervisor signal %q", line)
+			}
+			if err := syscall.Kill(pid, syscall.SIGSTOP); err != nil {
+				t.Fatal(err)
+			}
+			var status syscall.WaitStatus
+			for {
+				_, err = syscall.Wait4(pid, &status, syscall.WUNTRACED, nil)
+				if err != syscall.EINTR {
+					break
+				}
+			}
+			if err != nil || !status.Stopped() {
+				t.Fatalf("wait for supervisor to stop: %v, status %v", err, status)
+			}
+		} else if line != fakeStallSignal {
 			t.Fatalf("sidecar signal %q, want %q", line, fakeStallSignal)
 		}
 	}

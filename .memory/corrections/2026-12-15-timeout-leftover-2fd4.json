@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner session tests",
+  "correction": "Force the handshake timeout before supervisor death so the test always exercises the join that preserves ErrLeftover during cleanup.",
+  "evidence": "Issue #63, independent review of 463c2e8. Removing the cleanup join still let the test pass when the supervisor died first.",
+  "promoted_to": "internal/runner/session/peer_test.go"
+}

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "A plugin response with result: null keeps the null on the Go round trip, so a re-encoded response always carries result or error.",
+  "evidence": "bketelsen/constellation#4, cross-vendor review round 1 of head c9d4d79",
+  "promoted_to": "schema/testdata/plugin.json"
+}

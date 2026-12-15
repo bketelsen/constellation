@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "Plugin request and response ids range over ±(2^53-1), so Ajv keeps every accepted id exactly.",
+  "evidence": "bketelsen/constellation#4, cross-vendor review round 2 of head 1b2a5e0",
+  "promoted_to": "schema/testdata/plugin.json"
+}

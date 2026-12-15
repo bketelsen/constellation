@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "Check each example in the design against the schemas as a fixture: the design's notifier manifest subscribes to events without listing subscriber in provides, and both validators accept it.",
+  "evidence": "bketelsen/constellation#4, cross-vendor review round 1 of head c9d4d79",
+  "promoted_to": "schema/testdata/plugin.json"
+}

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub",
+  "correction": "Only the Hub reports the state of a task. The store refuses a task.state event from a runner on every stream, also when it repeats the id and seq of a stored event, and leaves nothing in the log.",
+  "evidence": "bketelsen/constellation#12, cross-vendor reviewer, review of head 1e27b880a50946f09385bccc84e354a0b6f0fd55",
+  "promoted_to": "internal/hub/store/leases_test.go"
+}

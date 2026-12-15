@@ -1,0 +1,425 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bketelsen/constellation/schema/runner.schema.json",
+  "title": "Message",
+  "description": "Runner <-> Hub protocol, version 1 (design section 5): JSON messages, one per WebSocket text frame, on a connection the runner opens with its own token. The runner sends hello and waits for welcome. Every message has an id, and a repeat is harmless.",
+  "type": "object",
+  "required": ["type", "id", "data"],
+  "properties": {
+    "type": { "$ref": "#/$defs/MessageType" },
+    "id": { "$ref": "events.schema.json#/$defs/Ulid", "description": "Id of this message, for logs." },
+    "data": {
+      "type": "object",
+      "description": "Typed per message type, see Payload.",
+      "goJSONSchema": { "type": "json.RawMessage", "imports": ["encoding/json"] }
+    }
+  },
+  "allOf": [{ "$ref": "#/$defs/Payload" }],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "Subprotocol": {
+      "description": "WebSocket subprotocol that the runner offers and the Hub must select. It carries the protocol version on connect.",
+      "enum": ["constellation.runner.v1"]
+    },
+    "MessageType": {
+      "enum": [
+        "hello",
+        "welcome",
+        "lease.offer",
+        "lease.accept",
+        "lease.reject",
+        "lease.lost",
+        "heartbeat",
+        "event",
+        "event.ack",
+        "tool.call",
+        "tool.result",
+        "hook.result",
+        "task.cancel",
+        "task.done",
+        "task.ack"
+      ]
+    },
+    "Payload": {
+      "oneOf": [
+        { "$ref": "#/$defs/HelloPayload" },
+        { "$ref": "#/$defs/WelcomePayload" },
+        { "$ref": "#/$defs/LeaseOfferPayload" },
+        { "$ref": "#/$defs/LeaseAcceptPayload" },
+        { "$ref": "#/$defs/LeaseRejectPayload" },
+        { "$ref": "#/$defs/LeaseLostPayload" },
+        { "$ref": "#/$defs/HeartbeatPayload" },
+        { "$ref": "#/$defs/TaskEventPayload" },
+        { "$ref": "#/$defs/EventAckPayload" },
+        { "$ref": "#/$defs/ToolCallPayload" },
+        { "$ref": "#/$defs/ToolResultPayload" },
+        { "$ref": "#/$defs/HookResultPayload" },
+        { "$ref": "#/$defs/TaskCancelPayload" },
+        { "$ref": "#/$defs/TaskDonePayload" },
+        { "$ref": "#/$defs/TaskAckPayload" }
+      ]
+    },
+    "HelloPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "hello" }, "data": { "$ref": "#/$defs/Hello" } }
+    },
+    "WelcomePayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "welcome" }, "data": { "$ref": "#/$defs/Welcome" } }
+    },
+    "LeaseOfferPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "lease.offer" }, "data": { "$ref": "#/$defs/LeaseOffer" } }
+    },
+    "LeaseAcceptPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "lease.accept" }, "data": { "$ref": "#/$defs/LeaseAccept" } }
+    },
+    "LeaseRejectPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "lease.reject" }, "data": { "$ref": "#/$defs/LeaseReject" } }
+    },
+    "LeaseLostPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "lease.lost" }, "data": { "$ref": "#/$defs/LeaseLost" } }
+    },
+    "HeartbeatPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "heartbeat" }, "data": { "$ref": "#/$defs/Heartbeat" } }
+    },
+    "TaskEventPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "event" }, "data": { "$ref": "#/$defs/TaskEvent" } }
+    },
+    "EventAckPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "event.ack" }, "data": { "$ref": "#/$defs/EventAck" } }
+    },
+    "ToolCallPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "tool.call" }, "data": { "$ref": "#/$defs/ToolCall" } }
+    },
+    "ToolResultPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "tool.result" }, "data": { "$ref": "#/$defs/ToolResult" } }
+    },
+    "HookResultPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "hook.result" }, "data": { "$ref": "#/$defs/HookResult" } }
+    },
+    "TaskCancelPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "task.cancel" }, "data": { "$ref": "#/$defs/TaskCancel" } }
+    },
+    "TaskDonePayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "task.done" }, "data": { "$ref": "#/$defs/TaskDone" } }
+    },
+    "TaskAckPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": { "type": { "type": "string", "const": "task.ack" }, "data": { "$ref": "#/$defs/TaskAck" } }
+    },
+    "Hello": {
+      "description": "Runner -> Hub, first message: what this machine is and has (design section 5.2). Trust (isolation, allow-list) is not here: the Hub stores it with the runner's token, and a hello that carries any other field is refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runnerId", "version", "slots", "facts", "labels"],
+      "properties": {
+        "runnerId": {
+          "$ref": "events.schema.json#/$defs/Ulid",
+          "description": "Id the Hub gave at registration. It must be the id the token belongs to."
+        },
+        "version": { "type": "string", "minLength": 1, "description": "Version of the runner program." },
+        "slots": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Tasks this machine runs at once. The Hub may use fewer."
+        },
+        "facts": { "$ref": "#/$defs/Facts" },
+        "labels": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 256,
+          "items": { "$ref": "project.schema.json#/$defs/Label" },
+          "description": "Labels from facts (os:linux, tool:go) and from the runner's config (gpu). Hints for matching, not trust."
+        }
+      }
+    },
+    "Facts": {
+      "description": "What the runner detected at start.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["os", "arch", "cpus", "memoryMiB", "tools"],
+      "properties": {
+        "os": { "type": "string", "minLength": 1, "description": "For example linux." },
+        "arch": { "type": "string", "minLength": 1, "description": "For example amd64." },
+        "cpus": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "Logical CPUs." },
+        "memoryMiB": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Free memory at start." },
+        "tools": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Tool name on PATH -> version, empty when unknown."
+        }
+      }
+    },
+    "Welcome": {
+      "description": "Hub -> runner: the hello was accepted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["config"],
+      "properties": { "config": { "$ref": "#/$defs/Config" } }
+    },
+    "Config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["heartbeatMs", "slots"],
+      "properties": {
+        "heartbeatMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600000,
+          "description": "Time between heartbeats. The Hub ends a lease after about 3 missed ones."
+        },
+        "slots": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Slots the Hub uses on this runner: the smaller of hello.slots and the Hub's limit."
+        }
+      }
+    },
+    "TaskSpec": {
+      "description": "What to run. The Hub pins it when the task is created, so a later project edit does not change it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agentId", "model", "prompt", "project", "projectVersion"],
+      "properties": {
+        "agentId": { "type": "string", "minLength": 1, "description": "Agent that runs the task." },
+        "model": { "$ref": "sidecar.schema.json#/$defs/Model" },
+        "prompt": { "type": "string", "minLength": 1 },
+        "project": { "$ref": "project.schema.json" },
+        "projectVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "Registry version of project."
+        }
+      }
+    },
+    "LeaseOffer": {
+      "description": "Hub -> runner: run this task. The slot is held until the runner answers or the lease ends.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["taskId", "leaseId", "attempt", "leaseTtlMs", "lastSeq", "spec"],
+      "properties": {
+        "taskId": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "leaseId": {
+          "$ref": "events.schema.json#/$defs/Ulid",
+          "description": "Names the lease in every later message about it, so the Hub can refuse a runner that lost it."
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first lease of the task."
+        },
+        "leaseTtlMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600000,
+          "description": "The lease ends this long after the last heartbeat that listed it."
+        },
+        "lastSeq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Last seq stored for stream task/<taskId>; the runner continues at lastSeq + 1. Above 0 when an earlier attempt sent events."
+        },
+        "spec": { "$ref": "#/$defs/TaskSpec" }
+      }
+    },
+    "LeaseAccept": {
+      "description": "Runner -> Hub: the task starts. A repeat is harmless.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId"],
+      "properties": {
+        "leaseId": {
+          "$ref": "events.schema.json#/$defs/Ulid",
+          "description": "The lease, from lease.offer. A new lease has a new id, so a message for an old lease is refused."
+        }
+      }
+    },
+    "LeaseReject": {
+      "description": "Runner -> Hub: the task does not start here. It goes back to the queue and the attempt does not count.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId", "reason"],
+      "properties": {
+        "leaseId": {
+          "$ref": "events.schema.json#/$defs/Ulid",
+          "description": "The lease, from lease.offer. A new lease has a new id, so a message for an old lease is refused."
+        },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    },
+    "LeaseLost": {
+      "description": "Hub -> runner: the answer to any message about a lease the runner does not hold (it expired, or the task ended). Stop the work and drop its results.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId"],
+      "properties": {
+        "leaseId": {
+          "$ref": "events.schema.json#/$defs/Ulid",
+          "description": "The lease, from lease.offer. A new lease has a new id, so a message for an old lease is refused."
+        }
+      }
+    },
+    "Heartbeat": {
+      "description": "Runner -> Hub, every config.heartbeatMs: the leases the runner still works on. Each one listed is extended.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leases"],
+      "properties": {
+        "leases": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 1000,
+          "items": { "$ref": "events.schema.json#/$defs/Ulid" }
+        }
+      }
+    },
+    "TaskEvent": {
+      "description": "Runner -> Hub: one event of stream task/<taskId>. The runner stamps id and seq. The Hub stores seq in order without gaps; a repeat is harmless.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId", "event"],
+      "properties": {
+        "leaseId": {
+          "$ref": "events.schema.json#/$defs/Ulid",
+          "description": "The lease, from lease.offer. A new lease has a new id, so a message for an old lease is refused."
+        },
+        "event": { "$ref": "events.schema.json" }
+      }
+    },
+    "EventAck": {
+      "description": "Hub -> runner: every event up to seq is stored. After a reconnect the runner sends the later ones again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId", "seq"],
+      "properties": {
+        "leaseId": {
+          "$ref": "events.schema.json#/$defs/Ulid",
+          "description": "The lease, from lease.offer. A new lease has a new id, so a message for an old lease is refused."
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "Last stored seq of the task's stream."
+        }
+      }
+    },
+    "ToolCall": {
+      "description": "@experimental Runner -> Hub: the agent called a Hub tool through the bridge (Phase 4). Until then the Hub answers every call with an error result.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId", "callId", "name", "args"],
+      "properties": {
+        "leaseId": {
+          "$ref": "events.schema.json#/$defs/Ulid",
+          "description": "The lease, from lease.offer. A new lease has a new id, so a message for an old lease is refused."
+        },
+        "callId": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "args": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "ToolResult": {
+      "description": "@experimental Hub -> runner: the answer to tool.call.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["callId", "isError", "output"],
+      "properties": {
+        "callId": { "type": "string", "minLength": 1 },
+        "isError": { "type": "boolean" },
+        "output": { "type": "string" }
+      }
+    },
+    "HookResult": {
+      "description": "@experimental Runner -> Hub: outcome of a runner-side hook or gate (Phase 3). Until then the Hub refuses it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId", "hook", "verdict", "output"],
+      "properties": {
+        "leaseId": {
+          "$ref": "events.schema.json#/$defs/Ulid",
+          "description": "The lease, from lease.offer. A new lease has a new id, so a message for an old lease is refused."
+        },
+        "hook": { "type": "string", "minLength": 1 },
+        "verdict": { "enum": ["allow", "deny", "modify", "pass", "fail"] },
+        "output": { "type": "string", "description": "Clipped output." }
+      }
+    },
+    "TaskCancel": {
+      "description": "Hub -> runner: stop the task, then answer with task.done. The lease stays held until then.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId"],
+      "properties": {
+        "leaseId": {
+          "$ref": "events.schema.json#/$defs/Ulid",
+          "description": "The lease, from lease.offer. A new lease has a new id, so a message for an old lease is refused."
+        }
+      }
+    },
+    "TaskDone": {
+      "description": "Runner -> Hub: the task ended. Sent after its last event, and again after a reconnect until the Hub answers with task.ack or lease.lost.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId", "status", "summary", "artifacts"],
+      "properties": {
+        "leaseId": {
+          "$ref": "events.schema.json#/$defs/Ulid",
+          "description": "The lease, from lease.offer. A new lease has a new id, so a message for an old lease is refused."
+        },
+        "status": { "enum": ["done", "failed", "cancelled"] },
+        "summary": { "type": "string" },
+        "artifacts": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "What the task produced, for example a branch name or a URL."
+        }
+      }
+    },
+    "TaskAck": {
+      "description": "Hub -> runner: the result is stored; the lease is over.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId"],
+      "properties": {
+        "leaseId": {
+          "$ref": "events.schema.json#/$defs/Ulid",
+          "description": "The lease, from lease.offer. A new lease has a new id, so a message for an old lease is refused."
+        }
+      }
+    }
+  }
+}

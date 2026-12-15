@@ -1,0 +1,29 @@
+// Code that checks who a client or a runner is, that carries their tokens, or
+// that revokes them must be on the high-risk path list at L1.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { globSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { levelOfFile } from "../scripts/lib/risk-paths.mjs";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+// The auth package and its tokens, the header that carries one, and the
+// database table that keeps and revokes them; also what a runner may write.
+const handlesIdentity = /\bauth\.\w|\bToken\b|\bAuthorization\b|\bBearer\b|\.Revoke\(|\btokens\b|\brevoked_at\b|\bfunc RunnerMayWrite\b/;
+const code = (file) => readFileSync(root + file, "utf8").replace(/(\/\/|--).*/g, "");
+
+test("the code that enforces identity, carries tokens or revokes them is L1", () => {
+  const files = globSync(["cmd/**/*.go", "internal/**/*.{go,sql}"], { cwd: root })
+    .filter((file) => !file.endsWith("_test.go") && handlesIdentity.test(code(file)));
+  for (const known of [
+    "internal/hub/auth/auth.go",
+    "internal/hub/store/leases.go",
+    "internal/hub/store/schema.sql",
+    "internal/hub/store/tokens.go",
+    "internal/runnerproto/events.go",
+  ]) {
+    assert.ok(files.includes(known), `the guard misses ${known}`);
+  }
+  const list = JSON.parse(readFileSync(`${root}.github/risk-paths.json`, "utf8"));
+  assert.deepEqual(files.filter((file) => levelOfFile(list, file).level !== "L1"), []);
+});

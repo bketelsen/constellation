@@ -1,0 +1,124 @@
+// Package store keeps the Hub's state in SQLite: the append-only event log, the
+// tasks with their leases, the registered runners and the token hashes. Every
+// change of a task and the event that reports it are one transaction.
+package store
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"sync"
+
+	_ "modernc.org/sqlite" // registers the "sqlite" driver
+
+	"github.com/bketelsen/constellation/internal/clock"
+)
+
+//go:embed schema.sql
+var schemaSQL string
+
+// migrations[i] takes the database from version i to i+1.
+var migrations = []string{schemaSQL}
+
+// Store is the Hub's database. Its methods are safe for concurrent use.
+type Store struct {
+	clock clock.Clock
+	// SQLite has one writer at a time, so writes share one connection and wait
+	// in Go. WAL lets the readers work at the same time.
+	write, read *sql.DB
+
+	mu      sync.Mutex
+	changed chan struct{}
+}
+
+// Open opens or creates the database file.
+func Open(ctx context.Context, path string, c clock.Clock) (*Store, error) {
+	// Created here so that only this user can read it; SQLite gives its -wal and
+	// -shm files the same mode.
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	s := &Store{clock: c, changed: make(chan struct{})}
+	// synchronous=FULL: an event is on disk before its runner forgets it.
+	pragmas := "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(1)"
+	if s.write, err = sql.Open("sqlite", dsn(path, pragmas+"&_txlock=immediate")); err != nil {
+		return nil, err
+	}
+	s.write.SetMaxOpenConns(1)
+	if s.read, err = sql.Open("sqlite", dsn(path, "_pragma=busy_timeout(5000)&_pragma=query_only(1)")); err != nil {
+		return nil, errors.Join(err, s.write.Close())
+	}
+	if err := s.migrate(ctx); err != nil {
+		return nil, errors.Join(fmt.Errorf("open %s: %w", path, err), s.Close())
+	}
+	return s, nil
+}
+
+func dsn(path, query string) string {
+	return (&url.URL{Scheme: "file", Opaque: (&url.URL{Path: path}).EscapedPath(), RawQuery: query}).String()
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return errors.Join(s.read.Close(), s.write.Close()) }
+
+func (s *Store) migrate(ctx context.Context) error {
+	return s.tx(ctx, func(tx *tx) error {
+		var version int
+		if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+			return err
+		}
+		if version > len(migrations) {
+			return fmt.Errorf("database version %d is newer than this program's %d", version, len(migrations))
+		}
+		for _, m := range migrations[version:] {
+			if _, err := tx.ExecContext(ctx, m); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", len(migrations)))
+		return err
+	})
+}
+
+// tx is a write transaction. It notes whether the log grew.
+type tx struct {
+	*sql.Tx
+	appended bool
+}
+
+func (s *Store) tx(ctx context.Context, f func(*tx) error) error {
+	t, err := s.write.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	tx := &tx{Tx: t}
+	if err := f(tx); err != nil {
+		return errors.Join(err, t.Rollback())
+	}
+	if err := t.Commit(); err != nil {
+		return err
+	}
+	if tx.appended {
+		s.mu.Lock()
+		close(s.changed)
+		s.changed = make(chan struct{})
+		s.mu.Unlock()
+	}
+	return nil
+}
+
+// Changed returns a channel that closes when the log grows. Take it before
+// reading the log: then no event falls between the read and the wait.
+func (s *Store) Changed() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.changed
+}

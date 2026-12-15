@@ -1,0 +1,221 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+
+	"github.com/bketelsen/constellation/internal/runnerproto"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/wire"
+)
+
+// Priority orders the queue; a lower one runs first.
+type Priority int
+
+// The priorities of design section 7.
+const (
+	UserStarted Priority = iota
+	ChiefDelegated
+	Scheduled
+)
+
+var (
+	// ErrNoTask is returned for a task id the store does not have.
+	ErrNoTask = errors.New("no such task")
+	// ErrFinished is returned for a change to a task that has ended.
+	ErrFinished = errors.New("the task has already ended")
+	// ErrNotQueued is returned when a task can no longer be leased.
+	ErrNotQueued = errors.New("the task is not queued, or the runner is revoked")
+)
+
+// maxSpecBytes leaves room for the rest of the offer that carries the spec.
+const maxSpecBytes = runnerproto.MaxMessageBytes - 1<<10
+
+// Task is one row of the task table.
+type Task struct {
+	ID       string
+	Spec     runner.TaskSpec
+	Priority Priority
+	State    events.TaskState
+	// Reason says why a queued task waits or why it ended without a result.
+	Reason string
+	// Attempts counts leases, without the ones a runner rejected.
+	Attempts   int
+	Cancelling bool
+	RunnerID   string
+	LeaseID    string
+	LeaseUntil time.Time
+	Summary    string
+	Artifacts  []string
+	CreatedAt  time.Time
+}
+
+// CreateTask puts a task at the end of the queue of its priority. The spec is
+// stored as it is, so a later edit of the project does not reach the task.
+func (s *Store) CreateTask(ctx context.Context, spec runner.TaskSpec, p Priority) (Task, error) {
+	if p < UserStarted || p > Scheduled {
+		return Task{}, fmt.Errorf("unknown priority %d", p)
+	}
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return Task{}, err
+	}
+	if len(raw) > maxSpecBytes {
+		return Task{}, fmt.Errorf("a task spec of %d bytes does not fit in a lease offer", len(raw))
+	}
+	if err := wire.Runner.Decode(raw, &spec); err != nil {
+		return Task{}, err
+	}
+	slots, provider := 0, ""
+	if l := spec.Project.Limits; l != nil && l.Slots != nil {
+		slots = *l.Slots
+	}
+	if spec.Model.Provider != nil {
+		provider = *spec.Model.Provider
+	}
+	id := ulid.Make().String()
+	err = s.tx(ctx, func(tx *tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO tasks (id, project_id, project_version, project_slots, owner, agent_id, provider, spec, priority, state, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`, id, string(spec.Project.Project), spec.ProjectVersion, slots,
+			string(spec.Project.Owner), spec.AgentID, provider, string(raw), int(p), s.clock.Now().UnixMilli())
+		if err != nil {
+			return err
+		}
+		return s.report(ctx, tx, id, events.TaskStateQueued, "")
+	})
+	if err != nil {
+		return Task{}, err
+	}
+	return s.Task(ctx, id)
+}
+
+// report writes the task.state event that goes with a change of a task.
+func (s *Store) report(ctx context.Context, tx *tx, taskID string, state events.TaskState, reason string) error {
+	change := events.TaskStateChange{State: state}
+	if reason != "" {
+		change.Reason = &reason
+	}
+	_, err := s.append(ctx, tx, stateStream+taskID, events.EventTypeTaskState, change)
+	return err
+}
+
+// Task returns one task.
+func (s *Store) Task(ctx context.Context, id string) (Task, error) {
+	tasks, err := s.tasks(ctx, "WHERE id = ?", id)
+	if err == nil && len(tasks) == 0 {
+		err = ErrNoTask
+	}
+	if err != nil {
+		return Task{}, err
+	}
+	return tasks[0], nil
+}
+
+// OpenTasks returns the tasks that have not ended: first those that hold a
+// slot, then the queue in the order it runs, each with the reason it waits.
+func (s *Store) OpenTasks(ctx context.Context) ([]Task, error) {
+	return s.tasks(ctx, "WHERE state NOT IN ('done', 'failed', 'cancelled') ORDER BY state = 'queued', priority, ord")
+}
+
+func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT id, spec, priority, state, reason, attempts, cancelling, coalesce(runner_id, ''),
+		coalesce(lease_id, ''), coalesce(lease_until, 0), summary, artifacts, created_at FROM tasks `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
+	var out []Task
+	for rows.Next() {
+		var t Task
+		var spec, artifacts string
+		var until, created int64
+		if err := rows.Scan(&t.ID, &spec, &t.Priority, &t.State, &t.Reason, &t.Attempts, &t.Cancelling, &t.RunnerID,
+			&t.LeaseID, &until, &t.Summary, &artifacts, &created); err != nil {
+			return nil, err
+		}
+		if err := wire.Runner.Decode([]byte(spec), &t.Spec); err != nil {
+			return nil, err
+		}
+		if t.Artifacts, err = parseList(artifacts); err != nil {
+			return nil, err
+		}
+		if until > 0 {
+			t.LeaseUntil = time.UnixMilli(until).UTC()
+		}
+		t.CreatedAt = time.UnixMilli(created).UTC()
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// SetReason records why a queued task waits. The same reason again writes nothing.
+func (s *Store) SetReason(ctx context.Context, taskID, reason string) error {
+	return s.tx(ctx, func(tx *tx) error {
+		changed, err := update(ctx, tx, "UPDATE tasks SET reason = ?1 WHERE id = ?2 AND state = 'queued' AND reason <> ?1", reason, taskID)
+		if err != nil || !changed {
+			return err
+		}
+		return s.report(ctx, tx, taskID, events.TaskStateQueued, reason)
+	})
+}
+
+// Cancel ends a queued task at once. A task that a runner holds is marked, and
+// keeps its slot until the runner confirms or its lease ends; Cancel then
+// returns that lease.
+func (s *Store) Cancel(ctx context.Context, taskID string) (runnerID, leaseID string, err error) {
+	err = s.tx(ctx, func(tx *tx) error {
+		var state events.TaskState
+		err := tx.QueryRowContext(ctx, "SELECT state, coalesce(runner_id, ''), coalesce(lease_id, '') FROM tasks WHERE id = ?", taskID).
+			Scan(&state, &runnerID, &leaseID)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return ErrNoTask
+		case err != nil:
+			return err
+		case state == events.TaskStateQueued:
+			return s.release(ctx, tx, taskID, events.TaskStateCancelled, "")
+		case state == events.TaskStateLeased || state == events.TaskStateRunning || state == events.TaskStateGated:
+			_, err := update(ctx, tx, "UPDATE tasks SET cancelling = 1 WHERE id = ?", taskID)
+			return err
+		}
+		return ErrFinished
+	})
+	return runnerID, leaseID, err
+}
+
+// release takes a task away from its runner, if it has one: any later message
+// about that lease is refused, because nothing knows its id any more.
+func (s *Store) release(ctx context.Context, tx *tx, taskID string, state events.TaskState, reason string) error {
+	_, err := update(ctx, tx, "UPDATE tasks SET state = ?, reason = ?, runner_id = NULL, lease_id = NULL, lease_until = NULL WHERE id = ?",
+		string(state), reason, taskID)
+	if err != nil {
+		return err
+	}
+	return s.report(ctx, tx, taskID, state, reason)
+}
+
+// update runs a statement and reports whether it changed a row.
+func update(ctx context.Context, tx *tx, query string, args ...any) (bool, error) {
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// clip keeps a reason short enough for a list.
+func clip(s string) string {
+	if len(s) > 1000 {
+		s = strings.ToValidUTF8(s[:1000], "") + "…"
+	}
+	return s
+}

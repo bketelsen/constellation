@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub",
+  "correction": "A runner may write only the event types on one list, which the store and the runner's Hub client share. Every other type is refused, also one that the schema gets later, so a check must not name single types to forbid.",
+  "evidence": "bketelsen/constellation#12, cross-vendor reviewer, review of head d7af40c3d553a425304d6f884a55986112e98344",
+  "promoted_to": "internal/hub/store/leases_test.go"
+}

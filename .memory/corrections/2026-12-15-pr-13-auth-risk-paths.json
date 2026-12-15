@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "risk-paths",
+  "correction": "The high-risk path list covers all code that enforces who a client or a runner is, carries their tokens or revokes them, not only the package and the table that hold the tokens. Such a file gets L1 in the pull request that adds it.",
+  "evidence": "bketelsen/constellation#13, cross-vendor reviewer, review of head 7ec184136d189ea1328a27150c69209712291d76",
+  "promoted_to": "test/auth-risk-paths.test.mjs"
+}

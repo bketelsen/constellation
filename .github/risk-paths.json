@@ -53,6 +53,31 @@
       "why": "contract: wire formats shared by the Hub, runner, sidecar and plugins"
     },
     {
+      "glob": "internal/hub/auth/**",
+      "level": "L1",
+      "why": "auth: the tokens of clients and runners"
+    },
+    {
+      "glob": "internal/hub/store/leases.go",
+      "level": "L1",
+      "why": "auth: ties a lease and its messages to the runner that holds it, and gives none to a revoked one"
+    },
+    {
+      "glob": "internal/runnerproto/events.go",
+      "level": "L1",
+      "why": "auth: the event types that a runner may write to the Hub's log"
+    },
+    {
+      "glob": "internal/hub/store/schema.sql",
+      "level": "L1",
+      "why": "auth: the tables of token hashes, revocations and runner trust"
+    },
+    {
+      "glob": "internal/hub/store/tokens.go",
+      "level": "L1",
+      "why": "auth: token hashes, revocation and runner trust"
+    },
+    {
       "glob": "scripts/generate.sh",
       "level": "L2",
       "why": "governance: the schema code generators"

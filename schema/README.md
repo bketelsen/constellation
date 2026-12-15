@@ -4,12 +4,15 @@ The JSON Schemas (draft 2020-12) in this directory are the single source of
 the wire formats between the Hub, runners, the pi sidecar and plugins. Go and
 TypeScript types are generated from them; never edit the generated files.
 
+How the Hub uses them: [design: Hub core](../docs/design/hub-core.md).
+
 | Schema | Root type | Contract |
 | --- | --- | --- |
 | [events.schema.json](events.schema.json) | `Event` | The event log: envelope (`id`, `seq`, `stream`) and one payload per event type |
 | [sidecar.schema.json](sidecar.schema.json) | `Message` | Runner <-> sidecar JSON-RPC on stdio, protocol version 1 |
 | [project.schema.json](project.schema.json) | `ProjectSpec` | A project spec in the registry |
 | [plugin.schema.json](plugin.schema.json) | `Message` | Hub <-> plugin JSON-RPC on stdio, protocol version 1, and the `plugin.yaml` `Manifest` (experimental) |
+| [runner.schema.json](runner.schema.json) | `Message` | Runner <-> Hub JSON messages on a WebSocket that the runner opens, protocol version 1 |
 
 ## Rules the schemas enforce
 
@@ -55,6 +58,24 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
   every label in `labels` (lowercase `name` or `key:value`, such as `gpu` or
   `os:linux`), at least `isolation` trust (`sandbox`, the default, or `host`)
   and the minimum free `resources`. Without the block, any sandbox runner fits.
+- A runner's `hello` says only what the machine is and has: `runnerId`,
+  `version`, `slots`, `facts` and `labels`. Trust (isolation and the
+  allow-list) is stored on the Hub with the runner's token, and a `hello` that
+  carries any other field is refused.
+- The runner protocol's version is its WebSocket subprotocol,
+  `constellation.runner.v1`.
+- Each `lease.offer` has a new `leaseId`, and every later message about the
+  task names that id. So a message from a runner that lost the lease is
+  recognised and answered with `lease.lost`. A lease is lost from the moment
+  its time is up on the Hub's clock.
+- A task's runner owns the stream `task/<id>` and continues it at
+  `lastSeq + 1`. The Hub writes the task's states to `task-state/<id>`, so each
+  stream has one writer. A runner may write only what it produces: `turn.started`,
+  `turn.finished`, `text.delta`, `thinking.delta`, `message.completed`,
+  `tool.started`, `tool.output` and `tool.finished`. The Hub refuses every other
+  type from a runner, also one that the schema gets later. The schema cannot say
+  this, because it has one `event` type for both writers. The list is
+  [`RunnerMayWrite`](../internal/runnerproto/events.go).
 
 ## Read wire input only through `pkg/wire`
 
@@ -70,6 +91,7 @@ it**, before any other code reads the data:
 | Sidecar JSON-RPC, both directions | `wire.Sidecar.Decode` |
 | Project specs, also in `project apply` | `wire.Project.Decode` |
 | Plugin JSON-RPC, both directions, and the manifest (as JSON) | `wire.Plugin.Decode` |
+| Runner protocol messages, both directions | `wire.Runner.Decode`, through `internal/runnerproto` |
 
 - `Decode` applies the number and duplicate-key rules, validates against the
   schema, then decodes into the generated type. The reader rules come first
@@ -92,11 +114,13 @@ the contract of the message that carried it:
 | `result` of `sidecar.Response` | `wire.Sidecar` | By the request's method: `InitializeResult`, `PromptResult`, `Verdict` (`tool.before`), `EmptyParams` (`shutdown`) |
 | `params` of `plugin.Message` | `wire.Plugin` | `plugin.ParamsTypes[<method>]` |
 | `result` of `plugin.Response` | `wire.Plugin` | By the request's method: `InitializeResult`, `Registration` (`register`), `HookVerdict` (`hook`), `EmptyParams` (`ping`, `shutdown`); a `hub.call` result has no definition yet |
+| `data` of `runner.Message` | `wire.Runner` | `runner.DataTypes[<type>]` |
 
 - So a sidecar `event` notification takes three calls: the message and its
   `params` (an `events.Body`) with `wire.Sidecar`, then the body's `data` with
   `wire.Events`. A plugin `event` notification is the same with `wire.Plugin`
-  and an `events.Event`.
+  and an `events.Event`. An `event` message from a runner is the same with
+  `wire.Runner` and the `events.Event` inside its `runner.TaskEvent`.
 - An `id` stays raw too, but `Decode` has checked it fully. Fields that may
   hold any JSON, such as tool `args`, a hook's `subject` and an error's
   `data`, have no schema and are decoded with the message. A project spec has

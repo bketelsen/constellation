@@ -124,7 +124,7 @@ func crashSidecar(t *testing.T, script string, later func(Config)) (string, bool
 			Command: command, Dir: dir, ModelAuth: map[string]string{"anthropic": string(key)},
 			Model: scripted(calls(bash(`dir=$PWD pid=$PPID; cd /proc/$pid
 				bash -c "$(cat "$dir/script")" `+command[0]+` $pid >>"$dir/seen" 2>"$dir/errors"
-				kill -ABRT $pid`)), text("never")),
+				kill -ABRT $pid; exec sleep 600`)), text("never")), // it can take the signal late
 		}
 		s, _ := start(t, cfg)
 		if _, err := s.Prompt("go"); err == nil || !strings.Contains(err.Error(), "signal: aborted") {
@@ -499,7 +499,7 @@ func TestNoProcessOutlivesSession(t *testing.T) {
 		"close":           {next: "true"},
 		"cancel":          {next: "true", end: func(s *Session) { s.stop() }, want: "stopped"},
 		"lost connection": {next: "true", end: func(s *Session) { _ = s.stdin.Close() }, want: "exited"},
-		"sidecar crashes": {next: "kill -SEGV $PPID", want: "signal: segmentation fault"},
+		"sidecar crashes": {next: "kill -SEGV $PPID; exec sleep 600", want: "signal: segmentation fault"},
 		"sidecar killed":  {next: "kill -KILL $PPID", want: "signal: killed"},
 	} {
 		t.Run(name, func(t *testing.T) {

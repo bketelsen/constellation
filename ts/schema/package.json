@@ -5,6 +5,7 @@
   "type": "module",
   "description": "TypeScript types generated from schema/*.schema.json.",
   "exports": {
-    "./events": "./src/events.gen.ts"
+    "./events": "./src/events.gen.ts",
+    "./json": "./lib/json.ts"
   }
 }

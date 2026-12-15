@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/bketelsen/constellation/pkg/jsonint"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/schema"
 )
@@ -80,23 +82,8 @@ func TestSchemasCompile(t *testing.T) {
 
 func TestFixtures(t *testing.T) {
 	c := compiler(t)
-	files, err := filepath.Glob("testdata/*.json")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no fixtures: %v", err)
-	}
-	for _, file := range files {
-		name := strings.TrimSuffix(filepath.Base(file), ".json")
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var set struct{ Valid, Invalid []fixture }
-		if err := json.Unmarshal(raw, &set); err != nil {
-			t.Fatalf("%s: %v", file, err)
-		}
-		if len(set.Valid) == 0 || len(set.Invalid) == 0 {
-			t.Fatalf("%s: needs valid and invalid cases", file)
-		}
+	for _, set := range fixtureSets(t) {
+		name := set.Name
 		for _, f := range set.Valid {
 			t.Run(name+"/valid/"+f.Name, func(t *testing.T) {
 				sch := compile(t, c, name, f.Def)
@@ -119,6 +106,114 @@ func TestFixtures(t *testing.T) {
 	}
 }
 
+type fixtureSet struct {
+	Name           string
+	Valid, Invalid []fixture
+}
+
+// fixtureSets reads schema/testdata/<name>.json, sorted by name.
+func fixtureSets(t *testing.T) []fixtureSet {
+	t.Helper()
+	files, err := filepath.Glob("testdata/*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no fixtures: %v", err)
+	}
+	var sets []fixtureSet
+	for _, file := range files {
+		set := fixtureSet{Name: strings.TrimSuffix(filepath.Base(file), ".json")}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &set); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if len(set.Valid) == 0 || len(set.Invalid) == 0 {
+			t.Fatalf("%s: needs valid and invalid cases", file)
+		}
+		sets = append(sets, set)
+	}
+	return sets
+}
+
+// literals replace each number of each valid fixture in TestVerdicts: the
+// number rule's edge cases, exponents, the ±(2^53-1) and Go int limits, and
+// text that is not JSON.
+var literals = []string{
+	"1.00000000000000001", "0.99999999999999999", "1e-400", "-1e-400", "4503599627370497.5", "1.5", "0.5",
+	"1e0", "1E+0", "10e-1", "2E0", "1.0", "-0", "-0.0", "0", "-1", "1e400", "1e309", "1e19",
+	"9007199254740991", "9007199254740992", "-9007199254740992", "9223372036854775808", "18446744073709551616",
+	"01", "-01", "1.", ".5", "+1",
+}
+
+// TestVerdicts writes, for the differential test in
+// ts/schema/test/fixtures.test.ts, every fixture and every valid fixture with
+// one number replaced by one of literals, each with the Go verdict: the
+// number rule of pkg/jsonint, the schema and the Go types.
+func TestVerdicts(t *testing.T) {
+	out := os.Getenv("SCHEMA_VERDICTS")
+	if out == "" {
+		t.Skip("run by the differential test in ts/schema/test/fixtures.test.ts")
+	}
+	type input struct {
+		Name   string `json:"name"`
+		Schema string `json:"schema"`
+		Def    string `json:"def,omitempty"`
+		Text   string `json:"text"`
+		Accept bool   `json:"accept"`
+	}
+	c := compiler(t)
+	var inputs []input
+	add := func(name, file string, f fixture) {
+		ok := validate(compile(t, c, file, f.Def), f.Value) == nil && decodesInGo(t, file, f)
+		inputs = append(inputs, input{name, file, f.Def, string(f.Value), ok})
+	}
+	for _, set := range fixtureSets(t) {
+		for _, f := range set.Invalid {
+			add(set.Name+"/invalid/"+f.Name, set.Name, f)
+		}
+		for _, f := range set.Valid {
+			add(set.Name+"/valid/"+f.Name, set.Name, f)
+			for _, at := range numbers(f.Value) {
+				for _, lit := range literals {
+					g := f
+					g.Value = slices.Concat(f.Value[:at[0]], []byte(lit), f.Value[at[1]:])
+					add(fmt.Sprintf("%s/valid/%s, number at %d as %s", set.Name, f.Name, at[0], lit), set.Name, g)
+				}
+			}
+		}
+	}
+	data, err := json.Marshal(inputs)
+	if err == nil {
+		err = os.WriteFile(out, data, 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// numbers returns the start and end of each number in a JSON text.
+func numbers(raw []byte) (spans [][2]int) {
+	for i := 0; i < len(raw); i++ {
+		switch c := raw[i]; {
+		case c == '"':
+			for i++; raw[i] != '"'; i++ {
+				if raw[i] == '\\' {
+					i++
+				}
+			}
+		case c == '-' || '0' <= c && c <= '9':
+			j := i
+			for j < len(raw) && strings.IndexByte("+-.eE0123456789", raw[j]) >= 0 {
+				j++
+			}
+			spans = append(spans, [2]int{i, j})
+			i = j - 1
+		}
+	}
+	return spans
+}
+
 func compile(t *testing.T, c *jsonschema.Compiler, name, def string) *jsonschema.Schema {
 	t.Helper()
 	loc := schema.Base + name + ".schema.json"
@@ -132,7 +227,12 @@ func compile(t *testing.T, c *jsonschema.Compiler, name, def string) *jsonschema
 	return sch
 }
 
+// validate reads raw with the number rule of pkg/jsonint, as the TypeScript
+// harness does with lib/json.ts, and validates it.
 func validate(sch *jsonschema.Schema, raw []byte) error {
+	if err := jsonint.Check(raw); err != nil {
+		return err
+	}
 	v, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
 		return err

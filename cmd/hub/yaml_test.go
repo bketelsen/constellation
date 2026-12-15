@@ -6,9 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 )
 
@@ -21,7 +19,11 @@ func TestProjectSurvivesYAML(t *testing.T) {
 		" a", "a ", "a\nb", "a\n", "\n a\n\n", "  x\n y", "\t", "a\tb", "a\r\nb", "a\rb", "\r", "a\x1b[31mb", "a\x1b\nb\n", "\u009b", "\x7f", "a\u202eb", "\U000e0041", "\u2028", "\u0085", "\ufeff", "日本 👩\u200d💻", "\uffff",
 	} {
 		spec := project.ProjectSpec{Project: "web", Owner: "acme", Repo: text, Branch: "main", Tools: &project.Tools{Mcp: []string{text, "b"}}}
-		out, err := toYAML(api.ProjectVersion{Version: 3, Author: "laptop", Reason: text + "\nproject: other", CreatedAt: time.Unix(0, 0), Spec: spec})
+		want, err := json.Marshal(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := toYAML("version 3: "+text+"\nproject: other", want)
 		if err != nil {
 			t.Errorf("%q: %v", text, err)
 			continue
@@ -33,10 +35,6 @@ func TestProjectSurvivesYAML(t *testing.T) {
 		if err != nil {
 			t.Errorf("%q: %v in\n%s", text, err, out)
 			continue
-		}
-		want, err := json.Marshal(spec)
-		if err != nil {
-			t.Fatal(err)
 		}
 		var got, was any
 		if err := errors.Join(json.Unmarshal(back, &got), json.Unmarshal(want, &was)); err != nil || !reflect.DeepEqual(got, was) {

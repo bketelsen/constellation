@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -232,7 +233,15 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 		if err != nil {
 			return err
 		}
-		text, err := toYAML(v)
+		about := fmt.Sprintf("version %d, saved %s by %s", v.Version, v.CreatedAt.UTC().Format("2006-01-02 15:04:05 UTC"), v.Author)
+		if v.Reason != "" {
+			about += ": " + v.Reason
+		}
+		spec, err := json.Marshal(v.Spec)
+		if err != nil {
+			return err
+		}
+		text, err := toYAML(about, spec)
 		if err == nil {
 			_, err = io.WriteString(stdout, text)
 		}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bketelsen/constellation/internal/runnerproto"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
@@ -36,11 +37,11 @@ type permanent struct{ error }
 func (p permanent) Unwrap() error { return p.error }
 
 func checkID(id string) error {
-	raw, err := json.Marshal(id)
+	raw, err := json.Marshal(api.TaskCreated{ID: events.Ulid(id)})
 	if err != nil {
 		return err
 	}
-	if json.Unmarshal(raw, new(events.Ulid)) != nil {
+	if wire.API.Decode(raw, new(api.TaskCreated)) != nil {
 		return errors.New("this is not the id of a task")
 	}
 	return nil

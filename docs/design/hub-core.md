@@ -141,7 +141,7 @@ answers a `ProjectVersion`: the spec, its version, author, reason and time.
 [`api.schema.json`](../../schema/api.schema.json): the project's name, the agent,
 the model and the prompt. It is read through `pkg/wire`, so an unknown or
 duplicate field is refused. The Hub takes the spec from the registry. The answer
-is 201 with `{"id": "<task id>"}`. The events of the task are in the streams `task/<id>` and
+is 201 with a `TaskCreated`, the task's id. The events of the task are in the streams `task/<id>` and
 `task-state/<id>`.
 
 - 400: the body is not a `NewTask`. 401 and 403: see [Tokens](#tokens). 404: the

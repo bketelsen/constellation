@@ -39,6 +39,15 @@
         "model": { "$ref": "sidecar.schema.json#/$defs/Model" },
         "prompt": { "type": "string", "minLength": 1 }
       }
+    },
+    "TaskCreated": {
+      "description": "Hub -> client, the answer of POST /v1/tasks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "$ref": "events.schema.json#/$defs/Ulid", "description": "Id of the task. Its events are in the streams task/<id> and task-state/<id>." }
+      }
     }
   }
 }

@@ -4,13 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
-
-	"github.com/bketelsen/constellation/pkg/schema/api"
 )
 
 // toJSON reads one YAML document, which can be JSON. The Hub checks what it says.
@@ -37,16 +34,13 @@ func toJSON(raw []byte) (json.RawMessage, error) {
 	return json.Marshal(spec)
 }
 
-// toYAML shows a version as a file that hub project apply takes.
-func toYAML(v api.ProjectVersion) (string, error) {
-	raw, err := json.Marshal(v.Spec)
-	if err != nil {
-		return "", err
-	}
+// toYAML shows a spec as a file that hub project apply takes, with a comment on
+// its first line.
+func toYAML(comment string, spec json.RawMessage) (string, error) {
 	// JSON is YAML, once the characters that YAML allows only as escapes are ones.
 	// Only its style changes, so the fields keep their order.
 	var document yaml.Node
-	if err := yaml.Unmarshal([]byte(clean(string(raw))), &document); err != nil {
+	if err := yaml.Unmarshal([]byte(clean(string(spec))), &document); err != nil {
 		return "", err
 	}
 	each(&document, func(n *yaml.Node) {
@@ -55,17 +49,13 @@ func toYAML(v api.ProjectVersion) (string, error) {
 			n.Style = yaml.DoubleQuotedStyle // where the escapes of clean have a meaning
 		}
 	})
-	var spec strings.Builder
-	out := yaml.NewEncoder(&spec)
+	var text strings.Builder
+	out := yaml.NewEncoder(&text)
 	out.SetIndent(2)
 	if err := errors.Join(out.Encode(&document), out.Close()); err != nil {
 		return "", err
 	}
-	about := fmt.Sprintf("version %d, saved %s by %s", v.Version, v.CreatedAt.UTC().Format("2006-01-02 15:04:05 UTC"), v.Author)
-	if v.Reason != "" {
-		about += ": " + v.Reason
-	}
-	return "# " + strings.ReplaceAll(clean(about), "\n", " ") + "\n" + clean(spec.String()), nil
+	return "# " + strings.ReplaceAll(clean(comment), "\n", " ") + "\n" + clean(text.String()), nil
 }
 
 // each calls f for a node and all below it. An alias has no nodes of its own.

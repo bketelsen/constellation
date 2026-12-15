@@ -4,7 +4,8 @@
     {"name": "project version without a reason", "value": {"version": 1, "author": "laptop", "reason": "", "createdAt": "2026-12-15T12:00:00.123Z", "spec": {"project": "web", "owner": "acme", "repo": "r"}}},
     {"name": "apply", "def": "ApplyProject", "value": {"spec": {"project": "web", "owner": "acme", "repo": "r"}, "reason": "first"}},
     {"name": "apply without a reason", "def": "ApplyProject", "value": {"spec": {"project": "web", "owner": "acme", "repo": "r"}}},
-    {"name": "new task", "def": "NewTask", "value": {"project": "web", "agentId": "coder", "model": {"kind": "pi", "provider": "p", "id": "m"}, "prompt": "Fix it."}}
+    {"name": "new task", "def": "NewTask", "value": {"project": "web", "agentId": "coder", "model": {"kind": "pi", "provider": "p", "id": "m"}, "prompt": "Fix it."}},
+    {"name": "task created", "def": "TaskCreated", "value": {"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W"}}
   ],
   "invalid": [
     {"name": "version 0", "goRejects": true, "value": {"version": 0, "author": "laptop", "reason": "", "createdAt": "2026-12-15T12:00:00Z", "spec": {"project": "web", "owner": "acme", "repo": "r"}}},
@@ -15,6 +16,7 @@
     {"name": "new task without a project", "def": "NewTask", "goRejects": true, "value": {"agentId": "coder", "model": {"kind": "pi", "provider": "p", "id": "m"}, "prompt": "Fix it."}},
     {"name": "new task with its own spec", "def": "NewTask", "goRejects": true, "value": {"project": {"project": "web", "owner": "acme", "repo": "r"}, "agentId": "coder", "model": {"kind": "pi", "provider": "p", "id": "m"}, "prompt": "Fix it."}},
     {"name": "new task that picks a version", "def": "NewTask", "value": {"project": "web", "projectVersion": 1, "agentId": "coder", "model": {"kind": "pi", "provider": "p", "id": "m"}, "prompt": "Fix it."}},
-    {"name": "new task with an empty prompt", "def": "NewTask", "goRejects": true, "value": {"project": "web", "agentId": "coder", "model": {"kind": "pi", "provider": "p", "id": "m"}, "prompt": ""}}
+    {"name": "new task with an empty prompt", "def": "NewTask", "goRejects": true, "value": {"project": "web", "agentId": "coder", "model": {"kind": "pi", "provider": "p", "id": "m"}, "prompt": ""}},
+    {"name": "task created with another id", "def": "TaskCreated", "goRejects": true, "value": {"id": "../snapshot"}}
   ]
 }

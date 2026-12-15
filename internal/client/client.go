@@ -17,7 +17,6 @@ import (
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/huburl"
 	"github.com/bketelsen/constellation/pkg/schema/api"
-	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
 
@@ -84,10 +83,9 @@ func (c *Client) NewTask(ctx context.Context, n api.NewTask) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var task struct {
-		ID events.Ulid `json:"id"`
-	}
-	return string(task.ID), errors.Join(json.Unmarshal(raw, &task), checkID(string(task.ID)))
+	var task api.TaskCreated
+	err = wire.API.Decode(raw, &task)
+	return string(task.ID), err
 }
 
 // call sends one request and returns the body of a successful answer.

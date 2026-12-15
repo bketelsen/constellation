@@ -107,7 +107,8 @@ func TestInvalidSpecCreatesNoProject(t *testing.T) {
 }
 
 // An edit of the spec changes no task that has been leased: the running one
-// keeps its plan, and so does its next lease after the first one is lost.
+// keeps its plan, and so does its next lease after the first one is lost, also when the
+// spec changes while the task is back in the queue.
 func TestLeasePinsTheProjectVersion(t *testing.T) {
 	f := start(t, hub.Limits{}, matched)
 	m := f.connected("a", 1)
@@ -126,13 +127,17 @@ func TestLeasePinsTheProjectVersion(t *testing.T) {
 	}
 	f.clock.Advance(ttl) // the runner was silent, so the Hub takes both away
 	f.untilState(pinned, events.TaskStateQueued, "no runner connected")
+	s.Project.Repo = "https://example.com/again.git"
+	if v := f.apply(s.Project); v.Version != 3 {
+		t.Fatalf("the second edit is version %d", v.Version)
+	}
 	m = f.connected("b", 2)
 	again := m.accept(pinned)
 	if again.Attempt != 2 || !reflect.DeepEqual(again.Spec, offer.Spec) {
 		t.Errorf("attempt %d runs %+v, want attempt 2 with %+v", again.Attempt, again.Spec, offer.Spec)
 	}
 	// The task that had no lease yet follows the project.
-	if got := m.accept(waiting); got.Spec.ProjectVersion != 2 || got.Spec.Project.Repo != s.Project.Repo {
+	if got := m.accept(waiting); got.Spec.ProjectVersion != 3 || got.Spec.Project.Repo != s.Project.Repo {
 		t.Errorf("the queued task runs %+v", got.Spec)
 	}
 }

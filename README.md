@@ -3,7 +3,7 @@
 
 Constellation is a Hub server, runners and a command-line client for running agent tasks. The Hub keeps the event log, the tasks and the schedule; a runner leases a task from the Hub and runs the agent loop next to the code through a sidecar process.
 
-**Status:** pre-release. The Hub keeps versioned project specs, and the `hub` command saves them, starts tasks and follows them. A runner runs each task through the sidecar in a fresh checkout. Project hooks, gates and secrets, model keys and the plugin host do not work yet.
+**Status:** pre-release. The `hub` command saves versioned project specs on the Hub, starts tasks and follows them; a runner runs each in a fresh checkout. Project hooks, gates, secrets, model keys and the plugin host do not work yet.
 
 **Documentation:** [docs/README.md](docs/README.md)
 

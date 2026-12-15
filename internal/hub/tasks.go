@@ -8,6 +8,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/api"
+	"github.com/bketelsen/constellation/pkg/schema/events"
 )
 
 // serveNewTask queues a task. The body is a NewTask of schema/api.schema.json: it
@@ -31,6 +32,6 @@ func (h *Hub) serveNewTask(w http.ResponseWriter, r *http.Request, token store.T
 		http.Error(w, "internal error", http.StatusInternalServerError)
 	default:
 		h.Logger.Info("task created", "client", token.Name, "task", task.ID)
-		h.writeJSON(w, http.StatusCreated, token, map[string]string{"id": task.ID})
+		h.writeJSON(w, http.StatusCreated, token, api.TaskCreated{ID: events.Ulid(task.ID)})
 	}
 }

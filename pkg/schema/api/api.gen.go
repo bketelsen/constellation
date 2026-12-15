@@ -4,6 +4,7 @@ package api
 
 import "github.com/bketelsen/constellation/pkg/jsonint"
 import "fmt"
+import events "github.com/bketelsen/constellation/pkg/schema/events"
 import project "github.com/bketelsen/constellation/pkg/schema/project"
 import sidecar "github.com/bketelsen/constellation/pkg/schema/sidecar"
 import "time"
@@ -149,5 +150,29 @@ func (j *ProjectVersion) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "version", 1)
 	}
 	*j = ProjectVersion(plain)
+	return nil
+}
+
+// Hub -> client, the answer of POST /v1/tasks.
+type TaskCreated struct {
+	// Id of the task. Its events are in the streams task/<id> and task-state/<id>.
+	ID events.Ulid `json:"id"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TaskCreated) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in TaskCreated: required")
+	}
+	type Plain TaskCreated
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = TaskCreated(plain)
 	return nil
 }

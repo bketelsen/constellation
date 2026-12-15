@@ -219,3 +219,41 @@ func TestClientWaitsForAHubThatIsDown(t *testing.T) {
 		t.Errorf("Run returned %v", err)
 	}
 }
+
+// The Hub can offer the next task before it answers the result of the last one,
+// or before it says that a lease is lost.
+func TestOfferOvertakesOtherMessages(t *testing.T) {
+	f := newFakeHub(t)
+	calls, ended, stop := client(t, hubclient.Config{URL: f.url, Token: "t", Hello: hello(string(newID()), 1), Clock: clock.NewFake(epoch)})
+	p := f.welcome()
+	expect[runner.Heartbeat](p)
+	first := p.offer(newID(), 0)
+	run := get(t, calls, "first call")
+	expect[runner.LeaseAccept](p)
+	run.end(hubclient.Result{Status: runner.TaskDoneStatusDone}, nil)
+	expect[runner.TaskDone](p)
+
+	task := newID()
+	second := p.offer(task, 0) // before the ack of the first
+	if got := expect[runner.LeaseAccept](p); got.LeaseID != second {
+		t.Fatalf("accepted %s, want %s", got.LeaseID, second)
+	}
+	run = get(t, calls, "second call")
+	p.send(runner.TaskAck{LeaseID: first})
+
+	early := p.offer(task, 0) // before the second lease is lost
+	if got := expect[runner.LeaseReject](p); got.LeaseID != early || got.Reason != "an earlier attempt is still stopping" {
+		t.Errorf("got %+v", got)
+	}
+	if err := run.ctx.Err(); err != nil || !run.task.Held() {
+		t.Errorf("the ack or the offer ended the second task: %v", context.Cause(run.ctx))
+	}
+	p.send(runner.LeaseLost{LeaseID: second})
+	get(t, run.ctx.Done(), "end of the second task")
+
+	run.end(hubclient.Result{}, context.Canceled)
+	stop()
+	if err := get(t, ended, "end of Run"); err != nil {
+		t.Error(err)
+	}
+}

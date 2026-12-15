@@ -247,6 +247,10 @@ func supervise(command []string) string {
 	if err := prctl(prSetDumpable, 0); err != nil {
 		return reportEnded + "hide the supervisor: " + err.Error()
 	}
+	// No command may lower the sidecar's core limit either.
+	if err := lockProcessLimits(); err != nil {
+		return reportEnded + "lock process limits: " + err.Error()
+	}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 

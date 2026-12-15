@@ -196,8 +196,9 @@ This does not cover:
   a process that outlived a task must be gone before the runner starts again.
 - One runner uses a work directory at a time; a second one does not start. At its
   start, the runner removes each `constellation-task-*` there.
-- The runner program passes no model keys yet. Only the scripted model and pi's
-  own sign-in work through the Hub.
+- The runner program passes model keys only with `-sandbox`
+  ([Task sandbox](task-sandbox.md#runtimes)). Without it, only the scripted model and pi's own
+  sign-in work through the Hub.
 - The sidecar's log goes to stderr; stdout carries only protocol messages.
 - It exits when stdin closes, after `shutdown`, and on SIGTERM. Each way stops
   the commands that its tools run and removes its temporary directory. The
@@ -223,7 +224,9 @@ sudo sysctl kernel.yama.ptrace_scope=1   # if it is 0, as on Debian; keep it in 
 ```
 
 - `Config.Command` is the absolute path, without links. No directory above the
-  file can be writable by group or others.
+  file can be writable by group or others. In a sandbox of its own (`Config.Boxed`) the
+  session checks neither this nor `ptrace_scope`: a command there cannot change the file, and
+  the sidecar itself still refuses the keys when its memory is open.
 - `fs.suid_dumpable` must not be 1. The sidecar would refuse the keys.
 - The runner's own executable must stay readable for its user. Otherwise the
   supervisor cannot set its core dump filter, and no session starts. Root should
@@ -269,4 +272,4 @@ one that waits for a dead disk, holds the session open.
 - Contracts: [schema/README.md](../../schema/README.md), [sidecar.schema.json](../../schema/sidecar.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
 - Beside it: [Task sandbox](task-sandbox.md)
-- Planned: the other runtimes of [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), in [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request). The sandbox of that decision and the push of [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md) are built
+- Other runtimes: [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), in [Task sandbox](task-sandbox.md#runtimes)

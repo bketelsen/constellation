@@ -27,6 +27,8 @@ GitHub ◄── token to push ────┴── checks ◄──┼──�
 - **[`internal/runner/executor`](../../internal/runner/executor/sandboxed.go)** does the
   steps below. A session in it works as described in [Runner and sidecar](runner-sidecar.md):
   the supervisor runs `bwrap`, which runs the sidecar.
+- **[`internal/runner/vendors`](../../internal/runner/vendors/vendors.go)** runs Claude Code
+  and Codex in a sandbox, see [Runtimes](#runtimes).
 - **[`GitAccess`](../../internal/runner/hubclient/gitaccess.go)** asks the Hub for a token.
 
 ### What a program sees
@@ -37,7 +39,9 @@ GitHub ◄── token to push ────┴── checks ◄──┼──�
 | `/home/agent`, `/tmp` | empty directories of the task | yes |
 | `/cache` | the project's tools and dependencies | yes, into a layer that ends with the task |
 | `/usr`, a few files of `/etc` | the system | no |
-| the sidecar, and what `-programs` names | at the same path as outside | no |
+| the sidecar, the agent programs, and what `-programs` names | at the same path as outside | no |
+| `/run/constellation/signin` | the sign-in of Claude Code or Codex, for a task of that program | the program, yes; the agent's commands can neither read nor write it |
+| `/run/constellation/config` | the runner's settings for that program, and the form of the answer | no |
 
 There is nothing else: no other file of the machine, no process but its own, no variable of
 the runner, and no name of the machine. The root directory is read-only.
@@ -47,8 +51,8 @@ the runner, and no name of the machine. The root directory is read-only.
 The sandbox has only a loopback interface of its own. The variables `HTTPS_PROXY` and the
 like name a port there, which a small program connects to a socket of the runner. The runner:
 
-- opens only tunnels to port 443 of the hosts in `-hosts` and in the project's
-  `sandbox.hosts`. `*.example.com` stands for all names below `example.com`;
+- opens only tunnels to port 443 of the hosts in `-hosts`, in the project's
+  `sandbox.hosts`, and of those that the [runtime](#runtimes) needs. `*.example.com` stands for all names below `example.com`;
 - looks the name up itself, and refuses a host with an address that is not public;
 - does not look into a connection;
 - allows 200 connections at once for each task;
@@ -64,8 +68,9 @@ like name a port there, which a small program connects to a socket of the runner
 2. **Tools.** See below.
 3. **Checkout,** in a sandbox without network. It is on the branch of the step, with the
    base branch as `origin/<base>`. The commits are by the App's account.
-4. **Session,** with the network of the project. The prompt of a step ends with the JSON
-   object that the last message must be.
+4. **Session,** with the network of the project. Claude Code and Codex get the form of a
+   step's answer as a JSON Schema. For pi, the prompt ends with the JSON object that the last
+   message must be.
 5. **Commits.** When all processes of the agent are gone, a sandbox without network writes
    the new commits to a bundle, also when the model failed or the task took too long. Outside, git reads it into `source.git`: at most 200 MiB,
    each object checked, and the newest commit must descend from the one that the task
@@ -92,6 +97,47 @@ A plan or a review has no steps 5 and 6. What its agent commits ends with the sa
 
 A commit beside `failed` or `cancelled` is only a hint. The Hub goes on from it when GitHub
 shows it on the branch.
+
+### Runtimes
+
+The kind of the task's model says what runs in the session:
+
+| Kind | What runs | Label of the runner | Its hosts |
+| --- | --- | --- | --- |
+| `claude` | Claude Code, with its sign-in | `runtime:claude` | `api.anthropic.com`, `platform.claude.com` |
+| `codex` | Codex, with its sign-in | `runtime:codex` | `chatgpt.com`, `auth.openai.com` |
+| `pi` | the [sidecar](runner-sidecar.md), with one API key | `provider:<name>` for each key | that of the provider, for those in `keyHosts` of [`sandboxed.go`](../../internal/runner/executor/sandboxed.go); others go into `-hosts` |
+| `scripted` | the sidecar | | none |
+
+The Hub gives a task only to a runner with its label. For Claude Code and Codex,
+[`internal/runner/vendors`](../../internal/runner/vendors/vendors.go) starts the unmodified
+program with the prompt on its standard input, and turns the JSON lines that it prints into
+[events](../../schema/events.schema.json). The recordings in its `testdata` are from the real
+programs.
+
+- **The program's own sandbox is on.** It keeps the sign-in from the commands of the agent.
+  The adapter stops Claude Code unless its first message says that its sandbox is on. For
+  Codex, the runner tries the same settings at its start, without a model: a command in them
+  must not be able to read the sign-in.
+- **The sign-in is shared** by all tasks of a program, also while they run at once, because a
+  program changes it at each refresh. A command cannot read the folder, so no task can read
+  what another one left there.
+- **Nothing of the owner's account:** Claude Code has a list of tools that work in the
+  checkout, and no other, such as one that sends a message or starts a job in the cloud. It
+  reads no settings of the user, and has no hooks and no MCP servers. Codex ignores the
+  user's settings and has no apps, plugins and web search.
+- **Commands reach** the hosts of the project only, with Claude Code. With Codex they also
+  reach the hosts of the program, but without its sign-in.
+- **Files in the checkout.** Claude Code's sandbox puts empty files such as `.mcp.json` there
+  while a command runs. The runner adds their names to the checkout's `.git/info/exclude`, so
+  that no commit has them.
+- **The key for pi** goes to the sidecar as in
+  [Runner and sidecar](runner-sidecar.md#installing-the-sidecar), and only the one for the
+  provider of the task.
+- **A limit of a plan** ends the task as `failed`, with the time until the limit is over, or
+  30 min when the program does not say it. What was committed is pushed. The Hub then gives
+  no task to that provider until the time is over
+  ([Deliveries](deliveries.md#when-a-plan-is-used-up)).
 
 ### Tools and dependencies
 
@@ -126,6 +172,23 @@ when the project has a newer one and its last task is over.
   ```
 
   The label `sandbox` is then set. Register the runner with `-isolation sandbox` too.
+- **The agent programs** are no part of the runner. Install fixed versions (tested with
+  Claude Code 2.1.346 and Codex 0.171.0) in a directory that the runner's user cannot change,
+  and name that directory with `-programs`. Codex needs a Node of its own there. Claude Code
+  needs `bwrap` and `socat` in `/usr`. Then sign in, as the runner's user, into a directory of
+  its own for each program, made for this runner only, and start the runner with them:
+
+  ```
+  CLAUDE_CONFIG_DIR=/var/lib/signin/claude claude
+  CODEX_HOME=/var/lib/signin/codex codex login
+  runner … -sandbox -programs /opt/agents -signin /var/lib/signin -claude /opt/agents/bin/claude -codex /opt/agents/bin/codex constellation-sidecar
+  ```
+
+  The runner does not start when a sign-in is missing, when other users can read it, or when a
+  program does not start in a sandbox. Their versions are in the facts that the Hub gets.
+- **API keys for pi** are in `pi/auth.json` in the directory of `-signin`, which pi writes
+  itself with `PI_CODING_AGENT_DIR` set to it. Only entries of the type `api_key` count. The
+  runner reads the file once, at its start.
 - **Firewall.** The proxy refuses private addresses. Commands in a sandbox have no other way
   out, but the runner itself has, so the machine should block private networks for its user.
 - **A Go module that is not in the cache** cannot be downloaded: `proxy.golang.org` redirects
@@ -151,8 +214,16 @@ when the project has a newer one and its last task is over.
   two heartbeats ([ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md)). So
   set `hubd serve -heartbeat` to more than a restart of the Hub takes, such as `1m`.
 - A token that the runner has used stays valid for up to an hour.
-- With `-sandbox`, only the scripted model runs so far: the sign-in of pi is not in the
-  sandbox, and Claude Code and Codex have no adapter yet.
+- The runner learns of a limit only from Claude Code and Codex. When a key of pi has reached
+  one, the task fails like any other.
+- A model server in a private network cannot be reached, because the proxy refuses its
+  address.
+- In the sandbox of Claude Code, a command cannot open a Unix socket. Tests that need one
+  fail there, and the agent has to leave them to CI. The same goes for tests that need files
+  of another user, with every runtime.
+- The program itself can read its sign-in, so a flaw in its own file tools would show it. That
+  its commands cannot read it rests on a sandbox that Anthropic does not call a security
+  boundary (ADR-0019).
 
 ## References
 

@@ -83,8 +83,9 @@ Runner trust is stored on the Hub at registration, from the `-isolation`,
 are hints for matching only: a label such as `sandbox` or `isolation:sandbox`
 is never proof of trust and cannot change what the Hub stored.
 
-A task starts only when each of these has room, checked in this order: global,
-owner, project, the provider's starts per minute, and a runner. A runner fits
+A task starts only when each of these has room, checked in this order:
+the limit of the model's plan ([Deliveries](deliveries.md#when-a-plan-is-used-up)),
+global, owner, project, the provider's starts per minute, and a runner. A runner fits
 when it is connected, `Config.Match` accepts it and it has a free slot. The
 runner with the most free slots gets the task.
 
@@ -105,6 +106,9 @@ runner with the most free slots gets the task.
   3. **Steps.** A step of a [delivery](deliveries.md) needs a runner that was registered
      as `sandbox` and has the label `sandbox`, which `-sandbox` sets, also when the
      project allows a host. A project with a `sandbox` block needs the label for each task.
+     A model of Claude Code or Codex needs `runtime:claude` or `runtime:codex`, and one of
+     pi needs `provider:<name>` when the runner has the label `sandbox`, because the runner
+     then gives it no other sign-in.
   4. **Labels.** The runner must have each label of `runner.labels`.
   5. **Resources.** `runner.resources` must fit in what the runner has free: the
      `cpus` and `memoryMiB` of its `hello`, less what the projects of the tasks on

@@ -118,6 +118,11 @@
       "why": "permissions: what the programs of an agent can read, write and reach"
     },
     {
+      "glob": "internal/runner/vendors/**",
+      "level": "L1",
+      "why": "secrets and credentials: the sign-ins and keys of the agent programs, and what keeps them from the agent's commands"
+    },
+    {
       "glob": "internal/runner/hubclient/{hubclient,gitaccess}.go",
       "level": "L1",
       "why": "auth: sends the runner's token to the Hub and gets a token for a repository"

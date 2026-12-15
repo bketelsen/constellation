@@ -153,9 +153,9 @@
       "why": "auth: issues, prints and revokes tokens"
     },
     {
-      "glob": "cmd/hubd/deliveries.go",
+      "glob": "cmd/hubd/{deliveries,settings,models}.go",
       "level": "L1",
-      "why": "secrets and credentials: reads the key of the GitHub App and says who the owner is"
+      "why": "secrets and credentials: reads the key of the GitHub App, and says who the owner is and which reviewer is independent of the coder"
     },
     {
       "glob": "cmd/hubd/plugin.go",

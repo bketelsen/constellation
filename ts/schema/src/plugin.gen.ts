@@ -187,6 +187,12 @@ export interface HubCallParams {
     [k: string]: unknown;
   };
 }
+/**
+ * @since 1 @experimental plugin.yaml. The user approves it on install; the Hub refuses anything it does not declare.
+ *
+ * This interface was referenced by `plugin.schema.json`'s JSON-Schema
+ * via the `definition` "Manifest".
+ */
 export interface Manifest {
   id: Name;
   version: string;

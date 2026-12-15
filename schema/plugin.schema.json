@@ -81,16 +81,8 @@
         },
         "permissions": { "$ref": "#/$defs/Permissions" }
       },
-      "allOf": [
-        {
-          "if": { "required": ["subscribes"] },
-          "then": { "properties": { "provides": { "contains": { "const": "subscriber" } } } }
-        },
-        {
-          "if": { "required": ["hooks"] },
-          "then": { "properties": { "provides": { "contains": { "const": "hook" } } } }
-        }
-      ]
+      "if": { "required": ["hooks"] },
+      "then": { "properties": { "provides": { "contains": { "const": "hook" } } } }
     },
     "Permissions": {
       "type": "object",

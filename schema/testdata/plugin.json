@@ -12,14 +12,14 @@
     {"name": "registration", "def": "Registration", "value": {"subscriptions": ["task.state"], "hooks": [{"on": "tool.before", "timeoutMs": 2000}, {"on": "task.gate"}]}},
     {"name": "hook verdict modify", "def": "HookVerdict", "value": {"verdict": "modify", "patch": {"args": {"command": "ls"}}}},
     {"name": "response PermissionDenied", "def": "Response", "value": {"jsonrpc": "2.0", "id": 5, "error": {"code": -32003, "message": "tasks.write not granted"}}},
-    {"name": "response with null result", "def": "Response", "value": {"jsonrpc": "2.0", "id": 6, "result": null}}
+    {"name": "response with null result", "def": "Response", "value": {"jsonrpc": "2.0", "id": 6, "result": null}},
+    {"name": "design 8.4 notifier manifest subscribes without subscriber", "def": "Manifest", "value": {"id": "ntfy-notify", "version": "0.1.0", "protocolVersion": 1, "command": "./ntfy-notify", "provides": ["notifier"], "subscribes": ["task.state"], "permissions": {"hub": ["tasks.read"], "secrets": ["NTFY_TOKEN"]}}}
   ],
   "invalid": [
     {"name": "event without envelope", "value": {"jsonrpc": "2.0", "method": "event", "params": {"ts": "2026-12-14T10:00:00Z", "type": "task.state", "data": {"state": "done"}}}},
     {"name": "hook as notification", "value": {"jsonrpc": "2.0", "method": "hook", "params": {"on": "tool.before", "subject": {}}}},
     {"name": "ping with params", "value": {"jsonrpc": "2.0", "id": 3, "method": "ping", "params": {"x": 1}}},
     {"name": "hub.call api without verb", "value": {"jsonrpc": "2.0", "id": 5, "method": "hub.call", "params": {"api": "Tasks"}}},
-    {"name": "manifest subscribes without subscriber", "def": "Manifest", "value": {"id": "x", "version": "1.0.0", "protocolVersion": 1, "command": "x", "provides": ["notifier"], "subscribes": ["task.state"]}},
     {"name": "manifest hooks without hook", "def": "Manifest", "value": {"id": "x", "version": "1.0.0", "protocolVersion": 1, "command": "x", "provides": ["gate"], "hooks": ["tool.before"]}},
     {"name": "manifest version not semver", "def": "Manifest", "value": {"id": "x", "version": "1.0", "protocolVersion": 1, "command": "x", "provides": ["gate"]}},
     {"name": "manifest provides nothing", "def": "Manifest", "value": {"id": "x", "version": "1.0.0", "protocolVersion": 1, "command": "x", "provides": []}},

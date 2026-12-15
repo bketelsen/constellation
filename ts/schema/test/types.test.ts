@@ -7,6 +7,7 @@ import type { Event, Body, ToolFinished } from "@constellation/schema/events";
 import type { Message, Verdict, InitializeParams } from "@constellation/schema/sidecar";
 import type { ProjectSpec } from "@constellation/schema/project";
 import type { Manifest } from "@constellation/schema/plugin";
+import type { Hello, Message as RunnerMessage } from "@constellation/schema/runner";
 
 const denied: ToolFinished = { callId: "c1", status: "denied", summary: "gate timed out", durationMs: 0 };
 // @ts-expect-error "blocked" is not a tool.finished status.
@@ -47,8 +48,20 @@ const anyRunner: ProjectSpec = { project: "web", owner: "acme", repo: "r" };
 const kinded: ProjectSpec = { project: "web", owner: "acme", repo: "r", runner: { kind: "docker" } };
 const manifest: Manifest = { id: "x", version: "1.0.0", protocolVersion: 1, command: "x", provides: ["gate"] };
 
+const hello: Hello = {
+  runnerId: "01JF8Z5Y0Q4M3V7K2N6P9R1T3Z",
+  version: "0.1.0",
+  slots: 1,
+  facts: { os: "linux", arch: "amd64", cpus: 8, memoryMiB: 16000, tools: { go: "1.27.5" } },
+  labels: ["os:linux"],
+};
+// @ts-expect-error a runner cannot claim its isolation.
+const trusted: Hello = { ...hello, isolation: "sandbox" };
+// @ts-expect-error data must match type.
+const badAck: RunnerMessage = { type: "task.ack", id: "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", data: { seq: 1 } };
+
 test("generated types are usable values", () => {
-  for (const v of [event, mismatched, blocked, deny, decision, init, noVersion, prompt, badPrompt, spec, anyRunner, kinded, manifest]) {
+  for (const v of [event, mismatched, blocked, deny, decision, init, noVersion, prompt, badPrompt, spec, anyRunner, kinded, manifest, hello, trusted, badAck]) {
     assert.equal(typeof v, "object");
   }
 });

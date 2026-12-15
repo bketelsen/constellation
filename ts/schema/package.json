@@ -9,6 +9,7 @@
     "./json": "./lib/json.ts",
     "./sidecar": "./src/sidecar.gen.ts",
     "./project": "./src/project.gen.ts",
-    "./plugin": "./src/plugin.gen.ts"
+    "./plugin": "./src/plugin.gen.ts",
+    "./runner": "./src/runner.gen.ts"
   }
 }

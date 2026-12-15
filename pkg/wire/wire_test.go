@@ -16,6 +16,7 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/plugin"
 	"github.com/bketelsen/constellation/pkg/schema/project"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
@@ -161,6 +162,45 @@ func TestProject(t *testing.T) {
 	}
 }
 
+func TestRunner(t *testing.T) {
+	hello := func(more string) string {
+		return `{"type":"hello","id":"01JF8Z5Y0Q4M3V7K2N6P9R1T3W","data":{"runnerId":"01JF8Z5Y0Q4M3V7K2N6P9R1T3X","version":"1","slots":1,` +
+			`"facts":{"os":"linux","arch":"amd64","cpus":1,"memoryMiB":1,"tools":{}},"labels":["gpu"]` + more + `}}`
+	}
+	// Trust lives on the Hub with the token: a runner cannot claim it.
+	refuses[runner.Message](t, wire.Runner, map[string]string{
+		"isolation":    hello(`,"isolation":"sandbox"`),
+		"trust":        hello(`,"trust":{"isolation":"sandbox"}`),
+		"allow-list":   hello(`,"allowList":{"owners":["acme"]}`),
+		"another type": `{"type":"lease.reject","id":"01JF8Z5Y0Q4M3V7K2N6P9R1T3W","data":{"leaseId":"01JF8Z5Y0Q4M3V7K2N6P9R1T3X"}}`,
+	})
+	var msg runner.Message
+	if err := wire.Runner.Decode([]byte(hello("")), &msg); err != nil {
+		t.Fatal(err)
+	}
+	data := runner.DataTypes[string(msg.Type)]()
+	if err := wire.Runner.Decode(msg.Data, data); err != nil {
+		t.Fatal(err)
+	}
+	if got := data.(*runner.Hello); got.Slots != 1 || len(got.Labels) != 1 {
+		t.Errorf("data decoded as %+v", got)
+	}
+
+	event := func(data string) string {
+		return `{"type":"event","id":"01JF8Z5Y0Q4M3V7K2N6P9R1T3W","data":{"leaseId":"01JF8Z5Y0Q4M3V7K2N6P9R1T3X","event":{` +
+			`"id":"01JF8Z5Y0Q4M3V7K2N6P9R1T3Y","seq":1,"stream":"task/1","ts":"2026-12-14T10:00:00Z","type":"text.delta","data":` + data + `}}}`
+	}
+	refuses[runner.Message](t, wire.Runner, map[string]string{"event data of another type": event(`{"state":"done"}`)})
+	if err := wire.Runner.Decode([]byte(event(`{"messageId":"m1","delta":"x"}`)), &msg); err != nil {
+		t.Fatal(err)
+	}
+	var sent runner.TaskEvent
+	if err := wire.Runner.Decode(msg.Data, &sent); err != nil {
+		t.Fatal(err)
+	}
+	decodesData(t, wire.Runner, string(sent.Event.Type), sent.Event.Data, &events.Delta{MessageID: "m1", Delta: "x"})
+}
+
 func TestEvents(t *testing.T) {
 	event := func(cost string) string {
 		return `{"id":"01JF8Z5Y0Q4M3V7K2N6P9R1T3W","seq":1,"stream":"task/1","ts":"2026-12-14T10:00:00Z","type":"turn.finished",` +
@@ -196,6 +236,9 @@ func TestDuplicateKeys(t *testing.T) {
 			`{"project":"web","project":"api","owner":"acme","repo":"r"}`},
 		"plugin duplicate method": {wire.Plugin, new(plugin.Message),
 			`{"jsonrpc":"2.0","id":1,"method":"ping","method":"ping","params":{}}`},
+		"runner duplicate runnerId": {wire.Runner, new(runner.Message),
+			`{"type":"hello","id":"01JF8Z5Y0Q4M3V7K2N6P9R1T3W","data":{"runnerId":"01JF8Z5Y0Q4M3V7K2N6P9R1T3X","runnerId":"01JF8Z5Y0Q4M3V7K2N6P9R1T3X",` +
+				`"version":"1","slots":1,"facts":{"os":"linux","arch":"amd64","cpus":1,"memoryMiB":1,"tools":{}},"labels":["gpu"]}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := tc.c.Decode([]byte(tc.text), tc.v); !errors.Is(err, jsonint.ErrDuplicateKey) {

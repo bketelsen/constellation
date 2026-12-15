@@ -13,7 +13,9 @@
     {"name": "hook verdict modify", "def": "HookVerdict", "value": {"verdict": "modify", "patch": {"args": {"command": "ls"}}}},
     {"name": "response PermissionDenied", "def": "Response", "value": {"jsonrpc": "2.0", "id": 5, "error": {"code": -32003, "message": "tasks.write not granted"}}},
     {"name": "response with null result", "def": "Response", "value": {"jsonrpc": "2.0", "id": 6, "result": null}},
-    {"name": "design 8.4 notifier manifest subscribes without subscriber", "def": "Manifest", "value": {"id": "ntfy-notify", "version": "0.1.0", "protocolVersion": 1, "command": "./ntfy-notify", "provides": ["notifier"], "subscribes": ["task.state"], "permissions": {"hub": ["tasks.read"], "secrets": ["NTFY_TOKEN"]}}}
+    {"name": "design 8.4 notifier manifest subscribes without subscriber", "def": "Manifest", "value": {"id": "ntfy-notify", "version": "0.1.0", "protocolVersion": 1, "command": "./ntfy-notify", "provides": ["notifier"], "subscribes": ["task.state"], "permissions": {"hub": ["tasks.read"], "secrets": ["NTFY_TOKEN"]}}},
+    {"name": "response id and code written as 2.0 and -32003.0", "def": "Response", "value": {"jsonrpc": "2.0", "id": 2.0, "error": {"code": -32003.0, "message": "tasks.write not granted"}}},
+    {"name": "registration timeout written as 2E3", "def": "Registration", "value": {"subscriptions": ["task.state"], "hooks": [{"on": "tool.before", "timeoutMs": 2E3}]}}
   ],
   "invalid": [
     {"name": "event without envelope", "value": {"jsonrpc": "2.0", "method": "event", "params": {"ts": "2026-12-14T10:00:00Z", "type": "task.state", "data": {"state": "done"}}}},

@@ -3,12 +3,15 @@ package session
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -176,9 +179,24 @@ func TestHandshake(t *testing.T) {
 	}
 }
 
+// registeringClock is a fake clock that signals when its deadline timer is
+// registered, so that a test advances it only after Start is waiting on it.
+type registeringClock struct {
+	*clock.Fake
+	once       sync.Once
+	registered chan struct{}
+}
+
+func (c *registeringClock) At(t time.Time) <-chan time.Time {
+	ch := c.Fake.At(t)
+	c.once.Do(func() { close(c.registered) })
+	return ch
+}
+
 // startPastStall starts a fake sidecar and waits for its explicit signal that it
-// reached the stall, then advances a fake clock past StartTimeout and returns
-// Start's error. No wall clock or sleep is involved.
+// reached the stall and for the registered deadline timer, then advances a fake
+// clock past StartTimeout and returns Start's error. No wall clock or sleep is
+// involved.
 func startPastStall(t *testing.T, script string, cfg Config, timeout time.Duration) error {
 	t.Helper()
 	pipeR, pipeW, err := os.Pipe()
@@ -202,7 +220,8 @@ func startPastStall(t *testing.T, script string, cfg Config, timeout time.Durati
 		cfg.Gate = allowAll
 	}
 	cfg.StartTimeout = timeout
-	cfg.startClock = fake
+	registered := make(chan struct{})
+	cfg.startClock = &registeringClock{Fake: fake, registered: registered}
 	result := make(chan error, 1)
 	go func() {
 		_, err := Start(t.Context(), cfg)
@@ -221,8 +240,37 @@ func startPastStall(t *testing.T, script string, cfg Config, timeout time.Durati
 			t.Fatalf("sidecar signal %q, want %q", line, fakeStallSignal)
 		}
 	}
+	select {
+	case <-registered:
+	case err := <-result:
+		t.Fatalf("Start returned before the deadline was registered: %v", err)
+	}
 	fake.Advance(timeout)
 	return <-result
+}
+
+// A message that was waiting for the write lock is not written once its call
+// was cancelled.
+func TestCanceledSendDoesNotWriteQueued(t *testing.T) {
+	var buf bytes.Buffer
+	p := newPeer(&buf, handlers{})
+	p.writing.Lock()
+	ctx, cancel := context.WithCancel(t.Context())
+	started := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		close(started)
+		done <- p.sendContext(ctx, sidecar.Message{Jsonrpc: "2.0", ID: json.RawMessage("1"), Method: sidecar.MethodInitialize})
+	}()
+	<-started
+	cancel()
+	p.writing.Unlock()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("sendContext: %v, want context.Canceled", err)
+	}
+	if buf.Len() != 0 {
+		t.Errorf("wrote %q after cancellation", buf.String())
+	}
 }
 
 // A sidecar that never answers initialize, or never reads its stdin, is stopped

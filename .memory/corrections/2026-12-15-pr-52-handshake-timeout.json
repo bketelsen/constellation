@@ -1,7 +1,7 @@
 {
   "date": "2026-12-15",
   "scope": "runner",
-  "correction": "Start must bound the whole sidecar initialize handshake, including the write to its stdin, so a sidecar that never reads or never answers is stopped and returns a clear timeout error instead of waiting forever. A failed start keeps ErrLeftover when cleanup cannot prove that all processes are gone.",
+  "correction": "Start must bound the whole sidecar initialize handshake, including the write to its stdin, so a sidecar that never reads or never answers is stopped and returns a clear timeout error instead of waiting forever. A request cancelled before it gets the write lock must not be written afterwards. A failed start keeps ErrLeftover when cleanup cannot prove that all processes are gone. Timeout tests wait for explicit stall and deadline-registration signals before advancing a fake clock.",
   "evidence": "bketelsen/constellation#52, review finding from bketelsen/constellation#9",
   "promoted_to": "internal/runner/session/peer_test.go"
 }

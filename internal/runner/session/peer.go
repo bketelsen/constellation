@@ -99,7 +99,7 @@ func (p *peer) callContext(ctx context.Context, method sidecar.Method, params, r
 	// cannot hold up the deadline or the end of the connection. A failed write
 	// is followed by the end of the connection, where run gives the reason.
 	go func() {
-		_ = p.send(sidecar.Message{Jsonrpc: "2.0", ID: json.RawMessage(strconv.FormatInt(id, 10)), Method: method, Params: &body})
+		_ = p.sendContext(ctx, sidecar.Message{Jsonrpc: "2.0", ID: json.RawMessage(strconv.FormatInt(id, 10)), Method: method, Params: &body})
 	}()
 
 	var resp sidecar.Response
@@ -124,12 +124,20 @@ func (p *peer) callContext(ctx context.Context, method sidecar.Method, params, r
 }
 
 func (p *peer) send(message any) error {
+	return p.sendContext(context.Background(), message)
+}
+
+// sendContext writes one message unless ctx ended before it got the write lock.
+func (p *peer) sendContext(ctx context.Context, message any) error {
 	line, err := json.Marshal(message)
 	if err != nil {
 		return err
 	}
 	p.writing.Lock()
 	defer p.writing.Unlock()
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
 	_, err = p.w.Write(append(line, '\n'))
 	return err
 }

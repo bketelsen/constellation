@@ -32,9 +32,11 @@ touch the messages.
   ([Hub core](hub-core.md)) calls it.
 - **[`internal/runner/session`](../../internal/runner/session/session.go)** is
   the runner's side. `Start` starts the process and does the `initialize`
-  handshake within `Config.StartTimeout` (30 seconds by default); a sidecar that
-  does not answer in time is stopped and the error says so. `Prompt` runs one
-  turn and `Close` shuts down. It does not talk to the Hub and starts no
+  handshake within `Config.StartTimeout` (30 seconds by default), including the
+  write to the sidecar; a sidecar that does not take the request and answer in
+  time is stopped and the error says so, with `ErrLeftover` when cleanup cannot
+  prove that all its processes are gone. `Prompt` runs one turn and `Close`
+  shuts down. It does not talk to the Hub and starts no
   containers: the executor gives it a checkout, a `Gate` and an event callback.
   `Run` runs one other program, `git clone`, with the same supervisor.
 - **[`sidecar/`](../../sidecar/src/main.ts)** is the other side. pi reads no

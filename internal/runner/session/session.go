@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
@@ -74,6 +75,8 @@ type Config struct {
 	OnToolAfter func(sidecar.ToolAfterParams)
 
 	grace time.Duration // stopGrace; tests set it
+	// startClock is the time source for StartTimeout; tests set a fake.
+	startClock clock.Clock
 	// ownFiles skips checkKeyHandoff, for tests without files of another user.
 	ownFiles bool
 }
@@ -95,6 +98,9 @@ type Session struct {
 // ErrLeftover means that the session has ended, but that some process which
 // the agent started may still run. After every other end, none does.
 var ErrLeftover = errors.New("processes of the session may still run")
+
+// errStartTimeout is the cause of a cancelled handshake when StartTimeout ends.
+var errStartTimeout = errors.New("the sidecar handshake timed out")
 
 // Start starts the sidecar and its pi session. Ending ctx kills both, with all
 // that they started, and gives them no time to finish anything; otherwise Close
@@ -161,8 +167,20 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	s.peer = newPeer(stdin, s.serve(ctx))
 	go s.run(ctx, cmd, stdout)
 
-	handshake, cancelHandshake := context.WithTimeout(parent, cfg.StartTimeout)
-	defer cancelHandshake()
+	clk := cfg.startClock
+	if clk == nil {
+		clk = clock.Real{}
+	}
+	handshake, cancelHandshake := context.WithCancelCause(parent)
+	defer cancelHandshake(nil)
+	timeout := clk.At(clk.Now().Add(cfg.StartTimeout))
+	go func() {
+		select {
+		case <-timeout:
+			cancelHandshake(errStartTimeout)
+		case <-handshake.Done():
+		}
+	}()
 	err = s.peer.callContext(handshake, sidecar.MethodInitialize, sidecar.InitializeParams{
 		ProtocolVersion: protocolVersion, Cwd: dir, TaskID: cfg.TaskID, AgentID: cfg.AgentID, Model: cfg.Model, Tools: cfg.Tools,
 		// Rounded up, so that a short timeout does not become 0, the default.
@@ -170,12 +188,19 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	}, &s.info)
 	if err != nil {
 		parentErr := parent.Err()
+		_ = s.stdin.Close()
 		stop()
 		<-s.done
-		if errors.Is(err, context.DeadlineExceeded) && parentErr == nil {
-			return nil, fmt.Errorf("session: initialize: no answer from the sidecar within %s", cfg.StartTimeout)
+		var cause error
+		if errors.Is(err, errStartTimeout) && parentErr == nil {
+			cause = fmt.Errorf("session: initialize: no answer from the sidecar within %s", cfg.StartTimeout)
+		} else {
+			cause = fmt.Errorf("session: initialize: %w", err)
 		}
-		return nil, fmt.Errorf("session: initialize: %w", err)
+		if errors.Is(s.exit, ErrLeftover) {
+			return nil, errors.Join(cause, s.exit)
+		}
+		return nil, cause
 	}
 	return s, nil
 }

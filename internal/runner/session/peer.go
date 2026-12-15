@@ -95,8 +95,12 @@ func (p *peer) callContext(ctx context.Context, method sidecar.Method, params, r
 		return err
 	}
 	body := json.RawMessage(raw)
-	// A write fails when the sidecar is gone: run then gives the reason.
-	_ = p.send(sidecar.Message{Jsonrpc: "2.0", ID: json.RawMessage(strconv.FormatInt(id, 10)), Method: method, Params: &body})
+	// Write in the background, so that a sidecar which does not read its stdin
+	// cannot hold up the deadline or the end of the connection. A failed write
+	// is followed by the end of the connection, where run gives the reason.
+	go func() {
+		_ = p.send(sidecar.Message{Jsonrpc: "2.0", ID: json.RawMessage(strconv.FormatInt(id, 10)), Method: method, Params: &body})
+	}()
 
 	var resp sidecar.Response
 	select {
@@ -108,6 +112,9 @@ func (p *peer) callContext(ctx context.Context, method sidecar.Method, params, r
 			return p.failure
 		}
 	case <-ctx.Done():
+		if cause := context.Cause(ctx); cause != nil {
+			return cause
+		}
 		return ctx.Err()
 	}
 	if resp.Error != nil {

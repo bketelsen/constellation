@@ -94,7 +94,9 @@ for `crashed` and `disabled`. The stop of the Hub itself writes none.
 3. **`register`.** The plugin names the events that it wants now. One that the
    manifest does not declare disables the plugin, and so does any hook.
 4. **Ready.** The Hub sends `event` for each event, and a `ping` from time to time.
-5. **`shutdown`.** When the Hub stops, the plugin gets time to answer and exit.
+5. **`shutdown`.** When the Hub stops, the plugin gets time to answer and exit. The
+   Hub waits for the exit of its process: a plugin may close its output first and
+   finish its work after.
 
 After each end, whatever the cause, the Hub kills the whole process group. A
 process that left the group goes on.

@@ -178,7 +178,7 @@ func (l *life) once(ctx context.Context) (steady bool, err error) {
 		return result, err
 	})
 	var since time.Time
-	err = l.serve(ctx, p, granted, c, &since)
+	err = l.serve(ctx, p, granted, proc, c, &since)
 	steady = !since.IsZero() && l.host.cfg.Clock.Now().Sub(since) >= steadyTime
 	c.end(errEnded)
 	if state := proc.stop(); errors.Is(err, errEnded) {
@@ -189,7 +189,7 @@ func (l *life) once(ctx context.Context) (steady bool, err error) {
 
 // serve starts the plugin's session, registers it and watches its health. It
 // sets since when the plugin is ready.
-func (l *life) serve(ctx context.Context, p Package, granted plugin.Permissions, c *conn, since *time.Time) error {
+func (l *life) serve(ctx context.Context, p Package, granted plugin.Permissions, proc *process, c *conn, since *time.Time) error {
 	var hello plugin.InitializeResult
 	if err := c.call(ctx, plugin.MethodInitialize, plugin.InitializeParams{ProtocolVersion: p.Manifest.ProtocolVersion, Granted: granted}, &hello, startTime); err != nil {
 		return err
@@ -227,13 +227,9 @@ func (l *life) serve(ctx context.Context, p Package, granted plugin.Permissions,
 		case <-ctx.Done():
 			remove()
 			late := l.after(stopTime)
-			if err := c.call(context.WithoutCancel(ctx), plugin.MethodShutdown, plugin.EmptyParams{}, new(plugin.EmptyParams), stopTime); err != nil {
-				return err
-			}
-			select {
-			case <-c.done:
-			case <-late:
-			}
+			// Whatever it answers, it has the whole time to exit by itself.
+			_ = c.call(context.WithoutCancel(ctx), plugin.MethodShutdown, plugin.EmptyParams{}, new(plugin.EmptyParams), stopTime)
+			proc.waitExit(late)
 			return ctx.Err()
 		}
 	}

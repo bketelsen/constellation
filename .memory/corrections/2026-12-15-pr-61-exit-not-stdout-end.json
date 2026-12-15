@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "plugin host",
+  "correction": "The end of a plugin's stdout is not the exit of its process. After shutdown the Hub waits until the process exited, seen without reaping it, or until the shutdown deadline on the Hub's clock. Before, it killed a plugin that had answered shutdown and closed its output while it still wrote a file. A test lets such a plugin finish while the clock stands still, and kills one that never finishes at the deadline.",
+  "evidence": "bketelsen/constellation#61, cross-vendor reviewer, blocking finding on head a090f94",
+  "promoted_to": "internal/pluginhost/host_test.go"
+}

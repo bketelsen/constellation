@@ -582,6 +582,45 @@ func TestStopsStubbornPlugin(t *testing.T) {
 	r.end()
 }
 
+// A plugin that answered shutdown and closed its output can still be at work. The
+// Hub waits for its process, not for its output, and for a limited time.
+func TestStopWaitsForExit(t *testing.T) {
+	for name, finishes := range map[string]bool{"finishes": true, "hangs": false} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			gate, saved := filepath.Join(t.TempDir(), "gate"), filepath.Join(t.TempDir(), "saved")
+			if err := syscall.Mkfifo(gate, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// Open for both, so that neither side waits for the other to open it.
+			hold, err := os.OpenFile(gate, os.O_RDWR, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = hold.Close() }()
+			r.install("guard", "", "finish", gate, saved)
+			r.run()
+			r.states("guard", 2)
+			r.stop()
+			r.logged("guard", "step 0.")
+			if finishes { // and the clock stands still
+				for step := range finishSteps {
+					r.logged("guard", fmt.Sprintf("step %d.", step))
+					if _, err := hold.Write([]byte{1}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else {
+				r.clock.pass(t, stopTime)
+			}
+			r.end()
+			if _, err := os.Stat(saved); (err == nil) != finishes {
+				t.Errorf("the plugin's last work: %v", err)
+			}
+		})
+	}
+}
+
 // A plugin that writes a lot to stderr cannot fill the Hub's log.
 func TestStderrIsLimited(t *testing.T) {
 	log := &logText{}

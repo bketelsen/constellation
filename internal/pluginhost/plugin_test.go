@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -22,6 +23,11 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(m.Run())
 }
+
+// finishSteps is how often the plugin "finish" waits for the test after it closed
+// its output. A Hub that takes the closed output for an exit kills it meanwhile:
+// with one step the plugin was sometimes faster.
+const finishSteps = 50
 
 func runPlugin(behavior string, args []string) {
 	say := func(format string, args ...any) { _, _ = fmt.Fprintf(os.Stderr, format+"\n", args...) }
@@ -99,6 +105,22 @@ func runPlugin(behavior string, args []string) {
 				continue
 			}
 			write(`{"jsonrpc":"2.0","id":%s,"result":{}}`, m.ID)
+			if behavior == "finish" { // its work after its output ended
+				gate, err := os.Open(args[0])
+				if err != nil {
+					os.Exit(1)
+				}
+				_ = os.Stdout.Close()
+				for step := range finishSteps {
+					say("step %d.", step)
+					if _, err := io.ReadFull(gate, make([]byte, 1)); err != nil { // the test lets it go on
+						os.Exit(1)
+					}
+				}
+				if err := os.WriteFile(args[1], []byte("saved"), 0o600); err != nil {
+					os.Exit(1)
+				}
+			}
 			say("bye")
 			return
 		default:

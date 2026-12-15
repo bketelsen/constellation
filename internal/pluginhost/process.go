@@ -37,6 +37,7 @@ type process struct {
 	stdin          *os.File
 	stdout, stderr *os.File
 	logged         chan struct{} // closed when its stderr ended
+	exited         chan bool     // gets true when it exited, false if the Hub cannot see that
 }
 
 // start starts the plugin's program in the plugin's directory.
@@ -62,11 +63,12 @@ func start(p Package, c clock.Clock, logger *slog.Logger) (*process, error) {
 		closeAll(ourIn, ourOut, ourErr)
 		return nil, fmt.Errorf("cannot start its program: %w", err)
 	}
-	proc := &process{cmd: cmd, clock: c, stdin: ourIn, stdout: ourOut, stderr: ourErr, logged: make(chan struct{})}
+	proc := &process{cmd: cmd, clock: c, stdin: ourIn, stdout: ourOut, stderr: ourErr, logged: make(chan struct{}), exited: make(chan bool, 1)}
 	go func() {
 		defer close(proc.logged)
 		logStderr(ourErr, &budget{clock: c, logger: logger})
 	}()
+	go func() { proc.exited <- awaitExit(cmd.Process.Pid) == nil }()
 	return proc, nil
 }
 
@@ -75,6 +77,19 @@ func closeAll(files ...*os.File) {
 		if f != nil {
 			_ = f.Close()
 		}
+	}
+}
+
+// waitExit waits until the plugin's process exited, or late. The end of its output
+// does not count: a plugin may close that first and finish its work after.
+func (p *process) waitExit(late <-chan time.Time) {
+	select {
+	case seen := <-p.exited:
+		p.exited <- seen // for stop
+		if !seen {
+			<-late
+		}
+	case <-late:
 	}
 }
 
@@ -90,6 +105,7 @@ func (p *process) stop() string {
 	late := p.clock.At(p.clock.Now().Add(endTime))
 	ended := make(chan string, 1)
 	go func() {
+		<-p.exited       // nobody else may wait for a process that is reaped
 		_ = p.cmd.Wait() // the state says more
 		ended <- p.cmd.ProcessState.String()
 	}()

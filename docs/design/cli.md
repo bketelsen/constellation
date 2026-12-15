@@ -1,0 +1,122 @@
+# Command-line client
+
+Living document. Rationale: [ADR-0014](../adr/0014-pin-a-task-to-its-project-version-at-the-first-lease.md),
+[ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md).
+Contracts: [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json),
+[events.schema.json](../../schema/events.schema.json).
+
+## Overview
+
+`hub` saves projects on the Hub, starts tasks and follows them. It uses only the
+Hub's HTTP API with a client token, so it runs on any machine that can reach the
+Hub.
+
+```
+project.yaml ──► hub project apply ──► Hub: registry
+prompt ────────► hub task new ───────► Hub: queue ──► runner
+terminal ◄────── hub tail ◄─────────── Hub: event stream
+```
+
+```sh
+export CONSTELLATION_HUB=https://hub.example.com
+hub project apply -f project.yaml -reason "use the GPU runners"
+task=$(hub task new -project web -model anthropic/claude-sonnet-5-5 "fix the build")
+hub tail "$task"
+```
+
+## Design
+
+- **[`cmd/hub`](../../cmd/hub/main.go)** reads the arguments, turns YAML into JSON
+  and prints.
+- **[`internal/client`](../../internal/client/client.go)** speaks to the Hub.
+  [`tail.go`](../../internal/client/tail.go) is the event stream.
+- **[`internal/huburl`](../../internal/huburl/huburl.go)** decides which Hub URL is
+  allowed and makes the HTTP client. The runner uses the same code.
+
+### Token and address
+
+The token comes only from the environment variable `CONSTELLATION_CLIENT_TOKEN`.
+There is no flag for it, because other users of a machine can read the arguments
+of a process. No output has it: each message for the user goes through a filter
+that replaces a token, also one that was given as an argument by mistake.
+Processes of the same user can read the environment, so do not use `hub` as the
+user that runs a runner.
+
+The address is `-hub`, else `CONSTELLATION_HUB`, else `http://127.0.0.1:8484`.
+The [rules of the Hub core](hub-core.md#tokens) apply: plaintext only to a
+loopback address and not through a proxy, and no redirect is followed.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `hub project apply -f FILE` | Saves the spec in a YAML or JSON file. Prints `web: saved as version 2`, or `web: unchanged, still version 2` |
+| `hub project get NAME` | Prints the current version as YAML, or the one that `-version N` names. The output can be applied again |
+| `hub task new -project NAME -model PROVIDER/ID PROMPT` | Queues a task and prints its id. `-model-file FILE` takes a whole `Model` of the sidecar contract instead of `-model`; `-agent ID` names another agent than `coder` |
+| `hub tail TASK` | Prints the task from its first event until it ends |
+
+`-` as a file or prompt reads the standard input. The file of `project apply` is
+one YAML document. A repeated key is an error, and a date stays text. The Hub, not
+the client, checks the spec against the schema, and its answer names the field
+that is wrong.
+
+### Following a task
+
+`hub tail` reads the streams `task/<id>` and `task-state/<id>`. It keeps the id of
+the last event that it printed and sends it as `Last-Event-ID` after a lost
+connection, so it prints each event once and leaves none out. It uses an event
+only when all of it has arrived.
+
+- It connects again 1 second after a connection ended, then after twice as long
+  each time up to 30 seconds. A connection that is silent for 45 seconds, three of
+  the Hub's keepalives, counts as lost.
+- It stops with an error when the first connection fails, when the Hub refuses a
+  request (status below 500), and when an event breaks its contract.
+- The Hub sends all the events that it has before its first keepalive. When none
+  came by then, the Hub has no such task.
+- When the Hub no longer knows the last event, such as after a restored backup,
+  it sends `reset`. `hub tail` says so and prints the task from its start.
+
+The start of each line says who wrote it:
+
+| Start | Line |
+| --- | --- |
+| `[state]` | The Hub: the task's new state and its reason |
+| <code>&#124; </code> | The agent's answer |
+| `$ ` | A tool call with its arguments |
+| `> ` | What the tool printed. The sidecar cuts long output |
+| `= ` | How the call ended |
+
+The model's thinking is not shown. Text from the Hub and from the agent has its
+control and invisible format characters replaced by escapes such as `\u001b`, so it
+cannot move the cursor, change the window or the clipboard, or write a line in the
+Hub's name. A long line wraps in the terminal, and its second row has no mark. So a
+script and a careful reader use the exit code.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The command worked; for `hub tail`, the task is done |
+| 1 | An error, such as a refused spec or a Hub that cannot be reached |
+| 2 | Wrong usage |
+| 3 | `hub tail`: the task failed |
+| 4 | `hub tail`: the task was cancelled |
+| 130 | An interrupt |
+
+## Operational notes
+
+- `hubd token client NAME` on the Hub's machine prints a client token once.
+- An interrupt of `hub tail` does not touch the task. Run it again to see the task
+  from its start.
+- A task that waits shows why in its `[queued]` line, such as
+  `no runner with labels tool:podman`.
+- There is no command to list or cancel tasks yet.
+- A request other than the event stream ends after 30 seconds. When `hub task new`
+  ends that way, the task may have been created.
+
+## References
+
+- Rationale: [ADR-0014](../adr/0014-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)
+- Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [events.schema.json](../../schema/events.schema.json)
+- The Hub's side: [Hub core](hub-core.md)

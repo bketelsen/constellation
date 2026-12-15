@@ -5,7 +5,8 @@ the wire formats between the Hub, runners, the pi sidecar and plugins. Go and
 TypeScript types are generated from them; never edit the generated files.
 The sidecar contract: [design: runner and sidecar](../docs/design/runner-sidecar.md).
 
-How the Hub uses them: [design: Hub core](../docs/design/hub-core.md). Why the
+How the Hub uses them: [design: Hub core](../docs/design/hub-core.md). The client
+of its API: [design: command-line client](../docs/design/cli.md). Why the
 runner protocol is a versioned WebSocket with leases:
 [ADR-0008](../docs/adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md).
 
@@ -17,6 +18,7 @@ runner protocol is a versioned WebSocket with leases:
 | [plugin.schema.json](plugin.schema.json) | `Message` | Hub <-> plugin JSON-RPC on stdio, protocol version 1, and the `plugin.yaml` `Manifest` (experimental) |
 | [runner.schema.json](runner.schema.json) | `Message` | Runner <-> Hub JSON messages on a WebSocket that the runner opens, protocol versions 1 and 2 |
 | [snapshot.schema.json](snapshot.schema.json) | `Snapshot` | Hub -> client: open tasks and the event-log cursor at one consistent read, for `GET /v1/snapshot` ([ADR-0010](../docs/adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)) |
+| [api.schema.json](api.schema.json) | `ProjectVersion` | Client <-> Hub HTTP API: the bodies `ApplyProject` and `NewTask`, and a version of a project ([ADR-0014](../docs/adr/0014-pin-a-task-to-its-project-version-at-the-first-lease.md)) |
 
 ## Rules the schemas enforce
 
@@ -61,6 +63,10 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
   and the minimum free `resources`. Labels are hints for matching, not trust:
   a label such as `sandbox` or `isolation:sandbox` cannot replace the trust
   stored on the Hub. Without the block, any sandbox runner fits.
+- A `NewTask` names its project and carries no spec; a project's `secrets` are
+  names, never values. The schema cannot say which `repo` URLs are allowed: the
+  Hub and the runner check that with
+  [`internal/repourl`](../internal/repourl/repourl.go).
 - A runner's `hello` says only what the machine is and has: `runnerId`,
   `version`, `slots`, `facts` and `labels`. Trust (isolation and the
   allow-list) is stored on the Hub at registration with the runner's token,
@@ -106,7 +112,8 @@ it**, before any other code reads the data:
 | --- | --- |
 | Events from a runner or the event log | `wire.Events.Decode` |
 | Sidecar JSON-RPC, both directions | `wire.Sidecar.Decode` |
-| Project specs, also in `project apply` | `wire.Project.Decode` |
+| Project specs as stored | `wire.Project.Decode` |
+| Bodies of the client API, with the spec of `project apply` | `wire.API.Decode` |
 | Plugin JSON-RPC, both directions, and the manifest (as JSON) | `wire.Plugin.Decode` |
 | Runner protocol messages, both directions | `wire.Runner.Decode`, through `internal/runnerproto` |
 

@@ -3,7 +3,7 @@
 
 Constellation is a Hub server, runners and a command-line client for running agent tasks. The Hub keeps the event log, the tasks and the schedule; a runner leases a task from the Hub and runs the agent loop next to the code through a sidecar process.
 
-**Status:** pre-release. The Hub takes tasks over its API, and a runner runs each through the sidecar in a fresh checkout. Project hooks, gates and secrets, model keys, the CLI, registry and plugin host do not work yet.
+**Status:** pre-release. The Hub keeps versioned project specs, and the `hub` command saves them, starts tasks and follows them. A runner runs each task through the sidecar in a fresh checkout. Project hooks, gates and secrets, model keys and the plugin host do not work yet.
 
 **Documentation:** [docs/README.md](docs/README.md)
 
@@ -12,18 +12,18 @@ Constellation is a Hub server, runners and a command-line client for running age
 | Part | Path | What it is |
 | --- | --- | --- |
 | Hub | `cmd/hubd`, `internal/hub` | The server: event log, tasks table, scheduler, runner WebSocket and SSE stream |
-| CLI | `cmd/hub` | The command-line client for the Hub, for example `hub task new` and `hub tail` |
+| CLI | `cmd/hub`, `internal/client` | The command-line client for the Hub, for example `hub task new` and `hub tail` |
 | Runner | `cmd/runner`, `internal/runner` | Leases tasks from the Hub and handles heartbeats, workspace setup and the sidecar process |
 | Sidecar | `sidecar/` | A TypeScript process per task that speaks the sidecar protocol as newline-delimited JSON-RPC on stdio |
 | Plugin host | `internal/pluginhost`, `pkg/pluginsdk` | Starts plugins and speaks the plugin protocol over stdio; the SDK helps write plugins in Go |
-| Project registry | `internal/registry` | Versioned project specs: where a project's tasks run and what must pass before they count as done |
-| Contracts | `schema/`, `pkg/schema`, `ts/schema` | JSON Schemas (draft 2020-12) for events, the sidecar protocol, project specs, the plugin protocol and manifest and the runner protocol, with Go and TypeScript types generated from them |
+| Project registry | `internal/hub`, `internal/hub/store` | Versioned project specs: where a project's tasks run and what must pass before they count as done |
+| Contracts | `schema/`, `pkg/schema`, `ts/schema` | JSON Schemas (draft 2020-12) for events, the sidecar protocol, project specs, the plugin protocol and manifest, the runner protocol and the client API, with Go and TypeScript types generated from them |
 
 The `schema/README.md` file lists each contract and the rules the schemas enforce.
 
 ## Deploy
 
-Nothing deploys yet: there is no release, package or runbook. For development, `hubd serve` runs the Hub and `runner` connects a machine to it; see [Hub core](docs/design/hub-core.md) and [Runner and sidecar](docs/design/runner-sidecar.md). The `hub` command prints "not implemented yet" and exits.
+Nothing deploys yet: there is no release, package or runbook. For development, `hubd serve` runs the Hub and `runner` connects a machine to it, and `hub` starts a task; see [Hub core](docs/design/hub-core.md), [Runner and sidecar](docs/design/runner-sidecar.md) and [Command-line client](docs/design/cli.md).
 
 ## Develop
 

@@ -53,6 +53,30 @@ test("arguments that the runner cannot read are sent in a form that it can", () 
   assert.ok(JSON.stringify(nested.data.args).length < 3_000);
 });
 
+test("absurd usage counts and durations are clamped to the contract's range", () => {
+  const max = Number.MAX_SAFE_INTEGER;
+  const usage = { input: 1e300, output: max + 100, cacheRead: Infinity, cacheWrite: -5, totalTokens: 1e300, cost: { total: 1e308 } };
+  const message = (u: object) => ({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "hi" }], stopReason: "stop", usage: u },
+  });
+  const sent = mapAll([
+    { type: "message_start", message: { role: "assistant" } },
+    message(usage),
+    message(usage),
+    { type: "tool_execution_end", toolCallId: "c", toolName: "bash", isError: false, result: undefined, durationMs: 1e300 },
+  ]);
+  assert.deepEqual(sent.find((body) => body.type === "turn.finished").data.usage, {
+    input: max,
+    output: max,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: max,
+    cost: max,
+  });
+  assert.equal(sent.find((body) => body.type === "tool.finished").data.durationMs, max);
+});
+
 test("clip keeps surrogate pairs whole", () => {
   assert.equal(clip("ab", 2), "ab");
   assert.equal(clip("a🥟b", 2), "a… [3 more chars]");

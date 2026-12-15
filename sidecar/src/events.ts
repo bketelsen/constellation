@@ -8,6 +8,7 @@ import { clip, textOf } from "./text.ts";
 
 const maxArgChars = 2_000;
 const maxSummaryChars = 200;
+const maxCount = Number.MAX_SAFE_INTEGER;
 
 export class EventMapper {
   #messageId: string = randomUUID();
@@ -53,8 +54,10 @@ export class EventMapper {
       case "message_end": {
         if (event.message.role !== "assistant") return;
         const { usage, content, stopReason } = event.message;
-        for (const key of ["input", "output", "cacheRead", "cacheWrite", "totalTokens"] as const) this.#usage[key] += count(usage[key]);
-        this.#usage.cost += Number.isFinite(usage.cost.total) ? Math.max(0, usage.cost.total) : 0;
+        for (const key of ["input", "output", "cacheRead", "cacheWrite", "totalTokens"] as const) {
+          this.#usage[key] = addCount(this.#usage[key], usage[key]);
+        }
+        this.#usage.cost = addCost(this.#usage.cost, usage.cost.total);
         const text = textOf(content.filter((block) => block.type === "text"));
         if (text) this.#send("message.completed", { messageId: this.#messageId, text, stopReason });
         return;
@@ -86,9 +89,21 @@ function emptyUsage() {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 };
 }
 
-/** The contract's counts are non-negative integers; a provider may leave one out. */
+/** The contract's counts are non-negative safe integers; a provider may leave one out. */
 function count(n: number | undefined): number {
-  return Number.isFinite(n) ? Math.max(0, Math.round(n!)) : 0;
+  return Number.isFinite(n) ? Math.min(maxCount, Math.max(0, Math.round(n!))) : 0;
+}
+
+/** Adds a count to a turn total without leaving the contract's range. */
+function addCount(total: number, n: number | undefined): number {
+  const add = count(n);
+  return total >= maxCount - add ? maxCount : total + add;
+}
+
+/** Adds a cost, keeping it a finite safe number like the wire reader requires. */
+function addCost(total: number, n: number | undefined): number {
+  if (!Number.isFinite(n) || n! <= 0) return total;
+  return Math.min(maxCount, total + n!);
 }
 
 function clipArgs(args: unknown): events.ToolStarted["args"] {

@@ -51,6 +51,10 @@ type Hub struct {
 	ttl  time.Duration
 	wake chan struct{}
 
+	// offerMu orders task.cancel and lease.offer messages, so a cancellation
+	// cannot pass a resend between its store snapshot and its send.
+	offerMu sync.Mutex
+
 	mu     sync.Mutex
 	limits Limits
 	conns  map[string]*conn // by runner id, nil once Run has ended
@@ -76,9 +80,12 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if cfg.MaxAttempts == 0 {
 		cfg.MaxAttempts = 3
 	}
+	if err := cfg.Store.Lock(); err != nil {
+		return nil, err
+	}
 	ttl := 3 * cfg.Heartbeat
 	if err := cfg.Store.ExtendLeases(ctx, cfg.Clock.Now().Add(ttl)); err != nil {
-		return nil, err
+		return nil, errors.Join(err, cfg.Store.Unlock())
 	}
 	return &Hub{Config: cfg, ttl: ttl, wake: make(chan struct{}, 1), limits: cfg.Limits, conns: map[string]*conn{}}, nil
 }
@@ -101,6 +108,8 @@ func (h *Hub) CreateTask(ctx context.Context, spec runner.TaskSpec, p store.Prio
 // CancelTask ends a queued task, or tells the runner that holds it to stop. The
 // task then ends when the runner confirms or its lease runs out.
 func (h *Hub) CancelTask(ctx context.Context, id string) error {
+	h.offerMu.Lock()
+	defer h.offerMu.Unlock()
 	runnerID, leaseID, err := h.Store.Cancel(ctx, id)
 	if err != nil {
 		return err

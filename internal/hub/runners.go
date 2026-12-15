@@ -115,6 +115,9 @@ func (h *Hub) talk(ctx context.Context, ws *websocket.Conn, token store.Token) e
 	}
 	defer h.leave(c)
 	go c.write(ws)
+	if err := h.resendOffers(c); err != nil {
+		return err
+	}
 	h.Logger.Info("runner connected", "runner", c.Name, "version", hello.Version, "slots", c.slots)
 
 	for {
@@ -139,6 +142,25 @@ func (h *Hub) talk(ctx context.Context, ws *websocket.Conn, token store.Token) e
 			return err
 		}
 	}
+}
+
+// resendOffers sends again every offer that this runner's connection did not
+// accept before it dropped. A duplicate offer for the same lease is harmless:
+// the runner recognizes the lease id.
+func (h *Hub) resendOffers(c *conn) error {
+	h.offerMu.Lock()
+	defer h.offerMu.Unlock()
+	offers, err := h.Store.Offers(c.ctx, c.id, h.Clock.Now())
+	if err != nil {
+		return err
+	}
+	for _, offer := range offers {
+		if !c.offer(offer) {
+			return nil
+		}
+		h.Logger.Info("lease offer sent again", "task", offer.TaskID, "lease", offer.LeaseID, "runner", c.Name)
+	}
+	return nil
 }
 
 // malformed logs why the schema refuses a message. The reason is too long for

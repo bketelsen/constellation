@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub",
+  "correction": "A cancellation racing a reconnect resend cannot let work start: the Hub orders cancellation and offer messages around the store change and send, and the runner remembers cancelled lease ids so a cancel that arrives before its stale offer rejects it.",
+  "evidence": "bketelsen/constellation#19, cross-vendor reviewer, review of head 2944204",
+  "promoted_to": "internal/runner/hubclient/offline_test.go"
+}

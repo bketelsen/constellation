@@ -19,6 +19,7 @@ Docs are split by the question they answer:
 - [0005 — Refuse duplicate object members and out-of-range whole numbers on the wire](adr/0005-refuse-duplicate-object-members-and-out-of-range-whole-numbers.md)
 - [0007 — Keep the Hub's state in SQLite through a pure Go driver](adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md)
 - [0008 — Connect runners over a versioned WebSocket with fenced leases](adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md)
+- [0009 — Harden the Hub against runner loss and restarts](adr/0009-harden-the-hub-against-runner-loss-and-restarts.md)
 
 ### Org-wide decisions
 

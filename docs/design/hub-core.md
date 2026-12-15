@@ -1,7 +1,8 @@
 # Hub core
 
 Living document. Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md),
-[ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md).
+[ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md),
+[ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
@@ -67,6 +68,9 @@ runner with the most free slots gets the task.
 - A queued task's `reason` says what it waits for, such as `project slot full`.
 - `project.limits.slots` of the pinned spec sets a project's limit, else the
   Hub's default. 0 means no limit.
+- A queued task whose stored spec or artifacts cannot be read is marked
+  `failed` with the reason `unreadable task: ...`; the pass goes on with the
+  next queued task instead of stalling.
 - `hubd` has no matching yet: its `Match` refuses every runner, so no task
   starts.
 
@@ -79,6 +83,23 @@ same from the end of the lease until the scheduler takes the task back.
 
 A start of the Hub gives every lease one new lease time, so runners can come
 back. `hub.New` does this, so it is done before the Hub answers anyone.
+
+When a runner connects, the Hub sends again every offer stored for it that is
+still `leased`, not marked cancelled, and whose lease has not ended. A task
+cancelled while its runner was away ends when its lease runs out instead of
+being offered again. The Hub orders each cancellation with the store change
+and the queued message against offer leasing and resend, so a cancel cannot
+pass a resend between its snapshot and its send; the runner also remembers
+cancelled lease ids and rejects a stale offer if a cancel arrived first. A
+runner takes each lease id at most once per connection, including after the
+task finished and was acknowledged, so a delayed duplicate offer cannot run
+the task again. The runner's client keeps unacknowledged
+events per lease up to `Config.MaxBufferedBytes` (16 MiB by default); an event
+past the cap fails with `ErrBufferFull` without taking a sequence number. It
+tracks the lease time from the last heartbeat it sent on the wall clock, which
+counts suspend time, and, after a connection drops or a machine sleeps past
+it, cancels the task with `ErrLeaseLost` and drops the lease locally. Reconnect
+waits are jittered between half and all of the current backoff (1 s to 30 s).
 
 ### Event stream
 
@@ -110,8 +131,12 @@ same URL again later.
   a token once. `hubd token revoke client|runner NAME` ends it.
 - `hubd serve` listens on `127.0.0.1:8484`. It has no TLS: put a proxy with TLS
   in front of any other address. `-limits FILE` reads the slot limits.
-- The database is `hub.db` with `-wal` and `-shm` beside it. Run one `hubd serve`
-  per database. Copy it with SQLite's backup, or stop the Hub first.
+- The database is `hub.db` with `-wal` and `-shm` beside it. `hubd serve`
+  holds an exclusive lock on `hub.db.lock` and refuses to start while another
+  `hubd serve` has it; the path is made absolute and symlinks are resolved
+  before deriving the lock file, so a symlink and its target share one lock.
+  Token commands do not take the lock and still work while it runs. Copy the
+  database with SQLite's backup, or stop the Hub first.
 - A runner whose messages break the contract, or that sends an event type
   it may not write, is disconnected. The Hub's log has the reason, and the hub
   client stops instead of trying again. The hub client refuses such a type from
@@ -119,5 +144,5 @@ same URL again later.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md)
 - Contracts: [schema/README.md](../../schema/README.md), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)

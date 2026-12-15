@@ -65,6 +65,13 @@ func (h *Hub) schedule(ctx context.Context) (next time.Time, err error) {
 			var c *conn
 			var t store.Task
 			if t, err = h.Store.Task(ctx, w.ID); err != nil {
+				if errors.Is(err, store.ErrUnreadable) {
+					h.Logger.Error("queued task cannot be read", "task", w.ID, "error", err.Error()[:min(len(err.Error()), 8000)])
+					if err := h.Store.FailTask(ctx, w.ID, "unreadable task: "+err.Error()); err != nil {
+						return next, err
+					}
+					continue
+				}
 				return next, err
 			}
 			if c, reason, until = h.pick(t, conns, board.Usage); c != nil {
@@ -128,6 +135,8 @@ func (h *Hub) pick(t store.Task, conns []*conn, u store.Usage) (best *conn, reas
 // lease gives a task to a runner and sends the offer. It reports false when the
 // task was cancelled or the runner left meanwhile.
 func (h *Hub) lease(ctx context.Context, w store.Waiting, c *conn) (bool, error) {
+	h.offerMu.Lock()
+	defer h.offerMu.Unlock()
 	offer, err := h.Store.Lease(ctx, w.ID, c.id, h.Clock.Now().Add(h.ttl))
 	if errors.Is(err, store.ErrNotQueued) {
 		return false, nil

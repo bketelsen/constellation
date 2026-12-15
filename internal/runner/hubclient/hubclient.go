@@ -33,6 +33,9 @@ var (
 	// ErrLeaseLost: the task belongs to this runner no longer, and may run on
 	// another one already. Nothing it still produces is reported.
 	ErrLeaseLost = errors.New("the lease was lost")
+	// ErrBufferFull: the unacknowledged events of the lease reached the
+	// configured cap. The event was not recorded; the task can go on.
+	ErrBufferFull = errors.New("the event buffer is full")
 )
 
 // Task is a leased task.
@@ -57,7 +60,8 @@ type Result struct {
 // emit reports an event of the task. It stamps the id and the seq and returns
 // without waiting for the Hub. It fails for an event that the schema forbids
 // and for a type that runnerproto.RunnerMayWrite refuses; the task can go on
-// after that. It also fails with ErrLeaseLost.
+// after that. It also fails with ErrLeaseLost, and with ErrBufferFull when the
+// events not yet acknowledged by the Hub reach Config.MaxBufferedBytes.
 //
 // An error from Execute reports the task as failed, or as cancelled when the
 // Hub had asked for that, with the error's text as the summary.
@@ -78,11 +82,15 @@ type Config struct {
 	// HTTPClient opens the connection, for example with another root
 	// certificate. Its CheckRedirect is not used: no redirect is followed.
 	HTTPClient *http.Client
+	// MaxBufferedBytes caps the unacknowledged events kept for one lease.
+	// 0 uses 16 MiB. An event that would pass the cap fails with ErrBufferFull.
+	MaxBufferedBytes int
 }
 
 const (
-	minBackoff = time.Second
-	maxBackoff = 30 * time.Second
+	minBackoff              = time.Second
+	maxBackoff              = 30 * time.Second
+	defaultMaxBufferedBytes = 16 << 20
 	// ioTimeout bounds dialling, the welcome, one write and one ping.
 	ioTimeout = 10 * time.Second
 )
@@ -98,7 +106,15 @@ type Client struct {
 	leases  []*lease // held, oldest first
 	rejects []runner.LeaseReject
 	running map[string]bool // ids of the tasks that execute, also with a lost lease
-	tasks   sync.WaitGroup
+	// seen holds the lease ids that this connection has already taken. A
+	// delayed duplicate offer for a finished and acknowledged task must not
+	// start it again.
+	seen map[string]struct{}
+	// cancelled holds lease ids whose task.cancel arrived before their offer,
+	// so a stale offer that follows cannot start the task.
+	cancelled map[string]struct{}
+	ttl       time.Duration // 3 heartbeats, from the welcome
+	tasks     sync.WaitGroup
 }
 
 // lease is a task this runner holds, until the Hub has its result. The frames
@@ -110,7 +126,12 @@ type lease struct {
 	lost   bool
 	seq    int     // last one stamped
 	events []frame // not acknowledged
+	bytes  int     // total length of events
 	done   []byte  // nil while the task runs
+	// deadline is when the Hub can no longer hold this lease: the last
+	// heartbeat that it may have seen plus three heartbeats. The runner stops
+	// the task once it passes without a new heartbeat, also after sleep.
+	deadline time.Time
 
 	// What this connection has sent.
 	sentAccept, sentDone bool
@@ -146,7 +167,8 @@ func New(cfg Config) (*Client, error) {
 		httpClient.Transport = &http.Transport{Proxy: nil}
 	}
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient, wake: make(chan struct{}, 1), running: map[string]bool{}}, nil
+	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient, wake: make(chan struct{}, 1),
+		running: map[string]bool{}, seen: map[string]struct{}{}, cancelled: map[string]struct{}{}}, nil
 }
 
 // permanent is an error that a new connection would only meet again.
@@ -162,6 +184,7 @@ func (c *Client) Run(ctx context.Context) error {
 	defer stop()
 	backoff := minBackoff
 	for {
+		c.expireLeases(c.cfg.Clock.Now())
 		welcomed, err := c.connect(ctx)
 		if ctx.Err() != nil {
 			return nil
@@ -172,11 +195,24 @@ func (c *Client) Run(ctx context.Context) error {
 		if welcomed {
 			backoff = minBackoff
 		}
-		c.cfg.Logger.Warn("no connection to the Hub", "error", err, "retryIn", backoff)
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-c.cfg.Clock.At(c.cfg.Clock.Now().Add(backoff)):
+		delay := retryDelay(backoff)
+		c.cfg.Logger.Warn("no connection to the Hub", "error", err, "retryIn", delay)
+		retryAt := wall(c.cfg.Clock.Now()).Add(delay)
+		for {
+			wake := retryAt
+			if deadline := c.earliestDeadline(); !deadline.IsZero() && deadline.Before(wake) {
+				wake = deadline
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-c.cfg.Clock.At(wake):
+			}
+			now := wall(c.cfg.Clock.Now())
+			c.expireLeases(now)
+			if !now.Before(retryAt) {
+				break
+			}
 		}
 		backoff = min(2*backoff, maxBackoff)
 	}
@@ -193,11 +229,20 @@ func (c *Client) connect(ctx context.Context) (welcomed bool, err error) {
 	c.cfg.Logger.Info("connected to the Hub", "slots", welcome.Config.Slots)
 
 	c.mu.Lock()
+	if ms := welcome.Config.HeartbeatMs; ms > 0 {
+		c.ttl = 3 * time.Duration(ms) * time.Millisecond
+	}
 	for _, l := range c.leases {
 		l.sentAccept, l.sentDone, l.sentSeq = false, false, 0
 	}
-	c.rejects = nil // the Hub ends an offer that nobody accepts
+	c.rejects = nil    // the Hub ends an offer that nobody accepts
+	clear(c.seen)      // lease ids are unique to one connection's offers
+	clear(c.cancelled) // and so are their cancels
+	for _, l := range c.leases {
+		c.seen[l.LeaseID] = struct{}{} // also remember held leases through their ack
+	}
 	c.mu.Unlock()
+	c.expireLeases(c.cfg.Clock.Now())
 
 	connCtx, end := context.WithCancelCause(ctx)
 	defer end(nil)

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub",
+  "correction": "The single-Hub lock makes the database path absolute and resolves symlinks before deriving the .lock path, so a symlink and its target contend for the same lock file.",
+  "evidence": "bketelsen/constellation#19, cross-vendor reviewer, review of head 568805b",
+  "promoted_to": "internal/hub/harden_test.go"
+}

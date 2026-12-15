@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "Lease deadlines use wall-clock time without a monotonic reading; a monotonic clock stops during suspend while the Hub's lease time keeps counting, so an overdue task is abandoned after the machine wakes.",
+  "evidence": "bketelsen/constellation#19, cross-vendor reviewer, review of head 568805b",
+  "promoted_to": "internal/runner/hubclient/wall_test.go"
+}

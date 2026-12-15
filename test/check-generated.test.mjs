@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 
 // The stub generator writes 1 Go and 1 TypeScript file per schema into
@@ -76,3 +77,11 @@ for (const [name, change] of Object.entries(failing)) {
     if (name === "a stray file") assert.ok(existsSync(join(dir, "pkg/schema/notes.txt")));
   });
 }
+
+// The check guards the pull request that adds or changes generated code only
+// when that pull request's make verify runs it.
+test("make verify runs check-generated", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const plan = execFileSync("make", ["-n", "--no-print-directory", "verify"], { cwd: root, encoding: "utf8" });
+  assert.match(plan, /^\.\/scripts\/check-generated\.sh$/m);
+});

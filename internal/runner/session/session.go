@@ -14,13 +14,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 const (
-	protocolVersion    = 1
-	defaultGateTimeout = 30 * time.Second // the schema's default
+	protocolVersion     = 1
+	defaultGateTimeout  = 30 * time.Second // the schema's default
+	defaultStartTimeout = 30 * time.Second
 	// stopGrace is how long the sidecar has to exit by itself before it is killed,
 	// after Close asked it to or after it has closed its output.
 	stopGrace = 5 * time.Second
@@ -60,6 +62,9 @@ type Config struct {
 	Gate Gate // required
 	// GateTimeout is how long a call waits for Gate. Zero means 30 seconds.
 	GateTimeout time.Duration
+	// StartTimeout is how long Start waits for the sidecar's initialize answer.
+	// Zero means 30 seconds.
+	StartTimeout time.Duration
 
 	// OnEvent receives each event and OnToolAfter each call that ran, in order
 	// and one at a time. They must not call the session's methods. An event has
@@ -70,6 +75,8 @@ type Config struct {
 	OnToolAfter func(sidecar.ToolAfterParams)
 
 	grace time.Duration // stopGrace; tests set it
+	// startClock is the time source for StartTimeout; tests set a fake.
+	startClock clock.Clock
 	// ownFiles skips checkKeyHandoff, for tests without files of another user.
 	ownFiles bool
 }
@@ -92,6 +99,9 @@ type Session struct {
 // the agent started may still run. After every other end, none does.
 var ErrLeftover = errors.New("processes of the session may still run")
 
+// errStartTimeout is the cause of a cancelled handshake when StartTimeout ends.
+var errStartTimeout = errors.New("the sidecar handshake timed out")
+
 // Start starts the sidecar and its pi session. Ending ctx kills both, with all
 // that they started, and gives them no time to finish anything; otherwise Close
 // must be called. An error from Start or Prompt that ends the
@@ -111,6 +121,9 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	}
 	if cfg.GateTimeout == 0 {
 		cfg.GateTimeout = defaultGateTimeout
+	}
+	if cfg.StartTimeout == 0 {
+		cfg.StartTimeout = defaultStartTimeout
 	}
 	if cfg.grace == 0 {
 		cfg.grace = stopGrace
@@ -147,21 +160,47 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	if err := cmd.start(); err != nil {
 		return nil, fmt.Errorf("session: start the sidecar: %w", err)
 	}
-	ctx, stop := context.WithCancel(ctx)
+	parent := ctx
+	ctx, stop := context.WithCancel(parent)
 	context.AfterFunc(ctx, cmd.stop)
 	s := &Session{cfg: cfg, stdin: stdin, stop: stop, done: make(chan struct{})}
 	s.peer = newPeer(stdin, s.serve(ctx))
 	go s.run(ctx, cmd, stdout)
 
-	err = s.peer.call(sidecar.MethodInitialize, sidecar.InitializeParams{
+	clk := cfg.startClock
+	if clk == nil {
+		clk = clock.Real{}
+	}
+	handshake, cancelHandshake := context.WithCancelCause(parent)
+	defer cancelHandshake(nil)
+	timeout := clk.At(clk.Now().Add(cfg.StartTimeout))
+	go func() {
+		select {
+		case <-timeout:
+			cancelHandshake(errStartTimeout)
+		case <-handshake.Done():
+		}
+	}()
+	err = s.peer.callContext(handshake, sidecar.MethodInitialize, sidecar.InitializeParams{
 		ProtocolVersion: protocolVersion, Cwd: dir, TaskID: cfg.TaskID, AgentID: cfg.AgentID, Model: cfg.Model, Tools: cfg.Tools,
 		// Rounded up, so that a short timeout does not become 0, the default.
 		GateTimeoutMs: int((cfg.GateTimeout + time.Millisecond - 1) / time.Millisecond),
 	}, &s.info)
 	if err != nil {
+		parentErr := parent.Err()
+		_ = s.stdin.Close()
 		stop()
 		<-s.done
-		return nil, fmt.Errorf("session: initialize: %w", err)
+		var cause error
+		if errors.Is(err, errStartTimeout) && parentErr == nil {
+			cause = fmt.Errorf("session: initialize: no answer from the sidecar within %s", cfg.StartTimeout)
+		} else {
+			cause = fmt.Errorf("session: initialize: %w", err)
+		}
+		if errors.Is(s.exit, ErrLeftover) {
+			return nil, errors.Join(cause, s.exit)
+		}
+		return nil, cause
 	}
 	return s, nil
 }

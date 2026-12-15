@@ -10,8 +10,8 @@ import { levelOfFile } from "../scripts/lib/risk-paths.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 // The auth package and its tokens, the trust that the Hub stored with them, the
 // header that carries one, and the database table that keeps and revokes them;
-// also what a runner may write.
-const handlesIdentity = /\bauth\.\w|\bToken\b|\bAuthorization\b|\bBearer\b|\.Revoke\(|\btokens\b|\bTrust\b|\brevoked_at\b|\bfunc RunnerMayWrite\b|\bplaintext\b/;
+// also what a runner or the sidecar may write.
+const handlesIdentity = /\bauth\.\w|\bToken\b|\bAuthorization\b|\bBearer\b|\.Revoke\(|\btokens\b|\bTrust\b|\brevoked_at\b|\bfunc (?:RunnerMayWrite|SidecarMayEmit)\b|\bplaintext\b/;
 const code = (file) => readFileSync(root + file, "utf8").replace(/(\/\/|--).*/g, "");
 
 test("the code that enforces identity, carries tokens or revokes them is L1", () => {
@@ -33,6 +33,7 @@ test("the code that enforces identity, carries tokens or revokes them is L1", ()
     "internal/runner/hubclient/hubclient.go",
     "internal/huburl/huburl.go",
     "internal/runnerproto/events.go",
+    "internal/runner/session/events.go",
   ]) {
     assert.ok(files.includes(known), `the guard misses ${known}`);
   }

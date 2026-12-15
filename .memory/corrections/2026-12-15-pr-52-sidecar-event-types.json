@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "security",
+  "correction": "The runner accepts from the sidecar only the event types on one allow list, SidecarMayEmit. Every other type is refused, also one that the schema gets later, so the sidecar cannot write records that only the Hub or the runner produces.",
+  "evidence": "bketelsen/constellation#52, review finding from bketelsen/constellation#9",
+  "promoted_to": "internal/runner/session/events_test.go"
+}

@@ -2,6 +2,7 @@ package session
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,6 +73,11 @@ func (p *peer) fail(err error) {
 
 // call sends a request and decodes its result into result.
 func (p *peer) call(method sidecar.Method, params, result any) error {
+	return p.callContext(context.Background(), method, params, result)
+}
+
+// callContext is call, ending with ctx.
+func (p *peer) callContext(ctx context.Context, method sidecar.Method, params, result any) error {
 	answer := make(chan sidecar.Response, 1)
 	p.mu.Lock()
 	p.lastID++
@@ -89,8 +95,12 @@ func (p *peer) call(method sidecar.Method, params, result any) error {
 		return err
 	}
 	body := json.RawMessage(raw)
-	// A write fails when the sidecar is gone: run then gives the reason.
-	_ = p.send(sidecar.Message{Jsonrpc: "2.0", ID: json.RawMessage(strconv.FormatInt(id, 10)), Method: method, Params: &body})
+	// Write in the background, so that a sidecar which does not read its stdin
+	// cannot hold up the deadline or the end of the connection. A failed write
+	// is followed by the end of the connection, where run gives the reason.
+	go func() {
+		_ = p.sendContext(ctx, sidecar.Message{Jsonrpc: "2.0", ID: json.RawMessage(strconv.FormatInt(id, 10)), Method: method, Params: &body})
+	}()
 
 	var resp sidecar.Response
 	select {
@@ -101,6 +111,11 @@ func (p *peer) call(method sidecar.Method, params, result any) error {
 		default:
 			return p.failure
 		}
+	case <-ctx.Done():
+		if cause := context.Cause(ctx); cause != nil {
+			return cause
+		}
+		return ctx.Err()
 	}
 	if resp.Error != nil {
 		return &Error{Code: resp.Error.Code, Message: resp.Error.Message}
@@ -109,12 +124,20 @@ func (p *peer) call(method sidecar.Method, params, result any) error {
 }
 
 func (p *peer) send(message any) error {
+	return p.sendContext(context.Background(), message)
+}
+
+// sendContext writes one message unless ctx ended before it got the write lock.
+func (p *peer) sendContext(ctx context.Context, message any) error {
 	line, err := json.Marshal(message)
 	if err != nil {
 		return err
 	}
 	p.writing.Lock()
 	defer p.writing.Unlock()
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
 	_, err = p.w.Write(append(line, '\n'))
 	return err
 }
@@ -199,6 +222,9 @@ func (p *peer) serve(message sidecar.Message) error {
 		var body events.Body
 		if err := wire.Sidecar.Decode(*message.Params, &body); err != nil {
 			return err
+		}
+		if !SidecarMayEmit(body.Type) {
+			return fmt.Errorf("the sidecar may not emit %s", body.Type)
 		}
 		return p.handlers.event(body)
 	case sidecar.MethodToolAfter:

@@ -3,5 +3,5 @@
   "scope": "pull-requests",
   "correction": "After moving commits between stacked pull requests, check the title and body of each pull request in the stack against its diff again.",
   "evidence": "bketelsen/constellation#2, cross-vendor review round 2 of head a7ced03",
-  "promoted_to": ""
+  "promoted_to": "AGENTS.md"
 }

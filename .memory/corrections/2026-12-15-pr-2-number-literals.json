@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "Go and TypeScript read number literals with one rule before validation: a number beyond the float64 range, or one whose text has a fraction but reads as a whole number (1.00000000000000001, 1e-400), is refused, and a differential test runs one input list through both languages.",
+  "evidence": "bketelsen/constellation#2, cross-vendor reviewer, round 3 of head fbef83b",
+  "promoted_to": "ts/schema/test/fixtures.test.ts"
+}

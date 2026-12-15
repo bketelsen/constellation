@@ -12,6 +12,7 @@ import (
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/wire"
 )
 
 var (
@@ -143,6 +144,38 @@ func (s *Store) Lease(ctx context.Context, taskID, runnerID string, until time.T
 	offer := runner.LeaseOffer{TaskID: events.Ulid(taskID), LeaseID: events.Ulid(leaseID), Attempt: t.Attempts, Spec: t.Spec}
 	err = s.read.QueryRowContext(ctx, "SELECT coalesce(max(seq), 0) FROM events WHERE stream = ?", taskStream+taskID).Scan(&offer.LastSeq)
 	return offer, err
+}
+
+// Offers returns the offers that a runner has not accepted yet, for a runner
+// that just connected. The Hub sends them again so a connection that dropped
+// after the lease was stored does not hold the task until its lease ends.
+func (s *Store) Offers(ctx context.Context, runnerID string, now time.Time) ([]runner.LeaseOffer, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT id, lease_id, attempts, spec, lease_until,
+		coalesce((SELECT max(seq) FROM events WHERE stream = 'task/' || tasks.id), 0)
+		FROM tasks WHERE state = 'leased' AND runner_id = ? AND lease_until > ? ORDER BY priority, ord`, runnerID, now.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
+	var offers []runner.LeaseOffer
+	for rows.Next() {
+		var taskID, leaseID, spec string
+		var attempts int
+		var until int64
+		var lastSeq int
+		if err := rows.Scan(&taskID, &leaseID, &attempts, &spec, &until, &lastSeq); err != nil {
+			return nil, err
+		}
+		var taskSpec runner.TaskSpec
+		if err := wire.Runner.Decode([]byte(spec), &taskSpec); err != nil {
+			return nil, fmt.Errorf("%w: task %s: %v", ErrUnreadable, taskID, err)
+		}
+		offers = append(offers, runner.LeaseOffer{
+			TaskID: events.Ulid(taskID), LeaseID: events.Ulid(leaseID), Attempt: attempts,
+			LeaseTtlMs: int(until - now.UnixMilli()), LastSeq: lastSeq, Spec: taskSpec,
+		})
+	}
+	return offers, rows.Err()
 }
 
 // held is the task of a lease. Not live: its runner finished it.

@@ -34,6 +34,10 @@ var (
 	ErrFinished = errors.New("the task has already ended")
 	// ErrNotQueued is returned when a task can no longer be leased.
 	ErrNotQueued = errors.New("the task is not queued, or the runner is revoked")
+	// ErrUnreadable is returned for a task row whose stored spec or artifacts
+	// cannot be read. The task cannot run, and the scheduler must not let it
+	// hold up the queue.
+	ErrUnreadable = errors.New("the stored task cannot be read")
 )
 
 // maxSpecBytes leaves room for the rest of the offer that carries the spec.
@@ -142,10 +146,10 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 			return nil, err
 		}
 		if err := wire.Runner.Decode([]byte(spec), &t.Spec); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: task %s: %v", ErrUnreadable, t.ID, err)
 		}
 		if t.Artifacts, err = parseList(artifacts); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: task %s: %v", ErrUnreadable, t.ID, err)
 		}
 		if until > 0 {
 			t.LeaseUntil = time.UnixMilli(until).UTC()
@@ -154,6 +158,19 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// FailTask ends a queued task that the Hub cannot run, and records why. A task
+// that is no longer queued is left alone.
+func (s *Store) FailTask(ctx context.Context, taskID, reason string) error {
+	reason = clip(reason)
+	return s.tx(ctx, func(tx *tx) error {
+		changed, err := update(ctx, tx, "UPDATE tasks SET state = 'failed', reason = ?, runner_id = NULL, lease_id = NULL, lease_until = NULL WHERE id = ? AND state = 'queued'", reason, taskID)
+		if err != nil || !changed {
+			return err
+		}
+		return s.report(ctx, tx, taskID, events.TaskStateFailed, reason)
+	})
 }
 
 // SetReason records why a queued task waits. The same reason again writes nothing.

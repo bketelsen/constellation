@@ -76,9 +76,12 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if cfg.MaxAttempts == 0 {
 		cfg.MaxAttempts = 3
 	}
+	if err := cfg.Store.Lock(); err != nil {
+		return nil, err
+	}
 	ttl := 3 * cfg.Heartbeat
 	if err := cfg.Store.ExtendLeases(ctx, cfg.Clock.Now().Add(ttl)); err != nil {
-		return nil, err
+		return nil, errors.Join(err, cfg.Store.Unlock())
 	}
 	return &Hub{Config: cfg, ttl: ttl, wake: make(chan struct{}, 1), limits: cfg.Limits, conns: map[string]*conn{}}, nil
 }

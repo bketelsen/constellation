@@ -1,0 +1,136 @@
+package hubclient_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/runner/hubclient"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+)
+
+func TestBufferedEventsAreCappedWhileOffline(t *testing.T) {
+	f := newFakeHub(t)
+	fake := clock.NewFake(epoch)
+	calls, ended, stop := client(t, hubclient.Config{URL: f.url, Token: "t", Hello: hello(string(newID()), 1),
+		Clock: fake, MaxBufferedBytes: 1000})
+	p := f.welcome()
+	expect[runner.Heartbeat](p)
+	task := newID()
+	p.offer(task, 0)
+	run := get(t, calls, "call")
+	expect[runner.LeaseAccept](p)
+	if err := p.ws.CloseNow(); err != nil {
+		t.Fatal(err)
+	}
+
+	payload := strings.Repeat("x", 400)
+	var buffered int
+	for {
+		err := run.emit(delta(payload))
+		if errors.Is(err, hubclient.ErrBufferFull) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("emit after %d events: %v", buffered, err)
+		}
+		buffered++
+		if buffered > 10 {
+			t.Fatal("the event buffer has no cap")
+		}
+	}
+	if buffered == 0 {
+		t.Error("the cap refused the first event of an empty buffer")
+	}
+
+	run.end(hubclient.Result{}, context.Canceled)
+	stop()
+	if err := get(t, ended, "end of Run"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestLeaseEndsLocallyAfterLongOfflineOrSleep(t *testing.T) {
+	f := newFakeHub(t)
+	fake := clock.NewFake(epoch)
+	calls, ended, stop := client(t, hubclient.Config{URL: f.url, Token: "t", Hello: hello(string(newID()), 1), Clock: fake})
+	p := f.welcome()
+	expect[runner.Heartbeat](p)
+	p.offer(newID(), 0)
+	run := get(t, calls, "call")
+	expect[runner.LeaseAccept](p)
+	if err := p.ws.CloseNow(); err != nil {
+		t.Fatal(err)
+	}
+
+	// One jump stands for a machine sleep: the lease time has passed with no
+	// contact with the Hub.
+	fake.Advance(15*time.Second + time.Second)
+	get(t, run.ctx.Done(), "end of the task")
+	if cause := context.Cause(run.ctx); !errors.Is(cause, hubclient.ErrLeaseLost) {
+		t.Errorf("cause is %v, want ErrLeaseLost", cause)
+	}
+	if err := run.emit(delta("late")); !errors.Is(err, hubclient.ErrLeaseLost) {
+		t.Errorf("emit returned %v", err)
+	}
+
+	run.end(hubclient.Result{}, context.Canceled)
+	stop()
+	if err := get(t, ended, "end of Run"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestSleepEndsALeaseOnALiveConnection(t *testing.T) {
+	f := newFakeHub(t)
+	fake := clock.NewFake(epoch)
+	calls, ended, stop := client(t, hubclient.Config{URL: f.url, Token: "t", Hello: hello(string(newID()), 1), Clock: fake})
+	p := f.welcome()
+	expect[runner.Heartbeat](p)
+	task := newID()
+	p.offer(task, 0)
+	run := get(t, calls, "call")
+	expect[runner.LeaseAccept](p)
+
+	fake.Advance(16 * time.Second) // longer than three heartbeats, in one jump
+	get(t, run.ctx.Done(), "end of the task")
+	if cause := context.Cause(run.ctx); !errors.Is(cause, hubclient.ErrLeaseLost) {
+		t.Errorf("cause is %v, want ErrLeaseLost", cause)
+	}
+	if got := expect[runner.Heartbeat](p); len(got.Leases) != 0 {
+		t.Errorf("heartbeat still lists leases %v", got.Leases)
+	}
+
+	run.end(hubclient.Result{}, context.Canceled)
+	stop()
+	if err := get(t, ended, "end of Run"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestRepeatedOfferForTheSameLeaseIsIgnored(t *testing.T) {
+	f := newFakeHub(t)
+	fake := clock.NewFake(epoch)
+	calls, ended, stop := client(t, hubclient.Config{URL: f.url, Token: "t", Hello: hello(string(newID()), 1), Clock: fake})
+	p := f.welcome()
+	expect[runner.Heartbeat](p)
+	task := newID()
+	lease := p.offer(task, 0)
+	run := get(t, calls, "call")
+	expect[runner.LeaseAccept](p)
+
+	p.send(runner.LeaseOffer{TaskID: task, LeaseID: lease, Attempt: 1, LeaseTtlMs: 15000, LastSeq: 0, Spec: spec()})
+	fake.Advance(5 * time.Second)
+	if beat := expect[runner.Heartbeat](p); len(beat.Leases) != 1 || beat.Leases[0] != lease {
+		t.Errorf("heartbeat has %v, want only %s", beat.Leases, lease)
+	}
+
+	run.end(hubclient.Result{Status: runner.TaskDoneStatusDone}, nil)
+	stop()
+	if err := get(t, ended, "end of Run"); err != nil {
+		t.Error(err)
+	}
+}

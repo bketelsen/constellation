@@ -26,10 +26,13 @@ var migrations = []string{schemaSQL}
 
 // Store is the Hub's database. Its methods are safe for concurrent use.
 type Store struct {
+	path  string
 	clock clock.Clock
 	// SQLite has one writer at a time, so writes share one connection and wait
 	// in Go. WAL lets the readers work at the same time.
 	write, read *sql.DB
+
+	lock *os.File // <path>.lock while a Hub owns the database
 
 	mu      sync.Mutex
 	changed chan struct{}
@@ -46,7 +49,7 @@ func Open(ctx context.Context, path string, c clock.Clock) (*Store, error) {
 	if err := f.Close(); err != nil {
 		return nil, err
 	}
-	s := &Store{clock: c, changed: make(chan struct{})}
+	s := &Store{path: path, clock: c, changed: make(chan struct{})}
 	// synchronous=FULL: an event is on disk before its runner forgets it.
 	pragmas := "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(1)"
 	if s.write, err = sql.Open("sqlite", dsn(path, pragmas+"&_txlock=immediate")); err != nil {
@@ -66,8 +69,37 @@ func dsn(path, query string) string {
 	return (&url.URL{Scheme: "file", Opaque: (&url.URL{Path: path}).EscapedPath(), RawQuery: query}).String()
 }
 
-// Close closes the database.
-func (s *Store) Close() error { return errors.Join(s.read.Close(), s.write.Close()) }
+// Close closes the database and releases the Hub lock, if held.
+func (s *Store) Close() error {
+	err := errors.Join(s.read.Close(), s.write.Close())
+	return errors.Join(err, s.Unlock())
+}
+
+// Lock makes this process the only Hub on the database. The lock is an OS file
+// lock on <path>.lock, so another hubd fails to start instead of running a
+// second scheduler on the same tasks. Token commands do not take it: they only
+// open the database.
+func (s *Store) Lock() error {
+	if s.lock != nil {
+		return fmt.Errorf("database %s is already locked by this process", s.path)
+	}
+	f, err := lockDatabase(s.path)
+	if err != nil {
+		return err
+	}
+	s.lock = f
+	return nil
+}
+
+// Unlock releases the Hub lock. It is safe to call when the lock is not held.
+func (s *Store) Unlock() error {
+	if s.lock == nil {
+		return nil
+	}
+	f := s.lock
+	s.lock = nil
+	return unlockDatabase(f)
+}
 
 func (s *Store) migrate(ctx context.Context) error {
 	return s.tx(ctx, func(tx *tx) error {

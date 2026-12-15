@@ -41,14 +41,13 @@ type Config struct {
 	Dir string
 	// Env adds variables to the few of this process that the sidecar and the
 	// agent's commands get (see toolEnvironment). The commands can read each of
-	// them, so a credential must not be here.
+	// them, so a credential must not be here. With ModelAuth, Env can only change
+	// those few: Start fails on any other name.
 	Env []string
 	// ModelAuth has an API key for each model provider, by pi's provider id.
 	// The sidecar receives them through a socket and keeps them in memory. Start
-	// fails when other programs of this process's user could take them: when they
-	// could trace a new session, change the files in Command or the code next to
-	// them, or read the sidecar's memory, because the user can read its program or
-	// is root. Without keys, a model of kind pi uses pi's own sign-in here.
+	// fails when other programs of this process's user could take them, see
+	// ADR-0006. Without keys, a model of kind pi uses pi's own sign-in here.
 	ModelAuth map[string]string
 	// Stderr receives the sidecar's log. Nil discards it.
 	Stderr io.Writer
@@ -121,6 +120,10 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		cfg.grace = stopGrace
 	}
 
+	env, err := environment(cfg.Env, len(cfg.ModelAuth) > 0)
+	if err != nil {
+		return nil, fmt.Errorf("session: %w", err)
+	}
 	var modelAuth []byte
 	if len(cfg.ModelAuth) > 0 {
 		if !cfg.ownFiles {
@@ -136,7 +139,7 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("session: %w", err)
 	}
-	cmd.Dir, cmd.Env, cmd.Stderr = dir, environment(cfg.Env), cfg.Stderr
+	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, cfg.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("session: %w", err)

@@ -3,8 +3,7 @@
 The JSON Schemas (draft 2020-12) in this directory are the single source of
 the wire formats between the Hub, runners, the pi sidecar and plugins. Go and
 TypeScript types are generated from them; never edit the generated files.
-Where the sidecar contract fits in: [design: runner and
-sidecar](../docs/design/runner-sidecar.md).
+The sidecar contract: [design: runner and sidecar](../docs/design/runner-sidecar.md).
 
 How the Hub uses them: [design: Hub core](../docs/design/hub-core.md). Why the
 runner protocol is a versioned WebSocket with leases:
@@ -112,12 +111,11 @@ it**, before any other code reads the data:
   schema, then decodes into the generated type. The reader rules come first
   because the validator panics on a number such as `1e9999999`.
 - A test fails when a Go file that imports `pkg/schema` decodes by itself.
-- TypeScript reads wire input only with `ts/schema/lib/wire.ts`: `parseExact`
-  applies the number and duplicate-key rules and `matches` validates against the schema. A test
-  fails when the sidecar parses JSON by itself. The reader parses a whole
-  message at once, so validating the message also checks its `params` and an
-  event's `data`; only a `result` needs a second validation, against its
-  definition in the same contract.
+- TypeScript reads wire input only with `ts/schema/lib/wire.ts`: `parseExact`,
+  then Ajv. A test fails when the sidecar parses JSON by itself. The reader
+  parses a whole message at once, so validating the message also checks its
+  `params` and an event's `data`; only a `result` needs a second validation,
+  against its definition in the same contract.
 
 Some fields stay raw JSON in the decoded Go message. Decode each with another
 call, on the contract that defines the payload, which for event data is not

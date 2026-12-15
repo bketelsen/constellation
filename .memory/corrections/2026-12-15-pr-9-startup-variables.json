@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "security",
+  "correction": "A check before a credential handover covers all inputs of the caller, not only the command and its files: the environment of the receiver too. With model keys it comes from the allow list alone, and any other variable, such as NODE_OPTIONS or LD_PRELOAD, refuses the start, because it can load code before the receiver checks itself.",
+  "evidence": "bketelsen/constellation#9, cross-vendor reviewer, review of head 93a2b94",
+  "promoted_to": "internal/runner/session/supervisor_linux_test.go"
+}

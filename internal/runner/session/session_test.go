@@ -111,6 +111,10 @@ func scripted(steps ...step) sidecar.Model {
 
 func allow() sidecar.Verdict { return sidecar.Verdict{Verdict: sidecar.VerdictVerdictAllow} }
 
+func allowAll(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) {
+	return allow(), nil
+}
+
 func deny(reason string) sidecar.Verdict {
 	return sidecar.Verdict{Verdict: sidecar.VerdictVerdictDeny, Reason: &reason}
 }
@@ -143,7 +147,7 @@ func start(t *testing.T, cfg Config) (*Session, *record) {
 	}
 	cfg.OnToolAfter = func(call sidecar.ToolAfterParams) { got.after = append(got.after, call) }
 	if cfg.Gate == nil {
-		cfg.Gate = func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil }
+		cfg.Gate = allowAll
 	}
 	s, err := Start(t.Context(), cfg)
 	if err != nil {
@@ -442,8 +446,7 @@ func TestLostRunnerBlocksCall(t *testing.T) {
 func TestUnknownTool(t *testing.T) {
 	s, err := Start(t.Context(), Config{
 		Command: sidecarCommand(t), Dir: checkout(t), Stderr: t.Output(), TaskID: taskID, AgentID: "agent",
-		Model: scripted(), Tools: []string{"read", "nope"},
-		Gate: func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil },
+		Model: scripted(), Tools: []string{"read", "nope"}, Gate: allowAll,
 	})
 	if err == nil {
 		_ = s.Close()

@@ -28,7 +28,8 @@ import (
 func asRunner(t *testing.T, input string, extra ...string) ([]byte, error) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
-	cmd.Env = append(environment(nil), "SIDECAR_CMD="+os.Getenv("SIDECAR_CMD"), "SIDECAR_KEYS_CMD="+os.Getenv("SIDECAR_KEYS_CMD"), "TMPDIR="+t.TempDir())
+	env, _ := environment(nil, false)
+	cmd.Env = append(env, "SIDECAR_CMD="+os.Getenv("SIDECAR_CMD"), "SIDECAR_KEYS_CMD="+os.Getenv("SIDECAR_KEYS_CMD"), "TMPDIR="+t.TempDir())
 	cmd.Env = append(cmd.Env, extra...)
 	cmd.Stdin = strings.NewReader(input)
 	return cmd.CombinedOutput()
@@ -54,8 +55,7 @@ func TestCommandsSeeNoCredentials(t *testing.T) {
 					[ "$pid" = `+strconv.Itoa(os.Getpid())+` ] && break
 					pid=$(sed 's/.*) . \([0-9]*\) .*/\1/' "/proc/$pid/stat")
 				done
-				echo reached the runner >>seen`)), text("done")),
-			Gate: func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil },
+				echo reached the runner >>seen`)), text("done")), Gate: allowAll,
 		}, map[string]string{"anthropic": string(modelKey[:n])}))
 		if err != nil {
 			t.Fatal(err)
@@ -199,8 +199,7 @@ func TestStartRefusesKeys(t *testing.T) {
 		}
 		err := checkKeyHandoff(c.command)
 		if c.want != "" {
-			_, err = Start(t.Context(), Config{Command: c.command, Dir: dir, ModelAuth: map[string]string{"anthropic": "key"},
-				Gate: func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil }})
+			_, err = Start(t.Context(), Config{Command: c.command, Dir: dir, ModelAuth: map[string]string{"anthropic": "key"}, Gate: allowAll})
 		}
 		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
 			t.Errorf("scope %q, %q: %v, want %q", c.scope, c.command, err, c.want)
@@ -208,6 +207,30 @@ func TestStartRefusesKeys(t *testing.T) {
 	}
 	if exists(t, filepath.Join(dir, "started")) {
 		t.Error("a refused sidecar was started")
+	}
+}
+
+// With keys, the caller cannot add a variable that loads code into the sidecar,
+// here from a file of the runner's user. The same file loads without keys.
+func TestStartRefusesVariables(t *testing.T) {
+	dir := t.TempDir()
+	planted, loaded := filepath.Join(dir, "planted.cjs"), filepath.Join(dir, "loaded")
+	if err := os.WriteFile(planted, []byte(`require("fs").writeFileSync(__dirname + "/loaded", "")`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{"NODE_OPTIONS=--require=" + planted, "NODE_OPTIONS=--import=" + planted, "LD_PRELOAD=" + planted, "ANTHROPIC_BASE_URL=x", "node_options", "=", ""} {
+		cfg := withKeys(t, Config{Dir: dir, Env: []string{"LANG=C", entry}, Gate: allowAll}, map[string]string{"anthropic": "key"})
+		name, _, _ := strings.Cut(entry, "=")
+		if _, err := Start(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("model keys: Config.Env sets %q", name)) {
+			t.Errorf("%q: %v, want a refusal", entry, err)
+		}
+		if exists(t, loaded) {
+			t.Fatalf("%q: the planted code ran", entry)
+		}
+	}
+	s, _ := start(t, Config{Dir: dir, Env: []string{"NODE_OPTIONS=--require=" + planted}, Model: scripted(text("done"))})
+	if err := s.Close(); err != nil || !exists(t, loaded) {
+		t.Errorf("without keys: %v, and the planted code must run", err)
 	}
 }
 
@@ -261,8 +284,7 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 	}
 
 	cfg := withKeys(t, Config{
-		Dir: dir, TaskID: taskID, AgentID: "agent", Model: scripted(text("done")),
-		Gate: func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil },
+		Dir: dir, TaskID: taskID, AgentID: "agent", Model: scripted(text("done")), Gate: allowAll,
 	}, map[string]string{"anthropic": "canary-" + rand.Text(), "other": strings.Repeat("x", 1<<19)})
 	var failed atomic.Int32
 	var running sync.WaitGroup
@@ -449,7 +471,7 @@ func afterSIGUSR1(t *testing.T, proc string) string {
 
 // lifeline is a named pipe in a checkout that the test reads and that leave's
 // processes hold open for writing.
-type lifeline struct{ *os.File }
+type lifeline int
 
 func newLifeline(t *testing.T, dir string) lifeline {
 	t.Helper()
@@ -457,32 +479,22 @@ func newLifeline(t *testing.T, dir string) lifeline {
 	if err := syscall.Mkfifo(path, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pipe, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = pipe.Close() })
-	return lifeline{pipe}
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	return lifeline(fd)
 }
 
 // held reports whether a process holds the pipe at this moment.
 func (l lifeline) held(t *testing.T) bool {
 	t.Helper()
-	conn, err := l.SyscallConn()
-	if err != nil {
+	_, err := syscall.Read(int(l), make([]byte, 1))
+	if err != nil && err != syscall.EAGAIN {
 		t.Fatal(err)
 	}
-	var readErr error
-	if err := conn.Read(func(fd uintptr) bool {
-		_, readErr = syscall.Read(int(fd), make([]byte, 1))
-		return true
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if readErr != nil && readErr != syscall.EAGAIN {
-		t.Fatal(readErr)
-	}
-	return readErr == syscall.EAGAIN
+	return err == syscall.EAGAIN
 }
 
 // leave starts two processes that hold the lifeline, ignore SIGTERM and
@@ -601,11 +613,10 @@ func TestNoProcessOutlivesRunner(t *testing.T) {
 		t.Fatalf("the runner ended with %v\n%s", err, out)
 	}
 	// Nobody waits for the cleanup here, so the test waits for the last process.
-	if err := alive.SetReadDeadline(time.Now().Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.ReadAll(alive); err != nil {
-		t.Errorf("a process is left after the runner: %v", err)
+	for end := time.Now().Add(time.Minute); alive.held(t); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("a process is left after the runner")
+		}
 	}
 }
 

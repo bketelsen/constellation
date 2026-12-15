@@ -51,34 +51,21 @@ touch the messages.
 - **Environment.** The sidecar, and so each command of the agent, gets only the
   variables that [`environment.go`](../../internal/runner/session/environment.go)
   lists, and those that the caller adds in `Config.Env`. A credential must not
-  be in `Config.Env`.
+  be in `Config.Env`. In a session with model keys, `Config.Env` can only change
+  the listed variables: with any other name, such as `NODE_OPTIONS`,
+  `LD_PRELOAD` or `HTTPS_PROXY`, the session does not start.
 - **Model credentials.** `Config.ModelAuth` holds API keys by provider. The
   sidecar reads them from a socket at its start, closes it and keeps them in
   memory ([`auth.ts`](../../sidecar/src/auth.ts)). With no keys, the runner
   does not offer any, and the model kind `pi` uses pi's own sign-in, a file in
   the home directory.
 - **Checks before the keys.** A session with keys does not start, and the error
-  says what to change, unless all of this holds. The runner checks the first two
-  before it starts anything, the sidecar the last one before it reads the keys.
-  See [Installing the sidecar](#installing-the-sidecar).
-  - `kernel.yama.ptrace_scope` is 1 or more. Otherwise another program of the
-    user can copy the key socket of a supervisor that starts.
-  - The runner's user cannot change the sidecar's program: the file and each
-    directory above it belong to another user, and neither group nor others can
-    write them. From source this holds for all files next to the script too.
-  - The runner's user cannot read the program, and is not root. Linux then makes
-    the process not dumpable from its first instruction, so no command can read
-    its memory, environment or open files, or change its `coredump_filter`.
-- **Core dumps.** The supervisor sets the core limit, soft and hard, to 1 and
-  its `coredump_filter` to 0, and all that it starts inherits both. A limit of 1
-  stops a dump to a file and to a program; 0 would not stop the second, but
-  stays if the runner starts with it. The filter keeps the memory out of any
-  other dump. A command can still lower the limit of a sidecar with keys to 0.
+  says what to change, unless no other program of the user can take them.
+  Conditions: ADR-0006 and [Installing the sidecar](#installing-the-sidecar).
+- **Core dumps and Node options.** The supervisor sets the core limit and the
+  `coredump_filter` for all that it starts, and the sidecar stops without its
+  two Node options (ADR-0006). A command can lower a sidecar's core limit to 0.
   That brings no memory into a dump, because the filter stays.
-- **Node options.** `--disable-sigusr1` keeps Node's debugger closed, which
-  SIGUSR1 would open for any program of the user. `--no-global-search-paths`
-  keeps Node from loading modules from `~/.node_modules`, which a command can
-  write. The executable has both built in. The sidecar stops without them.
 - **End of a session.** `Close`, a cancelled context, a lost connection, an
   invalid message, a crash and SIGKILL of the sidecar all end the same way: the
   supervisor kills all that the session has left, and then the waiting calls
@@ -98,9 +85,6 @@ touch the messages.
 - SIGUSR1 stays pending in a running sidecar. In its first milliseconds it ends
   the process, and the session ends as after a crash.
 - After SIGKILL or a crash, the temporary directory `constellation-pi-*` stays.
-- A command of the agent cannot write a core dump of its own programs, and
-  cannot raise the limit.
-- Sessions run on Linux only. Elsewhere `Start` returns an error.
 - `make test-go` runs the session tests with the TypeScript source, so it
   needs `npm ci`. `make test-sidecar` builds the executable and runs the same
   tests against it. `SIDECAR_CMD` selects any other command.
@@ -125,8 +109,7 @@ sudo sysctl kernel.yama.ptrace_scope=1   # if it is 0, as on Debian; keep it in 
   `node`. For keys, root has to own a copy of the source, `node_modules` and
   `node`, which must also load no library that the user can change, and the
   command is `node --disable-sigusr1 --no-global-search-paths <script>`.
-  `make test-keys` installs such a copy and the executable with `sudo`, and runs
-  the tests with keys against both.
+  `make test-keys` installs both with `sudo` and runs the tests with keys.
 
 ## What commands can still reach
 

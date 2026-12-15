@@ -2,7 +2,7 @@ package session
 
 import (
 	"bufio"
-	"context"
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/bketelsen/constellation/pkg/schema/events"
-	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 // TestMain makes the test binary a fake sidecar when FAKE_SIDECAR is set. The
@@ -58,10 +57,7 @@ func startFake(t *testing.T, script string, change func(*Config)) (*Session, err
 	t.Helper()
 	cfg := Config{
 		Command: []string{os.Args[0]}, Dir: t.TempDir(), Env: []string{"FAKE_SIDECAR=" + script}, Stderr: os.Stderr,
-		TaskID: taskID, AgentID: "agent", Model: sidecar.Model{Kind: sidecar.ModelKindScripted, Script: []sidecar.ModelScriptElem{}},
-		Gate: func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) {
-			return sidecar.Verdict{Verdict: sidecar.VerdictVerdictAllow}, nil
-		},
+		TaskID: taskID, AgentID: "agent", Model: scripted(), Gate: allowAll,
 	}
 	if change != nil {
 		change(&cfg)
@@ -175,17 +171,8 @@ func TestCloseKills(t *testing.T) {
 // A message over the limit ends the session instead of using all memory.
 func TestLineLimit(t *testing.T) {
 	p := newPeer(io.Discard, handlers{})
-	err := p.read(io.LimitReader(zeros{}, maxLine+1))
+	err := p.read(bytes.NewReader(make([]byte, maxLine+1)))
 	if err == nil || !strings.Contains(err.Error(), "too long") {
 		t.Errorf("read: %v, want a limit", err)
 	}
-}
-
-type zeros struct{}
-
-func (zeros) Read(b []byte) (int, error) {
-	for i := range b {
-		b[i] = '0'
-	}
-	return len(b), nil
 }

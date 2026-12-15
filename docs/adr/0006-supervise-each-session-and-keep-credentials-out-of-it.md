@@ -20,7 +20,10 @@ A runner has several sessions at a time.
 ## Decision
 
 **Environment.** A session gets an allow list of the runner's variables, and
-what the caller adds by name. It never inherits the runner's environment.
+what the caller adds by name. It never inherits the runner's environment. With
+model keys, the caller can only change variables of that list. With any other
+one the session does not start, because some load code into the sidecar before it
+reads the keys (`NODE_OPTIONS`, `LD_PRELOAD`) or send its requests elsewhere.
 
 **Model keys.** The runner passes them to the sidecar through a socket on an
 extra file descriptor. The sidecar reads them to the end, closes the socket
@@ -72,7 +75,8 @@ A session needs Linux. On another system it does not start.
 ## Consequences
 
 - A command that needs another variable, such as a proxy, does not find it
-  until the runner's caller passes it on.
+  until the runner's caller passes it on. In a session with model keys that
+  needs a change of the list.
 - A retry never meets processes of the try before it, with the exceptions that
   the design doc lists.
 - The runner writes no core dumps, and only root can attach a debugger to it.
@@ -82,13 +86,11 @@ A session needs Linux. On another system it does not start.
 - Root has to install the executable on each host, and its user cannot copy or
   hash it there. A host with `ptrace_scope` 0 needs that setting changed.
 - A runner with model keys cannot run as root, also not in a container.
-- For its first milliseconds a supervisor is open to its user's programs. They
-  can open its protocol pipes, which carry no keys.
 - The filter does not cover the registers of each thread, which could hold a
   part of a key, or a collector that reads the process itself as root.
 - This is not a sandbox: commands still run as the runner's user and can read
-  that user's files. So a runner belongs on a dedicated disposable host or on
-  an explicitly trusted one.
+  that user's files and, for milliseconds, the protocol pipes of a new session.
+  So a runner belongs on a disposable or an explicitly trusted host.
 
 ## Alternatives considered
 

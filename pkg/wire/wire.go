@@ -19,6 +19,7 @@ import (
 
 	"github.com/bketelsen/constellation/pkg/jsonint"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/plugin"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 	"github.com/bketelsen/constellation/schema"
@@ -38,6 +39,8 @@ var (
 	Sidecar = Contract{"sidecar", map[reflect.Type]string{
 		reflect.TypeFor[sidecar.Message](): "", reflect.TypeFor[events.Body](): "EventParams"}}
 	Project = Contract{"project", map[reflect.Type]string{reflect.TypeFor[project.ProjectSpec](): ""}}
+	Plugin  = Contract{"plugin", map[reflect.Type]string{
+		reflect.TypeFor[plugin.Message](): "", reflect.TypeFor[events.Event](): "EventParams"}}
 )
 
 // Decode validates data as the contract's definition of the type v points to,

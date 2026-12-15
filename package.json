@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "ts/schema"
+    "ts/schema",
+    "sidecar"
   ],
   "devDependencies": {
     "@types/node": "24.19.5",

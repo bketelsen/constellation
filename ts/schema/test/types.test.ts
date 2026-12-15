@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import type { Event, Body, ToolFinished } from "@constellation/schema/events";
 import type { Message, Verdict, InitializeParams } from "@constellation/schema/sidecar";
 import type { ProjectSpec } from "@constellation/schema/project";
+import type { Manifest } from "@constellation/schema/plugin";
 
 const denied: ToolFinished = { callId: "c1", status: "denied", summary: "gate timed out", durationMs: 0 };
 // @ts-expect-error "blocked" is not a tool.finished status.
@@ -44,9 +45,10 @@ const spec: ProjectSpec = { project: "web", owner: "acme", repo: "r", runner: { 
 const anyRunner: ProjectSpec = { project: "web", owner: "acme", repo: "r" };
 // @ts-expect-error runners have no kind.
 const kinded: ProjectSpec = { project: "web", owner: "acme", repo: "r", runner: { kind: "docker" } };
+const manifest: Manifest = { id: "x", version: "1.0.0", protocolVersion: 1, command: "x", provides: ["gate"] };
 
 test("generated types are usable values", () => {
-  for (const v of [event, mismatched, blocked, deny, decision, init, noVersion, prompt, badPrompt, spec, anyRunner, kinded]) {
+  for (const v of [event, mismatched, blocked, deny, decision, init, noVersion, prompt, badPrompt, spec, anyRunner, kinded, manifest]) {
     assert.equal(typeof v, "object");
   }
 });

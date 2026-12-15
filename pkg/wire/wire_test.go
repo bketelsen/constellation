@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/plugin"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 	"github.com/bketelsen/constellation/pkg/wire"
@@ -104,6 +105,44 @@ func decodesData(t *testing.T, carrier wire.Contract, typ string, data []byte, w
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("data of %s decoded as %+v, want %+v", typ, got, want)
+	}
+}
+
+func TestPlugin(t *testing.T) {
+	refuses[plugin.Response](t, wire.Plugin, badResponses)
+	refuses[plugin.Message](t, wire.Plugin, map[string]string{
+		"request id above the range": `{"jsonrpc":"2.0","id":9007199254740992,"method":"ping","params":{}}`,
+		"params of another method":   `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"nope":1}}`,
+	})
+	refuses[plugin.Manifest](t, wire.Plugin, map[string]string{
+		"unknown manifest field": `{"id":"x","version":"1.0.0","protocolVersion":1,"command":"x","provides":["gate"],"image":"debian:13"}`,
+	})
+
+	var msg plugin.Message
+	in := `{"jsonrpc":"2.0","method":"event","params":{"id":"01JF8Z5Y0Q4M3V7K2N6P9R1T3W","seq":1,"stream":"task/1","ts":"2026-12-14T10:00:00Z","type":"task.state","data":{"state":"done"}}}`
+	if err := wire.Plugin.Decode([]byte(in), &msg); err != nil {
+		t.Fatal(err)
+	}
+	params := plugin.ParamsTypes[string(msg.Method)]()
+	if err := wire.Plugin.Decode(*msg.Params, params); err != nil {
+		t.Fatal(err)
+	}
+	event := params.(*events.Event)
+	decodesData(t, wire.Plugin, string(event.Type), event.Data, &events.TaskStateChange{State: "done"})
+
+	for result, v := range map[string]any{
+		`{"protocolVersion":1,"id":"x","version":"1.0.0"}`: new(plugin.InitializeResult),
+		`{"subscriptions":["task.state"]}`:                 new(plugin.Registration),
+		`{"verdict":"allow"}`:                              new(plugin.HookVerdict),
+		`{}`:                                               new(plugin.EmptyParams),
+	} {
+		var resp plugin.Response
+		if err := wire.Plugin.Decode([]byte(`{"jsonrpc":"2.0","id":1,"result":`+result+`}`), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if err := wire.Plugin.Decode(resp.Result, v); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

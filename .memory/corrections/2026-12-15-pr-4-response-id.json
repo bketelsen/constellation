@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "A plugin response with a result needs a non-null id; a null id is allowed only in an error reply with code -32700 (parse error) or -32600 (invalid request).",
+  "evidence": "bketelsen/constellation#4, cross-vendor reviewer, round 3",
+  "promoted_to": "schema/testdata/plugin.json"
+}

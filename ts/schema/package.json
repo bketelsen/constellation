@@ -8,6 +8,7 @@
     "./events": "./src/events.gen.ts",
     "./json": "./lib/json.ts",
     "./sidecar": "./src/sidecar.gen.ts",
-    "./project": "./src/project.gen.ts"
+    "./project": "./src/project.gen.ts",
+    "./plugin": "./src/plugin.gen.ts"
   }
 }

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "Plugin event notifications carry events data too: decode the message, params and results with wire.Plugin, and the event's data with wire.Events. A new contract adds each of its raw fields to the table in schema/README.md, with a test that decodes it to the last field.",
+  "evidence": "bketelsen/constellation#4, cross-vendor reviewer, review of #3 at head 16f8c62",
+  "promoted_to": "pkg/wire/wire_test.go"
+}

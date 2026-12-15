@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "schema",
+  "correction": "Every contract has a decoder in pkg/wire: a new contract adds its Contract there, its fixtures run through it, and its messages, params, results and manifest are decoded only with it, never with json.Unmarshal into a generated type.",
+  "evidence": "bketelsen/constellation#4, cross-vendor reviewer, round 4 of head 7f612a3",
+  "promoted_to": "pkg/wire/wire_test.go"
+}

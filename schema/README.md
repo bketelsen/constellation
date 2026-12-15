@@ -9,6 +9,7 @@ TypeScript types are generated from them; never edit the generated files.
 | [events.schema.json](events.schema.json) | `Event` | The event log: envelope (`id`, `seq`, `stream`) and one payload per event type |
 | [sidecar.schema.json](sidecar.schema.json) | `Message` | Runner <-> sidecar JSON-RPC on stdio, protocol version 1 |
 | [project.schema.json](project.schema.json) | `ProjectSpec` | A project spec in the registry |
+| [plugin.schema.json](plugin.schema.json) | `Message` | Hub <-> plugin JSON-RPC on stdio, protocol version 1, and the `plugin.yaml` `Manifest` (experimental) |
 
 ## Rules the schemas enforce
 
@@ -55,6 +56,7 @@ it**, before any other code reads the data:
 | Events from a runner or the event log | `wire.Events.Decode` |
 | Sidecar JSON-RPC, both directions | `wire.Sidecar.Decode` |
 | Project specs, also in `project apply` | `wire.Project.Decode` |
+| Plugin JSON-RPC, both directions, and the manifest (as JSON) | `wire.Plugin.Decode` |
 
 - `Decode` applies the number rule, validates against the schema, then decodes
   into the generated type. The number rule comes first because the validator
@@ -75,13 +77,17 @@ the contract of the message that carried it:
 | `data` of `events.Event` and `events.Body`, from any contract | `wire.Events` | `events.DataTypes[<type>]` |
 | `params` of `sidecar.Message` | `wire.Sidecar` | `sidecar.ParamsTypes[<method>]` |
 | `result` of `sidecar.Response` | `wire.Sidecar` | By the request's method: `InitializeResult`, `PromptResult`, `Verdict` (`tool.before`), `EmptyParams` (`shutdown`) |
+| `params` of `plugin.Message` | `wire.Plugin` | `plugin.ParamsTypes[<method>]` |
+| `result` of `plugin.Response` | `wire.Plugin` | By the request's method: `InitializeResult`, `Registration` (`register`), `HookVerdict` (`hook`), `EmptyParams` (`ping`, `shutdown`); a `hub.call` result has no definition yet |
 
 - So a sidecar `event` notification takes three calls: the message and its
   `params` (an `events.Body`) with `wire.Sidecar`, then the body's `data` with
-  `wire.Events`.
+  `wire.Events`. A plugin `event` notification is the same with `wire.Plugin`
+  and an `events.Event`.
 - An `id` stays raw too, but `Decode` has checked it fully. Fields that may
-  hold any JSON, such as tool `args` and an error's `data`, have no schema and
-  are decoded with the message. A project spec has no raw fields.
+  hold any JSON, such as tool `args`, a hook's `subject` and an error's
+  `data`, have no schema and are decoded with the message. A project spec has
+  no raw fields.
 
 ## Generated code
 

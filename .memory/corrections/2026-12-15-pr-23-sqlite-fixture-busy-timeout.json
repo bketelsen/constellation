@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "test",
+  "correction": "A test that opens its own SQLite connection beside the store uses the same busy_timeout as the store (5000 ms), so it waits for the scheduler instead of failing with SQLITE_BUSY.",
+  "evidence": "bketelsen/constellation#23, blocking cross-review of head 142ff1a7dd7f40edeeac07c1cfe5ba242443af32",
+  "promoted_to": "internal/hub/harden_test.go"
+}

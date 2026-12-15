@@ -29,7 +29,11 @@ const usage = `usage:
   hubd serve [-db FILE] [-listen ADDR] [-limits FILE]
   hubd token client [-db FILE] NAME
   hubd token runner [-db FILE] -isolation sandbox|host [-owners A,B] [-projects A,B] [-slots N] NAME
-  hubd token revoke [-db FILE] client|runner NAME`
+  hubd token revoke [-db FILE] client|runner NAME
+
+A runner's trust (isolation, owners, projects and slot limit) is stored on the
+Hub at registration. A runner's labels, such as sandbox or isolation:sandbox,
+are hints for matching and are not trust.`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -63,7 +67,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return err
 		})
 	case "token runner":
-		isolation := flags.String("isolation", "", "sandbox or host: what the Hub believes about this machine")
+		isolation := flags.String("isolation", "", "sandbox or host: trust stored on the Hub at registration (runner labels are not trust)")
 		owners := flags.String("owners", "", "comma-separated owners whose tasks it may run, default all")
 		projects := flags.String("projects", "", "comma-separated projects whose tasks it may run, default all")
 		slots := flags.Int("slots", 0, "most tasks at once, 0 = what the runner offers")

@@ -260,7 +260,8 @@ type Hello struct {
 	Facts Facts `json:"facts"`
 
 	// Labels from facts (os:linux, tool:go) and from the runner's config (gpu). Hints
-	// for matching, not trust.
+	// for matching, not trust: a label such as sandbox or isolation:sandbox is never
+	// proof of trust, which the Hub stores at registration.
 	Labels []project.Label `json:"labels"`
 
 	// Id the Hub gave at registration. It must be the id the token belongs to.

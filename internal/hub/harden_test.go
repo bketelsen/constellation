@@ -3,6 +3,7 @@ package hub_test
 import (
 	"context"
 	"database/sql"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +41,8 @@ func TestUnreadableTaskDoesNotStallQueue(t *testing.T) {
 	bad := f.create(spec("acme", "web"))
 	f.untilState(bad, events.TaskStateQueued, "no runner connected")
 
-	raw, err := sql.Open("sqlite", f.path)
+	rawDSN := (&url.URL{Scheme: "file", Opaque: (&url.URL{Path: f.path}).EscapedPath(), RawQuery: "_pragma=busy_timeout(5000)"}).String()
+	raw, err := sql.Open("sqlite", rawDSN)
 	if err != nil {
 		t.Fatal(err)
 	}

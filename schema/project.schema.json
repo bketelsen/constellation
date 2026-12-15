@@ -26,7 +26,7 @@
       "description": "Lease requirement (sections 5.2 and 10.2): what the machine must have, not what it is. A runner fits when it reports every label, the Hub registered it with enough trust, and it has the resources free.",
       "type": "object", "additionalProperties": false,
       "properties": {
-        "labels": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/Label" }, "description": "All must match the labels in the runner's hello." },
+        "labels": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/Label" }, "description": "All must match the labels in the runner's hello. Labels are hints for matching, not trust: a label such as sandbox or isolation:sandbox cannot replace the isolation trust stored on the Hub." },
         "isolation": { "enum": ["sandbox", "host"], "default": "sandbox", "description": "Minimum trust. sandbox allows only runners registered as sandbox; host also allows host runners." },
         "resources": { "$ref": "#/$defs/Resources" }
       }

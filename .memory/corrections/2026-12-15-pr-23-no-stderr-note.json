@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "cli",
+  "correction": "Informational notes on standard error are not part of hubd token runner: with a closed stderr pipe the process can die from SIGPIPE after registering the runner. Keep trust wording in help/usage and docs, and guard the command's standard output and exit code under closed stderr.",
+  "evidence": "bketelsen/constellation#23, blocking cross-review of head 142ff1a7dd7f40edeeac07c1cfe5ba242443af32",
+  "promoted_to": "cmd/hubd/main_test.go"
+}

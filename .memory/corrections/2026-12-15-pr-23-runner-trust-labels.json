@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "docs",
+  "correction": "A runner label such as sandbox or isolation:sandbox is a matching hint, not proof of trust; trust is stored on the Hub at registration with the runner's token. Docs, schema descriptions, and hubd token runner usage and flag help say so explicitly.",
+  "evidence": "bketelsen/constellation#23, issue #17 from slice 3 review",
+  "promoted_to": "test/isolation-trust.test.mjs"
+}

@@ -290,8 +290,9 @@ type github struct {
 	branches []string // of pulls
 	labelled []string // the commit of each setting of the label
 	refuses  bool     // every setting of the label
+	sticks   bool     // the label cannot be taken away
 	before   func(op string)
-	look     func() // at each look at a pull request
+	look     func()                 // at each look at a pull request
 	ci       map[string]delivery.CI // what is not here has passed
 	down     bool
 }
@@ -380,6 +381,9 @@ func (g *github) ShowReady(_ context.Context, _ string, number int, commit strin
 
 func (g *github) HideReady(_ context.Context, _ string, number int) error {
 	return g.act("hide", func() error {
+		if g.sticks {
+			return errors.New("the label cannot be taken away")
+		}
 		g.pull(number).Ready = false
 		return nil
 	})

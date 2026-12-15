@@ -283,10 +283,10 @@ func (s *Store) OpenDeliveries(ctx context.Context) ([]Delivery, error) {
 }
 
 // DeliveriesToMove returns the ids of the deliveries that can have something to do,
-// oldest first: the open ones, and those that were cancelled with a label on their
+// oldest first: the open ones, and those that have ended and left a label on their
 // pull request. It reads nothing else, so one that cannot be read hides no other.
 func (s *Store) DeliveriesToMove(ctx context.Context) (ids []string, err error) {
-	rows, err := s.read.QueryContext(ctx, "SELECT id FROM deliveries WHERE waits_for <> 'nothing' OR state = 'cancelled' AND labelled = 1 ORDER BY ord")
+	rows, err := s.read.QueryContext(ctx, "SELECT id FROM deliveries WHERE waits_for <> 'nothing' OR labelled = 1 ORDER BY ord")
 	if err != nil {
 		return nil, err
 	}

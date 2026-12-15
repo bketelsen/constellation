@@ -35,7 +35,7 @@ func (e *Engine) step(ctx context.Context, d store.Delivery, k *known, taskEnded
 			return nil, err
 		}
 	}
-	if d.State == events.DeliveryStateStateCancelled {
+	if d.WaitsFor == events.DeliveryStateWaitsForNothing {
 		return e.unlabel(ctx, d, pull)
 	}
 	if pull != nil {
@@ -82,9 +82,10 @@ func (e *Engine) took(ctx context.Context, d store.Delivery) (*move, error) {
 	return e.reviewed(ctx, d, runner.StepKindAccept)
 }
 
-// unlabel takes the label away from the pull request of a cancelled delivery.
+// unlabel takes the label away from the pull request of a delivery that has ended
+// without a merge: somebody can open it again and push to it.
 func (e *Engine) unlabel(ctx context.Context, d store.Delivery, pull *Pull) (*move, error) {
-	if pull != nil && pull.Ready && pull.State == PullOpen {
+	if pull != nil && pull.Ready && pull.State != PullMerged {
 		if err := e.GitHub.HideReady(ctx, d.Approval.Repo, d.Pull); err != nil {
 			return nil, err
 		}
@@ -96,18 +97,21 @@ func (e *Engine) unlabel(ctx context.Context, d store.Delivery, pull *Pull) (*mo
 // strict says whether a steward plans a change and checks it at the end.
 func strict(level string) bool { return level == "L1" || level == "L2" }
 
-// compare looks whether the pull request is still what the delivery is about. If it
-// is not, the label goes before anything else happens.
+// compare looks whether the pull request is still what the delivery is about.
 func (e *Engine) compare(ctx context.Context, d store.Delivery, k *known, pull *Pull) (*move, error) {
-	shown := d.State == events.DeliveryStateStateReady || d.State == events.DeliveryStateStateVerifying
 	moved := pull.Head != d.Head || pull.Base != d.Base
+	if d.State == events.DeliveryStateStateReady && moved {
+		// Stored first: it is not ready any more, also when the label does not go.
+		return e.await(d, events.DeliveryStateStateVerifying, e.Limits.GitHub, "the change of the pull request"), nil
+	}
+	shown := d.State == events.DeliveryStateStateReady || d.State == events.DeliveryStateStateVerifying
 	if pull.Ready && (!shown || moved) {
 		if err := e.GitHub.HideReady(ctx, d.Approval.Repo, d.Pull); err != nil {
 			return nil, err
 		}
 	}
-	if shown && pull.Base != d.Base {
-		return needsOwner(d, fmt.Sprintf("the pull request now goes to %s, and it was checked for %s", pull.Base, d.Base), events.DeliveryStateStateVerifying), nil
+	if d.State == events.DeliveryStateStateVerifying && pull.Base != d.Base {
+		return needsOwner(d, fmt.Sprintf("the pull request now goes to %s, and it was checked for %s", pull.Base, d.Base), d.State), nil
 	}
 	since := k.behind
 	k.behind = time.Time{}
@@ -119,29 +123,32 @@ func (e *Engine) compare(ctx context.Context, d store.Delivery, k *known, pull *
 	if err != nil {
 		return nil, err
 	}
-	d.Coders = with(d.Coders, d.Trying...)
 	// For a while GitHub can still show a commit that the delivery was at before. When
 	// that lasts, somebody went back to it.
-	for _, r := range slices.Backward(results) {
-		if r.Head != pull.Head || r.Kind != string(runner.StepKindCode) && r.Kind != store.ResultPushed {
-			continue
-		}
+	if slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head == pull.Head }) {
 		if since.IsZero() {
 			since = e.Clock.Now()
 		}
 		if e.Clock.Now().Before(since.Add(e.Limits.Behind)) {
 			k.behind = since
-			if d.State == events.DeliveryStateStateReady { // the label is gone, and comes back with the commit
-				return e.await(d, events.DeliveryStateStateVerifying, e.Limits.GitHub, "GitHub shows an older commit"), nil
-			}
 			return nil, nil
 		}
-		d.Coders = with(r.Coders, d.Trying...)
-		break
 	}
-	d.Head, d.Findings, d.Trying = pull.Head, nil, nil
+	late := len(d.Trying) > 0
+	// Nobody said what is in this commit. So it can have code of everybody who wrote
+	// some for this delivery.
+	for _, r := range results {
+		d.Coders = with(d.Coders, r.Coders...)
+	}
+	d.Coders, d.Trying, d.Head = with(d.Coders, d.Trying...), nil, pull.Head
+	evidence := []store.DeliveryResult{{Kind: store.ResultPushed, Head: pull.Head, Pass: true, Coders: d.Coders}}
+	if late && d.State == events.DeliveryStateStateNeedsOwner {
+		// It can come from the coder that was stopped, so it decides nothing for the owner.
+		return &move{Delivery: d, results: evidence}, nil
+	}
+	d.Findings = nil
 	m := e.await(d, events.DeliveryStateStateChecking, e.Limits.GitHub, "the checks of the diff")
-	m.results = []store.DeliveryResult{{Kind: store.ResultPushed, Head: pull.Head, Pass: true, Coders: d.Coders}}
+	m.results = evidence
 	return m, nil
 }
 
@@ -373,12 +380,13 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 	if !unreadable && !ended(task.State) {
 		return nil, nil, nil
 	}
-	problem := ""
+	// problem is why the result cannot be used, and stop why only the owner can go on.
+	problem, stop := "", ""
 	switch r := task.Result; {
 	case unreadable:
 		problem = err.Error()
 	case task.State == events.TaskStateCancelled || task.Cancelling:
-		return nil, needsOwner(d, "the task was cancelled", d.State), nil
+		stop = "the task was cancelled"
 	case task.State != events.TaskStateDone:
 		problem = task.Reason
 	case r == nil:
@@ -386,7 +394,7 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 	case r.Kind != kind:
 		problem = fmt.Sprintf("it returned a result for %s", r.Kind)
 	case r.Blocked != nil:
-		return nil, needsOwner(d, *r.Blocked, d.State), nil
+		stop = *r.Blocked
 	case kind == runner.StepKindPlan && r.Plan == nil:
 		problem = "the result has no plan"
 	case kind == runner.StepKindCode && (r.Head == nil || r.Title == nil || r.Body == nil):
@@ -406,12 +414,19 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 	}
 	var evidence []store.DeliveryResult
 	if kind == runner.StepKindCode {
+		before := d
 		if d, evidence, err = e.unreported(ctx, d, task); err != nil {
-			return nil, nil, err
+			if before.Reason == lookingUp {
+				return nil, nil, err
+			}
+			before.Reason, before.Until = lookingUp, e.Clock.Now().Add(e.Limits.GitHub)
+			return nil, &move{Delivery: before}, nil
 		}
 	}
 	var m *move
-	if d.Tries++; d.Tries >= e.Limits.Tries {
+	if stop != "" {
+		m = needsOwner(d, stop, d.State)
+	} else if d.Tries++; d.Tries >= e.Limits.Tries {
 		m = needsOwner(d, fmt.Sprintf("%s failed %d times, the last time with: %s", kind, d.Tries, problem), d.State)
 	} else {
 		m = e.ask(d, kind)
@@ -419,6 +434,9 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 	m.results = evidence
 	return nil, m, nil
 }
+
+// lookingUp is what a coding task that has ended without a usable result waits for.
+const lookingUp = "GitHub, for a commit that the coder may have pushed"
 
 func ended(s events.TaskState) bool {
 	return s == events.TaskStateDone || s == events.TaskStateFailed || s == events.TaskStateCancelled
@@ -465,8 +483,8 @@ func (e *Engine) ask(d store.Delivery, kind runner.StepKind) *move {
 	}
 	model := models[d.Tries%len(models)]
 	if kind == runner.StepKindCode {
-		// The newest one last.
-		d.Trying = append(slices.DeleteFunc(slices.Clone(d.Trying), func(v string) bool { return v == model.Vendor }), model.Vendor)
+		// One entry for each task, the newest one last.
+		d.Trying = append(slices.Clone(d.Trying), model.Vendor)
 	}
 	step := runner.Step{DeliveryID: events.Ulid(d.ID), Kind: kind, Base: d.Base, Branch: Branch(d)}
 	if d.Head != "" {
@@ -501,7 +519,6 @@ func needsOwner(d store.Delivery, why string, resume events.DeliveryStateState) 
 func end(d store.Delivery, state events.DeliveryStateState) *move {
 	d.State, d.WaitsFor, d.TaskID, d.Until = state, events.DeliveryStateWaitsForNothing, "", time.Time{}
 	d.Reason, d.Resume = "", ""
-	// Only a cancelled delivery has a label to take away: the others have no open pull request.
-	d.Labelled = d.Labelled && state == events.DeliveryStateStateCancelled
+	d.Labelled = d.Labelled && state != events.DeliveryStateStateMerged
 	return &move{Delivery: d}
 }

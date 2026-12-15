@@ -705,14 +705,45 @@ func TestALateCommitHasAnAuthor(t *testing.T) {
 	w.ok(err)
 	w.agents = func(int, runner.Step) *runner.TaskDone { return nil }
 	w.run(id, needsOwner)
-	w.push(w.gh.branches[0])
+	sha := w.push(w.gh.branches[0])
+	w.clock.Advance(time.Minute)
+	w.pass()
+	if d := w.get(id); d.State != needsOwner || d.Head != sha || !strings.Contains(d.Reason, "took too long") {
+		t.Errorf("a late commit moves it to %s at %s: %s", d.State, d.Head, d.Reason)
+	}
 	w.agents = w.good
+	_, err = w.engine.Retry(ctx, id, "")
+	w.ok(err)
 	if d := w.run(id, needsOwner); !strings.Contains(d.Reason, "one and two") {
-		w.clock.Advance(time.Minute)
-		w.pass()
-		if d = w.get(id); !strings.Contains(d.Reason, "one and two") {
-			t.Errorf("reason: %s", d.Reason)
+		t.Errorf("reason: %s", d.Reason)
+	}
+}
+
+// Somebody cancels a coding task after its push. The commit alone does not start the
+// delivery again.
+func TestACancelledCoderStaysCancelled(t *testing.T) {
+	for _, shown := range []bool{true, false} { // whether there is a pull request
+		w := newWorld(t)
+		id := w.admit()
+		if shown {
+			w.run(id, ready)
+			_, err := w.engine.Retry(ctx, id, "Less.")
+			w.ok(err)
 		}
+		w.cancelled = true
+		w.run(id, needsOwner)
+		w.cancelled = false
+		for range 5 {
+			w.clock.Advance(time.Minute)
+			w.pass()
+		}
+		sha := fmt.Sprintf("%040x", w.sha)
+		if d := w.get(id); d.State != needsOwner || d.Head != sha || d.Reason != "the task was cancelled" {
+			t.Errorf("%s at %s, want %s: %s", d.State, d.Head, sha, d.Reason)
+		}
+		_, err := w.engine.Retry(ctx, id, "")
+		w.ok(err)
+		w.run(id, ready)
 	}
 }
 
@@ -872,72 +903,81 @@ func TestAFinishedTaskWhileGitHubIsDown(t *testing.T) {
 		return &runner.TaskDone{Status: runner.TaskDoneStatusDone, Artifacts: []string{}, Result: &runner.StepResult{Kind: code}}
 	}
 	w.lose = true
-	if d := w.run(second.ID, needsOwner); !strings.Contains(d.Reason, "GitHub is down") {
-		t.Errorf("reason: %s", d.Reason)
+	from := w.clock.Now()
+	if d := w.run(second.ID, needsOwner); !strings.Contains(d.Reason, "GitHub is down") || w.clock.Now().Sub(from) > 20*time.Minute {
+		t.Errorf("after %s, reason: %s", w.clock.Now().Sub(from), d.Reason)
 	}
 }
 
 // A runner is lost after its push, and GitHub does not show the commit before the
 // next coder has failed too.
 func TestALostCommitHasAnAuthor(t *testing.T) {
-	w := newWorld(t)
-	w.models[code] = []delivery.Model{model("two", "other coder")}
-	w.boot()
-	id := w.admit()
-	w.run(id, ready)
-	w.models[code] = []delivery.Model{model("one", "coder"), model("two", "other coder")}
-	w.boot()
-	_, err := w.engine.Retry(ctx, id, "Less.")
-	w.ok(err)
-	w.agents = func(_ int, s runner.Step) *runner.TaskDone {
-		if w.lose = !w.gh.hidden; w.lose {
-			w.push(s.Branch)
-			w.gh.hidden = true
+	for _, next := range []string{"two", "one"} { // of another vendor than the lost one, and of the same
+		w := newWorld(t)
+		w.models[code] = []delivery.Model{model("two", "other coder")}
+		w.boot()
+		id := w.admit()
+		w.run(id, ready)
+		w.models[code] = []delivery.Model{model("one", "coder"), model(next, "next coder")}
+		w.boot()
+		_, err := w.engine.Retry(ctx, id, "Less.")
+		w.ok(err)
+		w.agents = func(_ int, s runner.Step) *runner.TaskDone {
+			if w.lose = !w.gh.hidden; w.lose {
+				w.push(s.Branch)
+				w.gh.hidden = true
+			}
+			return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Artifacts: []string{}}
 		}
-		return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Artifacts: []string{}}
-	}
-	w.run(id, needsOwner)
-	w.wantKinds(code, review, code, code)
-	w.gh.hidden, w.agents, w.lose = false, w.good, false
-	w.clock.Advance(time.Minute)
-	w.pass()
-	if d := w.get(id); d.State != needsOwner || !strings.Contains(d.Reason, "two and one") {
-		t.Errorf("%s, reason: %s", d.State, d.Reason)
+		w.run(id, needsOwner)
+		w.wantKinds(code, review, code, code)
+		w.gh.hidden, w.agents, w.lose = false, w.good, false
+		w.clock.Advance(time.Minute)
+		w.pass()
+		if d := w.get(id); !slices.Contains(d.Coders, "one") || !slices.Contains(d.Coders, "two") {
+			t.Errorf("the commit is by %v", d.Coders)
+		}
 	}
 }
 
 // The branch goes back to a commit whose review was interrupted, after another vendor
 // has written the newest code.
 func TestAnOldCommitKeepsItsAuthor(t *testing.T) {
-	w := newWorld(t)
-	id := w.admit()
-	old := ""
-	w.agents = func(n int, s runner.Step) *runner.TaskDone {
-		if s.Kind == review && old == "" {
-			old = string(*s.Head)
-			w.push(s.Branch) // by the owner, while the review runs
-			return nil
+	for _, more := range []bool{false, true} { // whether the owner adds a commit to it
+		w := newWorld(t)
+		w.models[review] = append(w.models[review], model("three", "third"))
+		id := w.admit()
+		old := ""
+		w.agents = func(n int, s runner.Step) *runner.TaskDone {
+			if s.Kind == review && old == "" {
+				old = string(*s.Head)
+				w.push(s.Branch) // by the owner, while the review runs
+				return nil
+			}
+			if s.Kind == review && string(*s.Head) != old && n == 2 {
+				w.models[code] = []delivery.Model{model("two", "other coder")}
+				w.db.Close() //nolint:errcheck // opened again at once
+				w.boot()
+				return finds(s, "an error is dropped")
+			}
+			return w.good(n, s)
 		}
-		if s.Kind == review && string(*s.Head) != old && n == 2 {
-			w.models[code] = []delivery.Model{model("two", "other coder")}
-			w.db.Close() //nolint:errcheck // opened again at once
-			w.boot()
-			return finds(s, "an error is dropped")
+		w.run(id, ready)
+		if got := w.asked[2].model + ", " + w.asked[3].model; got != "other coder, same" {
+			t.Fatalf("then worked %s", got)
 		}
-		return w.good(n, s)
-	}
-	w.run(id, ready)
-	if got := w.asked[2].model + ", " + w.asked[3].model; got != "other coder, same" {
-		t.Fatalf("then worked %s", got)
-	}
-	w.gh.push(w.gh.branches[0], old)
-	for range 4 {
-		w.clock.Advance(time.Minute)
-		w.pass()
-	}
-	w.run(id, ready)
-	if last := w.asked[len(w.asked)-1]; last.Kind != review || string(*last.Head) != old || last.model != "reviewer" {
-		t.Errorf("last: %s of %s by %s, want a review of %s by another vendor than its author", last.Kind, *last.Head, last.model, old)
+		w.gh.push(w.gh.branches[0], old)
+		if more {
+			old = w.push(w.gh.branches[0])
+		}
+		for range 4 {
+			w.clock.Advance(time.Minute)
+			w.pass()
+		}
+		w.run(id, ready)
+		if last := w.asked[len(w.asked)-1]; last.Kind != review || string(*last.Head) != old || last.model != "third" {
+			t.Errorf("last: %s of %s by %s, want a review of %s by who wrote nothing", last.Kind, *last.Head, last.model, old)
+		}
 	}
 }
 
@@ -967,6 +1007,45 @@ func TestCancelTakesTheLabelAway(t *testing.T) {
 			t.Error("the engine still looks at a delivery that is over")
 		}
 	}
+}
+
+// The owner closes the pull request of a cancelled or a ready delivery. The label goes
+// too, because the pull request can be opened again.
+func TestAClosedPullRequestLosesTheLabel(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		w := newWorld(t)
+		id := w.admit()
+		w.run(id, ready)
+		if cancel {
+			_, err := w.engine.Cancel(ctx, id)
+			w.ok(err)
+		}
+		w.gh.pulls[0].State = delivery.PullClosed
+		w.clock.Advance(time.Minute)
+		w.pass()
+		if next := w.pass(); w.gh.pulls[0].Ready || !next.IsZero() {
+			t.Errorf("cancelled %t: pull request %+v, next look %s", cancel, w.gh.pulls[0], next)
+		}
+	}
+}
+
+// The label of a commit that is not ready any more cannot be taken away. The owner
+// hears of it.
+func TestALabelThatSticks(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	w.run(id, ready)
+	w.gh.sticks = true
+	w.push(w.gh.branches[0])
+	w.clock.Advance(time.Minute)
+	if w.pass(); w.get(id).State != verifying {
+		t.Errorf("still %s", w.get(id).State)
+	}
+	if d := w.run(id, needsOwner); !strings.Contains(d.Reason, "the label cannot be taken away") {
+		t.Errorf("reason: %s", d.Reason)
+	}
+	w.gh.sticks = false
+	w.run(id, ready)
 }
 
 // A slow check of one delivery does not hold up what the owner does with another.
@@ -1071,6 +1150,10 @@ func TestADeliveryThatMovesWithoutEnd(t *testing.T) {
 	w.gh.look = func() { w.push(w.gh.branches[0]) }
 	w.clock.Advance(time.Minute)
 	w.pass()
+	rev := w.get(id).Rev
+	if w.pass(); w.get(id).Rev != rev {
+		t.Error("it goes on at once in the next pass")
+	}
 	if d := w.get(other.ID); d.State != coding {
 		t.Errorf("the other delivery is %s", d.State)
 	}

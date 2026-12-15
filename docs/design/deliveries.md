@@ -52,8 +52,9 @@ with a fake GitHub and scripted agents. `hubd` does not start it yet. The rest o
   it. While the coder works, only the runner is expected to push.
 - **The label.** When CI and the reviews have passed, the Hub stores that a label is
   coming, sets `ready-for-human`, and then stores `ready`. When the owner takes the label
-  away from a `ready` delivery, it stays away. In every other state, also after a cancel,
-  the Hub takes it away, and at once when GitHub shows another commit or another base.
+  away from a `ready` delivery, it stays away. In every other state the Hub takes it away,
+  also when the delivery has ended without a merge. When GitHub shows another commit or
+  another base, the delivery is no longer `ready`, whether or not the label can be removed.
   GitHub cannot set a label for one commit only, so a push in the same moment can have it
   for a short time: the Hub looks at the commit before and after.
 - **The base branch** is the one that the project had at the approval. A pull request that
@@ -81,7 +82,9 @@ The other ways to `needs_owner`:
   lacks a field. The second task goes to the next model in the list, if there is one.
 - **Blocked.** An agent returns `blocked`, with what only the owner can decide.
 - **No new commit.** The coder answers findings without a commit. Its text is the reason.
-- **Cancelled task.** Somebody cancelled the task itself.
+- **Cancelled task.** Somebody cancelled the task itself. A commit that its coder has pushed
+  is kept, and does not start the delivery again. The same holds for a coder that was given
+  up.
 
 ### Who may start, retry and cancel
 
@@ -103,13 +106,13 @@ The other ways to `needs_owner`:
 
 Each kind of step has a list of models, the preferred one first. The reviewer is the
 first one that is of no vendor that may have written code since the last commit that a
-review has read. Each commit is stored with these vendors, so they count again when
-somebody goes back to it.
+review has read. Nobody says what is in a commit that was not reported, so every vendor
+that wrote code for this delivery counts for it.
 
-A coder that failed counts too, unless its runner ended the only attempt itself and named
-no commit: a runner names each commit that it pushed, also when the step then fails. So a
-coder whose runner was lost, or whose task was given up, counts until a new commit is
-there. The engine does not start when a coder in the list has no reviewer of another
+A coder without a usable result counts too, unless its runner ended the only attempt itself
+and named no commit: a runner names each commit that it pushed, also when the step then
+fails or is cancelled. So a coder whose runner was lost, or whose task was given up, counts
+until a new commit is there. The engine does not start when a coder in the list has no reviewer of another
 vendor. When none is left for a commit, the delivery needs the owner.
 
 ### Results
@@ -130,7 +133,7 @@ is kept as evidence and never changes.
   the label before it sets them.
 - **One at a time.** A retry or a cancel waits until the engine has done what it does with
   the same delivery at that moment. What it does at GitHub takes at most a minute. So nothing is done at GitHub for a delivery
-  that the owner has already cancelled.
+  that the owner has already cancelled, except that its label goes.
 - **A short delay at GitHub is no push.** When GitHub shows a commit that the delivery was
   at before, the engine waits 2 min. After that, somebody went back to it.
 - **A result needs no GitHub.** What a task returned is stored first, also while GitHub is
@@ -154,7 +157,9 @@ each step. Each ends the same, with one pull request.
   limit. The reason has GitHub's last error. A retry goes on at the same place.
 - **One broken delivery** does not hold up the others. The Hub's log has its id, with
   `delivery cannot go on`, `delivery cannot be read`, or `delivery moves without an end`
-  when it made 20 moves in one pass.
+  when it made 20 moves in one pass. After that it pauses for 30 s.
+- **The label of an ended delivery cannot be removed:** the Hub tries every 30 s, and only
+  its log says so.
 - **The owner removes the label while the Hub is down**, in the moment between the label
   and the store of `ready`: the Hub sets it once more. It cannot tell this from a label
   that was never set.

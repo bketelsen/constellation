@@ -501,7 +501,7 @@ export interface TaskDone {
   result?: StepResult;
 }
 /**
- * Only for a step of a delivery: when it is done, and also when a code step failed after its push, with the commit. So a code step that the runner ends without a commit has pushed none.
+ * Only for a step of a delivery: when it is done, and also when a code step failed or was cancelled after its push, with the commit. So a code step that the runner ends without a commit has pushed none.
  */
 export interface StepResult {
   kind: StepKind;

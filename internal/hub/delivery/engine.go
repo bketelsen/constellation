@@ -93,6 +93,8 @@ type known struct {
 	// owner has cancelled or sent back.
 	free chan struct{}
 	look look
+	// pause is until when nothing moves it, after too many moves.
+	pause time.Time
 	// behind is since when GitHub shows an older commit, zero when it does not.
 	behind time.Time
 }
@@ -247,7 +249,13 @@ func (e *Engine) advance(ctx context.Context, id string) (time.Time, error) {
 		}
 	}
 	e.Logger.Error("delivery moves without an end", "delivery", id)
-	return e.Clock.Now().Add(e.Limits.Poll), nil
+	k, release, err := e.hold(ctx, id)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer release()
+	k.pause = e.Clock.Now().Add(e.Limits.Poll)
+	return k.pause, nil
 }
 
 // maxMoves is more than a delivery can make in one pass, because it soon needs a task.
@@ -262,6 +270,9 @@ func (e *Engine) once(ctx context.Context, id string) (at time.Time, more bool, 
 		return time.Time{}, false, err
 	}
 	defer release()
+	if e.Clock.Now().Before(k.pause) {
+		return k.pause, false, nil
+	}
 	d, err := e.Store.Delivery(ctx, id)
 	if err != nil || d.WaitsFor == events.DeliveryStateWaitsForNothing && !d.Labelled {
 		return time.Time{}, false, err

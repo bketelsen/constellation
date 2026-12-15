@@ -1249,8 +1249,8 @@ type TaskDone struct {
 	LeaseID events.Ulid `json:"leaseId"`
 
 	// Only for a step of a delivery: when it is done, and also when a code step
-	// failed after its push, with the commit. So a code step that the runner ends
-	// without a commit has pushed none.
+	// failed or was cancelled after its push, with the commit. So a code step that
+	// the runner ends without a commit has pushed none.
 	Result *StepResult `json:"result,omitzero"`
 
 	// Status corresponds to the JSON schema field "status".

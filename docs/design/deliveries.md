@@ -122,7 +122,9 @@ The other ways to `needs_owner`:
 [`internal/github`](../../internal/github/app.go) is the only part that talks to GitHub.
 
 - **Sign-in.** The App signs a proof with its private key and gets a token for one
-  repository that ends after an hour. This token can read code and cannot push any.
+  repository that ends after an hour. This token can read code and cannot push any. A
+  runner gets tokens of its own, for one repository and one lease, see
+  [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md).
 - **CI** counts the newest run of each workflow for each kind of event, the checks of other
   apps and the commit statuses, also those for what the merge would give. A workflow that
   could not start has no check, so the runs count and not only the checks. A coder gets
@@ -158,8 +160,8 @@ review has read. Nobody says what is in a commit that was not reported, so every
 that wrote code for this delivery counts for it.
 
 A coder without a usable result counts too, unless its runner ended the only attempt itself
-and named no commit: a runner names each commit that it pushed, also when the step then
-fails or is cancelled. So a coder whose runner was lost, or whose task was given up, counts
+and named no commit: a runner names each commit that it pushed or may have pushed, also when
+the step then fails or is cancelled. Whether that commit is there, only GitHub says. So a coder whose runner was lost, or whose task was given up, counts
 until a new commit is there. A task that never ran does not count, and one whose record
 cannot be read does. The engine does not start when a coder in the list has no reviewer of
 another vendor. When none is left for a commit, the delivery needs the owner.
@@ -247,17 +249,14 @@ each step. Each ends the same, with one pull request.
 
 ### Not built yet
 
-- A runner that does steps. Until then the scheduler keeps such a task in the queue, with
-  the reason `the task is a step of a delivery, which no runner supports yet`.
 - The checks of the diff, and the project's own gate. Until then each delivery stops at
   `checking` and needs the owner, with the reason `this Hub cannot check a change yet`.
-- The token with which a runner pushes.
 - The models of Claude Code and Codex.
 - The status page and `hub delivery`.
 
 ## References
 
-- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md)
+- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json), [schema/README.md](../../schema/README.md)
-- Beside it: [Hub core](hub-core.md)
+- Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md)
 - Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

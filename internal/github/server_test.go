@@ -51,6 +51,7 @@ type server struct {
 	tokens int    // made so far; the newest one is valid
 	dead   string // a token that was revoked
 	asked  []string
+	access []string // the rights of the tokens that were made for runners
 	// answers has what a path answers, without the query. A handler can also be set.
 	answers map[string]any
 	// graph answers each GraphQL query.
@@ -113,11 +114,19 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if repos := fmt.Sprint(in["repositories"]); repos != "[web]" {
 			s.t.Errorf("a token for %s", repos)
 		}
-		if rights, _ := in["permissions"].(map[string]any); rights["contents"] != "read" || rights["workflows"] != nil || len(rights) != 6 {
+		switch rights, _ := in["permissions"].(map[string]any); fmt.Sprint(rights) {
+		case "map[actions:read checks:read contents:read issues:write pull_requests:write statuses:read]": // the Hub's own
+		case "map[contents:read]", "map[contents:write workflows:write]":
+			s.access = append(s.access, fmt.Sprint(rights))
+		default:
 			s.t.Errorf("a token with the rights %v", rights)
 		}
 		s.tokens++
 		write(answer{201, nil, map[string]any{"token": fmt.Sprintf("token-%d", s.tokens), "expires_at": s.clock.Now().Add(time.Hour)}})
+		return
+	case name == "GET /app":
+		s.checkProof(secret)
+		write(answer{200, nil, map[string]any{"slug": "robot"}})
 		return
 	case strings.HasPrefix(name, "GET /storage/"):
 		if secret != "" {

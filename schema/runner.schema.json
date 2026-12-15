@@ -250,7 +250,7 @@
         "kind": { "$ref": "#/$defs/StepKind" },
         "blocked": { "type": "string", "minLength": 1, "description": "What only the owner can decide. The other fields are then not used." },
         "plan": { "type": "string", "minLength": 1, "description": "plan: the plan for the coder." },
-        "head": { "$ref": "#/$defs/Commit", "description": "code: the commit that the runner pushed. review, accept: the commit that was read." },
+        "head": { "$ref": "#/$defs/Commit", "description": "code: the commit that the runner pushed; with another status than done, one that it pushed or may have pushed. review, accept: the commit that was read." },
         "title": { "type": "string", "minLength": 1, "maxLength": 256, "description": "code: the pull request's title." },
         "body": { "type": "string", "description": "code: the pull request's text." },
         "verdict": { "enum": ["pass", "changes"], "description": "review, accept." },
@@ -272,6 +272,28 @@
         "detail": { "type": "string" },
         "path": { "type": "string", "minLength": 1 },
         "line": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+      }
+    },
+    "GitAccessRequest": {
+      "description": "Runner -> Hub, POST /v1/runner/git-access with the runner's token (ADR-0020): access to the repository of a leased step. Not a message of the WebSocket.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseId", "push"],
+      "properties": {
+        "leaseId": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "push": { "type": "boolean", "description": "Access to push, only for a code step. Otherwise only to read." }
+      }
+    },
+    "GitAccess": {
+      "description": "Hub -> runner, the answer of POST /v1/runner/git-access. The token is for this one repository and ends after an hour.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "token", "authorName", "authorEmail"],
+      "properties": {
+        "url": { "type": "string", "minLength": 1, "description": "Where to clone from and push to." },
+        "token": { "type": "string", "minLength": 1, "description": "A secret: the password that goes with any user name." },
+        "authorName": { "type": "string", "minLength": 1, "description": "Who the commits are by." },
+        "authorEmail": { "type": "string", "minLength": 1 }
       }
     },
     "LeaseOffer": {

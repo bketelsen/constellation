@@ -514,7 +514,7 @@ export interface StepResult {
    */
   plan?: string;
   /**
-   * code: the commit that the runner pushed. review, accept: the commit that was read.
+   * code: the commit that the runner pushed; with another status than done, one that it pushed or may have pushed. review, accept: the commit that was read.
    */
   head?: string;
   /**
@@ -600,7 +600,7 @@ export interface StepResult1 {
    */
   plan?: string;
   /**
-   * code: the commit that the runner pushed. review, accept: the commit that was read.
+   * code: the commit that the runner pushed; with another status than done, one that it pushed or may have pushed. review, accept: the commit that was read.
    */
   head?: string;
   /**
@@ -616,4 +616,38 @@ export interface StepResult1 {
    */
   verdict?: "pass" | "changes";
   findings?: Findings;
+}
+/**
+ * Runner -> Hub, POST /v1/runner/git-access with the runner's token (ADR-0020): access to the repository of a leased step. Not a message of the WebSocket.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "GitAccessRequest".
+ */
+export interface GitAccessRequest {
+  leaseId: events.Ulid;
+  /**
+   * Access to push, only for a code step. Otherwise only to read.
+   */
+  push: boolean;
+}
+/**
+ * Hub -> runner, the answer of POST /v1/runner/git-access. The token is for this one repository and ends after an hour.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "GitAccess".
+ */
+export interface GitAccess {
+  /**
+   * Where to clone from and push to.
+   */
+  url: string;
+  /**
+   * A secret: the password that goes with any user name.
+   */
+  token: string;
+  /**
+   * Who the commits are by.
+   */
+  authorName: string;
+  authorEmail: string;
 }

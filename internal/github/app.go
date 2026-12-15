@@ -45,6 +45,7 @@ type App struct {
 	clock clock.Clock
 
 	mu     sync.Mutex
+	self   *self                // what GitHub calls the App, once it has been asked
 	tokens map[string]token     // by repository
 	pauses map[string]time.Time // by the owner of repositories: GitHub counts requests for each installation
 }
@@ -152,27 +153,36 @@ func (a *App) token(ctx context.Context, repo string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	made, err := a.mint(ctx, proof, repo, name, hubPermissions)
+	if err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	a.tokens[repo] = made
+	a.mu.Unlock()
+	return made.value, nil
+}
+
+// mint makes a new token for one repository.
+func (a *App) mint(ctx context.Context, proof, repo, name string, permissions map[string]string) (token, error) {
 	var installation struct {
 		ID int64 `json:"id"`
 	}
 	if err := a.send(ctx, proof, repo, "GET", "/repos/"+repo+"/installation", nil, &installation); err != nil {
 		if isStatus(err, http.StatusNotFound) {
-			return "", fmt.Errorf("the GitHub App is not installed on %s", repo)
+			return token{}, fmt.Errorf("the GitHub App is not installed on %s", repo)
 		}
-		return "", err
+		return token{}, err
 	}
 	var made struct {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
 	if err := a.send(ctx, proof, repo, "POST", fmt.Sprintf("/app/installations/%d/access_tokens", installation.ID),
-		map[string]any{"repositories": []string{name}, "permissions": hubPermissions}, &made); err != nil {
-		return "", fmt.Errorf("get a token for %s: %w", repo, err)
+		map[string]any{"repositories": []string{name}, "permissions": permissions}, &made); err != nil {
+		return token{}, fmt.Errorf("get a token for %s: %w", repo, err)
 	}
-	a.mu.Lock()
-	a.tokens[repo] = token{made.Token, made.ExpiresAt}
-	a.mu.Unlock()
-	return made.Token, nil
+	return token{made.Token, made.ExpiresAt}, nil
 }
 
 // call sends a request about a repository and reads the answer into out, if out is not nil.

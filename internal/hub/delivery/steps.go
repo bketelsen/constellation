@@ -69,7 +69,7 @@ func (e *Engine) step(ctx context.Context, d store.Delivery, k *known, taskEnded
 	case events.DeliveryStateStateNeedsOwner:
 		// With a pull request, compare has looked for the commit of a lost coder.
 		if d.Pull == 0 && len(d.Trying) > 0 {
-			next, evidence, err := e.found(ctx, d)
+			next, evidence, err := e.found(ctx, d, "")
 			if err != nil || evidence == nil {
 				return nil, err
 			}
@@ -171,9 +171,10 @@ func unknown(d store.Delivery, results []store.DeliveryResult, head string) (sto
 	return d, []store.DeliveryResult{{Kind: store.ResultPushed, Head: head, Pass: true, Coders: d.Coders}}
 }
 
-// found looks on the branch for a commit that nobody reported. Without one, there is no
+// found looks on the branch for a new commit that no result reports. named is the one that
+// the last coder said it pushed, or may have pushed, if any. Without a new one there is no
 // evidence, and a coder that may have pushed stays in Trying: GitHub may not show it yet.
-func (e *Engine) found(ctx context.Context, d store.Delivery) (store.Delivery, []store.DeliveryResult, error) {
+func (e *Engine) found(ctx context.Context, d store.Delivery, named string) (store.Delivery, []store.DeliveryResult, error) {
 	head, err := e.GitHub.Head(ctx, d.Approval.Repo, Branch(d))
 	if err != nil {
 		return d, nil, err
@@ -181,6 +182,11 @@ func (e *Engine) found(ctx context.Context, d store.Delivery) (store.Delivery, [
 	results, err := e.Store.DeliveryResults(ctx, d.ID)
 	if err != nil || head == "" || slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head == head }) {
 		return d, nil, err
+	}
+	if head == named {
+		task := d.TaskID
+		d = wrote(d, results, head)
+		return d, []store.DeliveryResult{{Kind: store.ResultPushed, Head: head, Pass: true, TaskID: task, Coders: d.Coders}}, nil
 	}
 	d, evidence := unknown(d, results, head)
 	return d, evidence, nil
@@ -247,31 +253,21 @@ func (e *Engine) coded(ctx context.Context, d store.Delivery) (*move, error) {
 	return m, nil
 }
 
-// unreported looks for a commit that a coder pushed without a usable result. The
-// next one goes on from there, and it counts as written by this one.
+// unreported looks for a commit that a coder pushed without a usable result. The next one
+// goes on from there. Only GitHub knows whether it is there: a runner also names a commit
+// whose push it did not see the end of.
 func (e *Engine) unreported(ctx context.Context, d store.Delivery, task store.Task) (store.Delivery, []store.DeliveryResult, error) {
+	named := ""
 	switch {
 	case task.ID == "": // it cannot be read, so nobody knows whether it ran
-		return e.found(ctx, d)
 	case task.Result != nil && task.Result.Head != nil:
+		named = string(*task.Result.Head)
 	case task.Attempts == 0 || task.LeaseID != "" && task.Attempts == 1:
 		// It never ran, or the runner itself ended the only attempt, and would have named
-		// a commit.
+		// a commit. What is on the branch now is not by this coder.
 		d.Trying = d.Trying[:len(d.Trying)-1]
-		return d, nil, nil
-	default: // a runner was lost and may have pushed
-		return e.found(ctx, d)
 	}
-	results, err := e.Store.DeliveryResults(ctx, d.ID)
-	if err != nil {
-		return d, nil, err
-	}
-	head := string(*task.Result.Head)
-	if slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head == head }) {
-		return d, nil, nil
-	}
-	d = wrote(d, results, head)
-	return d, []store.DeliveryResult{{Kind: store.ResultPushed, Head: head, Pass: true, TaskID: task.ID, Coders: d.Coders}}, nil
+	return e.found(ctx, d, named)
 }
 
 func (e *Engine) check(ctx context.Context, d store.Delivery) (*move, error) {

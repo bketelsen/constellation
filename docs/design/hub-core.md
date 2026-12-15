@@ -102,16 +102,18 @@ runner with the most free slots gets the task.
      unless its spec says `runner.isolation: host`. Then both kinds fit.
   2. **Owner and project.** Each list from the registration must have the
      project's owner or name. An empty list allows all.
-  3. **Labels.** The runner must have each label of `runner.labels`.
-  4. **Resources.** `runner.resources` must fit in what the runner has free: the
+  3. **Steps.** A step of a [delivery](deliveries.md) needs a runner that was registered
+     as `sandbox` and has the label `sandbox`, which `-sandbox` sets, also when the
+     project allows a host. A project with a `sandbox` block needs the label for each task.
+  4. **Labels.** The runner must have each label of `runner.labels`.
+  5. **Resources.** `runner.resources` must fit in what the runner has free: the
      `cpus` and `memoryMiB` of its `hello`, less what the projects of the tasks on
      it ask for. The Hub does not measure what a task uses.
      A task from before the registry reserves what its stored spec says, and nothing
      for a value that is missing or not a whole number from 1.
-  5. **What no runner does yet.** A project with `hooks`, `gates`, `secrets` or
+  6. **What no runner does yet.** A project with `hooks`, `gates`, `secrets` or
      `tools.mcp` waits in the queue, with a reason that names the field. It does
      not run without them.
-     So does a task that is a step of a [delivery](deliveries.md).
 
   When no runner fits, the reason is from the one that came furthest, such as
   `no runner with labels tool:podman`.
@@ -218,6 +220,22 @@ tasks are left out. A client continues with `Last-Event-ID` set to the snapshot
 `cursor` (nil while the log is empty). If that id is not in the log, the stream
 sends `reset` as for any unknown id.
 
+### Access to a repository
+
+`POST /v1/runner/git-access` with a `GitAccessRequest` gives a runner access to the
+repository of a delivery, for a step that it holds the lease of
+([ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md)). The answer is a
+`GitAccess` with a new token, which the Hub does not keep.
+
+| Answer | When |
+| --- | --- |
+| 200 | the access |
+| 400 | the body breaks the schema |
+| 403 | the task is no step, or it wants to push and is no `code` step |
+| 404 | the Hub runs no deliveries |
+| 409 | the runner does not hold this lease, or the task is cancelled |
+| 502 | GitHub or the database did not answer; the runner asks again, up to 8 times |
+
 ### Tokens
 
 `Authorization: Bearer`, never in the URL. A token is for clients or for one
@@ -262,7 +280,7 @@ with the caller's own `HTTPClient`, logs it and tries the same URL again later.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Plugin host](plugin-host.md)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)

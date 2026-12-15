@@ -14,6 +14,13 @@ export type Name = string;
  */
 export type Label = string;
 /**
+ * A name such as example.com, or *.example.com for all names below it. Lowercase.
+ *
+ * This interface was referenced by `ProjectSpec`'s JSON-Schema
+ * via the `definition` "Host".
+ */
+export type Host = string;
+/**
  * A catalog gate (use) or an inline gate (name and run), never both. when tool.after needs match.
  *
  * This interface was referenced by `ProjectSpec`'s JSON-Schema
@@ -60,6 +67,7 @@ export interface ProjectSpec {
   repo: string;
   branch?: string;
   runner?: Runner;
+  sandbox?: Sandbox;
   limits?: Limits;
   gates?: Gate[];
   hooks?: Hook[];
@@ -92,6 +100,24 @@ export interface Runner {
 export interface Resources {
   memoryMiB?: number;
   cpus?: number;
+}
+/**
+ * What the project's tasks get in their sandbox, beside what every task has.
+ *
+ * This interface was referenced by `ProjectSpec`'s JSON-Schema
+ * via the `definition` "Sandbox".
+ */
+export interface Sandbox {
+  /**
+   * Hosts that a task can reach with https.
+   *
+   * @maxItems 100
+   */
+  hosts?: Host[];
+  /**
+   * A shell script that fills the tool cache in /cache, after the tools of mise.toml and the dependencies in the lock files. It runs in a checkout of the branch, with network and without any sign-in, again each time that it or one of those files changes.
+   */
+  prepare?: string;
 }
 /**
  * This interface was referenced by `ProjectSpec`'s JSON-Schema

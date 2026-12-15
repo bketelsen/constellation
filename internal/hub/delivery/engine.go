@@ -392,7 +392,7 @@ func (e *Engine) Retry(ctx context.Context, id, note string) (store.Delivery, er
 				limited, cancel := context.WithTimeout(ctx, patience)
 				defer cancel()
 				var err error
-				if d, evidence, err = e.found(limited, d); err != nil {
+				if d, evidence, err = e.found(limited, d, ""); err != nil {
 					return nil, fmt.Errorf("look for the commit of a lost coder: %w", err)
 				}
 			}

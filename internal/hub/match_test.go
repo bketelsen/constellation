@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/bketelsen/constellation/internal/hub"
@@ -21,6 +22,7 @@ func TestMatchProject(t *testing.T) {
 		}
 	}
 	const notSandbox = "the project needs a runner registered as sandbox"
+	const noSteps = "a step of a delivery needs a runner that is registered as sandbox and started with -sandbox"
 	for name, tc := range map[string]struct {
 		trust  store.Trust
 		change func(*project.ProjectSpec)
@@ -49,18 +51,26 @@ func TestMatchProject(t *testing.T) {
 		"gates":                       {sandbox, func(p *project.ProjectSpec) { p.Gates = []project.Gate{{}} }, "the project uses gates, which no runner supports yet"},
 		"secrets":                     {sandbox, func(p *project.ProjectSpec) { p.Secrets = []project.SecretName{"x"} }, "the project uses secrets, which no runner supports yet"},
 		"mcp":                         {sandbox, func(p *project.ProjectSpec) { p.Tools = &project.Tools{Mcp: []string{"x"}} }, "the project uses tools.mcp, which no runner supports yet"},
-		"a step of a delivery":        {sandbox, nil, "the task is a step of a delivery, which no runner supports yet"},
+		"a step of a delivery":        {sandbox, nil, ""},
+		"a step without a sandbox":    {sandbox, nil, noSteps},
+		"a step on a host":            {host, needs("host"), noSteps},
+		"a sandbox block":             {sandbox, func(p *project.ProjectSpec) { p.Sandbox = &project.Sandbox{} }, ""},
+		"a sandbox block, no sandbox": {sandbox, func(p *project.ProjectSpec) { p.Sandbox = &project.Sandbox{} }, "the project has a sandbox block, so it needs a runner started with -sandbox"},
 		"no tools":                    {sandbox, func(p *project.ProjectSpec) { p.Tools = &project.Tools{} }, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := spec("acme", "web")
-			if name == "a step of a delivery" {
+			labels := []project.Label{hub.LabelSandbox, "isolation:sandbox", "gpu"}
+			if name == "a step without a sandbox" || name == "a sandbox block, no sandbox" {
+				labels = labels[1:]
+			}
+			if strings.HasPrefix(name, "a step") {
 				s.Step = &runner.Step{Kind: runner.StepKindCode}
 			}
 			if tc.change != nil {
 				tc.change(&s.Project)
 			}
-			r := hub.Runner{Name: "box", Trust: tc.trust, Hello: runner.Hello{Labels: []project.Label{"sandbox", "isolation:sandbox", "gpu"},
+			r := hub.Runner{Name: "box", Trust: tc.trust, Hello: runner.Hello{Labels: labels,
 				Facts: runner.Facts{Cpus: 4, MemoryMiB: 2048}}, Reserved: store.Resources{CPUs: 1, MemoryMiB: 1024}}
 			if got := hub.MatchProject(s, r).Reason; got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)

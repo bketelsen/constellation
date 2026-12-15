@@ -1,12 +1,147 @@
-// Command runner leases tasks from the Hub and runs the agent loop next to the code through the pi sidecar. Skeleton only.
+// Command runner leases tasks from the Hub and runs the agent loop next to the
+// code, through the pi sidecar.
 package main
 
 import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
+	"os/exec"
+	"os/signal"
+	"runtime"
+	"slices"
+	"strings"
+	"syscall"
+
+	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/runner/executor"
+	"github.com/bketelsen/constellation/internal/runner/hubclient"
+	"github.com/bketelsen/constellation/internal/runner/session"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/project"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+)
+
+const (
+	tokenVariable = "CONSTELLATION_RUNNER_TOKEN"
+	version       = "0.0.0-dev" // until there are releases
+
+	usage = `usage:
+  runner -hub URL -work DIR [-slots N] [-labels A,B] SIDECAR [ARG...]
+
+SIDECAR is the command that starts the pi sidecar. The runner's token, from
+hubd token runner, comes in the environment variable ` + tokenVariable + `.
+Commands of the agent run as the runner's user, so the token must not be in a
+file or in another process that this user can read.`
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "runner: not implemented yet")
-	os.Exit(1)
+	token, err := takeToken()
+	if err == nil {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err = run(ctx, token, os.Args[1:], os.Stderr)
+		stop()
+	}
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, "runner:", err)
+		os.Exit(1)
+	}
+}
+
+// takeToken moves the runner's token out of reach of the other programs of this
+// user. It comes before anything else, because a session that an earlier runner
+// could not end may still be there.
+func takeToken() (string, error) {
+	if err := session.HideProcess(); err != nil {
+		return "", err
+	}
+	token := os.Getenv(tokenVariable)
+	return token, os.Unsetenv(tokenVariable)
+}
+
+func run(ctx context.Context, token string, args []string, stderr io.Writer) error {
+	flags := flag.NewFlagSet("runner", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		_, _ = fmt.Fprintln(stderr, usage)
+		flags.PrintDefaults()
+	}
+	hub := flags.String("hub", "", "`URL` of the Hub; https, or http to loopback")
+	work := flags.String("work", "", "`directory` for the checkouts, of this runner alone")
+	slots := flags.Int("slots", 1, "most tasks at once; the Hub may use fewer")
+	labels := flags.String("labels", "", "comma-separated labels, next to those from facts such as os:linux")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *hub == "" || *work == "" || flags.NArg() == 0 {
+		return fmt.Errorf("-hub, -work and the sidecar's command are required\n%s", usage)
+	}
+	// cst_runner_<id>_<secret>
+	parts := strings.SplitN(token, "_", 4)
+	if len(parts) != 4 || parts[0] != "cst" || parts[1] != "runner" {
+		return errors.New(tokenVariable + " must have a runner's token, from hubd token runner")
+	}
+
+	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	tasks, err := executor.New(executor.Config{Dir: *work, Sidecar: flags.Args(), Stderr: stderr, Logger: logger})
+	if err != nil {
+		return err
+	}
+	defer tasks.Close()
+	facts := machine()
+	client, err := hubclient.New(hubclient.Config{
+		URL: *hub, Token: token, Executor: tasks, Clock: clock.Real{}, Logger: logger,
+		Hello: runner.Hello{RunnerID: events.Ulid(parts[2]), Version: version, Slots: *slots, Facts: facts, Labels: allLabels(facts, *labels)},
+	})
+	if err != nil {
+		return err
+	}
+	return client.Run(ctx)
+}
+
+// machine describes this machine for the Hub.
+func machine() runner.Facts {
+	facts := runner.Facts{Os: runtime.GOOS, Arch: runtime.GOARCH, Cpus: runtime.NumCPU(), MemoryMiB: freeMemory(), Tools: runner.FactsTools{}}
+	for _, tool := range []string{"bash", "cargo", "docker", "gcc", "git", "go", "make", "node", "npm", "podman", "python3"} {
+		if _, err := exec.LookPath(tool); err == nil {
+			facts.Tools[tool] = "" // the version is not known
+		}
+	}
+	return facts
+}
+
+// freeMemory is 0 when the system does not say.
+func freeMemory() int {
+	file, err := os.Open("/proc/meminfo")
+	if err != nil {
+		return 0
+	}
+	defer file.Close() //nolint:errcheck // only read
+	for lines := bufio.NewScanner(file); lines.Scan(); {
+		var kib int
+		if n, _ := fmt.Sscanf(lines.Text(), "MemAvailable: %d kB", &kib); n == 1 {
+			return kib / 1024
+		}
+	}
+	return 0
+}
+
+// allLabels returns the labels from facts and those that the user gave.
+func allLabels(facts runner.Facts, extra string) []project.Label {
+	names := []string{"os:" + facts.Os, "arch:" + facts.Arch}
+	for tool := range facts.Tools {
+		names = append(names, "tool:"+tool)
+	}
+	names = append(names, strings.FieldsFunc(extra, func(r rune) bool { return r == ',' || r == ' ' })...)
+	slices.Sort(names)
+	labels := []project.Label{}
+	for _, name := range slices.Compact(names) {
+		labels = append(labels, project.Label(name))
+	}
+	return labels
 }

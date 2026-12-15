@@ -139,31 +139,14 @@ func New(cfg Config) (*Client, error) {
 	if cfg.HTTPClient != nil {
 		httpClient = *cfg.HTTPClient
 	}
-	// Plaintext to loopback is allowed, but a proxy in the environment must not
-	// see the token: connect directly.
+	// Plaintext to loopback is allowed, but a proxy in the environment or the
+	// caller's transport must not see the token: use a fresh direct transport and
+	// ignore the caller's transport for this case.
 	if scheme := strings.ToLower(u.Scheme); scheme == "http" || scheme == "ws" {
-		httpClient.Transport = directTransport(httpClient.Transport)
+		httpClient.Transport = &http.Transport{Proxy: nil}
 	}
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient, wake: make(chan struct{}, 1), running: map[string]bool{}}, nil
-}
-
-// directTransport copies t without a proxy, or the default transport when t is
-// nil. A transport that is not *http.Transport is the caller's own round trip
-// and stays as it is.
-func directTransport(t http.RoundTripper) http.RoundTripper {
-	switch t := t.(type) {
-	case nil:
-		clone := http.DefaultTransport.(*http.Transport).Clone()
-		clone.Proxy = nil
-		return clone
-	case *http.Transport:
-		clone := t.Clone()
-		clone.Proxy = nil
-		return clone
-	default:
-		return t
-	}
 }
 
 // permanent is an error that a new connection would only meet again.

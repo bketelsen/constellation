@@ -41,6 +41,26 @@ func (h *Hub) schedule(ctx context.Context) (next time.Time, err error) {
 			next = t
 		}
 	}
+	now := h.Clock.Now()
+	if !h.nextPrune.IsZero() && !now.Before(h.nextPrune) {
+		var before time.Time
+		if h.retention > 0 {
+			before = now.Add(-h.retention)
+		}
+		keep := 0
+		if h.maxEvents > 0 {
+			keep = h.maxEvents
+		}
+		deleted, err := h.Store.PruneEvents(ctx, before, keep)
+		if err != nil {
+			return next, err
+		}
+		if deleted > 0 {
+			h.Logger.Info("events pruned", "count", deleted)
+		}
+		h.nextPrune = now.Add(h.pruneEvery())
+	}
+	soonest(h.nextPrune)
 	expired, err := h.Store.Expire(ctx, h.MaxAttempts)
 	if err != nil {
 		return next, err
@@ -183,4 +203,13 @@ func (h *Hub) hangUp() {
 		c.end(errors.New("the Hub is stopping"))
 	}
 	h.conns = nil
+}
+
+// pruneEvery is how often the scheduler applies the retention policy: at most
+// hourly, and more often when the retention age is shorter than an hour.
+func (h *Hub) pruneEvery() time.Duration {
+	if h.retention > 0 && h.retention < time.Hour {
+		return h.retention
+	}
+	return time.Hour
 }

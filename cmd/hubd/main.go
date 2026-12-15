@@ -26,7 +26,7 @@ import (
 )
 
 const usage = `usage:
-  hubd serve [-db FILE] [-listen ADDR] [-limits FILE]
+  hubd serve [-db FILE] [-listen ADDR] [-limits FILE] [-event-retention DURATION] [-event-max N]
   hubd token client [-db FILE] NAME
   hubd token runner [-db FILE] -isolation sandbox|host [-owners A,B] [-projects A,B] [-slots N] NAME
   hubd token revoke [-db FILE] client|runner NAME`
@@ -53,7 +53,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "serve":
 		listen := flags.String("listen", "127.0.0.1:8484", "`address` to listen on; put TLS in front of any other than loopback")
 		limits := flags.String("limits", "", "JSON `file` with the slot limits")
-		return open(ctx, flags, args[1:], path, 0, func(db *store.Store) error { return serve(ctx, db, *listen, *limits, stderr) })
+		retention := flags.Duration("event-retention", hub.DefaultEventRetention, "how long to keep events; negative keeps them forever")
+		maxEvents := flags.Int("event-max", hub.DefaultMaxEvents, "most events to keep; negative keeps any number")
+		return open(ctx, flags, args[1:], path, 0, func(db *store.Store) error {
+			return serve(ctx, db, *listen, *limits, *retention, *maxEvents, stderr)
+		})
 	case "token client":
 		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error {
 			token, err := auth.NewClient(ctx, db, flags.Arg(0))
@@ -100,7 +104,7 @@ func list(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
-func serve(ctx context.Context, db *store.Store, listen, limitsFile string, stderr io.Writer) error {
+func serve(ctx context.Context, db *store.Store, listen, limitsFile string, retention time.Duration, maxEvents int, stderr io.Writer) error {
 	limits := hub.Limits{Global: 4, Owner: 2, Project: 1}
 	if limitsFile != "" {
 		raw, err := os.ReadFile(limitsFile)
@@ -112,7 +116,8 @@ func serve(ctx context.Context, db *store.Store, listen, limitsFile string, stde
 		}
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Limits: limits, Match: refuseAll})
+	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Limits: limits, Match: refuseAll,
+		EventRetention: retention, MaxEvents: maxEvents})
 	if err != nil {
 		return err
 	}

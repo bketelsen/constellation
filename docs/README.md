@@ -20,6 +20,8 @@ Docs are split by the question they answer:
 - [0007 — Keep the Hub's state in SQLite through a pure Go driver](adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md)
 - [0008 — Connect runners over a versioned WebSocket with fenced leases](adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md)
 - [0009 — Harden the Hub against runner loss and restarts](adr/0009-harden-the-hub-against-runner-loss-and-restarts.md)
+- [0010 — Batch and prune the Hub's event log](adr/0010-batch-and-prune-the-hub-event-log.md)
+- [0011 — Serve a state snapshot beside the event stream](adr/0011-serve-a-state-snapshot-beside-the-event-stream.md)
 
 ### Org-wide decisions
 

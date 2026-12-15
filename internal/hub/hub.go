@@ -43,13 +43,29 @@ type Config struct {
 	Heartbeat time.Duration
 	// MaxAttempts is the number of leases that a task may lose, 3 by default.
 	MaxAttempts int
+	// EventRetention is how long the Hub keeps events. 0 uses
+	// DefaultEventRetention; a negative value keeps events forever.
+	EventRetention time.Duration
+	// MaxEvents is the most events the Hub keeps. 0 uses DefaultMaxEvents; a
+	// negative value keeps any number.
+	MaxEvents int
 }
+
+// Retention defaults. A negative EventRetention or MaxEvents turns that limit
+// off.
+const (
+	DefaultEventRetention = 7 * 24 * time.Hour
+	DefaultMaxEvents      = 1_000_000
+)
 
 // Hub runs tasks on runners. Create it with New, serve Handler and call Run.
 type Hub struct {
 	Config
-	ttl  time.Duration
-	wake chan struct{}
+	ttl       time.Duration
+	wake      chan struct{}
+	retention time.Duration
+	maxEvents int
+	nextPrune time.Time
 
 	// offerMu orders task.cancel and lease.offer messages, so a cancellation
 	// cannot pass a resend between its store snapshot and its send.
@@ -80,6 +96,12 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if cfg.MaxAttempts == 0 {
 		cfg.MaxAttempts = 3
 	}
+	if cfg.EventRetention == 0 {
+		cfg.EventRetention = DefaultEventRetention
+	}
+	if cfg.MaxEvents == 0 {
+		cfg.MaxEvents = DefaultMaxEvents
+	}
 	if err := cfg.Store.Lock(); err != nil {
 		return nil, err
 	}
@@ -87,7 +109,12 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if err := cfg.Store.ExtendLeases(ctx, cfg.Clock.Now().Add(ttl)); err != nil {
 		return nil, errors.Join(err, cfg.Store.Unlock())
 	}
-	return &Hub{Config: cfg, ttl: ttl, wake: make(chan struct{}, 1), limits: cfg.Limits, conns: map[string]*conn{}}, nil
+	h := &Hub{Config: cfg, ttl: ttl, wake: make(chan struct{}, 1), limits: cfg.Limits, conns: map[string]*conn{},
+		retention: cfg.EventRetention, maxEvents: cfg.MaxEvents}
+	if h.retention > 0 || h.maxEvents > 0 {
+		h.nextPrune = cfg.Clock.Now()
+	}
+	return h, nil
 }
 
 // Handler serves the runner connection and the event stream.
@@ -95,6 +122,7 @@ func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+runnerproto.Path, h.guard(auth.Runner, h.serveRunner))
 	mux.HandleFunc("GET /v1/events", h.guard(auth.Client, h.serveEvents))
+	mux.HandleFunc("GET /v1/snapshot", h.guard(auth.Client, h.serveSnapshot))
 	return mux
 }
 

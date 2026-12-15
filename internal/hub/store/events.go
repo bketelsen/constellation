@@ -63,7 +63,7 @@ func (s *Store) append(ctx context.Context, tx *tx, stream string, typ events.Ev
 	if err := wire.Events.Decode(raw, &ev); err != nil {
 		return events.Event{}, err
 	}
-	return ev, insert(ctx, tx, &ev)
+	return ev, insert(ctx, tx, &ev, s.clock.Now().UnixMilli())
 }
 
 func lastSeq(ctx context.Context, tx *tx, stream string) (seq int, err error) {
@@ -71,9 +71,9 @@ func lastSeq(ctx context.Context, tx *tx, stream string) (seq int, err error) {
 	return seq, err
 }
 
-func insert(ctx context.Context, tx *tx, ev *events.Event) error {
-	_, err := tx.ExecContext(ctx, "INSERT INTO events (id, stream, seq, ts, type, data) VALUES (?, ?, ?, ?, ?, ?)",
-		string(ev.ID), ev.Stream, ev.Seq, ev.TS.Format(time.RFC3339Nano), string(ev.Type), string(ev.Data))
+func insert(ctx context.Context, tx *tx, ev *events.Event, receivedAt int64) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO events (id, stream, seq, ts, type, data, received_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		string(ev.ID), ev.Stream, ev.Seq, ev.TS.Format(time.RFC3339Nano), string(ev.Type), string(ev.Data), receivedAt)
 	tx.appended = tx.appended || err == nil
 	return err
 }
@@ -119,4 +119,14 @@ func (s *Store) Position(ctx context.Context, id string) (pos int64, ok bool, er
 		return 0, false, nil
 	}
 	return pos, err == nil, err
+}
+
+// LastEventID returns the id of the newest event in the log, and false while
+// the log is empty.
+func (s *Store) LastEventID(ctx context.Context) (id string, ok bool, err error) {
+	err = s.read.QueryRowContext(ctx, "SELECT id FROM events ORDER BY pos DESC LIMIT 1").Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return id, err == nil, err
 }

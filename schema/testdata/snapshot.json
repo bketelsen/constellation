@@ -1,0 +1,17 @@
+{
+  "valid": [
+    {"name": "empty log", "value": {"cursor": null, "tasks": []}},
+    {"name": "one running task", "value": {"cursor": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "tasks": [{"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "state": "running", "reason": "", "project": "web", "owner": "acme", "agentId": "coder", "attempts": 1, "summary": "", "artifacts": [], "createdAt": "2026-12-15T12:00:00Z"}]}},
+    {"name": "queued task with artifacts and a reason", "value": {"cursor": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "tasks": [{"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "state": "queued", "reason": "project slot full", "project": "web", "owner": "acme", "agentId": "coder", "attempts": 2, "summary": "retry", "artifacts": ["branch:fix"], "createdAt": "2026-12-15T12:00:00.123456789Z"}]}}
+  ],
+  "invalid": [
+    {"name": "missing cursor", "value": {"tasks": []}},
+    {"name": "missing tasks", "value": {"cursor": null}},
+    {"name": "cursor is not a ULID", "value": {"cursor": "nope", "tasks": []}},
+    {"name": "task misses a field", "value": {"cursor": null, "tasks": [{"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X"}]}},
+    {"name": "unknown task state", "value": {"cursor": null, "tasks": [{"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "state": "asleep", "reason": "", "project": "web", "owner": "acme", "agentId": "coder", "attempts": 1, "summary": "", "artifacts": [], "createdAt": "2026-12-15T12:00:00Z"}]}},
+    {"name": "empty agent id", "value": {"cursor": null, "tasks": [{"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "state": "queued", "reason": "", "project": "web", "owner": "acme", "agentId": "", "attempts": 1, "summary": "", "artifacts": [], "createdAt": "2026-12-15T12:00:00Z"}]}},
+    {"name": "bad createdAt", "value": {"cursor": null, "tasks": [{"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "state": "queued", "reason": "", "project": "web", "owner": "acme", "agentId": "coder", "attempts": 1, "summary": "", "artifacts": [], "createdAt": "yesterday"}]}},
+    {"name": "extra field", "value": {"cursor": null, "tasks": [], "runner": "a"}}
+  ]
+}

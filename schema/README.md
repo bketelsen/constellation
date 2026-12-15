@@ -15,6 +15,7 @@ runner protocol is a versioned WebSocket with leases:
 | [project.schema.json](project.schema.json) | `ProjectSpec` | A project spec in the registry |
 | [plugin.schema.json](plugin.schema.json) | `Message` | Hub <-> plugin JSON-RPC on stdio, protocol version 1, and the `plugin.yaml` `Manifest` (experimental) |
 | [runner.schema.json](runner.schema.json) | `Message` | Runner <-> Hub JSON messages on a WebSocket that the runner opens, protocol version 1 |
+| [snapshot.schema.json](snapshot.schema.json) | `Snapshot` | Hub -> client: open tasks and the event-log cursor at one consistent read, for `GET /v1/snapshot` ([ADR-0011](../docs/adr/0011-serve-a-state-snapshot-beside-the-event-stream.md)) |
 
 ## Rules the schemas enforce
 
@@ -70,6 +71,8 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
   task names that id. So a message from a runner that lost the lease is
   recognised and answered with `lease.lost`. A lease is lost from the moment
   its time is up on the Hub's clock.
+- A snapshot's `cursor` is the newest event id at that read or `null` while the
+  log is empty, and `tasks` holds every task that has not ended, in run order.
 - A task's runner owns the stream `task/<id>` and continues it at
   `lastSeq + 1`. The Hub writes the task's states to `task-state/<id>`, so each
   stream has one writer. A runner may write only what it produces: `turn.started`,

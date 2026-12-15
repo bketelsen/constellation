@@ -23,6 +23,7 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
+	"github.com/bketelsen/constellation/pkg/schema/snapshot"
 	"github.com/bketelsen/constellation/schema"
 )
 
@@ -42,7 +43,8 @@ var (
 	Project = Contract{"project", map[reflect.Type]string{reflect.TypeFor[project.ProjectSpec](): ""}}
 	Plugin  = Contract{"plugin", map[reflect.Type]string{
 		reflect.TypeFor[plugin.Message](): "", reflect.TypeFor[events.Event](): "EventParams"}}
-	Runner = Contract{"runner", map[reflect.Type]string{reflect.TypeFor[runner.Message](): ""}}
+	Runner   = Contract{"runner", map[reflect.Type]string{reflect.TypeFor[runner.Message](): ""}}
+	Snapshot = Contract{"snapshot", map[reflect.Type]string{reflect.TypeFor[snapshot.Snapshot](): ""}}
 )
 
 // Decode validates data as the contract's definition of the type v points to,

@@ -339,3 +339,31 @@ func TestRepeatsAfterTheResult(t *testing.T) {
 	}
 	l.wantStates("queued", "leased", "running", "done")
 }
+
+// A batch of events is one transaction: all are stored, a repeat changes
+// nothing, and a bad event in the batch rolls the whole batch back.
+func TestAppendTaskEventsIsAtomic(t *testing.T) {
+	l := lease(t)
+	l.ok(l.accept())
+	first, second := delta(l.stream, 1), delta(l.stream, 2)
+	l.ok(l.AppendTaskEvents(ctx, l.runner, string(l.lease), []events.Event{first, second}))
+	if got := l.log(); !slices.Contains(got, l.stream+" text.delta "+string(first.Data)) ||
+		!slices.Contains(got, l.stream+" text.delta "+string(second.Data)) {
+		t.Fatalf("batch was not stored: %q", got)
+	}
+	l.ok(l.AppendTaskEvents(ctx, l.runner, string(l.lease), []events.Event{first, second}))
+
+	before := l.log()
+	third, bad := delta(l.stream, 3), delta(l.stream, 5)
+	if err := l.AppendTaskEvents(ctx, l.runner, string(l.lease), []events.Event{third, bad}); !errors.Is(err, store.ErrBadEvent) {
+		t.Fatalf("bad batch: got %v, want %v", err, store.ErrBadEvent)
+	}
+	if got := l.log(); !slices.Equal(got, before) {
+		t.Errorf("a refused batch left events:\n got %q\nwant %q", got, before)
+	}
+	l.ok(l.AppendTaskEvents(ctx, l.runner, string(l.lease), []events.Event{third}))
+	want := append(before, l.stream+" text.delta "+string(third.Data))
+	if got := l.log(); !slices.Equal(got, want) {
+		t.Errorf("after the valid third event:\n got %q\nwant %q", got, want)
+	}
+}

@@ -23,7 +23,7 @@ import (
 var schemaSQL string
 
 // migrations[i] takes the database from version i to i+1.
-var migrations = []string{schemaSQL}
+var migrations = []string{schemaSQL, retentionMigration}
 
 // Store is the Hub's database. Its methods are safe for concurrent use.
 type Store struct {
@@ -35,8 +35,16 @@ type Store struct {
 
 	lock *os.File // <path>.lock while a Hub owns the database
 
+	writeMu sync.Mutex // serializes write transactions, including event batches
+
+	appendMu sync.Mutex
+	pending  []*eventRequest
+	batching bool
+
 	mu      sync.Mutex
 	changed chan struct{}
+
+	specs specCache
 }
 
 // Open opens or creates the database file.
@@ -142,6 +150,12 @@ type tx struct {
 }
 
 func (s *Store) tx(ctx context.Context, f func(*tx) error) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.txLocked(ctx, f)
+}
+
+func (s *Store) txLocked(ctx context.Context, f func(*tx) error) error {
 	t, err := s.write.BeginTx(ctx, nil)
 	if err != nil {
 		return err

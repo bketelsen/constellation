@@ -1,57 +1,41 @@
-<!-- readme-kind: org -->
-# agentic-template
+<!-- readme-kind: service -->
+# Constellation
 
-A GitHub template for repositories that LLM agents build and maintain, for maintainers and teams who want reliable, reviewable agent work. It provides no application code; it provides portable agent instructions, a documentation structure with templates, a verify gate, and a starting point for skills.
+Constellation is a Hub server, runners and a command-line client for running agent tasks. The Hub keeps the event log, the tasks and the schedule; a runner leases a task from the Hub and runs the agent loop next to the code through a sidecar process.
 
-**Status:** in production. New repositories copy it from `main`; it has no versioned releases.
+**Status:** pre-release. The contract schemas and their generated Go and TypeScript types work; the Hub, runner, CLI, sidecar and plugin host are skeletons that do nothing yet.
 
 **Documentation:** [docs/README.md](docs/README.md)
 
-## What is here
+## What it does
 
-| Path | What it is |
-| --- | --- |
-| `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md` | Canonical agent instructions and tool-facing symlinks |
-| `.agents/skills/`, `.claude/skills` | Canonical shared skills and the Claude skills symlink |
-| `docs/` | ADRs, designs, specs, plans and documentation indexes |
-| `Makefile` | The verify, check and CI gate |
-| `mise.toml`, `mise.lock` | Pinned tool versions |
-| `scripts/` | Template and corrections validation scripts |
-| `test/` | Node.js fixtures and gate tests |
-| `addons/` | Optional extras, installed by hand: [changelog fragments](addons/changelog/README.md) |
-| `.memory/` | The corrections inbox: 1 file per record in `.memory/corrections/` |
-| `.github/` | Risk paths, dependabot settings, pull request guidance and workflows |
-| `LICENSE`, `SECURITY.md` | License text and private vulnerability reporting |
+| Part | Path | What it is |
+| --- | --- | --- |
+| Hub | `cmd/hubd`, `internal/hub` | The server: event log, tasks table, scheduler, runner WebSocket and SSE stream |
+| CLI | `cmd/hub` | The command-line client for the Hub, for example `hub task new` and `hub tail` |
+| Runner | `cmd/runner`, `internal/runner` | Leases tasks from the Hub and handles heartbeats, workspace setup and the sidecar process |
+| Sidecar | `sidecar/` | A TypeScript process per task that speaks the sidecar protocol as newline-delimited JSON-RPC on stdio |
+| Plugin host | `internal/pluginhost`, `pkg/pluginsdk` | Starts plugins and speaks the plugin protocol over stdio; the SDK helps write plugins in Go |
+| Project registry | `internal/registry` | Versioned project specs: where a project's tasks run and what must pass before they count as done |
+| Contracts | `schema/`, `pkg/schema`, `ts/schema` | JSON Schemas (draft 2020-12) for events, the sidecar protocol, project specs and the plugin protocol and manifest, with Go and TypeScript types generated from them |
 
-## Use
+The `schema/README.md` file lists each contract and the rules the schemas enforce.
 
-1. Click **Use this template** on GitHub, or run `gh repo create myproject --private --template bketelsen/agentic-template` (or `--public`).
-2. In `AGENTS.md`, replace the title and intro, then fill in the commented placeholder sections as the project takes shape. Put project checks behind `make verify` in the `Makefile`; CI runs the gate.
-3. Set the dates in `docs/adr/0001`, `0002` and `0003` to today; these ADRs are pre-accepted because this template implements them.
-4. Set the copyright holder and year in `LICENSE`. Keep MIT unless the project inherits GPL-3.0.
-5. Replace the repository URL and supported-versions section in `SECURITY.md` with your own values.
-6. Add a `.github/dependabot.yml` entry for each package ecosystem that the project adds: `gomod`, `npm`, `cargo`, `docker`. Give each entry 1 group with `patterns: ["*"]` and no `applies-to`, and a `schedule` of only `interval: "monthly"`, like the `github-actions` entry (core [ADR-0075](https://github.com/frostyard/core/blob/main/docs/adr/0075-batch-routine-pull-requests.md), [ADR-0089](https://github.com/frostyard/core/blob/main/docs/adr/0089-run-dependabot-version-updates-monthly-in-one-entry-per-ecosystem.md)). An ecosystem with manifests in several directories gets 1 entry with a `directories:` list, not 1 entry for each directory.
-7. For a released Go project, add `.svu.yml` and a `bump` target that runs `svu next`; use the Go and golangci-lint versions of core's `frostyard-go-repo` skill.
-8. For a user-facing tool, add a `site/` documentation site (core [ADR-0070](https://github.com/frostyard/core/blob/main/docs/adr/0070-build-tool-docs-sites-with-materialx-on-github-pages.md)).
-9. Write the first real ADR, `0004`, for the first significant choice — language, framework or storage — and continue for later choices.
-10. Write `README.md` for the new project from core's [frostyard-readme skill](https://github.com/frostyard/core/blob/main/.agents/skills/frostyard-readme/SKILL.md) and [core ADR-0072](https://github.com/frostyard/core/blob/main/docs/adr/0072-write-every-readme-to-one-standard.md). Run its checker, `check-readme.mjs`, until it prints `ok`. Update [docs/design/agent-ready-repository.md](docs/design/agent-ready-repository.md) when the project changes its structure.
-11. Draft the [product vision](docs/design/vision.md) from existing evidence. Bring open questions to the product owner and record their approval before treating the draft as product direction. Link the approved vision from the project README.
-12. Complete the repository admin steps for the labels, ruleset, private vulnerability reporting and risk paths in [docs/new-repository.md](docs/new-repository.md).
+## Deploy
 
-The full checklist is core's [repository baseline spec](https://github.com/frostyard/core/blob/main/docs/specs/repository-baseline.md).
-
-## How it works
-
-The template makes agents use one canonical instruction surface, category-based documentation, reusable templates and skills, two-way cross-links, live conventions and a verify gate. It keeps the mechanism in `AGENTS.md`, docs and code, so each agent sees the same repository. For the full design, read [agent-ready repository](docs/design/agent-ready-repository.md).
+Nothing deploys yet. The `hubd`, `hub` and `runner` commands print "not implemented yet" and exit, and there is no release, package or runbook.
 
 ## Develop
 
+Node.js and Go come from `mise.toml` and `mise.lock`.
+
 ```sh
 mise install
+npm ci --ignore-scripts
 make ci
 ```
 
-`make verify` needs only Node.js 22 or later and `make`; it uses no package manager and no third-party dependency. Clone with `core.symlinks=true` on Windows.
+`make verify` runs the template checks, regenerates the Go and TypeScript types and fails on any difference, then runs `go vet`, `go test`, `tsc` and the Node tests. After you change a schema, run `make generate` and commit the schema and the generated files together.
 
 ## Where to go next
 

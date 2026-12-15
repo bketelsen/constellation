@@ -2,15 +2,12 @@
 
 ## Supported versions
 
-This template has no releases. Only the `main` branch gets fixes.
-
-A repository made from this template must replace this section with its own
-release policy.
+Constellation has no releases yet. Only the `main` branch gets fixes.
 
 ## Reporting a vulnerability
 
 Use GitHub private vulnerability reporting:
-https://github.com/bketelsen/agentic-template/security
+https://github.com/bketelsen/constellation/security
 
 Open the Security tab and click **Report a vulnerability**.
 

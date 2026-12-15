@@ -1,11 +1,11 @@
-# Project Name
+# Constellation
 
-<!-- One paragraph: what this project is and who it serves. Point at
-docs/README.md as the entry point for everything else. Keep this file under
-~200 lines — it is loaded into every agent session; long files dilute the
-rules that matter. -->
+<!-- Keep this file under ~200 lines — it is loaded into every agent session;
+long files dilute the rules that matter. -->
 
-One or two sentences describing the project. Start at
+Constellation is a Hub (`cmd/hubd`), runners (`cmd/runner`), a CLI (`cmd/hub`),
+a TypeScript sidecar (`sidecar/`) and a plugin host, built on the JSON Schema
+contracts in `schema/` with generated Go and TypeScript types. Start at
 [docs/README.md](docs/README.md).
 
 This file (`AGENTS.md`) is the CANONICAL agent instructions — `CLAUDE.md`,

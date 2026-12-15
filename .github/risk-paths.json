@@ -48,6 +48,31 @@
       "why": "governance: the vendored risk-path validator and matcher, and README checker"
     },
     {
+      "glob": "schema/*.schema.json",
+      "level": "L2",
+      "why": "contract: wire formats shared by the Hub, runner, sidecar and plugins"
+    },
+    {
+      "glob": "scripts/generate.sh",
+      "level": "L2",
+      "why": "governance: the schema code generators"
+    },
+    {
+      "glob": "scripts/check-generated.sh",
+      "level": "L2",
+      "why": "governance: the generated-code drift gate"
+    },
+    {
+      "glob": "internal/tools/genunions/**",
+      "level": "L2",
+      "why": "governance: the schema code generators"
+    },
+    {
+      "glob": "ts/schema/scripts/**",
+      "level": "L2",
+      "why": "governance: the schema code generators"
+    },
+    {
       "glob": "mise.toml",
       "level": "L1",
       "why": "supply chain: the tool pins that CI installs"

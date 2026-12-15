@@ -59,11 +59,29 @@ it**, before any other code reads the data:
 - `Decode` applies the number rule, validates against the schema, then decodes
   into the generated type. The number rule comes first because the validator
   panics on a number such as `1e9999999`.
-- `params`, `data` and `result` stay raw JSON in the decoded message. Decode
-  them with a second call on the same contract, into the payload's type.
 - A test fails when a Go file that imports `pkg/schema` decodes by itself.
 - TypeScript has no reader of wire input yet. The first one must read with
   `ts/schema/lib/json.ts` and validate with Ajv in one place, like the tests.
+  It parses a whole message at once, so validating the message also checks its
+  `params` and an event's `data`; only a `result` needs a second validation,
+  against its definition in the same contract.
+
+Some fields stay raw JSON in the decoded Go message. Decode each with another
+call, on the contract that defines the payload, which for event data is not
+the contract of the message that carried it:
+
+| Raw field | Contract | Payload type |
+| --- | --- | --- |
+| `data` of `events.Event` and `events.Body`, from any contract | `wire.Events` | `events.DataTypes[<type>]` |
+| `params` of `sidecar.Message` | `wire.Sidecar` | `sidecar.ParamsTypes[<method>]` |
+| `result` of `sidecar.Response` | `wire.Sidecar` | By the request's method: `InitializeResult`, `PromptResult`, `Verdict` (`tool.before`), `EmptyParams` (`shutdown`) |
+
+- So a sidecar `event` notification takes three calls: the message and its
+  `params` (an `events.Body`) with `wire.Sidecar`, then the body's `data` with
+  `wire.Events`.
+- An `id` stays raw too, but `Decode` has checked it fully. Fields that may
+  hold any JSON, such as tool `args` and an error's `data`, have no schema and
+  are decoded with the message. A project spec has no raw fields.
 
 ## Generated code
 

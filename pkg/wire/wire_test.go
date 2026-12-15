@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -70,8 +71,39 @@ func TestSidecar(t *testing.T) {
 	if err := wire.Sidecar.Decode(*msg.Params, params); err != nil {
 		t.Fatal(err)
 	}
-	if body := params.(*events.Body); body.Type != "text.delta" {
-		t.Errorf("params decoded as %+v", body)
+	body := params.(*events.Body)
+	decodesData(t, wire.Sidecar, string(body.Type), body.Data, &events.Delta{MessageID: "m1", Delta: "x"})
+
+	for result, v := range map[string]any{
+		`{"protocolVersion":1,"piVersion":"1","piReportedVersion":"1","node":"24","model":"p/m","tools":[]}`: new(sidecar.InitializeResult),
+		`{"text":"done"}`:     new(sidecar.PromptResult),
+		`{"verdict":"allow"}`: new(sidecar.Verdict),
+		`{}`:                  new(sidecar.EmptyParams),
+	} {
+		var resp sidecar.Response
+		if err := wire.Sidecar.Decode([]byte(`{"jsonrpc":"2.0","id":1,"result":`+result+`}`), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if err := wire.Sidecar.Decode(resp.Result, v); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// decodesData checks that the data of an event that came through the carrier
+// contract decodes with Events, as schema/README.md says, and not with the
+// carrier.
+func decodesData(t *testing.T, carrier wire.Contract, typ string, data []byte, want any) {
+	t.Helper()
+	got := events.DataTypes[typ]()
+	if err := carrier.Decode(data, got); err == nil {
+		t.Errorf("the carrier contract decoded the data of %s", typ)
+	}
+	if err := wire.Events.Decode(data, got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("data of %s decoded as %+v, want %+v", typ, got, want)
 	}
 }
 
@@ -105,7 +137,7 @@ func TestEvents(t *testing.T) {
 }
 
 // TestTargets pins which types a contract decodes: its own whole messages and
-// their payloads.
+// their params and results. Event data belongs to Events, see decodesData.
 func TestTargets(t *testing.T) {
 	for name, v := range map[string]any{"another contract": new(project.ProjectSpec), "untyped": new(any), "not a pointer": sidecar.Message{},
 		"nil": (*sidecar.Message)(nil), "part of a message": new(sidecar.ShutdownCall)} {

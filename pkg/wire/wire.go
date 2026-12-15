@@ -42,9 +42,14 @@ var (
 
 // Decode validates data as the contract's definition of the type v points to,
 // such as *sidecar.Message or *sidecar.Response, and decodes it into v. On an
-// error v is unchanged. Params, data and result stay raw JSON in those types:
-// decode them with another call on the same contract, into the payload's type,
-// for example sidecar.ParamsTypes[string(msg.Method)]().
+// error v is unchanged.
+//
+// Params, result and data stay raw JSON in those types: decode them with another
+// call, into the payload's type. Params and result belong to the contract of
+// their message, for example Sidecar for the params of a sidecar.Message, into
+// sidecar.ParamsTypes[string(msg.Method)](). The data of an event belongs to
+// Events, whichever contract carried the event: decode it with Events, into
+// events.DataTypes[string(body.Type)](). schema/README.md lists every raw field.
 func (c Contract) Decode(data []byte, v any) error {
 	ptr := reflect.ValueOf(v)
 	if ptr.Kind() != reflect.Pointer || ptr.IsNil() {

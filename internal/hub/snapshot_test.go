@@ -64,10 +64,11 @@ func TestSnapshot(t *testing.T) {
 	if err := wire.Snapshot.Decode(body, &snap); err != nil {
 		t.Fatalf("snapshot does not match the contract: %v\n%s", err, body)
 	}
-	last, ok, err := f.db.LastEventID(context.Background())
+	entries, err := f.db.EventsAfter(context.Background(), 0, nil, 100)
 	f.ok(err)
+	last := string(entries[len(entries)-1].Event.ID)
 	cursor, isString := snap.Cursor.(string)
-	if !ok || !isString || cursor != last {
+	if !isString || cursor != last {
 		t.Errorf("cursor is %#v, want %q", snap.Cursor, last)
 	}
 	if len(snap.Tasks) != 2 {

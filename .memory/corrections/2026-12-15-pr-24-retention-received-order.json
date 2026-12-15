@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub-events",
+  "correction": "Backfill no retention timestamp from source time; buffered delivery can put a recent row below an older event, so an age cutoff deletes a recent eligible row.",
+  "evidence": "bketelsen/constellation#24, cross-vendor review of head 2e91e6c",
+  "promoted_to": ""
+}

@@ -23,7 +23,7 @@ import (
 var schemaSQL string
 
 // migrations[i] takes the database from version i to i+1.
-var migrations = []string{schemaSQL, retentionMigration}
+var migrations = []string{schemaSQL}
 
 // Store is the Hub's database. Its methods are safe for concurrent use.
 type Store struct {

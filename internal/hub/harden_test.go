@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/store"
@@ -136,24 +135,4 @@ func TestSecondHubOnSymlinkedDatabaseIsRefused(t *testing.T) {
 	if err := second.Close(); err != nil {
 		t.Error(err)
 	}
-}
-
-// The scheduler applies the retention policy on the Hub's clock. Events of a
-// finished task go once they are older than the retention age.
-func TestSchedulerPrunesOldEvents(t *testing.T) {
-	f := start(t, hub.Limits{}, func(cfg *hub.Config) {
-		cfg.EventRetention = time.Hour
-		cfg.MaxEvents = -1
-	})
-	old := f.create(spec("acme", "web"))
-	f.untilState(old, events.TaskStateQueued, "no runner connected")
-	if _, _, err := f.db.Cancel(context.Background(), old); err != nil {
-		t.Fatal(err)
-	}
-	f.clock.Advance(2 * time.Hour)
-	f.create(spec("acme", "api")) // wakes the scheduler and adds a fresh event
-	f.until("old events are pruned", func() bool {
-		entries, err := f.db.EventsAfter(context.Background(), 0, store.TaskStreams(old), 100)
-		return err == nil && len(entries) == 0
-	})
 }

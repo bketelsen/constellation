@@ -15,7 +15,7 @@ runner protocol is a versioned WebSocket with leases:
 | [project.schema.json](project.schema.json) | `ProjectSpec` | A project spec in the registry |
 | [plugin.schema.json](plugin.schema.json) | `Message` | Hub <-> plugin JSON-RPC on stdio, protocol version 1, and the `plugin.yaml` `Manifest` (experimental) |
 | [runner.schema.json](runner.schema.json) | `Message` | Runner <-> Hub JSON messages on a WebSocket that the runner opens, protocol version 1 |
-| [snapshot.schema.json](snapshot.schema.json) | `Snapshot` | Hub -> client: open tasks and the event-log cursor at one consistent read, for `GET /v1/snapshot` ([ADR-0011](../docs/adr/0011-serve-a-state-snapshot-beside-the-event-stream.md)) |
+| [snapshot.schema.json](snapshot.schema.json) | `Snapshot` | Hub -> client: open tasks and the event-log cursor at one consistent read, for `GET /v1/snapshot` ([ADR-0010](../docs/adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)) |
 
 ## Rules the schemas enforce
 

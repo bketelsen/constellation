@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/store"
-	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 )
 
@@ -27,84 +25,6 @@ func openAt(t *testing.T, path string, c *clock.Fake) *store.Store {
 		}
 	})
 	return s
-}
-
-// Pruning drops old events of finished tasks and other streams, but keeps the
-// events of a task that has not ended so its runner can go on.
-func TestPruneEventsKeepsActiveTasks(t *testing.T) {
-	t0 := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
-	c := clock.NewFake(t0)
-	path := filepath.Join(t.TempDir(), "hub.db")
-	s := openAt(t, path, c)
-	for range 3 {
-		if _, err := appendTo(s, "thread/old"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	task, err := s.CreateTask(ctx, taskSpec, store.UserStarted)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Advance(2 * time.Hour)
-	if _, err := appendTo(s, "thread/new"); err != nil {
-		t.Fatal(err)
-	}
-	deleted, err := s.PruneEvents(ctx, t0.Add(time.Hour), 0)
-	if err != nil || deleted != 3 {
-		t.Fatalf("first prune: %d deleted, %v; want 3", deleted, err)
-	}
-	entries, err := s.EventsAfter(ctx, 0, []string{"thread/old"}, 10)
-	if err != nil || len(entries) != 0 {
-		t.Errorf("old thread kept: %v, %v", entries, err)
-	}
-	if entries, err := s.EventsAfter(ctx, 0, store.TaskStreams(task.ID), 10); err != nil || len(entries) != 1 {
-		t.Errorf("active task events after prune: %v, %v", entries, err)
-	}
-	if entries, err := s.EventsAfter(ctx, 0, []string{"thread/new"}, 10); err != nil || len(entries) != 1 {
-		t.Errorf("new thread after prune: %v, %v", entries, err)
-	}
-	if _, _, err := s.Cancel(ctx, task.ID); err != nil {
-		t.Fatal(err)
-	}
-	deleted, err = s.PruneEvents(ctx, t0.Add(time.Hour), 0)
-	if err != nil || deleted != 1 {
-		t.Fatalf("second prune: %d deleted, %v; want 1", deleted, err)
-	}
-	entries, err = s.EventsAfter(ctx, 0, store.TaskStreams(task.ID), 10)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("finished task events after prune: %v, %v", entries, err)
-	}
-	var change events.TaskStateChange
-	if err := json.Unmarshal(entries[0].Event.Data, &change); err != nil || change.State != events.TaskStateCancelled {
-		t.Errorf("kept task event is %+v, %v; want cancelled", change, err)
-	}
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close() //nolint:errcheck // the test is over
-	if _, err := raw.ExecContext(ctx, "DELETE FROM events"); err == nil || !strings.Contains(err.Error(), "append-only") {
-		t.Errorf("ordinary delete after pruning: %v", err)
-	}
-}
-
-// With a count limit, the oldest events go and the newest stay.
-func TestPruneEventsCountLimit(t *testing.T) {
-	c := clock.NewFake(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
-	s := openAt(t, filepath.Join(t.TempDir(), "hub.db"), c)
-	for range 10 {
-		if _, err := appendTo(s, "thread/count"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	deleted, err := s.PruneEvents(ctx, time.Time{}, 4)
-	if err != nil || deleted != 6 {
-		t.Fatalf("prune: %d deleted, %v; want 6", deleted, err)
-	}
-	entries, err := s.EventsAfter(ctx, 0, nil, 100)
-	if err != nil || len(entries) != 4 || entries[0].Event.Seq != 7 || entries[3].Event.Seq != 10 {
-		t.Errorf("remaining events are %+v, %v", entries, err)
-	}
 }
 
 // The spec cache must not hide a stored row that an operator or a bad upgrade

@@ -3,8 +3,7 @@
 Living document. Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md),
 [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md),
 [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md),
-[ADR-0010](../adr/0010-batch-and-prune-the-hub-event-log.md),
-[ADR-0011](../adr/0011-serve-a-state-snapshot-beside-the-event-stream.md).
+[ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
@@ -36,13 +35,6 @@ client ◄── SSE /v1/events ──── Hub ◄──── WebSocket /v1/r
   Decoded task specs are cached by task id and exact stored JSON, so an
   unchanged row is not decoded again on every scheduler pass; a changed or
   corrupt row misses the cache and is checked again.
-- **Retention:** the scheduler prunes the event log by the Hub's clock
-  ([ADR-0010](../adr/0010-batch-and-prune-the-hub-event-log.md)). The defaults
-  are 7 days and 1,000,000 events; a negative limit turns that limit off.
-  `PruneEvents` never deletes events of a task that has not ended, so an active
-  runner's stream keeps its sequence. Ordinary SQL still cannot update or
-  delete an event: `PruneEvents` opens the delete trigger only inside its own
-  transaction.
 - **[`internal/hub`](../../internal/hub/hub.go)** has the scheduler, the runner
   connections and the event stream. `CreateTask` and `CancelTask` are its Go
   interface; there is no HTTP API for them yet.
@@ -120,21 +112,20 @@ waits are jittered between half and all of the current backoff (1 s to 30 s).
 `GET /v1/events`, with `?stream=` (repeatable) for only some streams. The SSE
 `id` is the event's id. With `Last-Event-ID` the stream goes on after that
 event. Without it, it starts at the first event. For an id that the log does
-not have, including one whose event the retention policy pruned, the Hub sends
-an SSE event `reset` and starts at the first event. An idle stream waits on the
-log's changed signal across keepalives instead of re-reading the log for every
-keepalive.
+not have, the Hub sends an SSE event `reset` and starts at the first event. An
+idle stream waits on the log's changed signal across keepalives instead of
+re-reading the log for every keepalive.
 
 ### Snapshot
 
 `GET /v1/snapshot` returns the open tasks and the newest event id at one
 consistent read, in the shape of
 [`snapshot.schema.json`](../../schema/snapshot.schema.json)
-([ADR-0011](../adr/0011-serve-a-state-snapshot-beside-the-event-stream.md)).
+([ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)).
 The tasks are first those holding a slot, then the queue in run order; finished
 tasks are left out. A client continues with `Last-Event-ID` set to the snapshot
-`cursor` (nil while the log is empty). If that event is pruned before the
-client connects, the stream sends `reset` as for any unknown id.
+`cursor` (nil while the log is empty). If that id is not in the log, the stream
+sends `reset` as for any unknown id.
 
 ### Tokens
 
@@ -159,9 +150,6 @@ same URL again later.
   a token once. `hubd token revoke client|runner NAME` ends it.
 - `hubd serve` listens on `127.0.0.1:8484`. It has no TLS: put a proxy with TLS
   in front of any other address. `-limits FILE` reads the slot limits.
-  `-event-retention DURATION` (default `168h`) and `-event-max N` (default
-  `1000000`) set the event log retention; a negative value keeps that limit
-  off.
 - The database is `hub.db` with `-wal` and `-shm` beside it. `hubd serve`
   holds an exclusive lock on `hub.db.lock` and refuses to start while another
   `hubd serve` has it; the path is made absolute and symlinks are resolved
@@ -175,5 +163,5 @@ same URL again later.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-batch-and-prune-the-hub-event-log.md), [ADR-0011](../adr/0011-serve-a-state-snapshot-beside-the-event-stream.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)
 - Contracts: [schema/README.md](../../schema/README.md), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)

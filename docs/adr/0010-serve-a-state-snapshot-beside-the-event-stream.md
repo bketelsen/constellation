@@ -1,4 +1,4 @@
-# 0011 — Serve a state snapshot beside the event stream
+# 0010 — Serve a state snapshot beside the event stream
 
 - **Status:** Accepted
 - **Date:** 2026-12-15
@@ -6,10 +6,9 @@
 ## Context
 
 A client that opens `GET /v1/events` without `Last-Event-ID` replays the whole
-event log to learn the Hub's current tasks. The log can be long, and the
-retention policy of [ADR-0010](0010-batch-and-prune-the-hub-event-log.md) can
-prune old events. Replaying storage events only to rebuild the open queue and
-running tasks also repeats work on every new client.
+event log to learn the Hub's current tasks. The log can be long, and replaying
+storage events only to rebuild the open queue and running tasks repeats work on
+every new client.
 
 ## Decision
 
@@ -23,9 +22,8 @@ snapshot. The endpoint uses the same guard and token checks as the event stream
 and sets `Cache-Control: no-store`.
 
 The snapshot does not include task specs, finished tasks or runner details. If
-the cursor's event is pruned before the client reconnects, the event stream
-treats it as unknown and sends `reset` and starts at the first remaining event,
-as for any other unknown id.
+the cursor is not in the log, the event stream treats it as unknown and sends
+`reset` and starts at the first event, as for any other unknown id.
 
 ## Consequences
 
@@ -49,4 +47,4 @@ as for any other unknown id.
 
 - Shapes: [design: Hub core](../design/hub-core.md)
 - Contracts: [schema/README.md](../../schema/README.md)
-- Builds on: [ADR-0007](0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0010](0010-batch-and-prune-the-hub-event-log.md)
+- Builds on: [ADR-0007](0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md)

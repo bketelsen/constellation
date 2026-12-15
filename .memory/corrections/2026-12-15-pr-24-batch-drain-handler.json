@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub-store",
+  "correction": "Drain shared event batches off the caller handler and check savepoint rollback and release errors, so sustained writes cannot delay one runner ack or heartbeat and lose its lease.",
+  "evidence": "bketelsen/constellation#24, cross-vendor review of head 2e91e6c",
+  "promoted_to": "internal/hub/store/batch_drain_test.go"
+}

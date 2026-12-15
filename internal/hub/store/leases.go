@@ -290,7 +290,9 @@ type eventRequest struct {
 //
 // Concurrent calls share one transaction and one disk sync, so a burst of
 // events from several runners costs one commit. Each request keeps its own
-// result: an event the store refuses does not roll back the others.
+// result: an event the store refuses does not roll back the others. The batch
+// drain runs in its own goroutine, so a caller returns when its own batch
+// commits and does not wait for later batches.
 func (s *Store) AppendTaskEvent(ctx context.Context, runnerID, leaseID string, ev *events.Event) error {
 	req := &eventRequest{ctx: ctx, runnerID: runnerID, leaseID: leaseID, ev: *ev, done: make(chan error, 1)}
 	s.appendMu.Lock()
@@ -301,13 +303,15 @@ func (s *Store) AppendTaskEvent(ctx context.Context, runnerID, leaseID string, e
 	}
 	s.appendMu.Unlock()
 	if leader {
-		s.runEventBatches()
+		go s.runEventBatches()
 	}
 	return <-req.done
 }
 
-// runEventBatches is the batch leader: it drains the calls that arrived while
-// the previous transaction ran into one transaction, until none is waiting.
+// runEventBatches drains the calls that arrived while the previous transaction
+// ran into one transaction, until none is waiting. It runs apart from every
+// caller's handler, so a busy queue cannot hold up one runner's ack or
+// heartbeat.
 func (s *Store) runEventBatches() {
 	for {
 		s.appendMu.Lock()
@@ -330,21 +334,22 @@ func (s *Store) commitEventBatch(batch []*eventRequest) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	err := s.txLocked(context.Background(), func(tx *tx) error {
-		at := s.clock.Now().UnixMilli()
 		for _, req := range batch {
 			if err := req.ctx.Err(); err != nil {
 				req.err = err
 				continue
 			}
 			if _, err := tx.ExecContext(context.Background(), "SAVEPOINT event"); err != nil {
-				req.err = err
-				continue
+				return fmt.Errorf("open event savepoint: %w", err)
 			}
-			req.err = s.appendTaskEvent(context.Background(), tx, req.runnerID, req.leaseID, &req.ev, at)
+			req.err = s.appendTaskEvent(context.Background(), tx, req.runnerID, req.leaseID, &req.ev)
 			if req.err != nil {
-				_, _ = tx.ExecContext(context.Background(), "ROLLBACK TO event; RELEASE event")
-			} else {
-				_, _ = tx.ExecContext(context.Background(), "RELEASE event")
+				if _, err := tx.ExecContext(context.Background(), "ROLLBACK TO event"); err != nil {
+					return fmt.Errorf("roll back event savepoint: %w", err)
+				}
+			}
+			if _, err := tx.ExecContext(context.Background(), "RELEASE event"); err != nil {
+				return fmt.Errorf("release event savepoint: %w", err)
 			}
 		}
 		return nil
@@ -366,9 +371,8 @@ func (s *Store) AppendTaskEvents(ctx context.Context, runnerID, leaseID string, 
 		return nil
 	}
 	return s.tx(ctx, func(tx *tx) error {
-		at := s.clock.Now().UnixMilli()
 		for i := range evs {
-			if err := s.appendTaskEvent(ctx, tx, runnerID, leaseID, &evs[i], at); err != nil {
+			if err := s.appendTaskEvent(ctx, tx, runnerID, leaseID, &evs[i]); err != nil {
 				return err
 			}
 		}
@@ -376,7 +380,7 @@ func (s *Store) AppendTaskEvents(ctx context.Context, runnerID, leaseID string, 
 	})
 }
 
-func (s *Store) appendTaskEvent(ctx context.Context, tx *tx, runnerID, leaseID string, ev *events.Event, receivedAt int64) error {
+func (s *Store) appendTaskEvent(ctx context.Context, tx *tx, runnerID, leaseID string, ev *events.Event) error {
 	h, err := s.find(ctx, tx, runnerID, leaseID)
 	if err != nil {
 		return err
@@ -406,7 +410,7 @@ func (s *Store) appendTaskEvent(ctx context.Context, tx *tx, runnerID, leaseID s
 	case ev.Seq != last+1:
 		return fmt.Errorf("%w: seq %d, want %d", ErrBadEvent, ev.Seq, last+1)
 	}
-	return insert(ctx, tx, ev, receivedAt)
+	return insert(ctx, tx, ev)
 }
 
 // CheckLease returns ErrLeaseLost unless the runner holds the lease.

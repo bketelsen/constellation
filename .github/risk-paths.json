@@ -93,11 +93,6 @@
       "why": "auth: ties a lease and its messages to the runner that holds it, and gives none to a revoked one"
     },
     {
-      "glob": "internal/hub/store/retention.go",
-      "level": "L1",
-      "why": "destructive: deletes old events under the retention policy and gates the delete trigger"
-    },
-    {
       "glob": "internal/runnerproto/events.go",
       "level": "L1",
       "why": "auth: the event types that a runner may write to the Hub's log"

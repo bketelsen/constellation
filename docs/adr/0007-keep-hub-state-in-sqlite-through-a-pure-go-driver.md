@@ -1,6 +1,6 @@
 # 0007 — Keep the Hub's state in SQLite through a pure Go driver
 
-- **Status:** Superseded by [0010](0010-batch-and-prune-the-hub-event-log.md)
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 ## Context

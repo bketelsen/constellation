@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub-events",
+  "correction": "Keep event-log pruning out until a prune cannot leave a gap between a surviving stream cursor and a deleted event; a client must get reset across any gap.",
+  "evidence": "bketelsen/constellation#24, cross-vendor review of head 2e91e6c",
+  "promoted_to": ""
+}

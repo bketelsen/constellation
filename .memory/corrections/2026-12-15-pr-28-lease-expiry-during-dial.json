@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "The runner checks lease expiry in its own goroutine, not only between reconnect attempts, so an expired task is cancelled even while a reconnect dial is stalled.",
+  "evidence": "bketelsen/constellation#28, follow-up from the review of #19 (issue #20), review of head 21fcf25a21fbef4ce0f4a5ff6a8769b5633c7a9e",
+  "promoted_to": "internal/runner/hubclient/offline_test.go"
+}

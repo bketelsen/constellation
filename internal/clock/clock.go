@@ -22,8 +22,9 @@ type Real struct{}
 // Now returns time.Now.
 func (Real) Now() time.Time { return time.Now() }
 
-// At waits on a timer.
-func (Real) At(t time.Time) <-chan time.Time { return time.After(time.Until(t)) }
+// At waits on a timer that counts suspend time where the system has one
+// (CLOCK_BOOTTIME on Linux), so a deadline passes while the machine sleeps.
+func (Real) At(t time.Time) <-chan time.Time { return after(t) }
 
 // Fake is a Clock for tests that moves only when Advance is called.
 type Fake struct {

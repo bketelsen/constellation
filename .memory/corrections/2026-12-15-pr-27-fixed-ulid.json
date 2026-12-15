@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "tests",
+  "correction": "Unit tests must not read the wall clock; use a fixed valid ULID value with the injected fake clock instead of ulid.Make().",
+  "evidence": "bketelsen/constellation#27, cross-vendor review of head b67406d37ef5ac2535db3fe9dd64ba1fffec67f6",
+  "promoted_to": "internal/runner/hubclient/transport_test.go"
+}

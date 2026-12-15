@@ -77,6 +77,7 @@ func (c *Client) drop(id events.Ulid, cause error) {
 		l.lost = true
 		l.cancel(cause)
 		c.leases = slices.DeleteFunc(c.leases, func(other *lease) bool { return other == l })
+		c.pokeLeases()
 	}
 }
 
@@ -116,6 +117,33 @@ func (c *Client) touchLeases(at time.Time) {
 		if until.After(wall(l.deadline)) {
 			l.deadline = until
 		}
+	}
+}
+
+// watchLeases ends leases when their local deadline passes, also while Run
+// waits to reconnect or a dial is stalled.
+func (c *Client) watchLeases(ctx context.Context) {
+	for {
+		deadline := c.earliestDeadline()
+		var due <-chan time.Time
+		if !deadline.IsZero() {
+			due = c.cfg.Clock.At(deadline)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.leaseChanged:
+			c.expireLeases(c.cfg.Clock.Now())
+		case <-due:
+			c.expireLeases(c.cfg.Clock.Now())
+		}
+	}
+}
+
+func (c *Client) pokeLeases() {
+	select {
+	case c.leaseChanged <- struct{}{}:
+	default:
 	}
 }
 
@@ -164,6 +192,7 @@ func (c *Client) take(ctx context.Context, offer *runner.LeaseOffer) {
 	l.cancel = cancel
 	c.leases = append(c.leases, l)
 	c.running[l.ID] = true
+	c.pokeLeases()
 	c.tasks.Add(1)
 	go func() {
 		defer c.tasks.Done()

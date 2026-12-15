@@ -114,8 +114,11 @@ the task again. The runner's client keeps unacknowledged
 events per lease up to `Config.MaxBufferedBytes` (16 MiB by default); an event
 past the cap fails with `ErrBufferFull` without taking a sequence number. It
 tracks the lease time from the last heartbeat it sent on the wall clock, which
-counts suspend time, and, after a connection drops or a machine sleeps past
-it, cancels the task with `ErrLeaseLost` and drops the lease locally. Reconnect
+counts suspend time. A timer that counts suspend time itself (`CLOCK_BOOTTIME`
+on Linux) wakes its wait after a machine sleep, and a goroutine of its own
+checks lease expiry independently of the connection and of a reconnect dial in
+progress. After a connection drops or a machine sleeps past the deadline, it
+cancels the task with `ErrLeaseLost` and drops the lease locally. Reconnect
 waits are jittered between half and all of the current backoff (1 s to 30 s).
 
 ### Event stream
@@ -151,7 +154,8 @@ The hub client sends the runner's token only to the configured URL. A Hub URL
 must use `https` or `wss`, or `http`/`ws` only when its host is loopback: a
 plaintext URL for any other host is refused before connecting
 ([`internal/huburl`](../../internal/huburl/huburl.go)), and a plaintext loopback
-connection bypasses any HTTP proxy. It follows no redirect,
+connection bypasses any HTTP proxy while keeping the default transport's dial
+timeout and idle connection limits. It follows no redirect,
 also with the caller's own `HTTPClient`: it logs the redirect and tries the
 same URL again later.
 

@@ -18,11 +18,19 @@ import (
 const (
 	// Path is where the Hub serves runner connections.
 	Path = "/v1/runner"
-	// Subprotocol is the WebSocket subprotocol that carries the protocol version.
-	Subprotocol = string(runner.SubprotocolConstellationRunnerV1)
+	// SubprotocolV1 is the first WebSocket subprotocol version.
+	SubprotocolV1 = string(runner.SubprotocolConstellationRunnerV1)
+	// SubprotocolV2 resends a still-leased offer after a reconnect; its runner
+	// ignores a lease.offer for a lease id it already took on that connection.
+	SubprotocolV2 = string(runner.SubprotocolConstellationRunnerV2)
 	// MaxMessageBytes is the largest message either side sends or reads.
 	MaxMessageBytes = 4 << 20
 )
+
+// Subprotocols are the versions both ends offer, newest first. The Hub serves
+// them in this preference order and a runner offers them all, so a new runner
+// falls back to an old v1 Hub.
+var Subprotocols = []string{SubprotocolV2, SubprotocolV1}
 
 // ErrTooLarge is returned for a message above MaxMessageBytes.
 var ErrTooLarge = errors.New("message too large")

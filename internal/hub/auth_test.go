@@ -52,7 +52,7 @@ func (f *fixture) status(header string) (runnerStatus, clientStatus int) {
 		return resp.StatusCode
 	}
 	return ask(runnerproto.Path, map[string]string{"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13",
-		"Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Protocol": runnerproto.Subprotocol}), ask("/v1/events", nil)
+		"Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Protocol": runnerproto.SubprotocolV1}), ask("/v1/events", nil)
 }
 
 func TestTokens(t *testing.T) {
@@ -217,11 +217,29 @@ func TestRefusalArrivesDuringAWrite(t *testing.T) {
 func TestHubWantsTheSubprotocol(t *testing.T) {
 	f := start(t, hub.Limits{})
 	m := f.register("a", 1, store.Trust{})
-	for _, protocols := range [][]string{nil, {"constellation.runner.v2"}} {
+	for _, protocols := range [][]string{nil, {"constellation.runner.v3"}} {
 		_, resp, err := websocket.Dial(context.Background(), f.url+runnerproto.Path, &websocket.DialOptions{
 			Subprotocols: protocols, HTTPHeader: http.Header{"Authorization": {"Bearer " + m.token}}})
 		if err == nil || resp == nil || resp.StatusCode != http.StatusBadRequest {
 			t.Errorf("%v: %v, %v", protocols, resp, err)
 		}
+	}
+	for _, tc := range []struct {
+		protocols []string
+		want      string
+	}{
+		{[]string{runnerproto.SubprotocolV1}, runnerproto.SubprotocolV1},
+		{runnerproto.Subprotocols, runnerproto.SubprotocolV2},
+	} {
+		ws, _, err := websocket.Dial(context.Background(), f.url+runnerproto.Path, &websocket.DialOptions{
+			Subprotocols: tc.protocols, HTTPHeader: http.Header{"Authorization": {"Bearer " + m.token}}})
+		if err != nil {
+			t.Errorf("%v: %v", tc.protocols, err)
+			continue
+		}
+		if got := ws.Subprotocol(); got != tc.want {
+			t.Errorf("%v negotiated %q, want %q", tc.protocols, got, tc.want)
+		}
+		_ = ws.CloseNow()
 	}
 }

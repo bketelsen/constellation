@@ -752,10 +752,11 @@ func (j *LeaseReject) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Runner <-> Hub protocol, version 1 (design section 5): JSON messages, one per
-// WebSocket text frame, on a connection the runner opens with its own token. The
-// runner sends hello and waits for welcome. Every message has an id, and a repeat
-// is harmless.
+// Runner <-> Hub protocol, versions 1 and 2 (design section 5): JSON messages, one
+// per WebSocket text frame, on a connection the runner opens with its own token.
+// The subprotocol carries the version. The runner sends hello and waits for
+// welcome. Every message has an id; on v2 a repeated message, including a repeated
+// lease.offer, is harmless.
 type Message struct {
 	// Typed per message type, see Payload.
 	Data json.RawMessage `json:"data"`
@@ -852,9 +853,11 @@ type Payload interface{}
 type Subprotocol string
 
 const SubprotocolConstellationRunnerV1 Subprotocol = "constellation.runner.v1"
+const SubprotocolConstellationRunnerV2 Subprotocol = "constellation.runner.v2"
 
 var enumValues_Subprotocol = []interface{}{
 	"constellation.runner.v1",
+	"constellation.runner.v2",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

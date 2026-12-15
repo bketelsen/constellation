@@ -4,7 +4,7 @@ import type * as project from "./project.gen.ts";
 import type * as sidecar from "./sidecar.gen.ts";
 
 /**
- * Runner <-> Hub protocol, version 1 (design section 5): JSON messages, one per WebSocket text frame, on a connection the runner opens with its own token. The runner sends hello and waits for welcome. Every message has an id, and a repeat is harmless.
+ * Runner <-> Hub protocol, versions 1 and 2 (design section 5): JSON messages, one per WebSocket text frame, on a connection the runner opens with its own token. The subprotocol carries the version. The runner sends hello and waits for welcome. Every message has an id; on v2 a repeated message, including a repeated lease.offer, is harmless.
  */
 export type Message = Payload & {
   type: MessageType;
@@ -58,12 +58,12 @@ export type MessageType =
   | "task.done"
   | "task.ack";
 /**
- * WebSocket subprotocol that the runner offers and the Hub must select. It carries the protocol version on connect.
+ * WebSocket subprotocol that the runner offers and the Hub must select. It carries the protocol version on connect: v2 requires the runner to ignore a lease.offer for a lease id it already took on that connection, so a Hub may send a still-leased offer again after a reconnect; v1 Hubs never resend an offer. A runner offers v2 then v1, and a Hub serves both, preferring v2.
  *
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
  * via the `definition` "Subprotocol".
  */
-export type Subprotocol = "constellation.runner.v1";
+export type Subprotocol = "constellation.runner.v1" | "constellation.runner.v2";
 
 /**
  * This interface was referenced by `runner.schema.json`'s JSON-Schema

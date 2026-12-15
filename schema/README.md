@@ -70,7 +70,13 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
   including `sandbox` or `isolation:sandbox`, are never proof of trust and
   cannot change what the Hub stored.
 - The runner protocol's version is its WebSocket subprotocol,
-  `constellation.runner.v1`.
+  `constellation.runner.v1` or `constellation.runner.v2`
+  ([ADR-0011](../docs/adr/0011-add-runner-protocol-v2-for-resent-offers.md)).
+  A runner offers v2 then v1; the Hub serves both and prefers v2. Both versions
+  carry the same messages. Only on v2 may the Hub send a still-leased
+  `lease.offer` again after a reconnect, and a v2 runner ignores an offer for a
+  lease id it already took on that connection. A v1 connection gets no repeated
+  offer.
 - Each `lease.offer` has a new `leaseId`, and every later message about the
   task names that id. So a message from a runner that lost the lease is
   recognised and answered with `lease.lost`. A lease is lost from the moment

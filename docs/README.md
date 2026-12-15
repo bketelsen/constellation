@@ -26,7 +26,7 @@ Docs are split by the question they answer:
 - [0011 — Add runner protocol v2 for resent lease offers](adr/0011-add-runner-protocol-v2-for-resent-offers.md)
 - [0012 — End a task one heartbeat before its lease](adr/0012-end-a-task-one-heartbeat-before-its-lease.md)
 - [0013 — Stamp events only in the Hub client](adr/0013-stamp-events-only-in-the-hub-client.md)
-- [0014 — Close the session's protocol pipes with socket pairs](adr/0014-close-session-protocol-pipes-with-sockets.md)
+- [0015 — Close the session's protocol pipes with socket pairs](adr/0015-close-session-protocol-pipes-with-sockets.md)
 
 ### Org-wide decisions
 

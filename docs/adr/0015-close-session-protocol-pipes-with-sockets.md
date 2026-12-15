@@ -1,4 +1,4 @@
-# 0014 — Close the session's protocol pipes with socket pairs
+# 0015 — Close the session's protocol pipes with socket pairs
 
 - **Status:** Accepted
 - **Date:** 2026-12-15

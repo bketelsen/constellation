@@ -52,7 +52,7 @@ Docs are split by the question they answer:
 
 ### Plans
 
-*(none yet)*
+- [Roadmap](plans/roadmap.md) — the phases and when each is done
 
 ## Conventions
 

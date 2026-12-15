@@ -263,3 +263,4 @@ one that waits for a dead disk, holds the session open.
 
 - Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md), [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0014](../adr/0014-lock-the-session-core-limit-with-seccomp.md), [ADR-0015](../adr/0015-close-session-protocol-pipes-with-sockets.md)
 - Contracts: [schema/README.md](../../schema/README.md), [sidecar.schema.json](../../schema/sidecar.schema.json), [events.schema.json](../../schema/events.schema.json)
+- Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)

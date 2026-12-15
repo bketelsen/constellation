@@ -3,7 +3,7 @@
 
 Constellation is a Hub server, runners and a command-line client for running agent tasks. The Hub keeps the event log, the tasks and the schedule; a runner leases a task from the Hub and runs the agent loop next to the code through a sidecar process.
 
-**Status:** pre-release. The contract schemas and their generated Go and TypeScript types and the Hub's core work; the runner, CLI, sidecar and plugin host are skeletons that do nothing yet.
+**Status:** pre-release. The Hub takes tasks over its API, and a runner runs each through the sidecar in a fresh checkout. Project hooks, gates and secrets, model keys, the CLI, registry and plugin host do not work yet.
 
 **Documentation:** [docs/README.md](docs/README.md)
 
@@ -23,7 +23,7 @@ The `schema/README.md` file lists each contract and the rules the schemas enforc
 
 ## Deploy
 
-Nothing deploys yet. `hubd serve` runs the Hub, but it starts no task until project matching lands. The `hub` and `runner` commands print "not implemented yet" and exit, and there is no release, package or runbook.
+Nothing deploys yet: there is no release, package or runbook. For development, `hubd serve` runs the Hub and `runner` connects a machine to it; see [Hub core](docs/design/hub-core.md) and [Runner and sidecar](docs/design/runner-sidecar.md). The `hub` command prints "not implemented yet" and exits.
 
 ## Develop
 

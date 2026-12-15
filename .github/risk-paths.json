@@ -58,6 +58,16 @@
       "why": "auth: the tokens of clients and runners"
     },
     {
+      "glob": "internal/hub/store/leases.go",
+      "level": "L1",
+      "why": "auth: ties a lease and its messages to the runner that holds it, and gives none to a revoked one"
+    },
+    {
+      "glob": "internal/hub/store/schema.sql",
+      "level": "L1",
+      "why": "auth: the tables of token hashes, revocations and runner trust"
+    },
+    {
       "glob": "internal/hub/store/tokens.go",
       "level": "L1",
       "why": "auth: token hashes, revocation and runner trust"

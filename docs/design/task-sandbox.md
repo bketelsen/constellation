@@ -113,8 +113,11 @@ when the project has a newer one and its last task is over.
 ## Operational notes
 
 - **The machine** needs bubblewrap 0.11 or newer, git (tested with 2.47), and `mise` in `/usr` for
-  projects that use it. The kernel must allow user namespaces without root: on Ubuntu, `sysctl
-  kernel.apparmor_restrict_unprivileged_userns=0`. The runner tries a sandbox at its start
+  projects that use it. The kernel must allow user namespaces without root, also
+  inside a sandbox, where Claude Code and Codex make one of their own. On Ubuntu, that takes
+  `sysctl kernel.apparmor_restrict_unprivileged_userns=0`, and the profile
+  `/etc/apparmor.d/bwrap-userns-restrict` must not be loaded.
+  The runner tries a sandbox at its start
   and does not start when that fails.
 - **Start it** with the hosts that each task may reach:
 

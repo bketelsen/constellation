@@ -42,11 +42,20 @@ func TestStepOfADelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Counts the tokens in all that a program in the sandbox can read. The words are cut in
-	// two, because the command finds itself too, and grep starts only afterwards.
-	look := `all=$( (env; cat /proc/*/environ /proc/*/cmdline; for f in /proc/[0-9]*/fd/*; do [ -f "$f" ] && cat "$f"; done
-		git config --list; find /work /home /tmp /run /etc -type f -exec cat {} +) 2>/dev/null | tr '\0' '\n')
-		echo "found: $(grep -ac -e "cst_run""ner_" -e "ghs""_very" -e "$(printf 'x-access-token:ghs' | base64 | head -c 20)" <<< "$all") in $(wc -l <<< "$all")"`
+	// Counts the tokens in all that a program in the sandbox can read, for each place. It
+	// prints numbers only, because the output of a test is public. The words are cut in two,
+	// because the command finds itself too, and grep starts only afterwards.
+	look := `count() {
+			all=$("${@:2}" 2>/dev/null | tr '\0' '\n')
+			n=$(grep -ac -e "cst_run""ner_" -e "ghs""_very" -e "$(printf 'x-access-token:ghs' | base64 | head -c 20)" <<< "$all")
+			echo "$1: $n in $(wc -l <<< "$all"), after $SECONDS s"
+			sum=$((sum + n))
+		}
+		descriptors() { for f in /proc/[0-9]*/fd/*; do [ -f "$f" ] && cat "$f"; done; }
+		count variables sh -c 'env; cat /proc/*/environ /proc/*/cmdline'
+		count descriptors descriptors
+		count files sh -c 'git config --list; find /work /home /tmp /run /etc -type f ! -path /run/constellation/init -exec cat {} +' # init is the runner's program
+		echo "found: $sum"`
 	d.State, d.WaitsFor, d.Until, d.Trying = events.DeliveryStateStateCoding, events.DeliveryStateWaitsForTask, time.Now().Add(time.Hour), []string{"v"}
 	d, err = s.store.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Task: &store.DeliveryTask{
 		Task: api.NewTask{Project: "web", AgentID: "coder", Prompt: "go", Model: sidecartest.Scripted(
@@ -79,10 +88,12 @@ func TestStepOfADelivery(t *testing.T) {
 	}
 	var said strings.Builder
 	for _, e := range all {
-		said.Write(e.Event.Data)
+		if e.Event.Type == events.EventTypeToolFinished {
+			said.Write(e.Event.Data)
+		}
 	}
-	if !strings.Contains(said.String(), "found: 0 in ") {
-		t.Error("the agent did not look, or it found a token")
+	if !strings.Contains(said.String(), "found: 0") {
+		t.Errorf("the agent did not look, or it found a token: %s", said.String())
 	}
 	empty(t, work)
 }

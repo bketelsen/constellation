@@ -92,8 +92,9 @@ not have, the Hub sends an SSE event `reset` and starts at the first event.
 `Authorization: Bearer`, never in the URL. A token is for clients or for one
 runner, and each endpoint takes one kind: 401 for a missing, wrong or revoked
 token, 403 for the wrong kind. The Hub stores a SHA-256 hash and compares it in
-constant time. Open connections notice a revoked token at their next message or
-event.
+constant time. A runner connection checks for a revoked token at each message.
+An event stream checks before each event, so after a revocation at most the
+event that is being written still goes out, and the stream ends.
 
 ## Operational notes
 

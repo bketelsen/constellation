@@ -63,6 +63,10 @@ func (h *Hub) serveEvents(w http.ResponseWriter, r *http.Request, token store.To
 			break
 		}
 		for _, e := range entries {
+			// Again for each event: a slow client can take long over a batch.
+			if err = auth.Active(ctx, h.Store, token.ID); err != nil {
+				break
+			}
 			var raw []byte
 			if raw, err = json.Marshal(e.Event); err != nil {
 				break

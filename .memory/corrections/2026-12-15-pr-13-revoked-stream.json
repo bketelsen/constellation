@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub",
+  "correction": "A stream checks for a revoked token before each event, not once per batch: a slow client can take a whole batch long after the revocation.",
+  "evidence": "bketelsen/constellation#13, cross-vendor reviewer, review of head 7ec184136d189ea1328a27150c69209712291d76",
+  "promoted_to": "internal/hub/sse_test.go"
+}

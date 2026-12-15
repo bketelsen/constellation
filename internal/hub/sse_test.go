@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bketelsen/constellation/internal/hub"
+	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
@@ -220,6 +222,43 @@ func TestStreamWhileEventsAreWritten(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// slowClient is a connection that calls onEvent when the write of an event
+// begins, so it holds the Hub there as a slow client does.
+type slowClient struct {
+	*httptest.ResponseRecorder
+	events  int
+	onEvent func(n int)
+}
+
+func (c *slowClient) SetWriteDeadline(time.Time) error { return nil }
+
+func (c *slowClient) Write(p []byte) (int, error) {
+	if strings.HasPrefix(string(p), "id: ") {
+		c.events++
+		c.onEvent(c.events)
+	}
+	return c.ResponseRecorder.Write(p)
+}
+
+// A client is revoked while it reads the third of many queued events: that
+// event is the last one, and the stream ends.
+func TestRevocationEndsASlowReplay(t *testing.T) {
+	f := start(t, hub.Limits{})
+	token := f.client("laptop")
+	f.write("thread/1", 300) // more than one batch
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/events", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	c := &slowClient{ResponseRecorder: httptest.NewRecorder(), onEvent: func(n int) {
+		if n == 3 {
+			f.ok(f.db.Revoke(t.Context(), auth.Client, "laptop"))
+		}
+	}}
+	f.hub.Handler().ServeHTTP(c, req) // returns when the stream ends
+	if c.Code != http.StatusOK || c.events != 3 {
+		t.Errorf("status %d, %d events, want 200 and the 3 that were begun before the revocation", c.Code, c.events)
+	}
 }
 
 func TestStreamKeepalive(t *testing.T) {

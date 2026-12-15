@@ -54,8 +54,12 @@ func TestStepOfADelivery(t *testing.T) {
 		}
 		count variables sh -c 'env; cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline'
 		count descriptors sh -c 'for f in /proc/[0-9]*/fd/*; do case $(readlink "$f") in /cache/seen) ;; *) [ -f "$f" ] && cat "$f" ;; esac; done'
-		# init is the runner's own program.
-		count files sh -c 'git config --list; find /work /home /tmp /run /etc -type f ! -path /run/constellation/init -exec cat {} +'
+		# Not init, the runner's own program, and not this repository, which can be in /home:
+		# the test lets the sandbox read it, because the sidecar runs from there.
+		files() { find /work /home /tmp /run /etc -path "` + sidecartest.Root(t) + `" -prune -o -type f ! -path /run/constellation/init -exec "$@" {} +; }
+		export -f files
+		count files bash -c 'git config --list; files cat'
+		files grep -alE "cst_run""ner_|ghs""_very" 2>/dev/null | head
 		echo "found: $sum"`
 	defer func() {
 		if !t.Failed() {

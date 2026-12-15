@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // Each session has a supervisor: this program, started again under another
@@ -137,6 +139,10 @@ type supervisor struct {
 	*exec.Cmd
 	stopping, report *os.File
 	theirs           []*os.File // the supervisor's ends
+	// beforeGroupKill runs before the process group of a supervisor that died
+	// without a report is signaled; tests use it to check that the supervisor is
+	// still unreaped then.
+	beforeGroupKill func(pid int)
 }
 
 // HideProcess closes this process's files in /proc, such as the environment it
@@ -157,10 +163,15 @@ func newSupervisor(command []string, modelAuth []byte) (*supervisor, error) {
 	if err := HideProcess(); err != nil {
 		return nil, err
 	}
-	stopTheirs, stopOurs, stopErr := os.Pipe()
-	reportOurs, reportTheirs, reportErr := os.Pipe()
+	stopTheirs, stopOurs, stopErr := socketPair()
+	reportTheirs, reportOurs, reportErr := socketPair()
 	authTheirs, authOurs, authErr := socketPair()
 	if err := errors.Join(stopErr, reportErr, authErr); err != nil {
+		for _, file := range []*os.File{stopTheirs, stopOurs, reportTheirs, reportOurs, authTheirs, authOurs} {
+			if file != nil {
+				_ = file.Close()
+			}
+		}
 		return nil, err
 	}
 	go func() {
@@ -168,6 +179,7 @@ func newSupervisor(command []string, modelAuth []byte) (*supervisor, error) {
 		_ = authOurs.Close()
 	}()
 	s := &supervisor{Cmd: exec.Command("/proc/self/exe"), stopping: stopOurs, report: reportOurs}
+	s.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	s.Args = append([]string{supervisorName}, command...)
 	if len(modelAuth) > 0 {
 		s.Args = append(s.Args, fmt.Sprintf("--model-auth-fd=%d", sidecarModelAuthFD))
@@ -177,15 +189,35 @@ func newSupervisor(command []string, modelAuth []byte) (*supervisor, error) {
 	return s, nil
 }
 
-// socketPair is like os.Pipe, for the model keys. The supervisor is open to its
-// user's other programs until it has hidden itself. They could open a pipe of
-// it through /proc/<pid>/fd and read the keys, but Linux opens no socket there.
+// socketPair is like os.Pipe, for the supervisor's protocol files. The
+// supervisor is open to its user's other programs until it has hidden itself.
+// They could open a pipe of it through /proc/<pid>/fd and read or send its
+// messages, but Linux opens no socket there.
 func socketPair() (theirs, ours *os.File, err error) {
 	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, nil, os.NewSyscallError("socketpair", err)
 	}
 	return os.NewFile(uintptr(fds[0]), "model auth"), os.NewFile(uintptr(fds[1]), "model auth"), nil
+}
+
+// connect gives the supervisor a stdin and stdout of its own, as socket pairs:
+// another program of this user can open a pipe through /proc until the
+// supervisor has hidden itself, but Linux opens no socket there.
+func (s *supervisor) connect() (stdin, stdout *os.File, err error) {
+	childIn, parentOut, inErr := socketPair()
+	childOut, parentIn, outErr := socketPair()
+	if err := errors.Join(inErr, outErr); err != nil {
+		for _, file := range []*os.File{childIn, parentOut, childOut, parentIn} {
+			if file != nil {
+				_ = file.Close()
+			}
+		}
+		return nil, nil, err
+	}
+	s.Stdin, s.Stdout = childIn, childOut
+	s.theirs = append(s.theirs, childIn, childOut)
+	return parentOut, parentIn, nil
 }
 
 // start starts the supervisor, which starts the sidecar.
@@ -209,16 +241,40 @@ func (s *supervisor) stop() { _ = s.stopping.Close() }
 // wait returns how the sidecar ended, such as "exit status 0", when all
 // processes of the session are gone. Otherwise the error is an ErrLeftover.
 func (s *supervisor) wait() (string, error) {
-	waitErr := s.Wait()
+	pid := s.Process.Pid
+	var info unix.Siginfo
+	var waitIDErr error
+	for {
+		waitIDErr = unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil)
+		if waitIDErr != unix.EINTR {
+			break
+		}
+	}
 	report, _ := io.ReadAll(s.report)
 	_ = s.report.Close()
 	if state, ok := strings.CutPrefix(string(report), reportEnded); ok {
+		_ = s.Wait()
 		return state, nil
 	}
 	if reason, ok := strings.CutPrefix(string(report), reportLeftover); ok {
+		_ = s.Wait()
 		return "", fmt.Errorf("%w: %s", ErrLeftover, reason)
 	}
-	return "", fmt.Errorf("%w: the supervisor died: %v", ErrLeftover, waitErr)
+	// The supervisor died without a report. Waitid with WNOWAIT kept it
+	// unreaped, so its pid and process group id cannot belong to another process
+	// yet. Kill the group it led before reaping it; then reap it.
+	var killErr error
+	if waitIDErr == nil {
+		if s.beforeGroupKill != nil {
+			s.beforeGroupKill(pid)
+		}
+		killErr = syscall.Kill(-pid, syscall.SIGKILL)
+	}
+	waitErr := s.Wait()
+	if waitIDErr != nil {
+		return "", fmt.Errorf("%w: wait for the supervisor: %v", ErrLeftover, errors.Join(waitIDErr, waitErr))
+	}
+	return "", fmt.Errorf("%w: the supervisor died: %v", ErrLeftover, errors.Join(waitErr, killErr))
 }
 
 // The supervisor's side runs from init, so that each program that can start a

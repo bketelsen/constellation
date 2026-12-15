@@ -1,5 +1,5 @@
 // The sidecar's one pi session and the runner's requests on it.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -24,6 +24,37 @@ declare const __PI_VERSION__: string | undefined;
 
 const defaultTools = ["read", "bash", "edit", "write"];
 const defaultGateTimeoutMs = 30_000;
+const agentDirPrefix = "constellation-pi-";
+
+/** Removes pi directories of sidecars that ended without dispose(), including a killed one. */
+function removeStaleAgentDirs(): void {
+  const root = tmpdir();
+  let entries;
+  try {
+    entries = readdirSync(root, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith(agentDirPrefix)) continue;
+    const rest = entry.name.slice(agentDirPrefix.length);
+    const dash = rest.indexOf("-");
+    if (dash <= 0 || !/^[0-9]+$/.test(rest.slice(0, dash))) continue;
+    const pid = Number(rest.slice(0, dash));
+    if (pid === process.pid) continue;
+    try {
+      process.kill(pid, 0);
+      continue; // the sidecar that owns it still runs
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") continue;
+    }
+    try {
+      rmSync(join(root, entry.name), { recursive: true, force: true });
+    } catch {
+      // another start may have removed it already
+    }
+  }
+}
 
 export class Session implements Pick<Handlers, "initialize" | "prompt"> {
   readonly #rpc: RpcPeer;
@@ -48,7 +79,8 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
 
     // An empty directory instead of pi's own: the host's pi settings,
     // extensions and skills must not change what an agent does.
-    const agentDir = (this.#agentDir = mkdtempSync(join(tmpdir(), "constellation-pi-")));
+    removeStaleAgentDirs();
+    const agentDir = (this.#agentDir = mkdtempSync(join(tmpdir(), `${agentDirPrefix}${process.pid}-`)));
     const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
     const { modelRuntime, model } = await chooseModel(params.model, this.#modelAuth);
     const resourceLoader = new DefaultResourceLoader({

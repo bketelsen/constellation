@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/bketelsen/constellation/internal/clock"
@@ -149,15 +150,18 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		return nil, fmt.Errorf("session: %w", err)
 	}
 	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, cfg.Stderr
-	stdin, err := cmd.StdinPipe()
+	stdin, stdout, err := cmd.connect()
 	if err != nil {
-		return nil, fmt.Errorf("session: %w", err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
+		for _, file := range cmd.theirs {
+			_ = file.Close()
+		}
+		cmd.stop()
+		_ = cmd.report.Close()
 		return nil, fmt.Errorf("session: %w", err)
 	}
 	if err := cmd.start(); err != nil {
+		_ = stdin.Close()
+		_ = stdout.Close()
 		return nil, fmt.Errorf("session: start the sidecar: %w", err)
 	}
 	parent := ctx
@@ -268,31 +272,58 @@ var errExited = errors.New("the sidecar exited")
 
 // run reads from the sidecar until it ends, waits until the session's
 // processes are gone and then fails every open call with the reason.
-func (s *Session) run(ctx context.Context, cmd *supervisor, stdout io.Reader) {
+func (s *Session) run(ctx context.Context, cmd *supervisor, stdout *os.File) {
+	defer func() { _ = stdout.Close() }()
 	defer s.stop()
-	readErr := s.peer.read(stdout)
-	if readErr != nil {
-		s.stop()
-		_, _ = io.Copy(io.Discard, stdout)
+	type waited struct {
+		state    string
+		leftover error
 	}
-	// Without stdout the sidecar is of no use, so it must not stay.
-	force := time.AfterFunc(s.cfg.grace, s.stop)
-	defer force.Stop()
+	read := make(chan error, 1)
+	go func() { read <- s.peer.read(stdout) }()
+	waitedCh := make(chan waited, 1)
+	go func() {
+		state, leftover := cmd.wait()
+		waitedCh <- waited{state, leftover}
+	}()
+
+	var readErr error
+	var w waited
+	select {
+	case readErr = <-read:
+		if readErr != nil {
+			s.stop()
+		}
+		// Without stdout the sidecar is of no use, so it must not stay.
+		force := time.AfterFunc(s.cfg.grace, s.stop)
+		w = <-waitedCh
+		force.Stop()
+	case w = <-waitedCh:
+		if w.leftover != nil {
+			// The supervisor is gone and processes may remain. One of them may
+			// hold stdout open, so end the read side instead of waiting for EOF.
+			_ = syscall.Shutdown(int(stdout.Fd()), syscall.SHUT_RD)
+			readErr = <-read
+		} else {
+			// The supervisor reported that the session's processes are gone;
+			// read what the sidecar sent before it ended.
+			readErr = <-read
+		}
+	}
 	stopped := ctx.Err() != nil
-	state, leftover := cmd.wait()
 	switch {
 	case readErr != nil:
 		s.exit = readErr
 	case stopped:
 		s.exit = fmt.Errorf("the sidecar was stopped: %w", context.Cause(ctx))
-	case leftover != nil: // how the sidecar ended is not known
-	case state != "exit status 0":
-		s.exit = fmt.Errorf("the sidecar died: %s", state)
+	case w.leftover != nil: // how the sidecar ended is not known
+	case w.state != "exit status 0":
+		s.exit = fmt.Errorf("the sidecar died: %s", w.state)
 	default:
 		s.exit = errExited
 	}
-	if leftover != nil {
-		s.exit = errors.Join(leftover, s.exit)
+	if w.leftover != nil {
+		s.exit = errors.Join(w.leftover, s.exit)
 	}
 	s.peer.fail(s.exit)
 	close(s.done)

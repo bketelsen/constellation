@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -312,7 +313,8 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 	}
 	const sessions = 100
 	dir := checkout(t)
-	attack, _ := start(t, Config{Dir: dir, Model: scripted(
+	marker := "constellation-attack-" + rand.Text()
+	attack, _ := start(t, Config{Dir: dir, Env: []string{"TZ=" + marker}, Model: scripted(
 		calls(bash("TEST_ATTACK=1 "+os.Args[0]+" -test.run='^"+t.Name()+"$' 2>&1")), reflect)})
 	result := make(chan string, 1)
 	go func() {
@@ -326,7 +328,7 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 	}
 
 	cfg := withKeys(t, Config{
-		Dir: dir, TaskID: taskID, AgentID: "agent", Model: scripted(text("done")), Gate: allowAll,
+		Dir: dir, Env: []string{"TZ=" + marker}, TaskID: taskID, AgentID: "agent", Model: scripted(text("done")), Gate: allowAll,
 	}, map[string]string{"anthropic": "canary-" + rand.Text(), "other": strings.Repeat("x", 1<<19)})
 	var failed atomic.Int32
 	var running sync.WaitGroup
@@ -351,14 +353,14 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 	}
 	report := <-result
 	_, counts, _ := strings.Cut(report, "attack: ")
-	var inTime, taken, sockets int
-	if _, err := fmt.Sscanf(counts, "%d in time, %d keys, %d sockets", &inTime, &taken, &sockets); err != nil {
+	var inTime, taken, sockets, protocol int
+	if _, err := fmt.Sscanf(counts, "%d in time, %d keys, %d sockets, %d protocol", &inTime, &taken, &sockets, &protocol); err != nil {
 		t.Fatalf("%v: %s", err, report)
 	}
-	t.Logf("%d sessions, %d failed; the command reached %d supervisors in time, got the keys of %d and inherited %d sockets",
-		sessions, failed.Load(), inTime, taken, sockets)
-	if taken > 0 || sockets > 0 {
-		t.Error("the command got keys or sockets of other sessions")
+	t.Logf("%d sessions, %d failed; the command reached %d supervisors in time, got the keys of %d, inherited %d sockets and opened %d protocol files",
+		sessions, failed.Load(), inTime, taken, sockets, protocol)
+	if taken > 0 || sockets > 0 || protocol > 0 {
+		t.Error("the command got keys, sockets or protocol files of other sessions")
 	}
 	if inTime < sessions/2 {
 		t.Error("the command was too late for most supervisors, so this proves nothing")
@@ -370,7 +372,7 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 // open: the kernel then gives the file, or says that it is of a kind that it
 // cannot open (ENXIO). Once the supervisor has hidden itself, it says EACCES.
 func attackSupervisors(t *testing.T) {
-	inTime, taken, sockets := 0, 0, openSockets(t)
+	inTime, taken, sockets, protocol := 0, 0, openSockets(t), 0
 	done := map[string]bool{}
 	for first := true; !exists(t, "stop"); first = false {
 		processes, err := filepath.Glob("/proc/[0-9]*")
@@ -388,6 +390,11 @@ func attackSupervisors(t *testing.T) {
 			if !bytes.HasPrefix(command, []byte(supervisorName)) {
 				continue // can become one
 			}
+			environ, envErr := os.ReadFile(process + "/environ")
+			if envErr != nil || !bytes.Contains(environ, []byte("TZ="+os.Getenv("TZ")+"\x00")) {
+				done[process] = true
+				continue // not this test's session, or already hidden
+			}
 			done[process] = true
 			file, err := os.Open(fmt.Sprintf("%s/fd/%d", process, modelAuthFD))
 			if err == nil || errors.Is(err, syscall.ENXIO) {
@@ -399,6 +406,12 @@ func attackSupervisors(t *testing.T) {
 				}
 				_ = file.Close()
 			}
+			for _, fd := range []int{0, 1, stopFD, reportFD} {
+				if opened, err := os.Open(fmt.Sprintf("%s/fd/%d", process, fd)); err == nil {
+					protocol++
+					_ = opened.Close()
+				}
+			}
 		}
 		if first {
 			if err := os.WriteFile("ready", nil, 0o600); err != nil {
@@ -406,7 +419,7 @@ func attackSupervisors(t *testing.T) {
 			}
 		}
 	}
-	fmt.Printf("attack: %d in time, %d keys, %d sockets\n", inTime, taken, sockets)
+	fmt.Printf("attack: %d in time, %d keys, %d sockets, %d protocol\n", inTime, taken, sockets, protocol)
 }
 
 // openSockets counts the sockets of this process, without its standard files.
@@ -664,6 +677,120 @@ func TestNoProcessOutlivesRunner(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatal("a process is left after the runner")
 		}
+	}
+}
+
+// After a killed sidecar, the next sidecar in the same TMPDIR removes the
+// temp directory that the dead one left, and live sidecars keep theirs.
+func TestLeftoverTempDirRemovedOnNextStart(t *testing.T) {
+	tmp := t.TempDir()
+	crash, _ := start(t, Config{
+		Dir: checkout(t), Env: []string{"TMPDIR=" + tmp},
+		Model: scripted(calls(bash("kill -KILL $PPID; exec sleep 600")), text("never")),
+	})
+	if _, err := crash.Prompt("go"); err == nil || !strings.Contains(err.Error(), "signal: killed") {
+		t.Fatalf("Prompt: %v, want the sidecar killed", err)
+	}
+	leftover, err := filepath.Glob(filepath.Join(tmp, "constellation-pi-*"))
+	if err != nil || len(leftover) != 1 {
+		t.Fatalf("leftover temp directories: %v, %v", leftover, err)
+	}
+	next, _ := start(t, Config{
+		Dir: checkout(t), Env: []string{"TMPDIR=" + tmp},
+		Model: scripted(text("done")),
+	})
+	if answer, err := next.Prompt("go"); err != nil || answer != "done" {
+		t.Fatalf("the next session: %q, %v", answer, err)
+	}
+	if exists(t, leftover[0]) {
+		t.Errorf("the next start left the old temp directory %s", leftover[0])
+	}
+}
+
+// If the supervisor dies without its report, the runner kills what is left in
+// its process group and still reports ErrLeftover.
+func TestSupervisorCrashKillsProcessGroup(t *testing.T) {
+	dir := t.TempDir()
+	alive := newLifeline(t, dir)
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+	s, err := newSupervisor([]string{"sh", "-c", `exec 3>alive; (exec sleep 600) & echo $!; wait`}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Dir, s.Stdout = dir, writer
+	if err := s.start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Close()
+	line, err := bufio.NewReader(reader).ReadString('\n')
+	if err != nil {
+		t.Fatalf("read the child pid: %v", err)
+	}
+	child, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+	var unreaped bool
+	s.beforeGroupKill = func(pid int) {
+		raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+		if err != nil {
+			return
+		}
+		fields := bytes.Fields(raw[bytes.LastIndexByte(raw, ')')+1:])
+		unreaped = len(fields) > 0 && string(fields[0]) == "Z"
+	}
+	if err := syscall.Kill(s.Process.Pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := s.wait(); !errors.Is(err, ErrLeftover) || state != "" {
+		t.Fatalf("wait: %q, %v, want ErrLeftover", state, err)
+	}
+	if !unreaped {
+		t.Fatal("the supervisor was reaped before its process group was signaled")
+	}
+	for range 1_000_000 {
+		if !alive.held(t) {
+			return
+		}
+		runtime.Gosched()
+	}
+	t.Fatal("the process in the supervisor's process group survived")
+}
+
+// When the supervisor dies, a process in a session of its own can hold stdout
+// open. The session still ends, reports ErrLeftover and leaves that process.
+func TestSupervisorKilledHeldStdoutEnds(t *testing.T) {
+	tmp := t.TempDir()
+	alive := newLifeline(t, tmp)
+	t.Cleanup(func() {
+		raw, err := os.ReadFile(filepath.Join(tmp, "pid"))
+		if err != nil {
+			return
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err == nil {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	s, _ := start(t, Config{
+		Command: []string{os.Args[0]},
+		Dir:     checkout(t),
+		Env:     []string{"TMPDIR=" + tmp, "FAKE_SIDECAR=" + fakeReady + "prompt KILLSUPERVISOR"},
+		Model:   scripted(),
+	})
+	if _, err := s.Prompt("go"); !errors.Is(err, ErrLeftover) {
+		t.Errorf("Prompt: %v, want ErrLeftover", err)
+	}
+	if !alive.held(t) {
+		t.Error("the detached process that holds stdout is gone")
+	}
+	if err := s.Close(); !errors.Is(err, ErrLeftover) {
+		t.Errorf("Close: %v, want ErrLeftover", err)
 	}
 }
 

@@ -27,6 +27,7 @@ Docs are split by the question they answer:
 - [0012 — End a task one heartbeat before its lease](adr/0012-end-a-task-one-heartbeat-before-its-lease.md)
 - [0013 — Stamp events only in the Hub client](adr/0013-stamp-events-only-in-the-hub-client.md)
 - [0014 — Lock the session core limit with a seccomp filter](adr/0014-lock-the-session-core-limit-with-seccomp.md)
+- [0015 — Close the session's protocol pipes with socket pairs](adr/0015-close-session-protocol-pipes-with-sockets.md)
 
 ### Org-wide decisions
 

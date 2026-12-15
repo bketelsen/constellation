@@ -4,7 +4,8 @@ Living document. Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-si
 [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md),
 [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md),
 [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md),
-[ADR-0014](../adr/0014-lock-the-session-core-limit-with-seccomp.md).
+[ADR-0014](../adr/0014-lock-the-session-core-limit-with-seccomp.md),
+[ADR-0015](../adr/0015-close-session-protocol-pipes-with-sockets.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
@@ -22,7 +23,8 @@ runner (Go) ── JSON-RPC on stdio ──► sidecar (TypeScript) ──► pi
 
 The processes are `runner ─► supervisor ─► sidecar ─► commands`. The supervisor
 is the runner's executable, started once more for each session. It does not
-touch the messages.
+touch the messages. The runner's stdin, stdout, stop and report descriptors for
+a session are socket pairs, which `/proc` does not open (ADR-0015).
 
 ## Design
 
@@ -99,9 +101,12 @@ touch the messages.
   all end the same way: the supervisor kills all that the session has left, and
   then the waiting calls return. `Close` gives the sidecar 5 seconds to exit by
   itself. A cancelled context gives no time: the processes get SIGKILL (ADR-0012). Each supervisor sees only its own descendants, so other sessions go
-  on. If the runner dies, the supervisor does the same. If processes may be
-  left, the error is an `ErrLeftover`, and the task must not be tried again on
-  this host before somebody has looked.
+  on. If the runner dies, the supervisor does the same. If the supervisor dies
+  without its report, the runner kills the process group that it led before
+  reaping the supervisor, so its pid cannot belong to another group, and stops
+  reading its stdout rather than let a surviving descendant hold it open. If
+  processes may still be left, the error is `ErrLeftover`, and the task must not
+  be tried again on this host before somebody has looked.
 - **Scripted model.** `model.kind: "scripted"` replays steps through pi's fake
   provider. The tests use it, with no network and no credentials.
 
@@ -195,8 +200,10 @@ This does not cover:
   runner uses the first two, and kills a sidecar that does not exit in time.
 - SIGUSR1 stays pending in a running sidecar. In its first milliseconds it ends
   the process, and the session ends as after a crash.
-- After SIGKILL or a crash, the temporary directory `constellation-pi-*` stays in
-  `TMPDIR`. The runner program removes it with the task.
+- The sidecar names its temporary directory `constellation-pi-<pid>-*` in
+  `TMPDIR` and removes it on an orderly exit. After SIGKILL or a crash, the next
+  sidecar start in the same `TMPDIR` removes directories whose sidecar process
+  is gone; the runner program also removes them with the task.
 - `make test-go` runs the session tests with the TypeScript source, so it
   needs `npm ci`. `make test-sidecar` builds the executable and runs the same
   tests against it. `SIDECAR_CMD` selects any other command.
@@ -234,10 +241,9 @@ What a command can still reach:
 
 - **Files of the user,** such as pi's sign-in file, git's sign-in, SSH keys and
   the checkouts of other tasks.
-- **The protocol pipes of another session while its supervisor starts.** For the
-  first milliseconds a command can open the supervisor's stdin, stdout, stop and
-  report pipes through `/proc`. They carry no model keys, but the command could
-  read or send messages of that session, such as verdicts of the gate.
+- **The session's own messages.** A command of a session is started by its
+  sidecar and can see what its own session does; it cannot open another
+  session's protocol socket pairs through `/proc` (ADR-0015).
 - **The environment of other processes of the user,** for example the shell
   that started the runner. Only the runner and the supervisors hide theirs.
 
@@ -246,13 +252,14 @@ Processes that can still outlive a session:
 - **One that another service starts** for the command, such as `systemd-run`,
   `docker`, `cron` or `at`. Nothing reports these.
 - **One of another user,** for example through `sudo`: `ErrLeftover`.
-- **Any,** after a command has killed the supervisor with SIGKILL:
-  `ErrLeftover`.
+- **Any detached process,** after a command has killed the supervisor with
+  SIGKILL: `ErrLeftover`. The runner kills the supervisor's process group, but a
+  process that left it, such as one that called `setsid`, remains.
 
 The cleanup has no time limit: a process that the kernel cannot end, such as
 one that waits for a dead disk, holds the session open.
 
 ## References
 
-- Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md), [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0014](../adr/0014-lock-the-session-core-limit-with-seccomp.md)
+- Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md), [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0014](../adr/0014-lock-the-session-core-limit-with-seccomp.md), [ADR-0015](../adr/0015-close-session-protocol-pipes-with-sockets.md)
 - Contracts: [schema/README.md](../../schema/README.md), [sidecar.schema.json](../../schema/sidecar.schema.json), [events.schema.json](../../schema/events.schema.json)

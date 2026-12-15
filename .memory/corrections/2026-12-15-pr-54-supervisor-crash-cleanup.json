@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "When a supervisor dies without its report, kill its process group before reporting ErrLeftover; name sidecar temp directories with their pid and remove stale ones on the next start in the same TMPDIR. Tests kill a supervisor with a surviving process in its group and crash a sidecar before starting the next one.",
+  "evidence": "bketelsen/constellation#54, addresses bketelsen/constellation#35 found in review of PR #9",
+  "promoted_to": "internal/runner/session/supervisor_linux_test.go"
+}

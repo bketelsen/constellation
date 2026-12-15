@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "A supervisor that died without its report is kept unreaped with waitid WNOWAIT until its process group has been signaled: reaping it first lets its pid and process group id be reused for another process before kill. A test checks the supervisor is still a zombie when the runner signals its group.",
+  "evidence": "bketelsen/constellation#54, cross-vendor reviewer, blocking finding on head 9ed1431",
+  "promoted_to": "internal/runner/session/supervisor_linux_test.go"
+}

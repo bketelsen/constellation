@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "build",
+  "correction": "Every change compiles for Darwin as well as Linux: the non-Linux supervisor stub has every field the shared session code uses, and a test runs GOOS=darwin GOARCH=arm64 go build ./... .",
+  "evidence": "bketelsen/constellation#54, cross-vendor reviewer, blocking finding on head 9ed1431",
+  "promoted_to": "internal/runner/session/cross_build_test.go"
+}

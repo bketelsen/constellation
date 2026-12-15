@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "When a supervisor dies without its report, the runner must not wait for stdout EOF: a surviving descendant can hold stdout open forever. The runner shuts down its read side and returns ErrLeftover; a test kills the supervisor while a detached process holds stdout open.",
+  "evidence": "bketelsen/constellation#54, cross-vendor reviewer, blocking finding on head 9ed1431",
+  "promoted_to": "internal/runner/session/supervisor_linux_test.go"
+}

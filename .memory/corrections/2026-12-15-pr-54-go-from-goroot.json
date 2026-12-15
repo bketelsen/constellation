@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "testing",
+  "correction": "A test that runs the go command resolves it from runtime.GOROOT()/bin/go, not PATH: make test-sidecar restricts PATH to /usr/bin:/bin, where a Go installed by mise alone is missing. A test binary runs the darwin build guard under that restricted PATH.",
+  "evidence": "bketelsen/constellation#54, cross-vendor reviewer, blocking finding on head 48a6847",
+  "promoted_to": "internal/runner/session/cross_build_test.go"
+}

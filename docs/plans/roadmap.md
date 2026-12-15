@@ -166,3 +166,4 @@ work or leak a secret.
 - Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md)
 
 <!-- trial of the delivery engine, round 2 -->
+<!-- an extra commit by the owner -->

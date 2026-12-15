@@ -1,0 +1,364 @@
+package delivery_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/hub/auth"
+	"github.com/bketelsen/constellation/internal/hub/delivery"
+	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/project"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
+)
+
+const (
+	owner = "the-owner"
+	repo  = "acme/web"
+	lease = 15 * time.Second
+)
+
+var ctx = context.Background()
+
+// killed is what a kill of the Hub panics with.
+type killed struct{}
+
+// world is a Hub's database with an engine, a fake GitHub and a runner whose agents
+// follow a script.
+type world struct {
+	t      *testing.T
+	path   string
+	clock  *clock.Fake
+	db     *store.Store
+	engine *delivery.Engine
+	gh     *github
+	runner string
+	models map[runner.StepKind][]delivery.Model
+	limits delivery.Limits
+
+	// level and wrong are what the check says about a commit.
+	level string
+	wrong map[string]runner.Findings
+	// agents answers a task; nil means that no runner takes it yet.
+	agents func(n int, s runner.Step) *runner.TaskDone
+	asked  []ask
+	sha    int
+
+	// points counts the moments at which the Hub can die; it dies at killAt.
+	points, killAt int
+}
+
+// ask is a task that an agent got.
+type ask struct {
+	runner.Step
+	model, prompt string
+}
+
+func model(vendor, id string) delivery.Model {
+	return delivery.Model{Vendor: vendor, Model: sidecar.Model{Kind: sidecar.ModelKindPi, Provider: new(vendor), ID: new(id)}}
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{t: t, path: filepath.Join(t.TempDir(), "hub.db"), clock: clock.NewFake(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)), level: "L3",
+		wrong: map[string]runner.Findings{}, limits: delivery.Limits{Task: time.Hour},
+		models: map[runner.StepKind][]delivery.Model{
+			runner.StepKindPlan:   {model("one", "steward")},
+			runner.StepKindCode:   {model("one", "coder")},
+			runner.StepKindReview: {model("one", "same"), model("two", "reviewer")},
+			runner.StepKindAccept: {model("one", "steward")},
+		}}
+	w.gh = &github{w: w, heads: map[string]string{}, labelled: map[string]bool{}, ci: map[string]delivery.CI{}}
+	w.agents = w.good
+	w.boot()
+	t.Cleanup(func() { w.ok(w.db.Close()) })
+	spec := project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git", Branch: "trunk"}
+	_, _, err := w.db.ApplyProject(ctx, spec, "test", "test")
+	w.ok(err)
+	w.runner, _, err = auth.NewRunner(ctx, w.db, "a", store.Trust{Isolation: project.RunnerIsolationSandbox})
+	w.ok(err)
+	return w
+}
+
+// boot starts the Hub on the database, also after a kill.
+func (w *world) boot() {
+	w.t.Helper()
+	var err error
+	w.db, err = store.Open(ctx, w.path, w.clock)
+	w.ok(err)
+	w.engine, err = delivery.New(w.config())
+	w.ok(err)
+}
+
+func (w *world) config() delivery.Config {
+	return delivery.Config{Store: w.db, GitHub: w.gh, Clock: w.clock, Owner: owner, Models: w.models, Limits: w.limits,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Wake: w.point,
+		Check: func(_ store.Delivery, d delivery.Diff) (string, runner.Findings) {
+			return w.level, w.wrong[d.Commits[0].SHA]
+		}}
+}
+
+func (w *world) ok(err error) {
+	w.t.Helper()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// point is a moment at which the Hub can die.
+func (w *world) point() {
+	if w.points++; w.points == w.killAt {
+		panic(killed{})
+	}
+}
+
+func (w *world) admit() string {
+	w.t.Helper()
+	d, created, err := w.engine.Admit(ctx, approval("label 1"))
+	w.ok(err)
+	if !created {
+		w.t.Fatal("the approval started nothing")
+	}
+	return d.ID
+}
+
+func approval(key string) store.Approval {
+	return store.Approval{Key: key, By: owner, Project: "web", Repo: repo, Issue: 7, Title: "The page is slow", Body: "Make it fast."}
+}
+
+func (w *world) get(id string) store.Delivery {
+	w.t.Helper()
+	d, err := w.db.Delivery(ctx, id)
+	w.ok(err)
+	return d
+}
+
+// pass is one pass of the engine, with a restart if it is killed.
+func (w *world) pass() (next time.Time) {
+	w.t.Helper()
+	defer func() {
+		switch p := recover(); p.(type) {
+		case nil:
+		case killed:
+			w.ok(w.db.Close())
+			w.boot()
+			next = w.clock.Now()
+		default:
+			panic(p)
+		}
+	}()
+	next, err := w.engine.Pass(ctx)
+	w.ok(err)
+	return next
+}
+
+// run lets everybody work until the delivery is in this state, and fails when
+// nobody will ever do anything again.
+func (w *world) run(id string, want events.DeliveryStateState) store.Delivery {
+	w.t.Helper()
+	for range 2000 {
+		next := w.pass()
+		d := w.get(id)
+		if d.State == want && (d.State != events.DeliveryStateStateReady || d.ShownReady == d.Head) {
+			return d
+		}
+		if w.work() || !next.After(w.clock.Now()) && !next.IsZero() {
+			continue
+		}
+		if next.IsZero() {
+			w.t.Fatalf("stuck in %s, waiting for %s: %s; want %s", d.State, d.WaitsFor, d.Reason, want)
+		}
+		w.clock.Advance(next.Sub(w.clock.Now()))
+	}
+	d := w.get(id)
+	w.t.Fatalf("still in %s: %s; want %s", d.State, d.Reason, want)
+	return d
+}
+
+// work lets the runner do each queued task. It reports whether one ended.
+func (w *world) work() (did bool) {
+	w.t.Helper()
+	tasks, err := w.db.OpenTasks(ctx)
+	w.ok(err)
+	for _, task := range tasks {
+		if task.State != events.TaskStateQueued {
+			continue
+		}
+		done := w.agents(len(w.asked)+1, *task.Spec.Step)
+		if done == nil {
+			continue
+		}
+		w.asked = append(w.asked, ask{*task.Spec.Step, *task.Spec.Model.ID, task.Spec.Prompt})
+		done.LeaseID = w.take(task).LeaseID
+		w.ok(w.db.Finish(ctx, w.runner, done))
+		did = true
+	}
+	return did
+}
+
+// take leases a task and starts it.
+func (w *world) take(task store.Task) runner.LeaseOffer {
+	w.t.Helper()
+	until := w.clock.Now().Add(lease)
+	offer, err := w.db.Lease(ctx, task.ID, task.Spec.ProjectVersion, w.runner, until)
+	w.ok(err)
+	_, err = w.db.Accept(ctx, w.runner, string(offer.LeaseID), until)
+	w.ok(err)
+	return offer
+}
+
+func returns(r runner.StepResult) *runner.TaskDone {
+	return &runner.TaskDone{Status: runner.TaskDoneStatusDone, Artifacts: []string{}, Result: &r}
+}
+
+// good is what agents return when nothing goes wrong.
+func (w *world) good(_ int, s runner.Step) *runner.TaskDone {
+	switch s.Kind {
+	case runner.StepKindPlan:
+		return returns(runner.StepResult{Kind: s.Kind, Plan: new("Cache it.")})
+	case runner.StepKindCode:
+		return returns(runner.StepResult{Kind: s.Kind, Head: new(runner.Commit(w.push(s.Branch))), Title: new("fix: cache the page"), Body: new("It is fast now.")})
+	}
+	return returns(runner.StepResult{Kind: s.Kind, Head: s.Head, Verdict: new(runner.StepResultVerdictPass)})
+}
+
+// finds is a review with one finding.
+func finds(s runner.Step, title string) *runner.TaskDone {
+	return returns(runner.StepResult{Kind: s.Kind, Head: s.Head, Verdict: new(runner.StepResultVerdictChanges), Findings: runner.Findings{{Title: title, Detail: "detail of " + title}}})
+}
+
+// push puts a new commit on a branch, as the runner or the owner does.
+func (w *world) push(branch string) string {
+	w.sha++
+	sha := fmt.Sprintf("%040x", w.sha)
+	w.gh.push(branch, sha)
+	return sha
+}
+
+func (w *world) kinds() (out []runner.StepKind) {
+	for _, a := range w.asked {
+		out = append(out, a.Kind)
+	}
+	return out
+}
+
+func (w *world) wantKinds(want ...runner.StepKind) {
+	w.t.Helper()
+	if got := w.kinds(); !slices.Equal(got, want) {
+		w.t.Errorf("the agents did %v, want %v", got, want)
+	}
+}
+
+// github is GitHub as the engine sees it, with one repository.
+type github struct {
+	w        *world
+	heads    map[string]string // branch -> commit
+	lag      int               // so many looks still show the commit before the newest push
+	old      string
+	pulls    []*delivery.Pull
+	branches []string // of pulls
+	labelled map[string]bool
+	ci       map[string]delivery.CI // what is not here has passed
+	down     bool
+	bodies   int
+}
+
+var errDown = errors.New("GitHub is down")
+
+func (g *github) push(branch, sha string) {
+	g.old, g.heads[branch] = g.heads[branch], sha
+}
+
+// act does something that the Hub can be killed before or after.
+func (g *github) act(f func() error) error {
+	if g.down {
+		return errDown
+	}
+	g.w.point()
+	err := f()
+	g.w.point()
+	return err
+}
+
+func (g *github) Pull(_ context.Context, _, branch string) (*delivery.Pull, error) {
+	if g.down {
+		return nil, errDown
+	}
+	i := slices.Index(g.branches, branch)
+	if i < 0 {
+		return nil, nil
+	}
+	p := *g.pulls[i]
+	if p.Head = g.heads[branch]; g.lag > 0 && g.old != "" {
+		g.lag--
+		p.Head = g.old
+	}
+	return &p, nil
+}
+
+func (g *github) OpenPull(_ context.Context, _ string, n delivery.NewPull) (p *delivery.Pull, err error) {
+	err = g.act(func() error {
+		if slices.Contains(g.branches, n.Branch) {
+			return errors.New("a pull request already exists")
+		}
+		if n.Base != "trunk" || g.heads[n.Branch] == "" {
+			return fmt.Errorf("cannot open %s on %s", n.Branch, n.Base)
+		}
+		g.pulls = append(g.pulls, &delivery.Pull{Number: 40 + len(g.pulls), State: delivery.PullOpen, Head: g.heads[n.Branch], Title: n.Title, Body: n.Body})
+		g.branches = append(g.branches, n.Branch)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	now := *g.pulls[len(g.pulls)-1]
+	return &now, nil
+}
+
+func (g *github) pull(number int) *delivery.Pull {
+	return g.pulls[slices.IndexFunc(g.pulls, func(p *delivery.Pull) bool { return p.Number == number })]
+}
+
+func (g *github) DescribePull(_ context.Context, _ string, number int, title, body string) error {
+	return g.act(func() error {
+		g.bodies++
+		g.pull(number).Title, g.pull(number).Body = title, body
+		return nil
+	})
+}
+
+func (g *github) ShowReady(_ context.Context, _ string, number int, ready bool) error {
+	return g.act(func() error {
+		p := g.pull(number)
+		if p.Ready = ready; ready {
+			g.labelled[g.heads[g.branches[slices.Index(g.pulls, p)]]] = true
+		}
+		return nil
+	})
+}
+
+func (g *github) CI(_ context.Context, _, commit string) (delivery.CI, error) {
+	if g.down {
+		return delivery.CI{}, errDown
+	}
+	return g.ci[commit], nil
+}
+
+func (g *github) Diff(_ context.Context, _, base, commit string) (delivery.Diff, error) {
+	if g.down {
+		return delivery.Diff{}, errDown
+	}
+	if base != "trunk" {
+		return delivery.Diff{}, fmt.Errorf("no branch %s", base)
+	}
+	return delivery.Diff{Commits: []delivery.Commit{{SHA: commit}}}, nil
+}

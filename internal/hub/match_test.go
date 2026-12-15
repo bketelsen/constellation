@@ -49,10 +49,14 @@ func TestMatchProject(t *testing.T) {
 		"gates":                       {sandbox, func(p *project.ProjectSpec) { p.Gates = []project.Gate{{}} }, "the project uses gates, which no runner supports yet"},
 		"secrets":                     {sandbox, func(p *project.ProjectSpec) { p.Secrets = []project.SecretName{"x"} }, "the project uses secrets, which no runner supports yet"},
 		"mcp":                         {sandbox, func(p *project.ProjectSpec) { p.Tools = &project.Tools{Mcp: []string{"x"}} }, "the project uses tools.mcp, which no runner supports yet"},
+		"a step of a delivery":        {sandbox, nil, "the task is a step of a delivery, which no runner supports yet"},
 		"no tools":                    {sandbox, func(p *project.ProjectSpec) { p.Tools = &project.Tools{} }, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := spec("acme", "web")
+			if name == "a step of a delivery" {
+				s.Step = &runner.Step{Kind: runner.StepKindCode}
+			}
 			if tc.change != nil {
 				tc.change(&s.Project)
 			}

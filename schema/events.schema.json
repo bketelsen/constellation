@@ -72,6 +72,7 @@
         "workflow.run",
         "workflow.step",
         "plugin.state",
+        "delivery.state",
         "turn.finished"
       ]
     },
@@ -97,6 +98,7 @@
         { "$ref": "#/$defs/WorkflowRunPayload" },
         { "$ref": "#/$defs/WorkflowStepPayload" },
         { "$ref": "#/$defs/PluginStatePayload" },
+        { "$ref": "#/$defs/DeliveryStatePayload" },
         { "$ref": "#/$defs/TurnFinishedPayload" }
       ]
     },
@@ -250,6 +252,14 @@
       "properties": {
         "type": { "type": "string", "const": "workflow.step" },
         "data": { "$ref": "#/$defs/WorkflowStep" }
+      }
+    },
+    "DeliveryStatePayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "delivery.state" },
+        "data": { "$ref": "#/$defs/DeliveryState" }
       }
     },
     "PluginStatePayload": {
@@ -510,6 +520,37 @@
         "attempt": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
         "status": { "type": "string", "minLength": 1 },
         "answers": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "DeliveryState": {
+      "description": "A change of a delivery, in the stream delivery/<ULID>.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "waitsFor", "round"],
+      "properties": {
+        "state": {
+          "enum": ["admitted", "planning", "coding", "checking", "verifying", "ready", "needs_owner", "merged", "closed", "cancelled"]
+        },
+        "waitsFor": {
+          "enum": ["task", "event", "owner", "nothing"],
+          "description": "The one next step. Only a delivery that has ended waits for nothing."
+        },
+        "until": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the Hub stops waiting for the task or the event."
+        },
+        "taskId": { "$ref": "#/$defs/Ulid" },
+        "reason": { "type": "string", "minLength": 1, "description": "What it waits for, or why it needs the owner, in words." },
+        "round": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Coding rounds started since the owner last approved or retried it."
+        },
+        "level": { "enum": ["L1", "L2", "L3", "L4"], "description": "The risk level: L1 is the strictest." },
+        "head": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$", "description": "The commit that it is at." },
+        "pull": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The pull request's number." }
       }
     },
     "PluginState": {

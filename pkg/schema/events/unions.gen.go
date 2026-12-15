@@ -6,6 +6,7 @@ package events
 var DataTypes = map[string]func() any{
 	"approval.requested": func() any { return new(ApprovalRequested) },
 	"approval.resolved":  func() any { return new(ApprovalResolved) },
+	"delivery.state":     func() any { return new(DeliveryState) },
 	"hook.ran":           func() any { return new(HookRan) },
 	"memory.changed":     func() any { return new(MemoryChanged) },
 	"message.completed":  func() any { return new(MessageCompleted) },

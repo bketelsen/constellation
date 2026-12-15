@@ -1,0 +1,318 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+
+	"github.com/bketelsen/constellation/pkg/schema/api"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/wire"
+)
+
+const deliveryStream = "delivery/"
+
+// DeliveryStream returns the stream of a delivery's delivery.state events.
+func DeliveryStream(id string) string { return deliveryStream + id }
+
+var (
+	// ErrNoDelivery is returned for a delivery id that the store does not have.
+	ErrNoDelivery = errors.New("no such delivery")
+	// ErrStale is returned for a change of a delivery that someone else has
+	// changed since it was read.
+	ErrStale = errors.New("the delivery has changed meanwhile")
+)
+
+// Approval is what the owner approved: an issue as it read at that moment.
+type Approval struct {
+	// Key names the one act of approval, such as one setting of a label. The same
+	// key again starts nothing.
+	Key     string
+	By      string // login on GitHub, or the name of a client token
+	Project string
+	Repo    string // owner/name on GitHub
+	Issue   int
+	Title   string
+	Body    string
+	// Level is the risk level that is expected, if one is known.
+	Level string
+}
+
+// Delivery takes one approved issue to a pull request.
+type Delivery struct {
+	ID string
+	// Rev grows with each change.
+	Rev       int
+	Approval  Approval // without Key and Level
+	CreatedAt time.Time
+
+	State events.DeliveryStateState
+	// WaitsFor is the one next step: the task TaskID or an event, both no longer
+	// than Until, or the owner. Only a delivery that has ended waits for nothing.
+	WaitsFor events.DeliveryStateWaitsFor
+	TaskID   string
+	Until    time.Time
+	// Reason says in words what it waits for.
+	Reason string
+	// Resume is the state in which a retry goes on, while it waits for the owner.
+	Resume events.DeliveryStateState
+
+	// Round counts the coding rounds since the owner last approved or retried it,
+	// and Tries the tasks of the current step that ended without a usable result.
+	Round, Tries int
+	Level        string
+	Plan         string
+	// Findings are what the next coding round has to settle.
+	Findings runner.Findings
+	// Head is the commit that the delivery is at.
+	Head                string
+	PullTitle, PullBody string
+	Pull                int
+	// Coder is the vendor of the model that wrote the newest code.
+	Coder string
+	// ShownReady is the commit that got the label for the owner.
+	ShownReady string
+}
+
+// The kinds of evidence, beside the four kinds of a step.
+const (
+	ResultChecks = "checks" // the Hub's own checks of the diff
+	ResultCI     = "ci"
+	ResultPushed = "pushed" // somebody else pushed this commit to the branch
+)
+
+// DeliveryResult is one piece of evidence about a commit. It never changes.
+type DeliveryResult struct {
+	Kind     string
+	Head     string // empty for a plan
+	Pass     bool
+	Findings runner.Findings
+	TaskID   string // empty for what the Hub or GitHub said
+	Model    string
+	At       time.Time
+}
+
+// DeliveryTask is the task of a step.
+type DeliveryTask struct {
+	Task api.NewTask
+	Step runner.Step
+}
+
+// Admit stores a delivery for an approved issue. It waits until then for the
+// engine to take it up. An approval that was seen before, or an issue with an open
+// delivery, gets the delivery that there is, and created is false.
+func (s *Store) Admit(ctx context.Context, a Approval, until time.Time) (d Delivery, created bool, err error) {
+	if a.Key == "" || a.By == "" || a.Repo == "" {
+		return d, false, errors.New("an approval needs a key, who gave it and a repository")
+	}
+	id := ulid.Make().String()
+	err = s.tx(ctx, func(tx *tx) error {
+		err := tx.QueryRowContext(ctx, "SELECT delivery_id FROM delivery_approvals WHERE approval = ?", a.Key).Scan(&id)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if _, err := currentProject(ctx, tx, a.Project); err != nil {
+			return err
+		}
+		err = tx.QueryRowContext(ctx, "SELECT id FROM deliveries WHERE repo = ? COLLATE NOCASE AND issue = ? AND waits_for <> 'nothing'", a.Repo, a.Issue).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			created = true
+			d = Delivery{State: events.DeliveryStateStateAdmitted, WaitsFor: events.DeliveryStateWaitsForEvent, Reason: "the Hub takes it up", Level: a.Level}
+			if _, err = tx.ExecContext(ctx, `INSERT INTO deliveries (id, rev, project_id, repo, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, until, reason, resume, level)
+				VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`, id, a.Project, a.Repo, a.Issue, a.Title, a.Body, a.By, s.clock.Now().UnixMilli(),
+				string(d.State), string(d.WaitsFor), until.UnixMilli(), d.Reason, a.Level); err == nil {
+				d.Until = until
+				err = s.reportDelivery(ctx, tx, id, d)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "INSERT INTO delivery_approvals (approval, delivery_id) VALUES (?, ?)", a.Key, id)
+		return err
+	})
+	if err != nil {
+		return Delivery{}, false, err
+	}
+	d, err = s.Delivery(ctx, id)
+	return d, created, err
+}
+
+// SaveDelivery stores the next form of a delivery, in one transaction with the
+// task that it now waits for, the evidence that led there and the event that
+// reports it. It returns ErrStale when d does not come from the newest form. The
+// task that the delivery no longer waits for is cancelled if it has not ended.
+func (s *Store) SaveDelivery(ctx context.Context, d Delivery, task *DeliveryTask, results ...DeliveryResult) (Delivery, error) {
+	d.Reason = clip(d.Reason)
+	findings, err := formatFindings(d.Findings)
+	if err != nil {
+		return Delivery{}, err
+	}
+	err = s.tx(ctx, func(tx *tx) error {
+		old, err := deliveries(ctx, tx, "WHERE id = ?", d.ID)
+		switch {
+		case err != nil:
+			return err
+		case len(old) == 0:
+			return ErrNoDelivery
+		case old[0].Rev != d.Rev:
+			return ErrStale
+		}
+		if task != nil {
+			if d.TaskID, err = s.createTask(ctx, tx, task.Task, &task.Step, UserStarted); err != nil {
+				return err
+			}
+		}
+		if before := old[0].TaskID; before != "" && before != d.TaskID {
+			if _, _, err := s.cancel(ctx, tx, before); err != nil && !errors.Is(err, ErrFinished) {
+				return err
+			}
+		}
+		for _, r := range results {
+			verdict := "changes"
+			if r.Pass {
+				verdict = "pass"
+			}
+			list, err := formatFindings(r.Findings)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO delivery_results (delivery_id, kind, head, verdict, findings, task_id, model, at) VALUES (?, ?, ?, ?, ?, nullif(?, ''), ?, ?)",
+				d.ID, r.Kind, r.Head, verdict, list, r.TaskID, r.Model, s.clock.Now().UnixMilli()); err != nil {
+				return err
+			}
+		}
+		var until *int64
+		if !d.Until.IsZero() {
+			until = new(d.Until.UnixMilli())
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET rev = rev + 1, state = ?, waits_for = ?, task_id = nullif(?, ''), until = ?, reason = ?, resume = ?, round = ?, tries = ?,
+			level = ?, plan = ?, findings = ?, head = ?, pull_title = ?, pull_body = ?, pull = nullif(?, 0), coder = ?, shown_ready = ? WHERE id = ?`,
+			string(d.State), string(d.WaitsFor), d.TaskID, until, d.Reason, string(d.Resume), d.Round, d.Tries,
+			d.Level, d.Plan, findings, d.Head, d.PullTitle, d.PullBody, d.Pull, d.Coder, d.ShownReady, d.ID); err != nil {
+			return err
+		}
+		return s.reportDelivery(ctx, tx, d.ID, d)
+	})
+	if err != nil {
+		return Delivery{}, err
+	}
+	return s.Delivery(ctx, d.ID)
+}
+
+// reportDelivery writes the delivery.state event of a change.
+func (s *Store) reportDelivery(ctx context.Context, tx *tx, id string, d Delivery) error {
+	change := events.DeliveryState{State: d.State, WaitsFor: d.WaitsFor, Round: d.Round}
+	if !d.Until.IsZero() {
+		change.Until = new(d.Until.UTC())
+	}
+	if d.TaskID != "" {
+		change.TaskID = new(events.Ulid(d.TaskID))
+	}
+	if d.Reason != "" {
+		change.Reason = &d.Reason
+	}
+	if d.Level != "" {
+		change.Level = new(events.DeliveryStateLevel(d.Level))
+	}
+	if d.Head != "" {
+		change.Head = &d.Head
+	}
+	if d.Pull != 0 {
+		change.Pull = &d.Pull
+	}
+	_, err := s.append(ctx, tx, DeliveryStream(id), events.EventTypeDeliveryState, change)
+	return err
+}
+
+// Delivery returns one delivery.
+func (s *Store) Delivery(ctx context.Context, id string) (Delivery, error) {
+	list, err := deliveries(ctx, s.read, "WHERE id = ?", id)
+	if err == nil && len(list) == 0 {
+		err = ErrNoDelivery
+	}
+	if err != nil {
+		return Delivery{}, err
+	}
+	return list[0], nil
+}
+
+// OpenDeliveries returns the deliveries that have not ended, oldest first.
+func (s *Store) OpenDeliveries(ctx context.Context) ([]Delivery, error) {
+	return deliveries(ctx, s.read, "WHERE waits_for <> 'nothing' ORDER BY ord")
+}
+
+// DeliveryResults returns the evidence of a delivery, oldest first.
+func (s *Store) DeliveryResults(ctx context.Context, id string) ([]DeliveryResult, error) {
+	rows, err := s.read.QueryContext(ctx, "SELECT kind, head, verdict = 'pass', findings, coalesce(task_id, ''), model, at FROM delivery_results WHERE delivery_id = ? ORDER BY ord", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
+	var out []DeliveryResult
+	for rows.Next() {
+		var r DeliveryResult
+		var findings string
+		var at int64
+		if err := rows.Scan(&r.Kind, &r.Head, &r.Pass, &findings, &r.TaskID, &r.Model, &at); err != nil {
+			return nil, err
+		}
+		if err := wire.Runner.Decode([]byte(findings), &r.Findings); err != nil {
+			return nil, fmt.Errorf("delivery %s: %w", id, err)
+		}
+		r.At = time.UnixMilli(at).UTC()
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// querier is the readers' connection or a write transaction.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func deliveries(ctx context.Context, db querier, where string, args ...any) ([]Delivery, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id, rev, project_id, repo, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, coalesce(task_id, ''), coalesce(until, 0),
+		reason, resume, round, tries, level, plan, findings, head, pull_title, pull_body, coalesce(pull, 0), coder, shown_ready FROM deliveries `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
+	var out []Delivery
+	for rows.Next() {
+		var d Delivery
+		var findings string
+		var created, until int64
+		if err := rows.Scan(&d.ID, &d.Rev, &d.Approval.Project, &d.Approval.Repo, &d.Approval.Issue, &d.Approval.Title, &d.Approval.Body, &d.Approval.By, &created,
+			&d.State, &d.WaitsFor, &d.TaskID, &until, &d.Reason, &d.Resume, &d.Round, &d.Tries, &d.Level, &d.Plan, &findings, &d.Head,
+			&d.PullTitle, &d.PullBody, &d.Pull, &d.Coder, &d.ShownReady); err != nil {
+			return nil, err
+		}
+		if err := wire.Runner.Decode([]byte(findings), &d.Findings); err != nil {
+			return nil, fmt.Errorf("delivery %s: %w", d.ID, err)
+		}
+		d.CreatedAt = time.UnixMilli(created).UTC()
+		if until > 0 {
+			d.Until = time.UnixMilli(until).UTC()
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// maxFindings is the most that the schema lets a list have.
+const maxFindings = 100
+
+func formatFindings(list runner.Findings) (string, error) {
+	if len(list) == 0 {
+		return "[]", nil
+	}
+	raw, err := json.Marshal(list[:min(len(list), maxFindings)])
+	return string(raw), err
+}

@@ -9,7 +9,24 @@ import events "github.com/bketelsen/constellation/pkg/schema/events"
 import project "github.com/bketelsen/constellation/pkg/schema/project"
 import sidecar "github.com/bketelsen/constellation/pkg/schema/sidecar"
 import "reflect"
+import "regexp"
 import "unicode/utf8"
+
+type Commit string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Commit) UnmarshalJSON(value []byte) error {
+	type Plain Commit
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^([0-9a-f]{40}|[0-9a-f]{64})$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^([0-9a-f]{40}|[0-9a-f]{64})$`)
+	}
+	*j = Commit(plain)
+	return nil
+}
 
 type Config struct {
 	// Time between heartbeats. The Hub ends a lease after about 3 missed ones.
@@ -191,6 +208,57 @@ func (j *Facts) UnmarshalJSON(value []byte) error {
 	*j = Facts(plain)
 	return nil
 }
+
+type Finding struct {
+	// Detail corresponds to the JSON schema field "detail".
+	Detail string `json:"detail"`
+
+	// Line corresponds to the JSON schema field "line".
+	Line *int `json:"line,omitzero"`
+
+	// Path corresponds to the JSON schema field "path".
+	Path *string `json:"path,omitzero"`
+
+	// Title corresponds to the JSON schema field "title".
+	Title string `json:"title"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Finding) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["detail"]; raw != nil && !ok {
+		return fmt.Errorf("field detail in Finding: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in Finding: required")
+	}
+	type Plain Finding
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Line != nil && 9007199254740991 < *plain.Line {
+		return fmt.Errorf("field %s: must be <= %v", "line", 9007199254740991)
+	}
+	if plain.Line != nil && 1 > *plain.Line {
+		return fmt.Errorf("field %s: must be >= %v", "line", 1)
+	}
+	if plain.Path != nil && utf8.RuneCountInString(string(*plain.Path)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "path", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Title)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "title", 1)
+	}
+	*j = Finding(plain)
+	return nil
+}
+
+// review, accept: what must change, at least one for the verdict changes. With
+// pass they are only notes.
+type Findings []Finding
 
 // Runner -> Hub, every config.heartbeatMs: the leases the runner still works on.
 // Each one listed is extended.
@@ -850,6 +918,171 @@ func (j *Message) UnmarshalJSON(value []byte) error {
 
 type Payload interface{}
 
+// Where a step of a delivery works.
+type Step struct {
+	// The delivery's branch, which the runner pushes after a code step.
+	Branch string `json:"branch"`
+
+	// DeliveryID corresponds to the JSON schema field "deliveryId".
+	DeliveryID events.Ulid `json:"deliveryId"`
+
+	// The commit to start from. Without it, the project's branch.
+	Head *Commit `json:"head,omitzero"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind StepKind `json:"kind"`
+}
+
+type StepKind string
+
+const StepKindAccept StepKind = "accept"
+const StepKindCode StepKind = "code"
+const StepKindPlan StepKind = "plan"
+const StepKindReview StepKind = "review"
+
+var enumValues_StepKind = []interface{}{
+	"plan",
+	"code",
+	"review",
+	"accept",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *StepKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_StepKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_StepKind, v)
+	}
+	*j = StepKind(v)
+	return nil
+}
+
+// What a step of a delivery ended with. The Hub refuses a result that lacks a
+// field that its kind needs.
+type StepResult struct {
+	// What only the owner can decide. The other fields are then not used.
+	Blocked *string `json:"blocked,omitzero"`
+
+	// code: the pull request's text.
+	Body *string `json:"body,omitzero"`
+
+	// Findings corresponds to the JSON schema field "findings".
+	Findings Findings `json:"findings,omitzero"`
+
+	// code: the commit that the runner pushed. review, accept: the commit that was
+	// read.
+	Head *Commit `json:"head,omitzero"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind StepKind `json:"kind"`
+
+	// plan: the plan for the coder.
+	Plan *string `json:"plan,omitzero"`
+
+	// code: the pull request's title.
+	Title *string `json:"title,omitzero"`
+
+	// review, accept.
+	Verdict *StepResultVerdict `json:"verdict,omitzero"`
+}
+
+type StepResultVerdict string
+
+const StepResultVerdictChanges StepResultVerdict = "changes"
+const StepResultVerdictPass StepResultVerdict = "pass"
+
+var enumValues_StepResultVerdict = []interface{}{
+	"pass",
+	"changes",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *StepResultVerdict) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_StepResultVerdict {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_StepResultVerdict, v)
+	}
+	*j = StepResultVerdict(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *StepResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in StepResult: required")
+	}
+	type Plain StepResult
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Blocked != nil && utf8.RuneCountInString(string(*plain.Blocked)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "blocked", 1)
+	}
+	if plain.Plan != nil && utf8.RuneCountInString(string(*plain.Plan)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "plan", 1)
+	}
+	if plain.Title != nil && utf8.RuneCountInString(string(*plain.Title)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "title", 1)
+	}
+	if plain.Title != nil && utf8.RuneCountInString(string(*plain.Title)) > 256 {
+		return fmt.Errorf("field %s length: must be <= %d", "title", 256)
+	}
+	*j = StepResult(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Step) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["branch"]; raw != nil && !ok {
+		return fmt.Errorf("field branch in Step: required")
+	}
+	if _, ok := raw["deliveryId"]; raw != nil && !ok {
+		return fmt.Errorf("field deliveryId in Step: required")
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in Step: required")
+	}
+	type Plain Step
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Branch)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "branch", 1)
+	}
+	*j = Step(plain)
+	return nil
+}
+
 type Subprotocol string
 
 const SubprotocolConstellationRunnerV1 Subprotocol = "constellation.runner.v1"
@@ -1004,6 +1237,9 @@ type TaskDone struct {
 	// The lease, from lease.offer. A new lease has a new id, so a message for an old
 	// lease is refused.
 	LeaseID events.Ulid `json:"leaseId"`
+
+	// Only for a step of a delivery that is done.
+	Result *StepResult `json:"result,omitzero"`
 
 	// Status corresponds to the JSON schema field "status".
 	Status TaskDoneStatus `json:"status"`
@@ -1188,6 +1424,9 @@ type TaskSpec struct {
 
 	// Prompt corresponds to the JSON schema field "prompt".
 	Prompt string `json:"prompt"`
+
+	// Set for a step of a delivery. The task then ends with a result.
+	Step *Step `json:"step,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

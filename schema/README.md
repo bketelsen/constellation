@@ -92,6 +92,10 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
   task names that id. So a message from a runner that lost the lease is
   recognised and answered with `lease.lost`. A lease is lost from the moment
   its time is up on the Hub's clock.
+- A task with a `step` belongs to a delivery and ends with a `result` of the same kind.
+  The schema has every field of a result as optional but `kind`: the Hub refuses a result
+  that lacks what its kind needs ([Deliveries](../docs/design/deliveries.md)). Only the
+  Hub writes `delivery.state`, to `delivery/<id>`.
 - A snapshot's `cursor` is the newest event id at that read or `null` while the
   log is empty, and `tasks` holds every task that has not ended, in run order.
 - A task's runner owns the stream `task/<id>` and continues it at

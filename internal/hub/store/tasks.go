@@ -105,49 +105,57 @@ type Task struct {
 	LeaseUntil time.Time
 	Summary    string
 	Artifacts  []string
-	CreatedAt  time.Time
+	// Result is what a step of a delivery ended with, if it has one.
+	Result    *runner.StepResult
+	CreatedAt time.Time
 }
 
 // CreateTask puts a task at the end of the queue of its priority, with the
 // current version of its project. Until its first lease it follows the project.
 func (s *Store) CreateTask(ctx context.Context, n api.NewTask, p Priority) (Task, error) {
+	var id string
+	err := s.tx(ctx, func(tx *tx) (err error) {
+		id, err = s.createTask(ctx, tx, n, nil, p)
+		return err
+	})
+	if err != nil {
+		return Task{}, err
+	}
+	return s.Task(ctx, id)
+}
+
+func (s *Store) createTask(ctx context.Context, tx *tx, n api.NewTask, step *runner.Step, p Priority) (string, error) {
 	if p < UserStarted || p > Scheduled {
-		return Task{}, fmt.Errorf("unknown priority %d", p)
+		return "", fmt.Errorf("unknown priority %d", p)
 	}
 	provider := ""
 	if n.Model.Provider != nil {
 		provider = *n.Model.Provider
 	}
 	id := ulid.Make().String()
-	err := s.tx(ctx, func(tx *tx) error {
-		current, err := currentProject(ctx, tx, string(n.Project))
-		if err != nil {
-			return err
-		}
-		spec := runner.TaskSpec{AgentID: n.AgentID, Model: n.Model, Prompt: n.Prompt, Project: current.Spec, ProjectVersion: current.Version}
-		raw, err := json.Marshal(spec)
-		if err != nil {
-			return err
-		}
-		if size := len(raw) - len(current.raw) + MaxProjectBytes; size > maxSpecBytes {
-			return fmt.Errorf("%w: %d bytes with room for its project, the most is %d", ErrSpecTooLarge, size, maxSpecBytes)
-		}
-		if err := wire.Runner.Decode(raw, &spec); err != nil {
-			return err
-		}
-		need := needsOf(spec.Project)
-		_, err = tx.ExecContext(ctx, `INSERT INTO tasks (id, project_id, project_version, project_slots, memory_mib, cpus, pinned, owner, agent_id, provider, spec, priority, state, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'queued', ?)`, id, string(spec.Project.Project), spec.ProjectVersion, slotsOf(spec.Project),
-			need.MemoryMiB, need.CPUs, string(spec.Project.Owner), spec.AgentID, provider, string(raw), int(p), s.clock.Now().UnixMilli())
-		if err != nil {
-			return err
-		}
-		return s.report(ctx, tx, id, events.TaskStateQueued, "")
-	})
+	current, err := currentProject(ctx, tx, string(n.Project))
 	if err != nil {
-		return Task{}, err
+		return "", err
 	}
-	return s.Task(ctx, id)
+	spec := runner.TaskSpec{AgentID: n.AgentID, Model: n.Model, Prompt: n.Prompt, Project: current.Spec, ProjectVersion: current.Version, Step: step}
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return "", err
+	}
+	if size := len(raw) - len(current.raw) + MaxProjectBytes; size > maxSpecBytes {
+		return "", fmt.Errorf("%w: %d bytes with room for its project, the most is %d", ErrSpecTooLarge, size, maxSpecBytes)
+	}
+	if err := wire.Runner.Decode(raw, &spec); err != nil {
+		return "", err
+	}
+	need := needsOf(spec.Project)
+	_, err = tx.ExecContext(ctx, `INSERT INTO tasks (id, project_id, project_version, project_slots, memory_mib, cpus, pinned, owner, agent_id, provider, spec, priority, state, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'queued', ?)`, id, string(spec.Project.Project), spec.ProjectVersion, slotsOf(spec.Project),
+		need.MemoryMiB, need.CPUs, string(spec.Project.Owner), spec.AgentID, provider, string(raw), int(p), s.clock.Now().UnixMilli())
+	if err != nil {
+		return "", err
+	}
+	return id, s.report(ctx, tx, id, events.TaskStateQueued, "")
 }
 
 // report writes the task.state event that goes with a change of a task.
@@ -181,7 +189,7 @@ func (s *Store) OpenTasks(ctx context.Context) ([]Task, error) {
 
 func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT id, spec, priority, state, reason, attempts, cancelling, coalesce(runner_id, ''),
-		coalesce(lease_id, ''), coalesce(lease_until, 0), summary, artifacts, created_at FROM tasks `+where, args...)
+		coalesce(lease_id, ''), coalesce(lease_until, 0), summary, artifacts, coalesce(result, ''), created_at FROM tasks `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -189,10 +197,10 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 	var out []Task
 	for rows.Next() {
 		var t Task
-		var spec, artifacts string
+		var spec, artifacts, result string
 		var until, created int64
 		if err := rows.Scan(&t.ID, &spec, &t.Priority, &t.State, &t.Reason, &t.Attempts, &t.Cancelling, &t.RunnerID,
-			&t.LeaseID, &until, &t.Summary, &artifacts, &created); err != nil {
+			&t.LeaseID, &until, &t.Summary, &artifacts, &result, &created); err != nil {
 			return nil, err
 		}
 		var err error
@@ -201,6 +209,12 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 		}
 		if t.Artifacts, err = parseList(artifacts); err != nil {
 			return nil, fmt.Errorf("%w: task %s: %v", ErrUnreadable, t.ID, err)
+		}
+		if result != "" {
+			t.Result = new(runner.StepResult)
+			if err := wire.Runner.Decode([]byte(result), t.Result); err != nil {
+				return nil, fmt.Errorf("%w: task %s: %v", ErrUnreadable, t.ID, err)
+			}
 		}
 		if until > 0 {
 			t.LeaseUntil = time.UnixMilli(until).UTC()
@@ -239,24 +253,29 @@ func (s *Store) SetReason(ctx context.Context, taskID, reason string) error {
 // keeps its slot until the runner confirms or its lease ends; Cancel then
 // returns that lease.
 func (s *Store) Cancel(ctx context.Context, taskID string) (runnerID, leaseID string, err error) {
-	err = s.tx(ctx, func(tx *tx) error {
-		var state events.TaskState
-		err := tx.QueryRowContext(ctx, "SELECT state, coalesce(runner_id, ''), coalesce(lease_id, '') FROM tasks WHERE id = ?", taskID).
-			Scan(&state, &runnerID, &leaseID)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			return ErrNoTask
-		case err != nil:
-			return err
-		case state == events.TaskStateQueued:
-			return s.release(ctx, tx, taskID, events.TaskStateCancelled, "")
-		case state == events.TaskStateLeased || state == events.TaskStateRunning || state == events.TaskStateGated:
-			_, err := update(ctx, tx, "UPDATE tasks SET cancelling = 1 WHERE id = ?", taskID)
-			return err
-		}
-		return ErrFinished
+	err = s.tx(ctx, func(tx *tx) (err error) {
+		runnerID, leaseID, err = s.cancel(ctx, tx, taskID)
+		return err
 	})
 	return runnerID, leaseID, err
+}
+
+func (s *Store) cancel(ctx context.Context, tx *tx, taskID string) (runnerID, leaseID string, err error) {
+	var state events.TaskState
+	err = tx.QueryRowContext(ctx, "SELECT state, coalesce(runner_id, ''), coalesce(lease_id, '') FROM tasks WHERE id = ?", taskID).
+		Scan(&state, &runnerID, &leaseID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", "", ErrNoTask
+	case err != nil:
+		return "", "", err
+	case state == events.TaskStateQueued:
+		return runnerID, leaseID, s.release(ctx, tx, taskID, events.TaskStateCancelled, "")
+	case state == events.TaskStateLeased || state == events.TaskStateRunning || state == events.TaskStateGated:
+		_, err := update(ctx, tx, "UPDATE tasks SET cancelling = 1 WHERE id = ?", taskID)
+		return runnerID, leaseID, err
+	}
+	return runnerID, leaseID, ErrFinished
 }
 
 // release takes a task away from its runner, if it has one: any later message

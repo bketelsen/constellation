@@ -59,6 +59,7 @@ export type Payload =
   | WorkflowRunPayload
   | WorkflowStepPayload
   | PluginStatePayload
+  | DeliveryStatePayload
   | TurnFinishedPayload;
 /**
  * ULID in Crockford base32 (26 characters, time-sortable).
@@ -113,6 +114,7 @@ export type EventType =
   | "workflow.run"
   | "workflow.step"
   | "plugin.state"
+  | "delivery.state"
   | "turn.finished";
 
 /**
@@ -507,6 +509,62 @@ export interface PluginState {
   version: string;
   state: "starting" | "ready" | "crashed" | "disabled";
   reason?: string;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "DeliveryStatePayload".
+ */
+export interface DeliveryStatePayload {
+  type: "delivery.state";
+  data: DeliveryState;
+}
+/**
+ * A change of a delivery, in the stream delivery/<ULID>.
+ *
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "DeliveryState".
+ */
+export interface DeliveryState {
+  state:
+    | "admitted"
+    | "planning"
+    | "coding"
+    | "checking"
+    | "verifying"
+    | "ready"
+    | "needs_owner"
+    | "merged"
+    | "closed"
+    | "cancelled";
+  /**
+   * The one next step. Only a delivery that has ended waits for nothing.
+   */
+  waitsFor: "task" | "event" | "owner" | "nothing";
+  /**
+   * When the Hub stops waiting for the task or the event.
+   */
+  until?: string;
+  taskId?: Ulid;
+  /**
+   * What it waits for, or why it needs the owner, in words.
+   */
+  reason?: string;
+  /**
+   * Coding rounds started since the owner last approved or retried it.
+   */
+  round: number;
+  /**
+   * The risk level: L1 is the strictest.
+   */
+  level?: "L1" | "L2" | "L3" | "L4";
+  /**
+   * The commit that it is at.
+   */
+  head?: string;
+  /**
+   * The pull request's number.
+   */
+  pull?: number;
 }
 /**
  * This interface was referenced by `events.schema.json`'s JSON-Schema

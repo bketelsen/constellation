@@ -3,7 +3,7 @@
 
 Constellation is a Hub server, runners and a command-line client for running agent tasks. The Hub keeps the event log, the tasks and the schedule; a runner leases a task from the Hub and runs the agent loop next to the code through a sidecar process.
 
-**Status:** pre-release. The contract schemas and their generated Go and TypeScript types work; the Hub, runner, CLI, sidecar and plugin host are skeletons that do nothing yet.
+**Status:** pre-release. The contract schemas and their generated Go and TypeScript types and the Hub's core work; the runner, CLI, sidecar and plugin host are skeletons that do nothing yet.
 
 **Documentation:** [docs/README.md](docs/README.md)
 
@@ -17,13 +17,13 @@ Constellation is a Hub server, runners and a command-line client for running age
 | Sidecar | `sidecar/` | A TypeScript process per task that speaks the sidecar protocol as newline-delimited JSON-RPC on stdio |
 | Plugin host | `internal/pluginhost`, `pkg/pluginsdk` | Starts plugins and speaks the plugin protocol over stdio; the SDK helps write plugins in Go |
 | Project registry | `internal/registry` | Versioned project specs: where a project's tasks run and what must pass before they count as done |
-| Contracts | `schema/`, `pkg/schema`, `ts/schema` | JSON Schemas (draft 2020-12) for events, the sidecar protocol, project specs and the plugin protocol and manifest, with Go and TypeScript types generated from them |
+| Contracts | `schema/`, `pkg/schema`, `ts/schema` | JSON Schemas (draft 2020-12) for events, the sidecar protocol, project specs, the plugin protocol and manifest and the runner protocol, with Go and TypeScript types generated from them |
 
 The `schema/README.md` file lists each contract and the rules the schemas enforce.
 
 ## Deploy
 
-Nothing deploys yet. The `hubd`, `hub` and `runner` commands print "not implemented yet" and exit, and there is no release, package or runbook.
+Nothing deploys yet. `hubd serve` runs the Hub, but it starts no task until project matching lands. The `hub` and `runner` commands print "not implemented yet" and exit, and there is no release, package or runbook.
 
 ## Develop
 

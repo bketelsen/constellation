@@ -4,7 +4,9 @@ The JSON Schemas (draft 2020-12) in this directory are the single source of
 the wire formats between the Hub, runners, the pi sidecar and plugins. Go and
 TypeScript types are generated from them; never edit the generated files.
 
-How the Hub uses them: [design: Hub core](../docs/design/hub-core.md).
+How the Hub uses them: [design: Hub core](../docs/design/hub-core.md). Why the
+runner protocol is a versioned WebSocket with leases:
+[ADR-0008](../docs/adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md).
 
 | Schema | Root type | Contract |
 | --- | --- | --- |

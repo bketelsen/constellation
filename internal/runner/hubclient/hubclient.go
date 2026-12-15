@@ -1,0 +1,271 @@
+// Package hubclient is the runner's side of the Hub connection: it says hello,
+// takes leases, keeps them alive with heartbeats, and delivers the events and
+// the result of each task, across reconnects, until the Hub has stored them.
+// What a task does is the Executor's business.
+package hubclient
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/runnerproto"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+)
+
+// Why the context of a task ended, see context.Cause. Any other cause means
+// that the runner stops.
+var (
+	// ErrCancelled: the Hub asked to stop the task. The Executor may still emit
+	// events, and its result is reported.
+	ErrCancelled = errors.New("the task was cancelled")
+	// ErrLeaseLost: the task belongs to this runner no longer, and may run on
+	// another one already. Nothing it still produces is reported.
+	ErrLeaseLost = errors.New("the lease was lost")
+)
+
+// Task is a leased task.
+type Task struct {
+	ID      string
+	LeaseID string // new for each attempt
+	Attempt int    // starts at 1
+	Spec    runner.TaskSpec
+}
+
+// Result is how a task ended. Summary and Artifacts go to whoever started it.
+type Result struct {
+	Status    runner.TaskDoneStatus
+	Summary   string
+	Artifacts []string
+}
+
+// Executor runs tasks. Execute is called in a goroutine of its own for each
+// task, at most Hello.Slots at a time and never twice at once for one task. Its
+// slot is free when it returns, so it must stop soon after ctx ends.
+//
+// emit reports an event of the task. It stamps the id and the seq and returns
+// without waiting for the Hub. It fails for an event that the schema forbids
+// and for a type that runnerproto.RunnerMayWrite refuses; the task can go on
+// after that. It also fails with ErrLeaseLost.
+//
+// An error from Execute reports the task as failed, or as cancelled when the
+// Hub had asked for that, with the error's text as the summary.
+type Executor interface {
+	Execute(ctx context.Context, task Task, emit func(events.Body) error) (Result, error)
+}
+
+// Config configures a Client. Every field but HTTPClient is required.
+type Config struct {
+	// URL is the Hub's base URL, for example https://hub.example.
+	URL string
+	// Token is the runner's token. It belongs to Hello.RunnerID.
+	Token    string
+	Hello    runner.Hello
+	Executor Executor
+	Clock    clock.Clock
+	Logger   *slog.Logger
+	// HTTPClient opens the connection, for example with another root
+	// certificate. Its CheckRedirect is not used: no redirect is followed.
+	HTTPClient *http.Client
+}
+
+const (
+	minBackoff = time.Second
+	maxBackoff = 30 * time.Second
+	// ioTimeout bounds dialling, the welcome, one write and one ping.
+	ioTimeout = 10 * time.Second
+)
+
+// Client is one runner's connection to its Hub.
+type Client struct {
+	cfg  Config
+	url  string
+	http *http.Client
+	wake chan struct{} // there may be something to send
+
+	mu      sync.Mutex
+	leases  []*lease // held, oldest first
+	rejects []runner.LeaseReject
+	running map[string]bool // ids of the tasks that execute, also with a lost lease
+	tasks   sync.WaitGroup
+}
+
+// lease is a task this runner holds, until the Hub has its result. The frames
+// stay here until the Hub acknowledges them, so a new connection can send them
+// again. Client.mu guards it.
+type lease struct {
+	Task
+	cancel context.CancelCauseFunc
+	lost   bool
+	seq    int     // last one stamped
+	events []frame // not acknowledged
+	done   []byte  // nil while the task runs
+
+	// What this connection has sent.
+	sentAccept, sentDone bool
+	sentSeq              int
+}
+
+type frame struct {
+	seq  int
+	data []byte
+}
+
+// New checks the configuration and returns a Client.
+func New(cfg Config) (*Client, error) {
+	if cfg.Token == "" || cfg.Executor == nil || cfg.Clock == nil || cfg.Logger == nil {
+		return nil, errors.New("hubclient: Token, Executor, Clock and Logger are required")
+	}
+	u, err := url.Parse(cfg.URL)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := runnerproto.Encode(cfg.Hello); err != nil {
+		return nil, err
+	}
+	// A redirect could take the token to another server, or out of TLS.
+	httpClient := http.Client{}
+	if cfg.HTTPClient != nil {
+		httpClient = *cfg.HTTPClient
+	}
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &Client{cfg: cfg, url: u.JoinPath(runnerproto.Path).String(), http: &httpClient, wake: make(chan struct{}, 1), running: map[string]bool{}}, nil
+}
+
+// permanent is an error that a new connection would only meet again.
+type permanent struct{ error }
+
+func (p permanent) Unwrap() error { return p.error }
+
+// Run stays connected to the Hub until ctx ends, which returns nil, or until
+// the Hub refuses this runner. It returns when every Executor has.
+func (c *Client) Run(ctx context.Context) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer c.tasks.Wait()
+	defer stop()
+	backoff := minBackoff
+	for {
+		welcomed, err := c.connect(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if errors.As(err, new(permanent)) {
+			return err
+		}
+		if welcomed {
+			backoff = minBackoff
+		}
+		c.cfg.Logger.Warn("no connection to the Hub", "error", err, "retryIn", backoff)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-c.cfg.Clock.At(c.cfg.Clock.Now().Add(backoff)):
+		}
+		backoff = min(2*backoff, maxBackoff)
+	}
+}
+
+// connect serves one connection until it ends, and reports whether the Hub had
+// accepted the runner.
+func (c *Client) connect(ctx context.Context) (welcomed bool, err error) {
+	ws, welcome, err := c.dial(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer ws.CloseNow() //nolint:errcheck // it only matters when the next dial fails
+	c.cfg.Logger.Info("connected to the Hub", "slots", welcome.Config.Slots)
+
+	c.mu.Lock()
+	for _, l := range c.leases {
+		l.sentAccept, l.sentDone, l.sentSeq = false, false, 0
+	}
+	c.rejects = nil // the Hub ends an offer that nobody accepts
+	c.mu.Unlock()
+
+	connCtx, end := context.WithCancelCause(ctx)
+	defer end(nil)
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		end(c.write(connCtx, ws, time.Duration(welcome.Config.HeartbeatMs)*time.Millisecond))
+	}()
+	err = c.read(ctx, connCtx, ws)
+	if cause := context.Cause(connCtx); cause != nil && !errors.As(err, new(permanent)) {
+		err = cause
+	}
+	end(err)
+	<-written
+	return true, err
+}
+
+func (c *Client) dial(ctx context.Context) (*websocket.Conn, *runner.Welcome, error) {
+	ctx, cancel := context.WithTimeout(ctx, ioTimeout)
+	defer cancel()
+	ws, resp, err := websocket.Dial(ctx, c.url, &websocket.DialOptions{
+		HTTPClient:   c.http,
+		Subprotocols: []string{runnerproto.Subprotocol},
+		HTTPHeader:   http.Header{"Authorization": {"Bearer " + c.cfg.Token}},
+	})
+	if err != nil {
+		if resp != nil && resp.StatusCode/100 == 3 {
+			return nil, nil, fmt.Errorf("the Hub's URL answers with a redirect (%d), which is not followed: set the URL of the Hub itself", resp.StatusCode)
+		}
+		if resp != nil && slices.Contains([]int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden}, resp.StatusCode) {
+			err = permanent{fmt.Errorf("the Hub refuses this runner: %w", err)}
+		}
+		return nil, nil, err
+	}
+	ws.SetReadLimit(runnerproto.MaxMessageBytes)
+	welcome, err := c.greet(ctx, ws)
+	if err != nil {
+		return nil, nil, errors.Join(err, ws.CloseNow())
+	}
+	return ws, welcome, nil
+}
+
+func (c *Client) greet(ctx context.Context, ws *websocket.Conn) (*runner.Welcome, error) {
+	hello, err := runnerproto.Encode(c.cfg.Hello)
+	if err != nil {
+		return nil, permanent{err}
+	}
+	if err := ws.Write(ctx, websocket.MessageText, hello); err != nil {
+		return nil, err
+	}
+	data, err := receive(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	welcome, ok := data.(*runner.Welcome)
+	if !ok {
+		return nil, permanent{fmt.Errorf("the Hub answered hello with %T", data)}
+	}
+	return welcome, nil
+}
+
+// receive reads one message. When the Hub ends the connection because of what
+// this runner sent or is, or sends what this runner cannot read, a new
+// connection would not help.
+func receive(ctx context.Context, ws *websocket.Conn) (any, error) {
+	_, raw, err := ws.Read(ctx)
+	if websocket.CloseStatus(err) == websocket.StatusPolicyViolation {
+		return nil, permanent{fmt.Errorf("the Hub refuses this runner: %w", err)}
+	}
+	if err != nil {
+		return nil, err
+	}
+	data, err := runnerproto.Decode(raw)
+	if err != nil {
+		return nil, permanent{err}
+	}
+	return data, nil
+}

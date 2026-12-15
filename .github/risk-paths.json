@@ -73,9 +73,9 @@
       "why": "auth: which kind of token opens which endpoint"
     },
     {
-      "glob": "internal/hub/{hub,runners,sse}.go",
+      "glob": "internal/hub/{hub,runners,sse,gitaccess}.go",
       "level": "L1",
-      "why": "auth: the guarded endpoints, the runner id that belongs to a token, and what a revoked token ends"
+      "why": "auth: the guarded endpoints, the runner id that belongs to a token, what a revoked token ends, and which runner gets a token for a repository"
     },
     {
       "glob": "internal/hub/snapshot.go",
@@ -110,12 +110,17 @@
     {
       "glob": "internal/runner/executor/**",
       "level": "L1",
-      "why": "secrets and credentials: the clone with the sign-in of the runner's user and the gate of the lease"
+      "why": "secrets and credentials: the clone with the sign-in of the runner's user, the push with a token from the Hub, what leaves a sandbox, and the gate of the lease"
     },
     {
-      "glob": "internal/runner/hubclient/hubclient.go",
+      "glob": "internal/runner/sandbox/**",
       "level": "L1",
-      "why": "auth: sends the runner's token to the Hub"
+      "why": "permissions: what the programs of an agent can read, write and reach"
+    },
+    {
+      "glob": "internal/runner/hubclient/{hubclient,gitaccess}.go",
+      "level": "L1",
+      "why": "auth: sends the runner's token to the Hub and gets a token for a repository"
     },
     {
       "glob": "internal/huburl/**",
@@ -141,6 +146,11 @@
       "glob": "cmd/hubd/main.go",
       "level": "L1",
       "why": "auth: issues, prints and revokes tokens"
+    },
+    {
+      "glob": "cmd/hubd/deliveries.go",
+      "level": "L1",
+      "why": "secrets and credentials: reads the key of the GitHub App and says who the owner is"
     },
     {
       "glob": "cmd/hubd/plugin.go",

@@ -220,13 +220,14 @@ func (c *Client) take(ctx context.Context, offer *runner.LeaseOffer) {
 		defer cancel(nil)
 		result, err := c.cfg.Executor.Execute(taskCtx, l.Task, func(b events.Body) error { return c.emit(l, b) })
 		if err != nil {
-			result = Result{Status: runner.TaskDoneStatusFailed, Summary: err.Error()}
-			if errors.Is(context.Cause(taskCtx), ErrCancelled) {
-				result.Status = runner.TaskDoneStatusCancelled
-			}
+			result = Result{Status: runner.TaskDoneStatusFailed, Summary: err.Error(), Step: result.Step}
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		// Also when it was done just before: whoever cancelled it wants nothing of it.
+		if errors.Is(context.Cause(taskCtx), ErrCancelled) {
+			result.Status = runner.TaskDoneStatusCancelled
+		}
 		defer c.poke()
 		delete(c.running, l.ID)
 		// A task that the runner's own stop cut short has no result. The Hub
@@ -243,7 +244,7 @@ func (c *Client) encodeDone(id events.Ulid, r Result) []byte {
 	if r.Artifacts == nil {
 		r.Artifacts = []string{}
 	}
-	raw, err := encode(c.cfg, runner.TaskDone{LeaseID: id, Status: r.Status, Summary: r.Summary, Artifacts: r.Artifacts})
+	raw, err := encode(c.cfg, runner.TaskDone{LeaseID: id, Status: r.Status, Summary: r.Summary, Artifacts: r.Artifacts, Result: r.Step})
 	if err != nil {
 		var badID invalidFrameID
 		if errors.As(err, &badID) {
@@ -251,8 +252,12 @@ func (c *Client) encodeDone(id events.Ulid, r Result) []byte {
 			return nil
 		}
 		why := err.Error()
+		var pushed *runner.StepResult
+		if r.Step != nil && r.Step.Kind == runner.StepKindCode && r.Step.Head != nil {
+			pushed = &runner.StepResult{Kind: r.Step.Kind, Head: r.Step.Head}
+		}
 		raw, err = encode(c.cfg, runner.TaskDone{LeaseID: id, Status: runner.TaskDoneStatusFailed,
-			Summary: "the result cannot be sent: " + why[:min(len(why), 1000)], Artifacts: []string{}})
+			Summary: "the result cannot be sent: " + why[:min(len(why), 1000)], Artifacts: []string{}, Result: pushed})
 		if err != nil {
 			_ = c.fail(fmt.Errorf("hubclient: cannot encode task result: %w", err))
 			return nil

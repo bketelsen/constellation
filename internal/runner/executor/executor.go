@@ -13,8 +13,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 
+	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
 	"github.com/bketelsen/constellation/internal/runner/session"
 	"github.com/bketelsen/constellation/pkg/schema/events"
@@ -27,7 +30,15 @@ const (
 	taskPrefix = "constellation-task-"
 )
 
-// Config configures an Executor. Every field is required.
+// Sandbox says what the sandbox of a task has beside the system.
+type Sandbox struct {
+	// Programs are files and directories that a task can read, such as the sidecar.
+	Programs []string
+	// Hosts are those that every task can reach, see sandbox.Listen.
+	Hosts []string
+}
+
+// Config configures an Executor. Every field but Sandbox and Access is required.
 type Config struct {
 	// Dir is the runner's work directory. Each task gets a directory of its own in
 	// it. New creates Dir when it does not exist.
@@ -37,12 +48,26 @@ type Config struct {
 	// Stderr receives the log of the sidecars.
 	Stderr io.Writer
 	Logger *slog.Logger
+	Clock  clock.Clock
+	// TaskTime is the most that a task may take, from its checkout to the agent's answer.
+	// Reading and pushing the commits has limits of its own: a late commit is still work.
+	TaskTime time.Duration
+	// Sandbox puts each task into a sandbox (ADR-0019). Without it, a task runs as the
+	// runner's user, and no step of a delivery runs.
+	Sandbox *Sandbox
+	// Access gets access to the repository of a step, see hubclient.GitAccess.
+	Access func(ctx context.Context, leaseID string, push bool) (runner.GitAccess, error)
 }
 
 // Executor is the runner's hubclient.Executor.
 type Executor struct {
 	cfg  Config
 	lock *os.File
+
+	preparing chan struct{} // has an element while a task prepares tools
+	mu        sync.Mutex
+	used      map[string]int    // how many tasks use a tool cache
+	newest    map[string]string // the tool cache that a project's last task took
 }
 
 // New takes the work directory for this process alone, and removes the task
@@ -65,7 +90,7 @@ func New(cfg Config) (*Executor, error) {
 		_ = lock.Close()
 		return nil, fmt.Errorf("work directory %s: another runner uses it: %w", dir, err)
 	}
-	e := &Executor{cfg: cfg, lock: lock}
+	e := &Executor{cfg: cfg, lock: lock, preparing: make(chan struct{}, 1), used: map[string]int{}, newest: map[string]string{}}
 	// Not a glob: one would also read a pattern in dir itself, such as a[bc], and
 	// find the tasks of another runner.
 	entries, err := os.ReadDir(dir)
@@ -90,16 +115,29 @@ func (e *Executor) Close() { _ = e.lock.Close() }
 func (e *Executor) Execute(ctx context.Context, task hubclient.Task, emit func(events.Body) error) (hubclient.Result, error) {
 	log := e.cfg.Logger.With("task", task.ID, "attempt", task.Attempt)
 	log.Info("task started", "project", task.Spec.Project.Project)
-	answer, err := e.run(ctx, task, emit)
+	result, err := e.run(ctx, task, emit)
 	if err != nil {
 		log.Warn("task did not finish", "error", err)
-		return hubclient.Result{}, err
+		return hubclient.Result{Step: result.Step}, err
 	}
 	log.Info("task done")
-	return hubclient.Result{Status: runner.TaskDoneStatusDone, Summary: answer}, nil
+	return result, nil
 }
 
-func (e *Executor) run(ctx context.Context, task hubclient.Task, emit func(events.Body) error) (string, error) {
+func (e *Executor) run(ctx context.Context, task hubclient.Task, emit func(events.Body) error) (hubclient.Result, error) {
+	work, cancel := context.WithTimeoutCause(ctx, e.cfg.TaskTime, fmt.Errorf("the task took longer than %s", e.cfg.TaskTime))
+	defer cancel()
+	if e.cfg.Sandbox != nil {
+		return e.runSandboxed(ctx, work, task, emit)
+	}
+	if task.Spec.Step != nil {
+		return hubclient.Result{}, errors.New("a step of a delivery runs only in a sandbox")
+	}
+	answer, err := e.runPlain(work, task, emit)
+	return hubclient.Result{Status: runner.TaskDoneStatusDone, Summary: answer}, err
+}
+
+func (e *Executor) runPlain(ctx context.Context, task hubclient.Task, emit func(events.Body) error) (string, error) {
 	dir, err := os.MkdirTemp(e.cfg.Dir, taskPrefix)
 	if err != nil {
 		return "", fmt.Errorf("task directory: %w", err)
@@ -114,15 +152,20 @@ func (e *Executor) run(ctx context.Context, task hubclient.Task, emit func(event
 	if err := clone(ctx, task.Spec.Project, dir, checkout, env); err != nil {
 		return "", err
 	}
-	s, err := session.Start(ctx, session.Config{
+	return converse(ctx, session.Config{
 		Command: e.cfg.Sidecar, Dir: checkout, Env: env, Stderr: e.cfg.Stderr,
 		TaskID: task.ID, AgentID: task.Spec.AgentID, Model: task.Spec.Model,
 		Gate: gate(task), OnEvent: emit,
-	})
+	}, task.Spec.Prompt)
+}
+
+// converse runs a session with one prompt and returns the agent's last answer.
+func converse(ctx context.Context, cfg session.Config, prompt string) (string, error) {
+	s, err := session.Start(ctx, cfg)
 	if err != nil {
 		return "", err
 	}
-	answer, err := s.Prompt(task.Spec.Prompt)
+	answer, err := s.Prompt(prompt)
 	closeErr := s.Close()
 	if err == nil || errors.Is(closeErr, session.ErrLeftover) && !errors.Is(err, session.ErrLeftover) {
 		err = errors.Join(err, closeErr)

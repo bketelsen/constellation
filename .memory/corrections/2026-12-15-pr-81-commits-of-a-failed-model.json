@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "A model can fail after the agent has committed. Save and push the commits also then, and when the time of the task is over.",
+  "evidence": "bketelsen/constellation#81, cross-vendor review of head 4ca7cf4",
+  "promoted_to": "internal/runner/executor/sandboxed_test.go"
+}

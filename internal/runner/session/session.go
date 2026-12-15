@@ -4,6 +4,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -42,6 +43,9 @@ type Config struct {
 	Command []string
 	// Dir is the task's checkout, where the agent works. It must exist.
 	Dir string
+	// Cwd is where the sidecar finds Dir, when Command puts it into a sandbox that has
+	// the checkout at another path. "" is Dir itself.
+	Cwd string
 	// Env adds variables to the few of this process that the sidecar and the
 	// agent's commands get (see toolEnvironment). The commands can read each of
 	// them, so a credential must not be here. With ModelAuth, Env can only change
@@ -186,7 +190,7 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		}
 	}()
 	err = s.peer.callContext(handshake, sidecar.MethodInitialize, sidecar.InitializeParams{
-		ProtocolVersion: protocolVersion, Cwd: dir, TaskID: cfg.TaskID, AgentID: cfg.AgentID, Model: cfg.Model, Tools: cfg.Tools,
+		ProtocolVersion: protocolVersion, Cwd: cmp.Or(cfg.Cwd, dir), TaskID: cfg.TaskID, AgentID: cfg.AgentID, Model: cfg.Model, Tools: cfg.Tools,
 		// Rounded up, so that a short timeout does not become 0, the default.
 		GateTimeoutMs: int((cfg.GateTimeout + time.Millisecond - 1) / time.Millisecond),
 	}, &s.info)

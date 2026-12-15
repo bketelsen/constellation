@@ -13,15 +13,18 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/huburl"
 	"github.com/bketelsen/constellation/internal/runner/executor"
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
+	"github.com/bketelsen/constellation/internal/runner/sandbox"
 	"github.com/bketelsen/constellation/internal/runner/session"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
@@ -33,12 +36,13 @@ const (
 	version       = "0.0.0-dev" // until there are releases
 
 	usage = `usage:
-  runner -hub URL -work DIR [-slots N] [-labels A,B] SIDECAR [ARG...]
+  runner -hub URL -work DIR [-slots N] [-labels A,B] [-task-time TIME]
+         [-sandbox [-hosts A,B] [-programs DIR,DIR]] SIDECAR [ARG...]
 
 SIDECAR is the command that starts the pi sidecar. The runner's token, from
 hubd token runner, comes in the environment variable ` + tokenVariable + `.
-Commands of the agent run as the runner's user, so the token must not be in a
-file or in another process that this user can read.`
+Without -sandbox, commands of the agent run as the runner's user, so the token
+must not be in a file or in another process that this user can read.`
 )
 
 func main() {
@@ -76,6 +80,10 @@ func run(ctx context.Context, token string, args []string, stderr io.Writer) err
 	work := flags.String("work", "", "`directory` for the checkouts, of this runner alone")
 	slots := flags.Int("slots", 1, "most tasks at once; the Hub may use fewer")
 	labels := flags.String("labels", "", "comma-separated labels, next to those from facts such as os:linux")
+	taskTime := flags.Duration("task-time", 2*time.Hour, "most `time` for one task, from its checkout to its result")
+	boxed := flags.Bool("sandbox", false, "put each task into a sandbox, with bubblewrap; steps of deliveries need it")
+	hosts := flags.String("hosts", "", "with -sandbox, comma-separated `names` of hosts that every task can reach with https, such as example.com or *.example.com")
+	programs := flags.String("programs", "", "with -sandbox, comma-separated `paths` that a task can read, next to /usr and the files that SIDECAR names")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -88,7 +96,23 @@ func run(ctx context.Context, token string, args []string, stderr io.Writer) err
 	}
 
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	tasks, err := executor.New(executor.Config{Dir: *work, Sidecar: flags.Args(), Stderr: stderr, Logger: logger})
+	access, err := hubclient.GitAccess(*hub, token, nil, clock.Real{})
+	if err != nil {
+		return err
+	}
+	cfg := executor.Config{Dir: *work, Sidecar: flags.Args(), Stderr: stderr, Logger: logger, Clock: clock.Real{}, TaskTime: *taskTime, Access: access}
+	if *taskTime <= 0 {
+		return errors.New("-task-time must be more than 0")
+	}
+	if *boxed {
+		if cfg.Sandbox, err = boxes(ctx, cfg.Sidecar, names(*programs), names(*hosts)); err != nil {
+			return err
+		}
+		*labels += "," + sandbox.Label
+	} else if *hosts != "" || *programs != "" {
+		return errors.New("-hosts and -programs need -sandbox")
+	}
+	tasks, err := executor.New(cfg)
 	if err != nil {
 		return err
 	}
@@ -102,6 +126,40 @@ func run(ctx context.Context, token string, args []string, stderr io.Writer) err
 		return err
 	}
 	return client.Run(ctx)
+}
+
+// boxes checks that this machine can run the sandbox of a task. The sandbox has the files
+// that the sidecar's command names. The command's first word becomes a path.
+func boxes(ctx context.Context, sidecar, programs, hosts []string) (*executor.Sandbox, error) {
+	path, err := exec.LookPath(sidecar[0])
+	if err != nil {
+		return nil, err
+	}
+	if sidecar[0], err = filepath.Abs(path); err != nil {
+		return nil, err
+	}
+	for _, name := range programs {
+		if !filepath.IsAbs(name) {
+			return nil, fmt.Errorf("-programs: %s is not an absolute path", name)
+		}
+	}
+	for _, name := range append(programs, sidecar...) {
+		if !filepath.IsAbs(name) || strings.HasPrefix(name, "/usr/") {
+			continue
+		}
+		if _, err := os.Stat(name); err != nil {
+			return nil, err
+		}
+		if !slices.Contains(programs, name) {
+			programs = append(programs, name)
+		}
+	}
+	return &executor.Sandbox{Programs: programs, Hosts: hosts}, sandbox.Check(ctx, programs)
+}
+
+// names splits a comma-separated list.
+func names(list string) []string {
+	return strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
 // machine describes this machine for the Hub.
@@ -133,14 +191,14 @@ func freeMemory() int {
 
 // allLabels returns the labels from facts and those that the user gave.
 func allLabels(facts runner.Facts, extra string) []project.Label {
-	names := []string{"os:" + facts.Os, "arch:" + facts.Arch}
+	all := []string{"os:" + facts.Os, "arch:" + facts.Arch}
 	for tool := range facts.Tools {
-		names = append(names, "tool:"+tool)
+		all = append(all, "tool:"+tool)
 	}
-	names = append(names, strings.FieldsFunc(extra, func(r rune) bool { return r == ',' || r == ' ' })...)
-	slices.Sort(names)
+	all = append(all, names(extra)...)
+	slices.Sort(all)
 	labels := []project.Label{}
-	for _, name := range slices.Compact(names) {
+	for _, name := range slices.Compact(all) {
 		labels = append(labels, project.Label(name))
 	}
 	return labels

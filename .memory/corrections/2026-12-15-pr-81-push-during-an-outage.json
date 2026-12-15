@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "The commits of a coder exist only on its runner before the push. While the task holds its lease and GitHub does not answer, go on trying for about half an hour. Give up before that only when the remote refuses.",
+  "evidence": "bketelsen/constellation#81, cross-vendor review of head 4ca7cf4",
+  "promoted_to": "internal/runner/executor/sandboxed_test.go"
+}

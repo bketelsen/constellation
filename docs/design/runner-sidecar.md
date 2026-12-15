@@ -10,7 +10,11 @@ Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
 
-The runner program leases tasks from the [Hub](hub-core.md). For each task it
+The runner program leases tasks from the [Hub](hub-core.md). With `-sandbox` it runs them
+as [Task sandbox](task-sandbox.md) says. This document is about the session, which is the
+same, and about a task without a sandbox.
+
+For each task the runner
 makes a fresh checkout of the project's branch, runs the prompt in a session
 there, sends the events to the Hub and removes the checkout. A session is one
 sidecar process. The sidecar runs pi and asks the runner before each tool call:
@@ -137,8 +141,8 @@ a session are socket pairs, which `/proc` does not open (ADR-0015).
 | The runner gets SIGTERM or SIGINT | the same, and the runner exits with 0; the Hub requeues it when the lease ends |
 | The runner is killed | the supervisor kills the session; the next runner in this work directory removes the task's directory |
 
-A clone and a turn have no time limit. Only a cancellation or the end of the
-lease ends one that hangs.
+A task has one time limit for all of this, `-task-time`, 2 hours by default. After it, the
+task is `failed`.
 
 ### After a lost lease
 
@@ -232,7 +236,7 @@ sudo sysctl kernel.yama.ptrace_scope=1   # if it is 0, as on Debian; keep it in 
 
 ## What commands can still reach
 
-There is no sandbox: the agent's commands run as the runner's user. So run a
+This is about a runner without `-sandbox`: the agent's commands run as the runner's user. So run a
 runner only on a dedicated host that you can throw away, or on a host that you
 explicitly trust with each task and each model key. The runner has a user of
 its own there, with nothing else in its home directory and no `sudo`.
@@ -264,4 +268,5 @@ one that waits for a dead disk, holds the session open.
 - Rationale: [ADR-0004](../adr/0004-ship-the-sidecar-as-a-node-single-executable.md), [ADR-0006](../adr/0006-supervise-each-session-and-keep-credentials-out-of-it.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0014](../adr/0014-lock-the-session-core-limit-with-seccomp.md), [ADR-0015](../adr/0015-close-session-protocol-pipes-with-sockets.md)
 - Contracts: [schema/README.md](../../schema/README.md), [sidecar.schema.json](../../schema/sidecar.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
-- Planned: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md) (the runner pushes an agent's commits) and [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md) (other runtimes and a sandbox for each task), in [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request). Nothing of them is built
+- Beside it: [Task sandbox](task-sandbox.md)
+- Planned: the other runtimes of [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), in [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request). The sandbox of that decision and the push of [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md) are built

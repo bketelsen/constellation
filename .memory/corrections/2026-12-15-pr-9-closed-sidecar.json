@@ -1,7 +1,7 @@
 {
   "date": "2026-12-15",
   "scope": "security",
-  "correction": "Limits on a process that holds a credential protect nothing while other programs of its user can change them: the process must not be dumpable before it reads the credential, checks that itself and refuses the credential otherwise. A test runs the attack from a command: it makes the program readable, writes the coredump filter, lowers the core limit, opens the sidecar's files in /proc, crashes it, and then expects the next sidecar to refuse the keys.",
-  "evidence": "bketelsen/constellation#9, cross-vendor reviewer, review of head 7e5ef2a",
+  "correction": "A process that holds a credential must not leave a core dump with it: the core limit, soft and hard, is at most 1 and the coredump filter is 0, which both survive exec, unlike the dumpable flag. But limits on a process that holds a credential protect nothing while other programs of its user can change them: the process must not be dumpable before it reads the credential, checks that itself and refuses the credential otherwise. A test runs the attack from a command: it writes the coredump filter, lowers the core limit, opens the sidecar's files in /proc and crashes it. Another test starts the sidecar from a readable program and expects it to refuse the keys.",
+  "evidence": "bketelsen/constellation#9, cross-vendor reviewer, review of heads 90dacae and 7e5ef2a",
   "promoted_to": "internal/runner/session/supervisor_linux_test.go"
 }

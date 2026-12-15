@@ -57,32 +57,28 @@ touch the messages.
   memory ([`auth.ts`](../../sidecar/src/auth.ts)). With no keys, the runner
   does not offer any, and the model kind `pi` uses pi's own sign-in, a file in
   the home directory.
-- **Closed memory.** The sidecar takes keys only when the user that runs it
-  cannot read its program file. Linux then makes the process not dumpable from
-  its first instruction, so a command cannot read its memory, environment or
-  open files, attach to it (also with `kernel.yama.ptrace_scope` at 0), or
-  change its `coredump_filter`. The sidecar checks this itself, and that the
-  filter is 0, before it reads the keys. Otherwise it stops with an error that
-  says what to change, and the session does not start. It also stops when the
-  runner is root, because a file mode does not bind root.
+- **Checks before the keys.** A session with keys does not start, and the error
+  says what to change, unless all of this holds. The runner checks the first two
+  before it starts anything, the sidecar the last one before it reads the keys.
   See [Installing the sidecar](#installing-the-sidecar).
+  - `kernel.yama.ptrace_scope` is 1 or more. Otherwise another program of the
+    user can copy the key socket of a supervisor that starts.
+  - The runner's user cannot change the sidecar's program: the file and each
+    directory above it belong to another user, and neither group nor others can
+    write them. From source this holds for all files next to the script too.
+  - The runner's user cannot read the program, and is not root. Linux then makes
+    the process not dumpable from its first instruction, so no command can read
+    its memory, environment or open files, or change its `coredump_filter`.
 - **Core dumps.** The supervisor sets the core limit, soft and hard, to 1 and
-  its `coredump_filter` to 0, and the sidecar and the agent's commands inherit
-  both. A limit of 1 stops a dump to a file and to a program. A limit of 0
-  would not stop the second. If the runner starts with a hard limit of 0, the
-  limit stays 0. The filter keeps the memory out of any dump that the limit does
-  not stop, so that it has little more than the registers of each thread.
-  If this fails, the session does not start. A command can still lower the
-  limit of a sidecar with keys to 0, because Linux only compares the users
-  there. This brings no memory into a dump: the kernel dumps a closed process
-  not at all when `fs.suid_dumpable` is 0, and with the filter, which the
-  command cannot change, when it is 2.
-- **Debugger.** SIGUSR1 makes Node.js open its debugger on a local port, where
-  any program of the user can read the memory. The option `--disable-sigusr1`
-  stops this from the start of the process. The executable has it built in.
-  With the source or the bundle, `Config.Command` must be
-  `node --disable-sigusr1 <file>`: without the option the sidecar stops before
-  it reads the keys, and the session does not start.
+  its `coredump_filter` to 0, and all that it starts inherits both. A limit of 1
+  stops a dump to a file and to a program; 0 would not stop the second, but
+  stays if the runner starts with it. The filter keeps the memory out of any
+  other dump. A command can still lower the limit of a sidecar with keys to 0.
+  That brings no memory into a dump, because the filter stays.
+- **Node options.** `--disable-sigusr1` keeps Node's debugger closed, which
+  SIGUSR1 would open for any program of the user. `--no-global-search-paths`
+  keeps Node from loading modules from `~/.node_modules`, which a command can
+  write. The executable has both built in. The sidecar stops without them.
 - **End of a session.** `Close`, a cancelled context, a lost connection, an
   invalid message, a crash and SIGKILL of the sidecar all end the same way: the
   supervisor kills all that the session has left, and then the waiting calls
@@ -99,9 +95,8 @@ touch the messages.
 - It exits when stdin closes, after `shutdown`, and on SIGTERM. Each way stops
   the commands that its tools run and removes its temporary directory. The
   runner kills a sidecar that does not exit in time.
-- SIGUSR1 has no effect on a running sidecar: it stays pending. In the first
-  milliseconds, before Node.js has blocked it, it ends the process. The session
-  then ends as after a crash.
+- SIGUSR1 stays pending in a running sidecar. In its first milliseconds it ends
+  the process, and the session ends as after a crash.
 - After SIGKILL or a crash, the temporary directory `constellation-pi-*` stays.
 - A command of the agent cannot write a core dump of its own programs, and
   cannot raise the limit.
@@ -112,51 +107,42 @@ touch the messages.
 
 ## Installing the sidecar
 
-Sessions with model keys need an executable that the runner's user can run but
-not read, and a runner that is not root, also in a container. Root should own
-the file and its directory:
+Sessions with model keys need a runner that is not root, also in a container,
+and an executable that its user can run, but neither read nor change:
 
 ```
-install -o root -g root -m 0711 constellation-sidecar /usr/local/bin/
+sudo install -o root -g root -m 0711 constellation-sidecar /usr/local/bin/
+sudo sysctl kernel.yama.ptrace_scope=1   # if it is 0, as on Debian; keep it in /etc/sysctl.d
 ```
 
-- If the runner's user owns the file, mode 0111 works too. But then a command
-  can run `chmod` on it. A running sidecar stays closed, and the next one
-  refuses the keys. A command can even replace the file, and the new program
-  then gets the keys of later sessions.
-- A user that cannot read the file cannot copy or hash it either. So do that
-  first, and set the mode last, as the tests do with their copy. The build
-  leaves a readable file in `sidecar/dist/`.
+- `Config.Command` is the absolute path, without links. No directory above the
+  file can be writable by group or others.
 - `fs.suid_dumpable` must not be 1. The sidecar would refuse the keys.
 - The runner's own executable must stay readable for its user. Otherwise the
-  supervisor cannot set its core dump filter, and no session starts.
-- **From source:** `node` needs the same. Make a copy for it, and use that in
-  `Config.Command`. Sessions without keys run with any `node`.
-
-```
-cp "$(node -p process.execPath)" ~/node-closed && chmod 0111 ~/node-closed
-```
+  supervisor cannot set its core dump filter, and no session starts. Root should
+  own it too: a command could otherwise replace it for the next start.
+- **From source is for development only.** Sessions without keys run with any
+  `node`. For keys, root has to own a copy of the source, `node_modules` and
+  `node`, which must also load no library that the user can change, and the
+  command is `node --disable-sigusr1 --no-global-search-paths <script>`.
+  `make test-keys` installs such a copy and the executable with `sudo`, and runs
+  the tests with keys against both.
 
 ## What commands can still reach
 
 There is no sandbox: the agent's commands run as the runner's user. So run a
 runner only on a dedicated host that you can throw away, or on a host that you
 explicitly trust with each task and each model key. The runner has a user of
-its own there, with nothing else in its home directory.
+its own there, with nothing else in its home directory and no `sudo`.
 
-Credentials that a command can still reach:
+What a command can still reach:
 
 - **Files of the user,** such as pi's sign-in file, the runner's configuration
   and SSH keys.
-- **The model keys of another session while its supervisor starts,** if the
-  host sets `kernel.yama.ptrace_scope` to 0 or has no Yama. For the first
-  milliseconds the supervisor is an ordinary process of the user. A command
-  that waits for this moment can then attach to it, or copy its socket with
-  `pidfd_getfd` and take the keys. The other session fails to start. From 1 on,
-  Linux refuses both.
-- **The model keys of later sessions,** if the runner's user can write the
-  sidecar's executable or its directory: a command can put another program
-  there.
+- **The protocol pipes of another session while its supervisor starts.** For the
+  first milliseconds a command can open the supervisor's stdin, stdout, stop and
+  report pipes through `/proc`. They carry no model keys, but the command could
+  read or send messages of that session, such as verdicts of the gate.
 - **The environment of other processes of the user,** for example the shell
   that started the runner. Only the runner and the supervisors hide theirs.
 

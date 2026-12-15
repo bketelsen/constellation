@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -37,6 +40,98 @@ const (
 	prSetDumpable       = 4
 	prSetChildSubreaper = 36
 )
+
+var (
+	ptraceScope = "/proc/sys/kernel/yama/ptrace_scope" // tests change it
+	// nodeOptions close Node's debugger port and keep modules in the user's
+	// home directory out. The executable has them built in, see main.ts.
+	nodeOptions = []string{"--disable-sigusr1", "--no-global-search-paths"}
+)
+
+// checkKeyHandoff fails when another program of this user, such as a command of
+// the agent, could take the model keys from a session that starts, or could
+// have changed the code that gets them.
+func checkKeyHandoff(command []string) error {
+	// From 1 on, no program can copy the key socket of a new supervisor.
+	raw, err := os.ReadFile(ptraceScope)
+	if err != nil {
+		return fmt.Errorf("programs of this user may be able to trace a new session: %w", err)
+	}
+	value := strings.TrimSpace(string(raw))
+	if scope, err := strconv.Atoi(value); err != nil || scope < 1 {
+		return fmt.Errorf("programs of this user could trace a new session: kernel.yama.ptrace_scope must be 1 or more, not %q", value)
+	}
+	uid := uint32(os.Geteuid())
+	if len(command) == 1 {
+		return checkPath(command[0], uid)
+	}
+	if len(command) != 4 || !slices.Equal(command[1:3], nodeOptions) {
+		return fmt.Errorf("the command must be the sidecar's executable or, for development only, node %s <script>", strings.Join(nodeOptions, " "))
+	}
+	script, root := command[3], ""
+	if err := errors.Join(checkPath(command[0], uid), checkPath(script, uid)); err != nil {
+		return fmt.Errorf("the sidecar from source is for development only: %w", err)
+	}
+	for dir := script; dir != "/"; {
+		dir = filepath.Dir(dir)
+		if _, err := os.Lstat(filepath.Join(dir, "node_modules")); err == nil {
+			root = dir
+		}
+	}
+	if root == "" { // the bundle, one file
+		return nil
+	}
+	return checkTree(root, uid)
+}
+
+// checkPath fails when the user uid could change or replace the file at path.
+func checkPath(path string, uid uint32) error {
+	if real, err := filepath.EvalSymlinks(path); err != nil {
+		return err
+	} else if real != path || !filepath.IsAbs(path) {
+		return fmt.Errorf("%s must be an absolute path without links", path)
+	}
+	for {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if err := checkFile(path, info, uid); err != nil || path == "/" {
+			return err
+		}
+		path = filepath.Dir(path)
+	}
+}
+
+// checkTree fails when the user uid could change a file below root, where a
+// script and its node_modules are, or when a link leads to another place.
+func checkTree(root string, uid uint32) error {
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if entry.Type() == fs.ModeSymlink {
+			target, err := filepath.EvalSymlinks(path)
+			if err != nil || !strings.HasPrefix(target, root+"/") {
+				return fmt.Errorf("the link %s must lead to a file in %s", path, root)
+			}
+		}
+		return checkFile(path, info, uid)
+	})
+}
+
+// checkFile fails for an owner too: an owner can make a file writable again.
+func checkFile(path string, info fs.FileInfo, uid uint32) error {
+	link := info.Mode().Type() == fs.ModeSymlink // has no mode of its own
+	if info.Sys().(*syscall.Stat_t).Uid == uid || !link && info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("programs of this user could change the sidecar: %s (%v) must belong to another user, such as root, and not be writable by group or others", path, info.Mode())
+	}
+	return nil
+}
 
 // supervisor is the runner's side of a supervisor.
 type supervisor struct {

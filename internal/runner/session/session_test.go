@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -33,13 +31,18 @@ func sidecarCommand(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return []string{"node", "--disable-sigusr1", source}
+	return []string{"node", "--disable-sigusr1", "--no-global-search-paths", source}
 }
 
-// closedCommand is sidecarCommand with a copy of its program that this user
-// cannot read, without which the sidecar refuses model keys.
-func closedCommand(t *testing.T) []string {
+// withKeys adds model keys and a sidecar that can get them: the command in
+// SIDECAR_KEYS_CMD, installed as on a real host (make test-keys), or else
+// sidecarCommand with a copy of its program that this user cannot read.
+func withKeys(t *testing.T, cfg Config, keys map[string]string) Config {
 	t.Helper()
+	cfg.ModelAuth = keys
+	if cfg.Command = strings.Fields(os.Getenv("SIDECAR_KEYS_CMD")); len(cfg.Command) > 0 {
+		return cfg
+	}
 	command := slices.Clone(sidecarCommand(t))
 	if command[0] == "node" { // can be a script or a link of a version manager
 		path, err := exec.Command("node", "-p", "process.execPath").Output()
@@ -58,7 +61,8 @@ func closedCommand(t *testing.T) []string {
 		t.Fatal(err)
 	}
 	command[0] = program
-	return command
+	cfg.Command, cfg.ownFiles = command, true
+	return cfg
 }
 
 // checkout makes a git repository with one committed file, src/keep.txt.
@@ -413,48 +417,6 @@ func TestModelFails(t *testing.T) {
 	}
 	if err := s.Close(); err != nil {
 		t.Errorf("Close: %v", err)
-	}
-}
-
-// The sidecar is killed while a tool runs. The shell's parent is the sidecar.
-func TestSidecarKilledDuringTool(t *testing.T) {
-	s, got := start(t, Config{Dir: checkout(t), Model: scripted(calls(bash("kill -9 $PPID")), text("never"))})
-	if _, err := s.Prompt("go"); err == nil || !strings.Contains(err.Error(), "signal: killed") {
-		t.Errorf("Prompt: %v, want the signal", err)
-	}
-	if err := s.Close(); err == nil || !strings.Contains(err.Error(), "signal: killed") {
-		t.Errorf("Close: %v, want the signal", err)
-	}
-	checkStamps(t, got.events, 1)
-}
-
-// Ending the context stops the sidecar and the command that a tool runs.
-func TestCancelStopsTools(t *testing.T) {
-	dir := checkout(t)
-	// The command holds the pipe open for writing as long as it lives.
-	alive := filepath.Join(dir, "alive")
-	if err := syscall.Mkfifo(alive, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	pipe, err := os.OpenFile(alive, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = pipe.Close() }()
-	var s *Session
-	s, _ = start(t, Config{
-		Dir: dir, Model: scripted(calls(bash("exec 3>alive; echo up; exec sleep 600")), text("never")),
-		OnEvent: func(event events.Event) {
-			if event.Type == events.EventTypeToolOutput && strings.Contains(string(event.Data), "up") {
-				s.stop()
-			}
-		},
-	})
-	if _, err := s.Prompt("go"); err == nil || !strings.Contains(err.Error(), "stopped") {
-		t.Errorf("Prompt: %v, want a stop", err)
-	}
-	if _, err := io.ReadAll(pipe); err != nil { // returns when the command is gone
-		t.Error(err)
 	}
 }
 

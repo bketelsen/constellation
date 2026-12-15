@@ -1,7 +1,0 @@
-{
-  "date": "2026-12-15",
-  "scope": "security",
-  "correction": "A process that holds a credential must not leave a core dump, and this is set with limits that survive exec, not with the dumpable flag, which Linux resets on exec: the core limit, soft and hard, is at most 1, and the coredump filter is 0. A test reads both from the running sidecar, crashes it and looks for a core file.",
-  "evidence": "bketelsen/constellation#9, cross-vendor reviewer, review of head 90dacae",
-  "promoted_to": "internal/runner/session/supervisor_linux_test.go"
-}

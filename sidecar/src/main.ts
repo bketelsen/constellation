@@ -5,11 +5,12 @@ import { readModelAuth } from "./auth.ts";
 import { RpcPeer } from "./rpc.ts";
 import { Session } from "./session.ts";
 
-// Without this option, any program of this user can open Node's debugger in this
-// process with SIGUSR1, and read the model keys. Node reads it before it runs
-// any code, so the sidecar cannot set it, only refuse to work without it.
-const noDebugger = "--disable-sigusr1";
-if (!process.execArgv.includes(noDebugger)) throw new Error(`the sidecar runs only as its executable or as: node ${noDebugger}`);
+// Without these options, any program of this user can open Node's debugger in
+// this process with SIGUSR1, or have it load a module from ~/.node_modules, and
+// so get the model keys. Node reads them before it runs any code, so the sidecar
+// cannot set them, only refuse to work without them.
+const options = ["--disable-sigusr1", "--no-global-search-paths"];
+if (!options.every((option) => process.execArgv.includes(option))) throw new Error(`the sidecar runs only as its executable or as: node ${options.join(" ")}`);
 
 // stdout carries protocol frames only: what pi or a library prints goes to stderr.
 const writeFrame = process.stdout.write.bind(process.stdout);

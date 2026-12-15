@@ -21,8 +21,8 @@ Node must be the one that `mise.toml` pins; the build refuses another.
 The platforms are linux-x64 and linux-arm64 with glibc. CI builds each on a
 machine of that platform and runs the session tests against the result.
 
-The bundle `sidecar.cjs` also runs on plain Node 24 with `--disable-sigusr1`, for
-development and for a platform without an executable.
+The bundle `sidecar.cjs` also runs on plain Node 24 with the options of ADR-0006,
+for development.
 
 ## Consequences
 

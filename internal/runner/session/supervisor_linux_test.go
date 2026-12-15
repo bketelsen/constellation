@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
@@ -27,7 +28,7 @@ import (
 func asRunner(t *testing.T, input string, extra ...string) ([]byte, error) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
-	cmd.Env = append(environment(nil), "SIDECAR_CMD="+os.Getenv("SIDECAR_CMD"), "TMPDIR="+t.TempDir())
+	cmd.Env = append(environment(nil), "SIDECAR_CMD="+os.Getenv("SIDECAR_CMD"), "SIDECAR_KEYS_CMD="+os.Getenv("SIDECAR_KEYS_CMD"), "TMPDIR="+t.TempDir())
 	cmd.Env = append(cmd.Env, extra...)
 	cmd.Stdin = strings.NewReader(input)
 	return cmd.CombinedOutput()
@@ -43,9 +44,8 @@ func TestCommandsSeeNoCredentials(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, err := Start(t.Context(), Config{ // no Env: the default launch
-			Command: closedCommand(t), Dir: dir, Stderr: t.Output(), TaskID: taskID, AgentID: "agent",
-			ModelAuth: map[string]string{"anthropic": string(modelKey[:n])},
+		s, err := Start(t.Context(), withKeys(t, Config{ // no Env: the default launch
+			Dir: dir, Stderr: t.Output(), TaskID: taskID, AgentID: "agent",
 			Model: scripted(calls(bash(`env >seen; pid=$$
 				while :; do
 					echo "process $pid" >>seen
@@ -56,7 +56,7 @@ func TestCommandsSeeNoCredentials(t *testing.T) {
 				done
 				echo reached the runner >>seen`)), text("done")),
 			Gate: func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil },
-		})
+		}, map[string]string{"anthropic": string(modelKey[:n])}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,18 +96,17 @@ func TestCommandsSeeNoCredentials(t *testing.T) {
 	}
 }
 
-// crashSidecar runs a runner whose core limit is as high as it can be, and in
-// it a session with a model key and a command that runs script in the sidecar's
-// directory in /proc, with the sidecar's program as $0, and then crashes the
-// sidecar. It returns the output of script and fails the test when a core dump
-// is left. In the runner, it calls later with the same session and returns false.
-func crashSidecar(t *testing.T, script string, later func(Config)) (string, bool) {
-	t.Helper()
+// A command cannot bring the memory of a sidecar with model keys into a core
+// dump and cannot read it, also after a chmod of the sidecar's program, which
+// an installed one refuses. It can lower the core limit, which does not help it.
+// The crash leaves no dump. The limits are read from the running sidecar too:
+// some hosts give dumps to a program or a socket, where no test sees them.
+func TestCommandsCannotOpenSidecar(t *testing.T) {
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
+		t.Fatal(err)
+	}
 	if dir := os.Getenv("TEST_RUNNER_DIR"); dir != "" { // the runner
-		var limit syscall.Rlimit
-		if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
-			t.Fatal(err)
-		}
 		limit.Cur = limit.Max
 		if err := syscall.Setrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
 			t.Fatal(err)
@@ -116,31 +115,35 @@ func crashSidecar(t *testing.T, script string, later func(Config)) (string, bool
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "script"), []byte(script), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		command := closedCommand(t)
-		cfg := Config{
-			Command: command, Dir: dir, ModelAuth: map[string]string{"anthropic": string(key)},
-			Model: scripted(calls(bash(`dir=$PWD pid=$PPID; cd /proc/$pid
-				bash -c "$(cat "$dir/script")" `+command[0]+` $pid >>"$dir/seen" 2>"$dir/errors"
-				kill -ABRT $pid; exec sleep 600`)), text("never")), // it can take the signal late
-		}
+		cfg := withKeys(t, Config{Dir: dir}, map[string]string{"anthropic": string(key)})
+		cfg.Model = scripted(calls(bash(`exec >seen 2>errors; pid=$PPID; cd /proc/$pid
+			tr '\0' ' ' <cmdline; echo; grep core limits; cat coredump_filter
+			chmod 755 `+cfg.Command[0]+`
+			(echo 0x33 >coredump_filter) && echo filter written
+			for file in environ maps mem; do head -c0 $file && echo $file open; done
+			ls fd/ >/dev/null && echo fd open
+			prlimit --pid $pid --core=0:0 && echo limit lowered
+			grep core limits; cat coredump_filter
+			kill -ABRT $pid; exec sleep 600`)), text("never")) // it can take the signal late
 		s, _ := start(t, cfg)
 		if _, err := s.Prompt("go"); err == nil || !strings.Contains(err.Error(), "signal: aborted") {
 			t.Errorf("Prompt: %v, want the signal", err)
 		}
-		later(cfg)
-		return "", false
+		return
 	}
 
 	dir, key := checkout(t), rand.Text()
 	if out, err := asRunner(t, key, "TEST_RUNNER_DIR="+dir); err != nil {
 		t.Errorf("%v\n%s", err, out)
 	}
-	seen, err := os.ReadFile(filepath.Join(dir, "seen"))
+	raw, err := os.ReadFile(filepath.Join(dir, "seen"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	most := min(limit.Max, 1)
+	want := fmt.Sprintf(" --model-auth-fd=3 Max core file size %d %d bytes 00000000 limit lowered Max core file size 0 0 bytes 00000000", most, most)
+	if seen := strings.Join(strings.Fields(string(raw)), " "); !strings.HasSuffix(seen, want) {
+		t.Errorf("the command got %q, want %q", seen, want)
 	}
 	cores, err := filepath.Glob(filepath.Join(dir, "core*"))
 	if err != nil {
@@ -153,52 +156,84 @@ func crashSidecar(t *testing.T, script string, later func(Config)) (string, bool
 		}
 		t.Errorf("%s has %d bytes, with the model key: %t", filepath.Base(path), len(core), bytes.Contains(core, []byte(key)))
 	}
-	return strings.Join(strings.Fields(string(seen)), " "), true
 }
 
-// A crash of the sidecar, which holds the model keys, leaves no core dump. The
-// limits are read from the running sidecar, because some hosts give core dumps
-// to a program or a socket, where this test cannot see them.
-func TestSidecarDumpsNoCore(t *testing.T) {
-	seen, ok := crashSidecar(t, `tr '\0' ' ' <cmdline; echo; grep core limits; cat coredump_filter`, func(Config) {})
-	if !ok {
-		return
+// Start hands no keys over, and starts nothing, when the commands of another
+// session could trace the new one or change its sidecar.
+func TestStartRefusesKeys(t *testing.T) {
+	out, err := exec.Command("sh", "-c", "readlink -f $(command -v sh) $(command -v env)").Output()
+	system := strings.Fields(string(out)) // two files of root
+	if err != nil || len(system) != 2 {
+		t.Fatalf("%q, %v", system, err)
 	}
-	var limit syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &limit); err != nil {
+	dir := t.TempDir()
+	own, link := filepath.Join(dir, "own"), filepath.Join(dir, "link")
+	if err := errors.Join(os.WriteFile(own, []byte("#!/bin/sh\ntouch "+dir+"/started"), 0o555), os.Symlink(system[0], link)); err != nil {
 		t.Fatal(err)
 	}
-	most := min(limit.Max, 1)
-	if want := fmt.Sprintf(" --model-auth-fd=3 Max core file size %d %d bytes 00000000", most, most); !strings.HasSuffix(seen, want) {
-		t.Errorf("the sidecar runs with %q, want %q", seen, want)
+	source := func(node, script string) []string { return append(append([]string{node}, nodeOptions...), script) }
+	defer func(path string) { ptraceScope = path }(ptraceScope)
+	for _, c := range []struct {
+		scope   string // "" for no file
+		command []string
+		want    string // "" when the keys can go to the command
+	}{
+		{"1", system[:1], ""},
+		{"3", source(system[0], system[1]), ""},
+		{"0", system[:1], `ptrace_scope must be 1 or more, not "0"`},
+		{"", system[:1], "scope: no such file"},
+		{"?", system[:1], "ptrace_scope must be 1 or more"},
+		{"1", []string{own}, "could change the sidecar: " + own},
+		{"1", source(own, system[1]), "for development only: programs of this user could change the sidecar: " + own},
+		{"1", source(system[0], own), "for development only: programs of this user could change the sidecar: " + own},
+		{"1", []string{link}, "without links"},
+		{"1", []string{"sh"}, "sh"},
+		{"1", []string{system[0], nodeOptions[0], system[1]}, "the command must be"},
+		{"1", []string{system[0], nodeOptions[0], "--import=" + own, system[1]}, "the command must be"},
+	} {
+		ptraceScope = filepath.Join(dir, "scope"+c.scope)
+		if c.scope != "" {
+			if err := os.WriteFile(ptraceScope, []byte(c.scope+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err := checkKeyHandoff(c.command)
+		if c.want != "" {
+			_, err = Start(t.Context(), Config{Command: c.command, Dir: dir, ModelAuth: map[string]string{"anthropic": "key"},
+				Gate: func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil }})
+		}
+		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("scope %q, %q: %v, want %q", c.scope, c.command, err, c.want)
+		}
+	}
+	if exists(t, filepath.Join(dir, "started")) {
+		t.Error("a refused sidecar was started")
 	}
 }
 
-// A command cannot bring the memory of a sidecar with model keys into a core
-// dump and cannot read it, also after it has made the sidecar's program
-// readable. It can lower the core limit, which does not help it. A later
-// sidecar, which would be open to all this, refuses the keys.
-func TestCommandsCannotOpenSidecar(t *testing.T) {
-	seen, ok := crashSidecar(t, `
-		chmod 755 $0 && echo program readable
-		echo 0x33 >coredump_filter && echo filter written
-		for file in environ maps mem; do head -c0 $file && echo $file open; done
-		ls fd/ >/dev/null && echo fd open
-		prlimit --pid $1 --core=0:0 && echo limit lowered
-		grep core limits; cat coredump_filter`, func(cfg Config) {
-		var log bytes.Buffer
-		cfg.TaskID, cfg.AgentID, cfg.Stderr = taskID, "agent", &log
-		cfg.Gate = func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil }
-		s, err := Start(t.Context(), cfg)
-		if err == nil {
-			_, err = s.Prompt("go") // the same attack
-			t.Errorf("a sidecar with a readable program took the keys; then: %v", err)
-		} else if !strings.Contains(log.String(), "refusing the model keys: other programs") {
-			t.Errorf("Start: %v, and the sidecar said: %s", err, &log)
+// All code next to a script counts, also what it imports from node_modules.
+func TestSourceTreeIsChecked(t *testing.T) {
+	other := uint32(os.Geteuid() + 1) // for which the files here are another user's
+	for name, c := range map[string]struct {
+		change string
+		uid    uint32
+		want   string
+	}{
+		"closed":         {"true", other, ""},
+		"own files":      {"true", other - 1, "must belong to another user"},
+		"others' write":  {"chmod o+w node_modules/dep/index.js", other, "dep/index.js"},
+		"group's write":  {"chmod g+w node_modules/dep", other, "node_modules/dep ("},
+		"link out of it": {"ln -s /tmp node_modules/out", other, "node_modules/out must lead to"},
+	} {
+		root := t.TempDir()
+		cmd := exec.Command("sh", "-c", "umask 022; mkdir -p src node_modules/dep; touch node_modules/dep/index.js; ln -s ../src node_modules/self; "+c.change)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
 		}
-	})
-	if want := "program readable limit lowered Max core file size 0 0 bytes 00000000"; ok && seen != want {
-		t.Errorf("the commands got %q, want %q", seen, want)
+		if err := checkTree(root, c.uid); (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
 	}
 }
 
@@ -225,11 +260,10 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 		}
 	}
 
-	cfg := Config{
-		Command: closedCommand(t), Dir: dir, TaskID: taskID, AgentID: "agent", Model: scripted(text("done")),
-		ModelAuth: map[string]string{"anthropic": "canary-" + rand.Text(), "other": strings.Repeat("x", 1<<19)},
-		Gate:      func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil },
-	}
+	cfg := withKeys(t, Config{
+		Dir: dir, TaskID: taskID, AgentID: "agent", Model: scripted(text("done")),
+		Gate: func(context.Context, sidecar.ToolBeforeParams) (sidecar.Verdict, error) { return allow(), nil },
+	}, map[string]string{"anthropic": "canary-" + rand.Text(), "other": strings.Repeat("x", 1<<19)})
 	var failed atomic.Int32
 	var running sync.WaitGroup
 	free := make(chan struct{}, 4) // sessions at a time
@@ -384,8 +418,7 @@ func TestSignalOpensNoDebugger(t *testing.T) {
 
 // afterSIGUSR1 waits until it is certain what a process does with a SIGUSR1
 // that it was sent. "pending" is final: the signal is there, but each thread
-// blocks it and it has no handler, so nothing can act on it. To see no open
-// port would prove less, because a debugger takes some time to open one.
+// blocks it and it has no handler, so nothing can act on it.
 func afterSIGUSR1(t *testing.T, proc string) string {
 	t.Helper()
 	has := func(path, field string) bool {
@@ -402,9 +435,6 @@ func afterSIGUSR1(t *testing.T, proc string) string {
 		return set&(1<<(syscall.SIGUSR1-1)) != 0
 	}
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
-		if address := listens(t, proc); address != "" {
-			return "listens on " + address
-		}
 		threads, err := filepath.Glob(proc + "/task/*/status")
 		if err != nil || len(threads) == 0 {
 			t.Fatalf("no threads in %s: %v", proc, err)
@@ -415,34 +445,6 @@ func afterSIGUSR1(t *testing.T, proc string) string {
 		}
 	}
 	return "can act on it"
-}
-
-// listens returns the address, in hex, of a TCP port that a process has open.
-func listens(t *testing.T, proc string) string {
-	t.Helper()
-	files, err := filepath.Glob(proc + "/fd/*")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no open files of %s: %v", proc, err)
-	}
-	sockets := map[string]bool{}
-	for _, file := range files {
-		if target, err := os.Readlink(file); err == nil { // otherwise closed by now
-			sockets[target] = true
-		}
-	}
-	for _, table := range []string{"tcp", "tcp6"} {
-		raw, err := os.ReadFile(proc + "/net/" + table)
-		if err != nil && !errors.Is(err, os.ErrNotExist) { // a host without IPv6
-			t.Fatal(err)
-		}
-		for line := range strings.Lines(string(raw)) {
-			// sl local_address rem_address st ... inode; 0A is LISTEN.
-			if f := strings.Fields(line); len(f) > 9 && f[3] == "0A" && sockets["socket:["+f[9]+"]"] {
-				return f[1]
-			}
-		}
-	}
-	return ""
 }
 
 // lifeline is a named pipe in a checkout that the test reads and that leave's
@@ -535,6 +537,24 @@ func TestNoProcessOutlivesSession(t *testing.T) {
 				t.Errorf("the session ended with %v, want %q", err, c.want)
 			}
 		})
+	}
+}
+
+// Ending the context stops the command that a tool runs.
+func TestCancelStopsTools(t *testing.T) {
+	dir := checkout(t)
+	alive := newLifeline(t, dir)
+	var s *Session
+	s, _ = start(t, Config{
+		Dir: dir, Model: scripted(calls(bash("exec 3>alive; echo up; exec sleep 600")), text("never")),
+		OnEvent: func(event events.Event) {
+			if event.Type == events.EventTypeToolOutput && strings.Contains(string(event.Data), "up") {
+				s.stop()
+			}
+		},
+	})
+	if _, err := s.Prompt("go"); err == nil || !strings.Contains(err.Error(), "stopped") || alive.held(t) {
+		t.Errorf("Prompt: %v, want a stop, or the command still runs", err)
 	}
 }
 

@@ -1,7 +1,0 @@
-{
-  "date": "2026-12-15",
-  "scope": "governance",
-  "correction": "The guard of the L1 risk paths also finds code that only hands a credential on or keeps it, not only the code that reads or uses it, and names the files that it must find.",
-  "evidence": "bketelsen/constellation#9, cross-vendor reviewer, review of head 90dacae",
-  "promoted_to": "test/risk-paths.test.mjs"
-}

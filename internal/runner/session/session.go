@@ -33,9 +33,9 @@ type Gate func(ctx context.Context, call sidecar.ToolBeforeParams) (sidecar.Verd
 
 // Config describes a session.
 type Config struct {
-	// Command starts the sidecar: the single executable, or node
-	// --disable-sigusr1 with the bundle or sidecar/src/main.ts. The sidecar
-	// refuses to start without that option, which the executable has built in.
+	// Command starts the sidecar: the single executable or, for development
+	// only, node --disable-sigusr1 --no-global-search-paths with the bundle or
+	// sidecar/src/main.ts. The sidecar refuses to start without the options.
 	Command []string
 	// Dir is the task's checkout, where the agent works. It must exist.
 	Dir string
@@ -44,11 +44,11 @@ type Config struct {
 	// them, so a credential must not be here.
 	Env []string
 	// ModelAuth has an API key for each model provider, by pi's provider id.
-	// The sidecar receives them through a socket and keeps them in memory. It
-	// refuses them, and Start fails, when this process's user can read the
-	// program in Command or is root: other programs of the user could then read
-	// that memory. Without keys, a model of kind pi uses pi's own sign-in on
-	// this machine.
+	// The sidecar receives them through a socket and keeps them in memory. Start
+	// fails when other programs of this process's user could take them: when they
+	// could trace a new session, change the files in Command or the code next to
+	// them, or read the sidecar's memory, because the user can read its program or
+	// is root. Without keys, a model of kind pi uses pi's own sign-in here.
 	ModelAuth map[string]string
 	// Stderr receives the sidecar's log. Nil discards it.
 	Stderr io.Writer
@@ -73,6 +73,8 @@ type Config struct {
 
 	now   func() time.Time // the clock for event ids; tests set it
 	grace time.Duration    // stopGrace; tests set it
+	// ownFiles skips checkKeyHandoff, for tests without files of another user.
+	ownFiles bool
 }
 
 // Session is a running sidecar with one pi session.
@@ -121,6 +123,11 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 
 	var modelAuth []byte
 	if len(cfg.ModelAuth) > 0 {
+		if !cfg.ownFiles {
+			if err := checkKeyHandoff(cfg.Command); err != nil {
+				return nil, fmt.Errorf("session: refusing to hand over the model keys: %w", err)
+			}
+		}
 		if modelAuth, err = json.Marshal(cfg.ModelAuth); err != nil {
 			return nil, fmt.Errorf("session: %w", err)
 		}

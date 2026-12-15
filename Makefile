@@ -1,6 +1,6 @@
 NODE_MAJOR := $(shell node -p "process.versions.node.split('.')[0]" 2>/dev/null)
 
-.PHONY: verify check ci generate check-generated test-go test-ts sidecar test-sidecar
+.PHONY: verify check ci generate check-generated test-go test-ts sidecar test-sidecar test-keys
 
 verify:
 	@if ! command -v node >/dev/null 2>&1; then echo "FAIL: make verify requires Node.js 22 or later and make; run: mise install"; exit 1; fi
@@ -40,6 +40,20 @@ test-sidecar: sidecar
 	go test -c -o sidecar/dist/session.test ./internal/runner/session
 	@dir=$$(mktemp -d) && trap 'rm -rf "$$dir"' EXIT && cp sidecar/dist/constellation-sidecar "$$dir" && \
 		cd internal/runner/session && PATH=/usr/bin:/bin SIDECAR_CMD="$$dir/constellation-sidecar" "$(CURDIR)/sidecar/dist/session.test" -test.v
+
+# Runs the tests with model keys as on a real host, from source and with the
+# executable: root owns all files. Needs sudo, and replaces KEYS_DIR.
+KEYS_DIR := /srv/constellation-test-keys
+KEYS_TEST := go test -count=1 -v -run '^Test(Commands|Start)' ./internal/runner/session
+test-keys: sidecar
+	sudo rm -rf $(KEYS_DIR)
+	sudo install -d -m 0755 $(KEYS_DIR)
+	sudo cp -r package.json node_modules schema sidecar ts $(KEYS_DIR)
+	sudo chmod -R u=rwX,go=rX $(KEYS_DIR)
+	sudo install -m 0711 "$$(node -p process.execPath)" $(KEYS_DIR)/node
+	sudo install -m 0711 sidecar/dist/constellation-sidecar $(KEYS_DIR)
+	SIDECAR_KEYS_CMD="$(KEYS_DIR)/node --disable-sigusr1 --no-global-search-paths $(KEYS_DIR)/sidecar/src/main.ts" $(KEYS_TEST)
+	SIDECAR_KEYS_CMD=$(KEYS_DIR)/constellation-sidecar $(KEYS_TEST)
 
 ci: verify
 	@if [ -n "$(BASE)" ]; then node scripts/check-corrections.mjs --base "$(BASE)"; fi

@@ -10,6 +10,190 @@ import "regexp"
 import "time"
 import "unicode/utf8"
 
+type ApprovalRequested struct {
+	// Action corresponds to the JSON schema field "action".
+	Action string `json:"action"`
+
+	// ApprovalID corresponds to the JSON schema field "approvalId".
+	ApprovalID Ulid `json:"approvalId"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options []string `json:"options"`
+
+	// Risk corresponds to the JSON schema field "risk".
+	Risk ApprovalRequestedRisk `json:"risk"`
+}
+
+type ApprovalRequestedPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data ApprovalRequested `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ApprovalRequestedPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in ApprovalRequestedPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in ApprovalRequestedPayload: required")
+	}
+	type Plain ApprovalRequestedPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "approval.requested" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "approval.requested")
+	}
+	*j = ApprovalRequestedPayload(plain)
+	return nil
+}
+
+type ApprovalRequestedRisk string
+
+const ApprovalRequestedRiskHigh ApprovalRequestedRisk = "high"
+const ApprovalRequestedRiskLow ApprovalRequestedRisk = "low"
+const ApprovalRequestedRiskMedium ApprovalRequestedRisk = "medium"
+
+var enumValues_ApprovalRequestedRisk = []interface{}{
+	"low",
+	"medium",
+	"high",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ApprovalRequestedRisk) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ApprovalRequestedRisk {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ApprovalRequestedRisk, v)
+	}
+	*j = ApprovalRequestedRisk(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ApprovalRequested) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["action"]; raw != nil && !ok {
+		return fmt.Errorf("field action in ApprovalRequested: required")
+	}
+	if _, ok := raw["approvalId"]; raw != nil && !ok {
+		return fmt.Errorf("field approvalId in ApprovalRequested: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ApprovalRequested: required")
+	}
+	if _, ok := raw["risk"]; raw != nil && !ok {
+		return fmt.Errorf("field risk in ApprovalRequested: required")
+	}
+	type Plain ApprovalRequested
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Action)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "action", 1)
+	}
+	if plain.Options != nil && len(plain.Options) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "options", 1)
+	}
+	*j = ApprovalRequested(plain)
+	return nil
+}
+
+type ApprovalResolved struct {
+	// ApprovalID corresponds to the JSON schema field "approvalId".
+	ApprovalID Ulid `json:"approvalId"`
+
+	// By corresponds to the JSON schema field "by".
+	By string `json:"by"`
+
+	// One of the requested options.
+	Decision string `json:"decision"`
+}
+
+type ApprovalResolvedPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data ApprovalResolved `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ApprovalResolvedPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in ApprovalResolvedPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in ApprovalResolvedPayload: required")
+	}
+	type Plain ApprovalResolvedPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "approval.resolved" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "approval.resolved")
+	}
+	*j = ApprovalResolvedPayload(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ApprovalResolved) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["approvalId"]; raw != nil && !ok {
+		return fmt.Errorf("field approvalId in ApprovalResolved: required")
+	}
+	if _, ok := raw["by"]; raw != nil && !ok {
+		return fmt.Errorf("field by in ApprovalResolved: required")
+	}
+	if _, ok := raw["decision"]; raw != nil && !ok {
+		return fmt.Errorf("field decision in ApprovalResolved: required")
+	}
+	type Plain ApprovalResolved
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.By)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "by", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Decision)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "decision", 1)
+	}
+	*j = ApprovalResolved(plain)
+	return nil
+}
+
 // An event before id, seq and stream are stamped. The sidecar sends this shape.
 type Body struct {
 	// Typed per event type, see Payload.
@@ -104,17 +288,49 @@ type Event struct {
 
 type EventType string
 
+const EventTypeApprovalRequested EventType = "approval.requested"
+const EventTypeApprovalResolved EventType = "approval.resolved"
+const EventTypeHookRan EventType = "hook.ran"
+const EventTypeMemoryChanged EventType = "memory.changed"
+const EventTypeMessageCompleted EventType = "message.completed"
+const EventTypeMessageSent EventType = "message.sent"
+const EventTypePluginState EventType = "plugin.state"
+const EventTypeProjectChanged EventType = "project.changed"
+const EventTypeProjectProposed EventType = "project.proposed"
+const EventTypeRoutineRun EventType = "routine.run"
+const EventTypeTaskState EventType = "task.state"
 const EventTypeTextDelta EventType = "text.delta"
+const EventTypeThinkingDelta EventType = "thinking.delta"
 const EventTypeToolFinished EventType = "tool.finished"
+const EventTypeToolOutput EventType = "tool.output"
 const EventTypeToolStarted EventType = "tool.started"
 const EventTypeTurnFinished EventType = "turn.finished"
 const EventTypeTurnStarted EventType = "turn.started"
+const EventTypeUIBlock EventType = "ui.block"
+const EventTypeWorkflowRun EventType = "workflow.run"
+const EventTypeWorkflowStep EventType = "workflow.step"
 
 var enumValues_EventType = []interface{}{
 	"turn.started",
 	"text.delta",
+	"thinking.delta",
+	"message.completed",
 	"tool.started",
+	"tool.output",
 	"tool.finished",
+	"approval.requested",
+	"approval.resolved",
+	"hook.ran",
+	"task.state",
+	"message.sent",
+	"memory.changed",
+	"project.proposed",
+	"project.changed",
+	"ui.block",
+	"routine.run",
+	"workflow.run",
+	"workflow.step",
+	"plugin.state",
 	"turn.finished",
 }
 
@@ -180,7 +396,1009 @@ func (j *Event) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+type HookEvent string
+
+const HookEventApprovalRequested HookEvent = "approval.requested"
+const HookEventMessageSent HookEvent = "message.sent"
+const HookEventTaskFinished HookEvent = "task.finished"
+const HookEventTaskGate HookEvent = "task.gate"
+const HookEventTaskQueued HookEvent = "task.queued"
+const HookEventTaskStarted HookEvent = "task.started"
+const HookEventToolAfter HookEvent = "tool.after"
+const HookEventToolBefore HookEvent = "tool.before"
+const HookEventTurnStarted HookEvent = "turn.started"
+
+var enumValues_HookEvent = []interface{}{
+	"task.queued",
+	"task.started",
+	"turn.started",
+	"tool.before",
+	"tool.after",
+	"message.sent",
+	"task.gate",
+	"task.finished",
+	"approval.requested",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *HookEvent) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_HookEvent {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_HookEvent, v)
+	}
+	*j = HookEvent(v)
+	return nil
+}
+
+type HookRan struct {
+	// DurationMs corresponds to the JSON schema field "durationMs".
+	DurationMs int `json:"durationMs"`
+
+	// Hook corresponds to the JSON schema field "hook".
+	Hook string `json:"hook"`
+
+	// Phase corresponds to the JSON schema field "phase".
+	Phase HookEvent `json:"phase"`
+
+	// allow/deny/modify for hooks, pass/fail for gates.
+	Verdict HookRanVerdict `json:"verdict"`
+}
+
+type HookRanPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data HookRan `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *HookRanPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in HookRanPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in HookRanPayload: required")
+	}
+	type Plain HookRanPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "hook.ran" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "hook.ran")
+	}
+	*j = HookRanPayload(plain)
+	return nil
+}
+
+type HookRanVerdict string
+
+const HookRanVerdictAllow HookRanVerdict = "allow"
+const HookRanVerdictDeny HookRanVerdict = "deny"
+const HookRanVerdictFail HookRanVerdict = "fail"
+const HookRanVerdictModify HookRanVerdict = "modify"
+const HookRanVerdictPass HookRanVerdict = "pass"
+
+var enumValues_HookRanVerdict = []interface{}{
+	"allow",
+	"deny",
+	"modify",
+	"pass",
+	"fail",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *HookRanVerdict) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_HookRanVerdict {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_HookRanVerdict, v)
+	}
+	*j = HookRanVerdict(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *HookRan) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["durationMs"]; raw != nil && !ok {
+		return fmt.Errorf("field durationMs in HookRan: required")
+	}
+	if _, ok := raw["hook"]; raw != nil && !ok {
+		return fmt.Errorf("field hook in HookRan: required")
+	}
+	if _, ok := raw["phase"]; raw != nil && !ok {
+		return fmt.Errorf("field phase in HookRan: required")
+	}
+	if _, ok := raw["verdict"]; raw != nil && !ok {
+		return fmt.Errorf("field verdict in HookRan: required")
+	}
+	type Plain HookRan
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.DurationMs {
+		return fmt.Errorf("field %s: must be <= %v", "durationMs", 9007199254740991)
+	}
+	if 0 > plain.DurationMs {
+		return fmt.Errorf("field %s: must be >= %v", "durationMs", 0)
+	}
+	if utf8.RuneCountInString(string(plain.Hook)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "hook", 1)
+	}
+	*j = HookRan(plain)
+	return nil
+}
+
+type MemoryChanged struct {
+	// Key corresponds to the JSON schema field "key".
+	Key string `json:"key"`
+
+	// Op corresponds to the JSON schema field "op".
+	Op MemoryChangedOp `json:"op"`
+
+	// Scope corresponds to the JSON schema field "scope".
+	Scope MemoryChangedScope `json:"scope"`
+}
+
+type MemoryChangedOp string
+
+const MemoryChangedOpDelete MemoryChangedOp = "delete"
+const MemoryChangedOpSet MemoryChangedOp = "set"
+
+var enumValues_MemoryChangedOp = []interface{}{
+	"set",
+	"delete",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MemoryChangedOp) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_MemoryChangedOp {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_MemoryChangedOp, v)
+	}
+	*j = MemoryChangedOp(v)
+	return nil
+}
+
+type MemoryChangedPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data MemoryChanged `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MemoryChangedPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in MemoryChangedPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in MemoryChangedPayload: required")
+	}
+	type Plain MemoryChangedPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "memory.changed" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "memory.changed")
+	}
+	*j = MemoryChangedPayload(plain)
+	return nil
+}
+
+type MemoryChangedScope string
+
+const MemoryChangedScopeGlobal MemoryChangedScope = "global"
+const MemoryChangedScopeProject MemoryChangedScope = "project"
+const MemoryChangedScopeSuite MemoryChangedScope = "suite"
+
+var enumValues_MemoryChangedScope = []interface{}{
+	"global",
+	"suite",
+	"project",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MemoryChangedScope) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_MemoryChangedScope {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_MemoryChangedScope, v)
+	}
+	*j = MemoryChangedScope(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MemoryChanged) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["key"]; raw != nil && !ok {
+		return fmt.Errorf("field key in MemoryChanged: required")
+	}
+	if _, ok := raw["op"]; raw != nil && !ok {
+		return fmt.Errorf("field op in MemoryChanged: required")
+	}
+	if _, ok := raw["scope"]; raw != nil && !ok {
+		return fmt.Errorf("field scope in MemoryChanged: required")
+	}
+	type Plain MemoryChanged
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Key)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "key", 1)
+	}
+	*j = MemoryChanged(plain)
+	return nil
+}
+
+type MessageCompleted struct {
+	// MessageID corresponds to the JSON schema field "messageId".
+	MessageID string `json:"messageId"`
+
+	// Stop reason as the runtime reports it.
+	StopReason string `json:"stopReason"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text string `json:"text"`
+}
+
+type MessageCompletedPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data MessageCompleted `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MessageCompletedPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in MessageCompletedPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in MessageCompletedPayload: required")
+	}
+	type Plain MessageCompletedPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "message.completed" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "message.completed")
+	}
+	*j = MessageCompletedPayload(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MessageCompleted) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["messageId"]; raw != nil && !ok {
+		return fmt.Errorf("field messageId in MessageCompleted: required")
+	}
+	if _, ok := raw["stopReason"]; raw != nil && !ok {
+		return fmt.Errorf("field stopReason in MessageCompleted: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in MessageCompleted: required")
+	}
+	type Plain MessageCompleted
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.MessageID)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "messageId", 1)
+	}
+	*j = MessageCompleted(plain)
+	return nil
+}
+
+type MessageSent struct {
+	// From corresponds to the JSON schema field "from".
+	From string `json:"from"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text string `json:"text"`
+
+	// ThreadID corresponds to the JSON schema field "threadId".
+	ThreadID Ulid `json:"threadId"`
+
+	// To corresponds to the JSON schema field "to".
+	To []string `json:"to"`
+}
+
+type MessageSentPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data MessageSent `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MessageSentPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in MessageSentPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in MessageSentPayload: required")
+	}
+	type Plain MessageSentPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "message.sent" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "message.sent")
+	}
+	*j = MessageSentPayload(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MessageSent) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["from"]; raw != nil && !ok {
+		return fmt.Errorf("field from in MessageSent: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in MessageSent: required")
+	}
+	if _, ok := raw["threadId"]; raw != nil && !ok {
+		return fmt.Errorf("field threadId in MessageSent: required")
+	}
+	if _, ok := raw["to"]; raw != nil && !ok {
+		return fmt.Errorf("field to in MessageSent: required")
+	}
+	type Plain MessageSent
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.From)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "from", 1)
+	}
+	if plain.To != nil && len(plain.To) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "to", 1)
+	}
+	*j = MessageSent(plain)
+	return nil
+}
+
 type Payload interface{}
+
+type PluginState struct {
+	// PluginID corresponds to the JSON schema field "pluginId".
+	PluginID string `json:"pluginId"`
+
+	// Reason corresponds to the JSON schema field "reason".
+	Reason *string `json:"reason,omitzero"`
+
+	// State corresponds to the JSON schema field "state".
+	State PluginStateState `json:"state"`
+
+	// Version corresponds to the JSON schema field "version".
+	Version string `json:"version"`
+}
+
+type PluginStatePayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data PluginState `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PluginStatePayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in PluginStatePayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in PluginStatePayload: required")
+	}
+	type Plain PluginStatePayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "plugin.state" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "plugin.state")
+	}
+	*j = PluginStatePayload(plain)
+	return nil
+}
+
+type PluginStateState string
+
+const PluginStateStateCrashed PluginStateState = "crashed"
+const PluginStateStateDisabled PluginStateState = "disabled"
+const PluginStateStateReady PluginStateState = "ready"
+const PluginStateStateStarting PluginStateState = "starting"
+
+var enumValues_PluginStateState = []interface{}{
+	"starting",
+	"ready",
+	"crashed",
+	"disabled",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PluginStateState) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_PluginStateState {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_PluginStateState, v)
+	}
+	*j = PluginStateState(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PluginState) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["pluginId"]; raw != nil && !ok {
+		return fmt.Errorf("field pluginId in PluginState: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in PluginState: required")
+	}
+	if _, ok := raw["version"]; raw != nil && !ok {
+		return fmt.Errorf("field version in PluginState: required")
+	}
+	type Plain PluginState
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.PluginID)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "pluginId", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Version)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "version", 1)
+	}
+	*j = PluginState(plain)
+	return nil
+}
+
+type ProjectChanged struct {
+	// Author corresponds to the JSON schema field "author".
+	Author string `json:"author"`
+
+	// Unified diff of the spec as YAML.
+	Diff string `json:"diff"`
+
+	// ProjectID corresponds to the JSON schema field "projectId".
+	ProjectID string `json:"projectId"`
+
+	// Reason corresponds to the JSON schema field "reason".
+	Reason string `json:"reason"`
+
+	// Version corresponds to the JSON schema field "version".
+	Version int `json:"version"`
+}
+
+type ProjectChangedPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data ProjectChanged `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ProjectChangedPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in ProjectChangedPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in ProjectChangedPayload: required")
+	}
+	type Plain ProjectChangedPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "project.changed" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "project.changed")
+	}
+	*j = ProjectChangedPayload(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ProjectChanged) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["author"]; raw != nil && !ok {
+		return fmt.Errorf("field author in ProjectChanged: required")
+	}
+	if _, ok := raw["diff"]; raw != nil && !ok {
+		return fmt.Errorf("field diff in ProjectChanged: required")
+	}
+	if _, ok := raw["projectId"]; raw != nil && !ok {
+		return fmt.Errorf("field projectId in ProjectChanged: required")
+	}
+	if _, ok := raw["reason"]; raw != nil && !ok {
+		return fmt.Errorf("field reason in ProjectChanged: required")
+	}
+	if _, ok := raw["version"]; raw != nil && !ok {
+		return fmt.Errorf("field version in ProjectChanged: required")
+	}
+	type Plain ProjectChanged
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Author)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "author", 1)
+	}
+	if utf8.RuneCountInString(string(plain.ProjectID)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "projectId", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	if 9007199254740991 < plain.Version {
+		return fmt.Errorf("field %s: must be <= %v", "version", 9007199254740991)
+	}
+	if 1 > plain.Version {
+		return fmt.Errorf("field %s: must be >= %v", "version", 1)
+	}
+	*j = ProjectChanged(plain)
+	return nil
+}
+
+type ProjectProposed struct {
+	// Author corresponds to the JSON schema field "author".
+	Author string `json:"author"`
+
+	// 0 when the proposal creates the project.
+	BaseVersion int `json:"baseVersion"`
+
+	// Unified diff of the spec as YAML.
+	Diff string `json:"diff"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind ProjectProposedKind `json:"kind"`
+
+	// ProjectID corresponds to the JSON schema field "projectId".
+	ProjectID string `json:"projectId"`
+
+	// ProposalID corresponds to the JSON schema field "proposalId".
+	ProposalID Ulid `json:"proposalId"`
+
+	// Reason corresponds to the JSON schema field "reason".
+	Reason string `json:"reason"`
+}
+
+type ProjectProposedKind string
+
+const ProjectProposedKindTighten ProjectProposedKind = "tighten"
+const ProjectProposedKindWeaken ProjectProposedKind = "weaken"
+
+var enumValues_ProjectProposedKind = []interface{}{
+	"tighten",
+	"weaken",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ProjectProposedKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ProjectProposedKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ProjectProposedKind, v)
+	}
+	*j = ProjectProposedKind(v)
+	return nil
+}
+
+type ProjectProposedPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data ProjectProposed `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ProjectProposedPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in ProjectProposedPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in ProjectProposedPayload: required")
+	}
+	type Plain ProjectProposedPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "project.proposed" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "project.proposed")
+	}
+	*j = ProjectProposedPayload(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ProjectProposed) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["author"]; raw != nil && !ok {
+		return fmt.Errorf("field author in ProjectProposed: required")
+	}
+	if _, ok := raw["baseVersion"]; raw != nil && !ok {
+		return fmt.Errorf("field baseVersion in ProjectProposed: required")
+	}
+	if _, ok := raw["diff"]; raw != nil && !ok {
+		return fmt.Errorf("field diff in ProjectProposed: required")
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in ProjectProposed: required")
+	}
+	if _, ok := raw["projectId"]; raw != nil && !ok {
+		return fmt.Errorf("field projectId in ProjectProposed: required")
+	}
+	if _, ok := raw["proposalId"]; raw != nil && !ok {
+		return fmt.Errorf("field proposalId in ProjectProposed: required")
+	}
+	if _, ok := raw["reason"]; raw != nil && !ok {
+		return fmt.Errorf("field reason in ProjectProposed: required")
+	}
+	type Plain ProjectProposed
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Author)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "author", 1)
+	}
+	if 9007199254740991 < plain.BaseVersion {
+		return fmt.Errorf("field %s: must be <= %v", "baseVersion", 9007199254740991)
+	}
+	if 0 > plain.BaseVersion {
+		return fmt.Errorf("field %s: must be >= %v", "baseVersion", 0)
+	}
+	if utf8.RuneCountInString(string(plain.ProjectID)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "projectId", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	*j = ProjectProposed(plain)
+	return nil
+}
+
+// @experimental Routines land in Phase 5.
+type RoutineRun struct {
+	// Reason corresponds to the JSON schema field "reason".
+	Reason *string `json:"reason,omitzero"`
+
+	// RoutineID corresponds to the JSON schema field "routineId".
+	RoutineID Ulid `json:"routineId"`
+
+	// RunID corresponds to the JSON schema field "runId".
+	RunID Ulid `json:"runId"`
+
+	// ScheduledFor corresponds to the JSON schema field "scheduledFor".
+	ScheduledFor time.Time `json:"scheduledFor"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status RoutineRunStatus `json:"status"`
+}
+
+type RoutineRunPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data RoutineRun `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RoutineRunPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in RoutineRunPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in RoutineRunPayload: required")
+	}
+	type Plain RoutineRunPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "routine.run" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "routine.run")
+	}
+	*j = RoutineRunPayload(plain)
+	return nil
+}
+
+type RoutineRunStatus string
+
+const RoutineRunStatusCancelled RoutineRunStatus = "cancelled"
+const RoutineRunStatusFailed RoutineRunStatus = "failed"
+const RoutineRunStatusMissed RoutineRunStatus = "missed"
+const RoutineRunStatusNeedsAttention RoutineRunStatus = "needs-attention"
+const RoutineRunStatusQueued RoutineRunStatus = "queued"
+const RoutineRunStatusRunning RoutineRunStatus = "running"
+const RoutineRunStatusSkipped RoutineRunStatus = "skipped"
+const RoutineRunStatusSucceeded RoutineRunStatus = "succeeded"
+
+var enumValues_RoutineRunStatus = []interface{}{
+	"queued",
+	"running",
+	"needs-attention",
+	"succeeded",
+	"failed",
+	"skipped",
+	"missed",
+	"cancelled",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RoutineRunStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_RoutineRunStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_RoutineRunStatus, v)
+	}
+	*j = RoutineRunStatus(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RoutineRun) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["routineId"]; raw != nil && !ok {
+		return fmt.Errorf("field routineId in RoutineRun: required")
+	}
+	if _, ok := raw["runId"]; raw != nil && !ok {
+		return fmt.Errorf("field runId in RoutineRun: required")
+	}
+	if _, ok := raw["scheduledFor"]; raw != nil && !ok {
+		return fmt.Errorf("field scheduledFor in RoutineRun: required")
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in RoutineRun: required")
+	}
+	type Plain RoutineRun
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = RoutineRun(plain)
+	return nil
+}
+
+type TaskState string
+
+const TaskStateCancelled TaskState = "cancelled"
+
+type TaskStateChange struct {
+	// Why, for example why a task waits: "no matching runner".
+	Reason *string `json:"reason,omitzero"`
+
+	// State corresponds to the JSON schema field "state".
+	State TaskState `json:"state"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TaskStateChange) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in TaskStateChange: required")
+	}
+	type Plain TaskStateChange
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = TaskStateChange(plain)
+	return nil
+}
+
+const TaskStateDone TaskState = "done"
+const TaskStateFailed TaskState = "failed"
+const TaskStateGated TaskState = "gated"
+const TaskStateLeased TaskState = "leased"
+
+type TaskStatePayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data TaskStateChange `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TaskStatePayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in TaskStatePayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in TaskStatePayload: required")
+	}
+	type Plain TaskStatePayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "task.state" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "task.state")
+	}
+	*j = TaskStatePayload(plain)
+	return nil
+}
+
+const TaskStateQueued TaskState = "queued"
+const TaskStateRunning TaskState = "running"
+
+var enumValues_TaskState = []interface{}{
+	"queued",
+	"leased",
+	"running",
+	"gated",
+	"done",
+	"failed",
+	"cancelled",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TaskState) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_TaskState {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_TaskState, v)
+	}
+	*j = TaskState(v)
+	return nil
+}
 
 type TextDeltaPayload struct {
 	// Data corresponds to the JSON schema field "data".
@@ -211,6 +1429,38 @@ func (j *TextDeltaPayload) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be equal to %s", "type", "text.delta")
 	}
 	*j = TextDeltaPayload(plain)
+	return nil
+}
+
+type ThinkingDeltaPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data Delta `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ThinkingDeltaPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in ThinkingDeltaPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in ThinkingDeltaPayload: required")
+	}
+	type Plain ThinkingDeltaPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "thinking.delta" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "thinking.delta")
+	}
+	*j = ThinkingDeltaPayload(plain)
 	return nil
 }
 
@@ -329,6 +1579,70 @@ func (j *ToolFinished) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "durationMs", 0)
 	}
 	*j = ToolFinished(plain)
+	return nil
+}
+
+type ToolOutput struct {
+	// CallID corresponds to the JSON schema field "callId".
+	CallID string `json:"callId"`
+
+	// Clipped output; the full output is fetched on expand.
+	Chunk string `json:"chunk"`
+}
+
+type ToolOutputPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data ToolOutput `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ToolOutputPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in ToolOutputPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in ToolOutputPayload: required")
+	}
+	type Plain ToolOutputPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "tool.output" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "tool.output")
+	}
+	*j = ToolOutputPayload(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ToolOutput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["callId"]; raw != nil && !ok {
+		return fmt.Errorf("field callId in ToolOutput: required")
+	}
+	if _, ok := raw["chunk"]; raw != nil && !ok {
+		return fmt.Errorf("field chunk in ToolOutput: required")
+	}
+	type Plain ToolOutput
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.CallID)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "callId", 1)
+	}
+	*j = ToolOutput(plain)
 	return nil
 }
 
@@ -546,6 +1860,119 @@ func (j *TurnStarted) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// @experimental Display-ready card (Phase 7); the body shape per kind is not fixed
+// yet.
+type UIBlock struct {
+	// Block corresponds to the JSON schema field "block".
+	Block UIBlockBlock `json:"block"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind UIBlockKind `json:"kind"`
+
+	// Version corresponds to the JSON schema field "version".
+	Version int `json:"version"`
+}
+
+type UIBlockBlock map[string]interface{}
+
+type UIBlockKind string
+
+const UIBlockKindChoice UIBlockKind = "choice"
+const UIBlockKindConfirm UIBlockKind = "confirm"
+const UIBlockKindForm UIBlockKind = "form"
+const UIBlockKindLog UIBlockKind = "log"
+const UIBlockKindTable UIBlockKind = "table"
+
+var enumValues_UIBlockKind = []interface{}{
+	"confirm",
+	"form",
+	"table",
+	"log",
+	"choice",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *UIBlockKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_UIBlockKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_UIBlockKind, v)
+	}
+	*j = UIBlockKind(v)
+	return nil
+}
+
+type UIBlockPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data UIBlock `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *UIBlockPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in UIBlockPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in UIBlockPayload: required")
+	}
+	type Plain UIBlockPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "ui.block" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "ui.block")
+	}
+	*j = UIBlockPayload(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *UIBlock) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["block"]; raw != nil && !ok {
+		return fmt.Errorf("field block in UIBlock: required")
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in UIBlock: required")
+	}
+	if _, ok := raw["version"]; raw != nil && !ok {
+		return fmt.Errorf("field version in UIBlock: required")
+	}
+	type Plain UIBlock
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.Version {
+		return fmt.Errorf("field %s: must be <= %v", "version", 9007199254740991)
+	}
+	if 1 > plain.Version {
+		return fmt.Errorf("field %s: must be >= %v", "version", 1)
+	}
+	*j = UIBlock(plain)
+	return nil
+}
+
 // ULID in Crockford base32 (26 characters, time-sortable).
 type Ulid string
 
@@ -646,5 +2073,158 @@ func (j *Usage) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "totalTokens", 0)
 	}
 	*j = Usage(plain)
+	return nil
+}
+
+// @experimental Workflows land in Phase 5.
+type WorkflowRun struct {
+	// RunID corresponds to the JSON schema field "runId".
+	RunID Ulid `json:"runId"`
+
+	// Version corresponds to the JSON schema field "version".
+	Version int `json:"version"`
+}
+
+type WorkflowRunPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data WorkflowRun `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WorkflowRunPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in WorkflowRunPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in WorkflowRunPayload: required")
+	}
+	type Plain WorkflowRunPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "workflow.run" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "workflow.run")
+	}
+	*j = WorkflowRunPayload(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WorkflowRun) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["runId"]; raw != nil && !ok {
+		return fmt.Errorf("field runId in WorkflowRun: required")
+	}
+	if _, ok := raw["version"]; raw != nil && !ok {
+		return fmt.Errorf("field version in WorkflowRun: required")
+	}
+	type Plain WorkflowRun
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.Version {
+		return fmt.Errorf("field %s: must be <= %v", "version", 9007199254740991)
+	}
+	if 1 > plain.Version {
+		return fmt.Errorf("field %s: must be >= %v", "version", 1)
+	}
+	*j = WorkflowRun(plain)
+	return nil
+}
+
+// @experimental Workflows land in Phase 5.
+type WorkflowStep struct {
+	// Answers corresponds to the JSON schema field "answers".
+	Answers WorkflowStepAnswers `json:"answers,omitzero"`
+
+	// Attempt corresponds to the JSON schema field "attempt".
+	Attempt int `json:"attempt"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status string `json:"status"`
+
+	// StepID corresponds to the JSON schema field "stepId".
+	StepID string `json:"stepId"`
+}
+
+type WorkflowStepAnswers map[string]interface{}
+
+type WorkflowStepPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data WorkflowStep `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WorkflowStepPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in WorkflowStepPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in WorkflowStepPayload: required")
+	}
+	type Plain WorkflowStepPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "workflow.step" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "workflow.step")
+	}
+	*j = WorkflowStepPayload(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WorkflowStep) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["attempt"]; raw != nil && !ok {
+		return fmt.Errorf("field attempt in WorkflowStep: required")
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in WorkflowStep: required")
+	}
+	if _, ok := raw["stepId"]; raw != nil && !ok {
+		return fmt.Errorf("field stepId in WorkflowStep: required")
+	}
+	type Plain WorkflowStep
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.Attempt {
+		return fmt.Errorf("field %s: must be <= %v", "attempt", 9007199254740991)
+	}
+	if 1 > plain.Attempt {
+		return fmt.Errorf("field %s: must be >= %v", "attempt", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Status)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "status", 1)
+	}
+	if utf8.RuneCountInString(string(plain.StepID)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "stepId", 1)
+	}
+	*j = WorkflowStep(plain)
 	return nil
 }

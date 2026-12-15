@@ -39,7 +39,27 @@ export type Body = Payload & {
  * via the `definition` "Payload".
  */
 export type Payload =
-  TurnStartedPayload | TextDeltaPayload | ToolStartedPayload | ToolFinishedPayload | TurnFinishedPayload;
+  | TurnStartedPayload
+  | TextDeltaPayload
+  | ThinkingDeltaPayload
+  | MessageCompletedPayload
+  | ToolStartedPayload
+  | ToolOutputPayload
+  | ToolFinishedPayload
+  | ApprovalRequestedPayload
+  | ApprovalResolvedPayload
+  | HookRanPayload
+  | TaskStatePayload
+  | MessageSentPayload
+  | MemoryChangedPayload
+  | ProjectProposedPayload
+  | ProjectChangedPayload
+  | UIBlockPayload
+  | RoutineRunPayload
+  | WorkflowRunPayload
+  | WorkflowStepPayload
+  | PluginStatePayload
+  | TurnFinishedPayload;
 /**
  * ULID in Crockford base32 (26 characters, time-sortable).
  *
@@ -48,10 +68,52 @@ export type Payload =
  */
 export type Ulid = string;
 /**
+ * Hook points (design section 8.1).
+ *
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "HookEvent".
+ */
+export type HookEvent =
+  | "task.queued"
+  | "task.started"
+  | "turn.started"
+  | "tool.before"
+  | "tool.after"
+  | "message.sent"
+  | "task.gate"
+  | "task.finished"
+  | "approval.requested";
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "TaskState".
+ */
+export type TaskState = "queued" | "leased" | "running" | "gated" | "done" | "failed" | "cancelled";
+/**
  * This interface was referenced by `events.schema.json`'s JSON-Schema
  * via the `definition` "EventType".
  */
-export type EventType = "turn.started" | "text.delta" | "tool.started" | "tool.finished" | "turn.finished";
+export type EventType =
+  | "turn.started"
+  | "text.delta"
+  | "thinking.delta"
+  | "message.completed"
+  | "tool.started"
+  | "tool.output"
+  | "tool.finished"
+  | "approval.requested"
+  | "approval.resolved"
+  | "hook.ran"
+  | "task.state"
+  | "message.sent"
+  | "memory.changed"
+  | "project.proposed"
+  | "project.changed"
+  | "ui.block"
+  | "routine.run"
+  | "workflow.run"
+  | "workflow.step"
+  | "plugin.state"
+  | "turn.finished";
 
 /**
  * This interface was referenced by `events.schema.json`'s JSON-Schema
@@ -89,6 +151,34 @@ export interface Delta {
 }
 /**
  * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "ThinkingDeltaPayload".
+ */
+export interface ThinkingDeltaPayload {
+  type: "thinking.delta";
+  data: Delta;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "MessageCompletedPayload".
+ */
+export interface MessageCompletedPayload {
+  type: "message.completed";
+  data: MessageCompleted;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "MessageCompleted".
+ */
+export interface MessageCompleted {
+  messageId: string;
+  text: string;
+  /**
+   * Stop reason as the runtime reports it.
+   */
+  stopReason: string;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
  * via the `definition` "ToolStartedPayload".
  */
 export interface ToolStartedPayload {
@@ -113,6 +203,25 @@ export interface ToolStarted {
 }
 /**
  * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "ToolOutputPayload".
+ */
+export interface ToolOutputPayload {
+  type: "tool.output";
+  data: ToolOutput;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "ToolOutput".
+ */
+export interface ToolOutput {
+  callId: string;
+  /**
+   * Clipped output; the full output is fetched on expand.
+   */
+  chunk: string;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
  * via the `definition` "ToolFinishedPayload".
  */
 export interface ToolFinishedPayload {
@@ -130,6 +239,274 @@ export interface ToolFinished {
   status: "ok" | "error" | "denied";
   summary: string;
   durationMs: number;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "ApprovalRequestedPayload".
+ */
+export interface ApprovalRequestedPayload {
+  type: "approval.requested";
+  data: ApprovalRequested;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "ApprovalRequested".
+ */
+export interface ApprovalRequested {
+  approvalId: Ulid;
+  action: string;
+  risk: "low" | "medium" | "high";
+  /**
+   * @minItems 1
+   */
+  options: [string, ...string[]];
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "ApprovalResolvedPayload".
+ */
+export interface ApprovalResolvedPayload {
+  type: "approval.resolved";
+  data: ApprovalResolved;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "ApprovalResolved".
+ */
+export interface ApprovalResolved {
+  approvalId: Ulid;
+  /**
+   * One of the requested options.
+   */
+  decision: string;
+  by: string;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "HookRanPayload".
+ */
+export interface HookRanPayload {
+  type: "hook.ran";
+  data: HookRan;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "HookRan".
+ */
+export interface HookRan {
+  hook: string;
+  phase: HookEvent;
+  /**
+   * allow/deny/modify for hooks, pass/fail for gates.
+   */
+  verdict: "allow" | "deny" | "modify" | "pass" | "fail";
+  durationMs: number;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "TaskStatePayload".
+ */
+export interface TaskStatePayload {
+  type: "task.state";
+  data: TaskStateChange;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "TaskStateChange".
+ */
+export interface TaskStateChange {
+  state: TaskState;
+  /**
+   * Why, for example why a task waits: "no matching runner".
+   */
+  reason?: string;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "MessageSentPayload".
+ */
+export interface MessageSentPayload {
+  type: "message.sent";
+  data: MessageSent;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "MessageSent".
+ */
+export interface MessageSent {
+  threadId: Ulid;
+  from: string;
+  /**
+   * @minItems 1
+   */
+  to: [string, ...string[]];
+  text: string;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "MemoryChangedPayload".
+ */
+export interface MemoryChangedPayload {
+  type: "memory.changed";
+  data: MemoryChanged;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "MemoryChanged".
+ */
+export interface MemoryChanged {
+  scope: "global" | "suite" | "project";
+  key: string;
+  op: "set" | "delete";
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "ProjectProposedPayload".
+ */
+export interface ProjectProposedPayload {
+  type: "project.proposed";
+  data: ProjectProposed;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "ProjectProposed".
+ */
+export interface ProjectProposed {
+  projectId: string;
+  proposalId: Ulid;
+  /**
+   * 0 when the proposal creates the project.
+   */
+  baseVersion: number;
+  author: string;
+  reason: string;
+  /**
+   * Unified diff of the spec as YAML.
+   */
+  diff: string;
+  kind: "tighten" | "weaken";
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "ProjectChangedPayload".
+ */
+export interface ProjectChangedPayload {
+  type: "project.changed";
+  data: ProjectChanged;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "ProjectChanged".
+ */
+export interface ProjectChanged {
+  projectId: string;
+  version: number;
+  author: string;
+  reason: string;
+  /**
+   * Unified diff of the spec as YAML.
+   */
+  diff: string;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "UIBlockPayload".
+ */
+export interface UIBlockPayload {
+  type: "ui.block";
+  data: UIBlock;
+}
+/**
+ * @experimental Display-ready card (Phase 7); the body shape per kind is not fixed yet.
+ *
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "UIBlock".
+ */
+export interface UIBlock {
+  version: number;
+  kind: "confirm" | "form" | "table" | "log" | "choice";
+  block: {
+    [k: string]: unknown;
+  };
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "RoutineRunPayload".
+ */
+export interface RoutineRunPayload {
+  type: "routine.run";
+  data: RoutineRun;
+}
+/**
+ * @experimental Routines land in Phase 5.
+ *
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "RoutineRun".
+ */
+export interface RoutineRun {
+  routineId: Ulid;
+  runId: Ulid;
+  scheduledFor: string;
+  status: "queued" | "running" | "needs-attention" | "succeeded" | "failed" | "skipped" | "missed" | "cancelled";
+  reason?: string;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "WorkflowRunPayload".
+ */
+export interface WorkflowRunPayload {
+  type: "workflow.run";
+  data: WorkflowRun;
+}
+/**
+ * @experimental Workflows land in Phase 5.
+ *
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "WorkflowRun".
+ */
+export interface WorkflowRun {
+  runId: Ulid;
+  version: number;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "WorkflowStepPayload".
+ */
+export interface WorkflowStepPayload {
+  type: "workflow.step";
+  data: WorkflowStep;
+}
+/**
+ * @experimental Workflows land in Phase 5.
+ *
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "WorkflowStep".
+ */
+export interface WorkflowStep {
+  stepId: string;
+  attempt: number;
+  status: string;
+  answers?: {
+    [k: string]: unknown;
+  };
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "PluginStatePayload".
+ */
+export interface PluginStatePayload {
+  type: "plugin.state";
+  data: PluginState;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "PluginState".
+ */
+export interface PluginState {
+  pluginId: string;
+  version: string;
+  state: "starting" | "ready" | "crashed" | "disabled";
+  reason?: string;
 }
 /**
  * This interface was referenced by `events.schema.json`'s JSON-Schema

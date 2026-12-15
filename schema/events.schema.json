@@ -54,8 +54,24 @@
       "enum": [
         "turn.started",
         "text.delta",
+        "thinking.delta",
+        "message.completed",
         "tool.started",
+        "tool.output",
         "tool.finished",
+        "approval.requested",
+        "approval.resolved",
+        "hook.ran",
+        "task.state",
+        "message.sent",
+        "memory.changed",
+        "project.proposed",
+        "project.changed",
+        "ui.block",
+        "routine.run",
+        "workflow.run",
+        "workflow.step",
+        "plugin.state",
         "turn.finished"
       ]
     },
@@ -63,8 +79,24 @@
       "oneOf": [
         { "$ref": "#/$defs/TurnStartedPayload" },
         { "$ref": "#/$defs/TextDeltaPayload" },
+        { "$ref": "#/$defs/ThinkingDeltaPayload" },
+        { "$ref": "#/$defs/MessageCompletedPayload" },
         { "$ref": "#/$defs/ToolStartedPayload" },
+        { "$ref": "#/$defs/ToolOutputPayload" },
         { "$ref": "#/$defs/ToolFinishedPayload" },
+        { "$ref": "#/$defs/ApprovalRequestedPayload" },
+        { "$ref": "#/$defs/ApprovalResolvedPayload" },
+        { "$ref": "#/$defs/HookRanPayload" },
+        { "$ref": "#/$defs/TaskStatePayload" },
+        { "$ref": "#/$defs/MessageSentPayload" },
+        { "$ref": "#/$defs/MemoryChangedPayload" },
+        { "$ref": "#/$defs/ProjectProposedPayload" },
+        { "$ref": "#/$defs/ProjectChangedPayload" },
+        { "$ref": "#/$defs/UIBlockPayload" },
+        { "$ref": "#/$defs/RoutineRunPayload" },
+        { "$ref": "#/$defs/WorkflowRunPayload" },
+        { "$ref": "#/$defs/WorkflowStepPayload" },
+        { "$ref": "#/$defs/PluginStatePayload" },
         { "$ref": "#/$defs/TurnFinishedPayload" }
       ]
     },
@@ -84,6 +116,22 @@
         "data": { "$ref": "#/$defs/Delta" }
       }
     },
+    "ThinkingDeltaPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "thinking.delta" },
+        "data": { "$ref": "#/$defs/Delta" }
+      }
+    },
+    "MessageCompletedPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "message.completed" },
+        "data": { "$ref": "#/$defs/MessageCompleted" }
+      }
+    },
     "ToolStartedPayload": {
       "type": "object",
       "required": ["type", "data"],
@@ -92,12 +140,124 @@
         "data": { "$ref": "#/$defs/ToolStarted" }
       }
     },
+    "ToolOutputPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "tool.output" },
+        "data": { "$ref": "#/$defs/ToolOutput" }
+      }
+    },
     "ToolFinishedPayload": {
       "type": "object",
       "required": ["type", "data"],
       "properties": {
         "type": { "type": "string", "const": "tool.finished" },
         "data": { "$ref": "#/$defs/ToolFinished" }
+      }
+    },
+    "ApprovalRequestedPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "approval.requested" },
+        "data": { "$ref": "#/$defs/ApprovalRequested" }
+      }
+    },
+    "ApprovalResolvedPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "approval.resolved" },
+        "data": { "$ref": "#/$defs/ApprovalResolved" }
+      }
+    },
+    "HookRanPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "hook.ran" },
+        "data": { "$ref": "#/$defs/HookRan" }
+      }
+    },
+    "TaskStatePayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "task.state" },
+        "data": { "$ref": "#/$defs/TaskStateChange" }
+      }
+    },
+    "MessageSentPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "message.sent" },
+        "data": { "$ref": "#/$defs/MessageSent" }
+      }
+    },
+    "MemoryChangedPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "memory.changed" },
+        "data": { "$ref": "#/$defs/MemoryChanged" }
+      }
+    },
+    "ProjectProposedPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "project.proposed" },
+        "data": { "$ref": "#/$defs/ProjectProposed" }
+      }
+    },
+    "ProjectChangedPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "project.changed" },
+        "data": { "$ref": "#/$defs/ProjectChanged" }
+      }
+    },
+    "UIBlockPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "ui.block" },
+        "data": { "$ref": "#/$defs/UIBlock" }
+      }
+    },
+    "RoutineRunPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "routine.run" },
+        "data": { "$ref": "#/$defs/RoutineRun" }
+      }
+    },
+    "WorkflowRunPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "workflow.run" },
+        "data": { "$ref": "#/$defs/WorkflowRun" }
+      }
+    },
+    "WorkflowStepPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "workflow.step" },
+        "data": { "$ref": "#/$defs/WorkflowStep" }
+      }
+    },
+    "PluginStatePayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "plugin.state" },
+        "data": { "$ref": "#/$defs/PluginState" }
       }
     },
     "TurnFinishedPayload": {
@@ -127,6 +287,16 @@
         "delta": { "type": "string" }
       }
     },
+    "MessageCompleted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "text", "stopReason"],
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1 },
+        "text": { "type": "string" },
+        "stopReason": { "type": "string", "description": "Stop reason as the runtime reports it." }
+      }
+    },
     "ToolStarted": {
       "description": "The model requested a tool call. Emitted before the gate decides, so it does not mean the call ran; see tool.finished.",
       "type": "object",
@@ -136,6 +306,18 @@
         "callId": { "type": "string", "minLength": 1 },
         "name": { "type": "string", "minLength": 1 },
         "args": { "description": "Call arguments, clipped for display." }
+      }
+    },
+    "ToolOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["callId", "chunk"],
+      "properties": {
+        "callId": { "type": "string", "minLength": 1 },
+        "chunk": {
+          "type": "string",
+          "description": "Clipped output; the full output is fetched on expand."
+        }
       }
     },
     "ToolFinished": {
@@ -148,6 +330,197 @@
         "status": { "enum": ["ok", "error", "denied"] },
         "summary": { "type": "string" },
         "durationMs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+      }
+    },
+    "ApprovalRequested": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approvalId", "action", "risk", "options"],
+      "properties": {
+        "approvalId": { "$ref": "#/$defs/Ulid" },
+        "action": { "type": "string", "minLength": 1 },
+        "risk": { "enum": ["low", "medium", "high"] },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "ApprovalResolved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approvalId", "decision", "by"],
+      "properties": {
+        "approvalId": { "$ref": "#/$defs/Ulid" },
+        "decision": {
+          "type": "string",
+          "minLength": 1,
+          "description": "One of the requested options."
+        },
+        "by": { "type": "string", "minLength": 1 }
+      }
+    },
+    "HookRan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hook", "phase", "verdict", "durationMs"],
+      "properties": {
+        "hook": { "type": "string", "minLength": 1 },
+        "phase": { "$ref": "#/$defs/HookEvent" },
+        "verdict": {
+          "enum": ["allow", "deny", "modify", "pass", "fail"],
+          "description": "allow/deny/modify for hooks, pass/fail for gates."
+        },
+        "durationMs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+      }
+    },
+    "HookEvent": {
+      "description": "Hook points (design section 8.1).",
+      "enum": [
+        "task.queued",
+        "task.started",
+        "turn.started",
+        "tool.before",
+        "tool.after",
+        "message.sent",
+        "task.gate",
+        "task.finished",
+        "approval.requested"
+      ]
+    },
+    "TaskState": { "enum": ["queued", "leased", "running", "gated", "done", "failed", "cancelled"] },
+    "TaskStateChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {
+        "state": { "$ref": "#/$defs/TaskState" },
+        "reason": {
+          "type": "string",
+          "description": "Why, for example why a task waits: \"no matching runner\"."
+        }
+      }
+    },
+    "MessageSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "from", "to", "text"],
+      "properties": {
+        "threadId": { "$ref": "#/$defs/Ulid" },
+        "from": { "type": "string", "minLength": 1 },
+        "to": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "text": { "type": "string" }
+      }
+    },
+    "MemoryChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "key", "op"],
+      "properties": {
+        "scope": { "enum": ["global", "suite", "project"] },
+        "key": { "type": "string", "minLength": 1 },
+        "op": { "enum": ["set", "delete"] }
+      }
+    },
+    "ProjectProposed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projectId", "proposalId", "baseVersion", "author", "reason", "diff", "kind"],
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1 },
+        "proposalId": { "$ref": "#/$defs/Ulid" },
+        "baseVersion": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "0 when the proposal creates the project."
+        },
+        "author": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 },
+        "diff": { "type": "string", "description": "Unified diff of the spec as YAML." },
+        "kind": { "enum": ["tighten", "weaken"] }
+      }
+    },
+    "ProjectChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projectId", "version", "author", "reason", "diff"],
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1 },
+        "version": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "author": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 },
+        "diff": { "type": "string", "description": "Unified diff of the spec as YAML." }
+      }
+    },
+    "UIBlock": {
+      "description": "@experimental Display-ready card (Phase 7); the body shape per kind is not fixed yet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "kind", "block"],
+      "properties": {
+        "version": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "kind": { "enum": ["confirm", "form", "table", "log", "choice"] },
+        "block": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "RoutineRun": {
+      "description": "@experimental Routines land in Phase 5.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["routineId", "runId", "scheduledFor", "status"],
+      "properties": {
+        "routineId": { "$ref": "#/$defs/Ulid" },
+        "runId": { "$ref": "#/$defs/Ulid" },
+        "scheduledFor": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "needs-attention",
+            "succeeded",
+            "failed",
+            "skipped",
+            "missed",
+            "cancelled"
+          ]
+        },
+        "reason": { "type": "string" }
+      }
+    },
+    "WorkflowRun": {
+      "description": "@experimental Workflows land in Phase 5.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "version"],
+      "properties": {
+        "runId": { "$ref": "#/$defs/Ulid" },
+        "version": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+      }
+    },
+    "WorkflowStep": {
+      "description": "@experimental Workflows land in Phase 5.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stepId", "attempt", "status"],
+      "properties": {
+        "stepId": { "type": "string", "minLength": 1 },
+        "attempt": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "status": { "type": "string", "minLength": 1 },
+        "answers": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "PluginState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pluginId", "version", "state"],
+      "properties": {
+        "pluginId": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "state": { "enum": ["starting", "ready", "crashed", "disabled"] },
+        "reason": { "type": "string" }
       }
     },
     "Usage": {

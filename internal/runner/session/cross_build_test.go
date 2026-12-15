@@ -17,7 +17,16 @@ func TestDarwinBuilds(t *testing.T) {
 		t.Fatal("cannot find this test's file")
 	}
 	root := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", ".."))
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", t.TempDir()+string(filepath.Separator), "./...")
+	//nolint:staticcheck // The test runs beside the toolchain that built it; GOROOT finds go under a restricted PATH.
+	goBin := filepath.Join(runtime.GOROOT(), "bin", "go")
+	if info, err := os.Stat(goBin); err != nil || info.IsDir() {
+		path, lookErr := exec.LookPath("go")
+		if lookErr != nil {
+			t.Fatalf("cannot find go: %s: %v; go in PATH: %v", goBin, err, lookErr)
+		}
+		goBin = path
+	}
+	cmd := exec.CommandContext(t.Context(), goBin, "build", "-o", t.TempDir()+string(filepath.Separator), "./...")
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")

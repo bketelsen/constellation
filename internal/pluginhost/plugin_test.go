@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 func runPlugin(behavior string, args []string) {
 	say := func(format string, args ...any) { _, _ = fmt.Fprintf(os.Stderr, format+"\n", args...) }
 	write := func(format string, args ...any) { _, _ = fmt.Printf(format+"\n", args...) }
-	id, events, hooks := "guard", `"task.state"`, ""
+	id, version, events, hooks := "guard", "0.1.0", `"task.state"`, ""
 	switch behavior {
 	case "named", "write-as":
 		id = args[0]
@@ -37,6 +37,8 @@ func runPlugin(behavior string, args []string) {
 		select {}
 	case "wrong-id":
 		id = "other"
+	case "wrong-version":
+		version = `2\u001b[2J`
 	case "wrong-event":
 		events = `"task.state", "text.delta"`
 	case "wrong-hook":
@@ -64,7 +66,7 @@ func runPlugin(behavior string, args []string) {
 		}
 		switch m.Method {
 		case "initialize":
-			write(`{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"id":%q,"version":"0.1.0"}}`, m.ID, id)
+			write(`{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"id":%q,"version":"%s"}}`, m.ID, id, version)
 		case "register":
 			write(`{"jsonrpc":"2.0","id":%s,"result":{"subscriptions":[%s],"hooks":[%s]}}`, m.ID, events, hooks)
 			switch behavior {

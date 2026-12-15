@@ -140,8 +140,8 @@ channel of their own later, between the Hub and the runner that holds a task.
 
 ### Text from plugins
 
-Reasons, names and stderr are cut to a limit and lose their control characters
-([`internal/cleantext`](../../internal/cleantext/cleantext.go)) before they reach
+Reasons, names and stderr are cut to a limit, and their control characters become visible
+escapes ([`internal/cleantext`](../../internal/cleantext/cleantext.go)) before they reach
 an event, the Hub's log or a terminal.
 
 ## Operational notes

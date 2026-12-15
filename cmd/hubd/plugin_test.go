@@ -70,6 +70,10 @@ func TestPluginApproval(t *testing.T) {
 	if out, err := hubd("approve", dir); err == nil || strings.Contains(out+err.Error(), "\x1b") {
 		t.Errorf("a broken manifest: %q, %v", out, err)
 	}
+	install(strings.Replace(manifest, "guard as-plugin", `"guard \e[2Jhidden"`, 1))
+	if out, err := hubd("approve", dir); err != nil || strings.Contains(out, "\x1b") || !strings.Contains(out, "hidden") {
+		t.Errorf("a command with a control character: %q, %v", out, err)
+	}
 	install(manifest)
 	shown, err := hubd("approve", dir)
 	if err != nil {

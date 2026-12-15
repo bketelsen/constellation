@@ -380,9 +380,10 @@ func TestHangsAtStart(t *testing.T) {
 // would not help, so it is disabled at once.
 func TestNotAsApproved(t *testing.T) {
 	for behavior, want := range map[string]string{
-		"wrong-id":    "disabled: it says that it is other 0.1.0, and its manifest says guard 0.1.0",
-		"wrong-event": "disabled: it registers for the event text.delta, which its manifest does not declare",
-		"wrong-hook":  "disabled: it registers the hook task.queued, which its manifest does not declare",
+		"wrong-id":      "disabled: it says that it is other 0.1.0, and its manifest says guard 0.1.0",
+		"wrong-version": `disabled: it says that it is guard 2\u001b[2J, and its manifest says guard 0.1.0`,
+		"wrong-event":   "disabled: it registers for the event text.delta, which its manifest does not declare",
+		"wrong-hook":    "disabled: it registers the hook task.queued, which its manifest does not declare",
 	} {
 		r := newRig(t)
 		r.install("guard", "", behavior)

@@ -153,10 +153,14 @@ func TestRunnerTokenWorksWithClosedStderr(t *testing.T) {
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := cmd.Start(); err != nil {
-		w.Close()
+		if cerr := w.Close(); cerr != nil {
+			t.Errorf("close stderr pipe: %v", cerr)
+		}
 		t.Fatal(err)
 	}
-	w.Close()
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("command with closed stderr pipe: %v; stdout %q", err, out.String())
 	}

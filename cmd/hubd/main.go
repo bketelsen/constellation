@@ -82,8 +82,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "token revoke":
 		return open(ctx, flags, args[2:], path, 2, func(db *store.Store) error { return db.Revoke(ctx, flags.Arg(0), flags.Arg(1)) })
 	}
-	return errors.New("unknown command\n" + usage)
+	return usageError{"unknown command"}
 }
+
+// usageError adds the usage text after its message when printed.
+type usageError struct{ message string }
+
+func (e usageError) Error() string { return e.message + "\n" + usage }
 
 // open parses the flags, wants n more arguments, and runs f on the database.
 func open(ctx context.Context, flags *flag.FlagSet, args []string, path *string, n int, f func(*store.Store) error) error {
@@ -91,7 +96,7 @@ func open(ctx context.Context, flags *flag.FlagSet, args []string, path *string,
 		return err
 	}
 	if flags.NArg() != n {
-		return errors.New("wrong number of arguments\n" + usage)
+		return usageError{"wrong number of arguments"}
 	}
 	db, err := store.Open(ctx, *path, clock.Real{})
 	if err != nil {

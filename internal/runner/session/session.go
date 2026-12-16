@@ -69,6 +69,10 @@ type Config struct {
 	AgentID string
 	Model   sidecar.Model
 	Tools   []string // nil means the protocol's default tools
+	// ResultSchema is the JSON Schema of an object that each prompt must end with, "" for a
+	// text. The model hands the object over with a call of ResultTool, which goes through
+	// Gate like every other call: a deny sends the result back to the model.
+	ResultSchema string
 
 	Gate Gate // required
 	// GateTimeout is how long a call waits for Gate. Zero means 30 seconds.
@@ -144,6 +148,10 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		cfg.grace = stopGrace
 	}
 
+	resultSchema, err := parseResultSchema(cfg.ResultSchema)
+	if err != nil {
+		return nil, fmt.Errorf("session: %w", err)
+	}
 	env, err := environment(cfg.Env, len(cfg.ModelAuth) > 0)
 	if err != nil {
 		return nil, fmt.Errorf("session: %w", err)
@@ -201,7 +209,7 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		}
 	}()
 	err = s.peer.callContext(handshake, sidecar.MethodInitialize, sidecar.InitializeParams{
-		ProtocolVersion: protocolVersion, Cwd: cmp.Or(cfg.Cwd, dir), TaskID: cfg.TaskID, AgentID: cfg.AgentID, Model: cfg.Model, Tools: cfg.Tools,
+		ProtocolVersion: protocolVersion, Cwd: cmp.Or(cfg.Cwd, dir), TaskID: cfg.TaskID, AgentID: cfg.AgentID, Model: cfg.Model, Tools: cfg.Tools, ResultSchema: resultSchema,
 		// Rounded up, so that a short timeout does not become 0, the default.
 		GateTimeoutMs: int((cfg.GateTimeout + time.Millisecond - 1) / time.Millisecond),
 	}, &s.info)
@@ -283,7 +291,8 @@ func (e *ExitError) Error() string { return e.Program + ": " + e.State }
 // Info says what the sidecar runs: versions, model and tools.
 func (s *Session) Info() sidecar.InitializeResult { return s.info }
 
-// Prompt runs one turn and returns the agent's final text. One prompt runs at
+// Prompt runs one turn and returns the agent's final text or, with a ResultSchema, the JSON
+// text of the result. Without a valid result it fails, whatever the agent wrote. One prompt runs at
 // a time: a second one fails with an *Error that has CodePromptBusy. A running
 // turn ends early only with the session.
 func (s *Session) Prompt(text string) (string, error) {
@@ -291,7 +300,14 @@ func (s *Session) Prompt(text string) (string, error) {
 	if err := s.peer.call(sidecar.MethodPrompt, sidecar.PromptParams{Text: text}, &result); err != nil {
 		return "", fmt.Errorf("session: prompt: %w", err)
 	}
-	return result.Text, nil
+	if s.cfg.ResultSchema == "" {
+		return result.Text, nil
+	}
+	if result.Result == nil {
+		return "", errors.New("session: prompt: the sidecar returned no result")
+	}
+	raw, err := json.Marshal(result.Result)
+	return string(raw), err
 }
 
 // Close stops the session and waits until all its processes are gone. It

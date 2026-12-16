@@ -23,6 +23,11 @@ const (
 	Config = "/run/constellation/config"
 	SignIn = "/run/constellation/signin"
 
+	// The home of a program with a sign-in, which is empty and read-only.
+	programHome = "/run/constellation/home"
+	systemPath  = "/usr/local/bin:/usr/bin:/bin"
+	toolPath    = Cache + "/mise/shims:" + systemPath
+
 	initPath   = "/run/constellation/init"
 	socketPath = "/run/constellation/egress.sock"
 	proxyPort  = "127.0.0.1:3128"
@@ -37,6 +42,12 @@ var etc = []string{"alternatives", "ca-certificates", "group", "hosts", "ld.so.c
 // steps of a delivery.
 const Label = "sandbox"
 
+// CommandEnv is the environment that the commands of an agent need, as NAME=value. A program
+// with a sign-in does not have it: what it starts outside of its own sandbox, such as a shell,
+// would run the files of a home, or the programs of a PATH, that the agent can write. So the
+// program has to give it to the commands.
+var CommandEnv = []string{"HOME=" + Home, "PATH=" + toolPath}
+
 // Sandbox says what a program sees. All paths are absolute.
 type Sandbox struct {
 	// Work, Home and Tmp are the directories that it can write to, at Work, Home and
@@ -47,7 +58,8 @@ type Sandbox struct {
 	Source, Out string
 	// Config has files for the program, which it can read at Config. SignIn is the folder of
 	// its sign-in, at SignIn, where it can also write: a program refreshes its own. What git
-	// starts for it cannot read that folder. "" leaves them out.
+	// starts for it cannot read that folder, and its HOME and PATH have nothing that an agent
+	// can write, see CommandEnv. "" leaves them out.
 	Config, SignIn string
 	// Cache is at Cache. With Layer, a directory on the same disk, what the program
 	// writes there goes to Layer. Without it, Cache itself changes.
@@ -96,13 +108,17 @@ func (s Sandbox) Command(program ...string) ([]string, error) {
 	if s.Config != "" {
 		args = append(args, "--ro-bind", s.Config, Config)
 	}
-	if s.SignIn != "" {
-		args = append(args, "--bind", s.SignIn, SignIn)
-	}
-	env := []string{"HOME=" + Home, "USER=agent", "LOGNAME=agent", "SHELL=/bin/bash", "LANG=C.UTF-8", "TMPDIR=/tmp"}
-	path := "/usr/local/bin:/usr/bin:/bin"
+	home, path := Home, systemPath
 	if s.Cache != "" {
-		path = Cache + "/mise/shims:" + path
+		path = toolPath
+	}
+	if s.SignIn != "" {
+		// The root is read-only in the end, and so is this directory.
+		args = append(args, "--bind", s.SignIn, SignIn, "--dir", programHome)
+		home, path = programHome, systemPath
+	}
+	env := []string{"HOME=" + home, "USER=agent", "LOGNAME=agent", "SHELL=/bin/bash", "LANG=C.UTF-8", "TMPDIR=/tmp"}
+	if s.Cache != "" {
 		env = append(env, "MISE_DATA_DIR="+Cache+"/mise", "MISE_CACHE_DIR="+Cache+"/mise-cache", "MISE_STATE_DIR="+Cache+"/mise-state",
 			"MISE_YES=1", "MISE_TRUSTED_CONFIG_PATHS="+Work, "GOMODCACHE="+Cache+"/go-mod", "GOCACHE="+Cache+"/go-build", "npm_config_cache="+Cache+"/npm")
 		if s.Layer == "" {

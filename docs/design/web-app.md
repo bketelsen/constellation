@@ -58,7 +58,9 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
 - The first thing on the page is a sentence: `2 need you, 1 is moving`. The same number is in
   the title of the page and on the app's icon.
 - **When the app is not connected,** a bar says since when, and each time on the page is the
-  time of what it shows. Actions are off.
+  time of what it shows. Actions are off. The bar is over the lower end of the screen, so it
+  moves nothing under a finger when it comes or goes.
+- The button for a new issue comes after what needs the owner.
 - **When no runner is connected, or the Hub drains** ([issue
   104](https://github.com/bketelsen/constellation/issues/104)), the page says it at the top,
   because work then stands still for a reason that no single card explains.
@@ -87,10 +89,11 @@ because a task that was tried again has more than one. When the Hub has
 [removed it](hub-core.md#old-transcripts), because the work ended long ago, the page says so in its place. The
 time and the tokens of the task stay.
 
-**Starting work:** a list of the open issues of the projects. The page shows the title and the
-text of the issue, and the owner starts exactly that:
+**Starting work:** a list of the open issues of the projects. A project whose issues cannot be read
+has the reason in its place, and the others are there all the same. The page of an issue shows its
+repository, its title and its text, and the owner starts exactly that:
 
-- The request has a digest of both, as the Hub sent them. The Hub reads the issue again, and
+- The request has a digest of the three, as the Hub sent it. The Hub reads the issue again, and
   refuses the start when the digest is another one. A time would not do, because GitHub's has
   only whole seconds.
 - The approval is stored as the owner's, with the id of the request as its key, and with the
@@ -98,8 +101,11 @@ text of the issue, and the owner starts exactly that:
   ([Deliveries](deliveries.md#who-may-start-retry-and-cancel)). An issue that has an open
   delivery, for example since a label came first, starts nothing, and the page shows that
   delivery.
-- When the issue changes while the owner reads it, the page says so and keeps the text that is on
-  the screen, until the owner asks for the new one. Nothing can be started before that.
+- When the issue changes while the owner reads it, or the project gets another repository, the page
+  says so and keeps what is on the screen, until the owner asks for the new one. Nothing can be
+  started before that. When there is no such open issue any more, the page says only that. A page
+  from before an update of the Hub can have a digest of another form: its start is refused, and the
+  page loads itself again with the issue as it is now.
 
 **Other actions:**
 
@@ -111,6 +117,16 @@ text of the issue, and the owner starts exactly that:
   that are not part of a delivery keep their place by age. The scheduler and the snapshot use
   the same rule ([ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)).
   The limits stay as they are, and a running task is never stopped for another.
+
+**On a phone and without a mouse:**
+
+- A page is never wider than the screen. Where a finger is used, each button and
+  each link can be hit on 44 pixels of height, when text has its usual size. A mouse keeps the shorter lines.
+- The page keeps clear of the edges that a phone needs for itself.
+- Each text has a contrast of at least 4.5 to 1, in light and in dark, also a button that is off.
+- A page that is opened from another one gets the focus on its main heading, so that a screen
+  reader says where it is. "Cancel", "No" and "Show all" go away when they are pressed, and give the focus to what
+  comes instead.
 
 ### State on the page
 
@@ -205,7 +221,9 @@ rest is in
   deliveries while it is away, follows a transcript over a restart, and ends the session. After
   each step it compares the page with what the Hub has stored. With the actions come lost answers
   of a start and of a retry. A notification is given to the browser directly, because a test has no
-  push service; the test of the Hub reads the messages as a browser does, and has the example of the standard.
+  push service; the test of the Hub reads the messages as a browser does, and has the example of
+  the standard. On a screen of 375 pixels a test opens each kind of page and checks its width, what
+  a finger can hit, and the focus.
 
 ### Steps
 
@@ -232,4 +250,5 @@ Each is a pull request or a few, and leaves something that works.
 
 - Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [events.schema.json](../../schema/events.schema.json)
+- Planned beside it: [Chief](chief.md), the chat of Phase 5
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

@@ -77,12 +77,19 @@ func (i *Intake) Pass(ctx context.Context) {
 	}
 	owners := map[string][]string{} // repository -> projects
 	var repos []string
+	var unreadable store.UnreadableProjects
+	_ = errors.As(err, &unreadable)
 	for _, p := range projects {
 		if repo := repourl.GitHub(p.Spec.Repo); repo != "" {
 			if owners[repo] == nil {
 				repos = append(repos, repo)
 			}
 			owners[repo] = append(owners[repo], string(p.Spec.Project))
+		}
+	}
+	for _, u := range unreadable { // it starts nothing, and still has its repository
+		if repo := repourl.GitHub(u.Repo); owners[repo] != nil {
+			owners[repo] = append(owners[repo], u.Project)
 		}
 	}
 	for _, repo := range repos {

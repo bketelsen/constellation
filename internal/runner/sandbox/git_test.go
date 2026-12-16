@@ -9,7 +9,7 @@ import (
 	"github.com/bketelsen/constellation/internal/runner/sandbox"
 )
 
-const gitRepo = `set -e
+const gitRepo = `set -e; export HOME=/home/agent # as for a command of the agent
 	git config --global user.name a; git config --global user.email a@a.invalid; git config --global init.defaultBranch main
 	git init -q; echo one > f; git add f; git commit -qm one
 	`

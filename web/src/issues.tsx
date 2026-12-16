@@ -1,5 +1,5 @@
 import type { Issue, IssueList } from "@constellation/schema/api";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Actions } from "./actions.ts";
 import { Card, Link, type Now, Time } from "./card.tsx";
 import { issuePath } from "./hub.ts";
@@ -9,12 +9,12 @@ import { clean, states } from "./words.ts";
 export function IssuesPage({ value: list, now }: { value: IssueList; now: Now }) {
   return (
     <main>
-      <p class="summary">Which issue should start?</p>
+      <h1 class="summary" tabIndex={-1}>Which issue should start?</h1>
       {list.projects.length === 0 && <p>No project has a repository at GitHub. Add one with <code>hub project apply</code>.</p>}
       {list.projects.map((p) => (
         <section key={p.project}>
           <h2>{p.project} <span class="quiet">{p.repo}</span></h2>
-          {p.error && <p class="notice text">GitHub does not answer for this one: {clean(p.error)}</p>}
+          {p.error && <p class="notice text">{p.repo ? "GitHub does not answer for this one" : "The Hub cannot read this project"}: {clean(p.error)}</p>}
           {!p.error && p.issues.length === 0 && <p class="quiet">No open issue.</p>}
           {p.issues.length > 0 && (
             <ul class="steps">
@@ -38,26 +38,38 @@ export function IssuePage({ value, now, actions }: { value: Issue; now: Now; act
   // What the owner reads stays until they ask for the new text, so nobody starts a text that came
   // in the moment before.
   const [read, setRead] = useState(value);
+  const title = useRef<HTMLHeadingElement>(null);
+  const taken = useRef(false);
   const changed = read.digest !== value.digest;
+  // Where it is and who wrote it belong to the text that is on the screen.
+  const shown = changed ? read : value;
   const key = `issue ${value.project}#${value.number}`;
   const action = actions.get(key);
   const waits = action?.state === "sending" || action?.state === "late" || action?.state === "done";
   const start = () => void actions.ask(key, `${issuePath(value.project, value.number)}/start`, { digest: read.digest });
+  const showNew = () => {
+    setRead(value);
+    taken.current = true;
+  };
+  // The button goes away, so the focus goes to the title, when that is the new one.
+  useLayoutEffect(() => {
+    if (taken.current) title.current?.focus();
+  }, [read]);
   return (
     <main>
       {value.delivery && <Card d={value.delivery} now={now} />}
       <article>
         <p class="top">
-          <Link to={`https://github.com/${value.repo}/issues/${value.number}`}>{value.repo}#{value.number}</Link>
-          <span class="quiet">{clean(value.by)}, <Time at={value.createdAt} now={now} /></span>
-          {value.level && <span class="quiet">{value.level}</span>}
+          <Link to={`https://github.com/${shown.repo}/issues/${shown.number}`}>{shown.repo}#{shown.number}</Link>
+          <span class="quiet">{clean(shown.by)}, <Time at={shown.createdAt} now={now} /></span>
+          {shown.level && <span class="quiet">{shown.level}</span>}
         </p>
-        <h2>{clean(read.title)}</h2>
-        {read.body === "" ? <p class="quiet">It has no text.</p> : <p class="text">{clean(read.body)}</p>}
+        <h1 tabIndex={-1} ref={title}>{clean(shown.title)}</h1>
+        {shown.body === "" ? <p class="quiet">It has no text.</p> : <p class="text">{clean(shown.body)}</p>}
       </article>
       {changed && (
         <p class="notice" role="status">
-          This issue has changed since you opened it. <button type="button" class="plain" onClick={() => setRead(value)}>Show the new text</button>
+          {read.repo === value.repo ? "This issue has changed since you opened it." : `The project has another repository since you opened this issue: ${value.repo}.`} <button type="button" class="plain" onClick={showNew}>Show the new text</button>
         </p>
       )}
       {!value.delivery && (
@@ -66,7 +78,7 @@ export function IssuePage({ value, now, actions }: { value: Issue; now: Now; act
           <p><button type="button" disabled={now === undefined || changed || waits} onClick={start}>Start this</button></p>
         </section>
       )}
-      {action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"} role="status">{clean(action.text)}</p>}
+      <div role="status">{action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>
     </main>
   );
 }

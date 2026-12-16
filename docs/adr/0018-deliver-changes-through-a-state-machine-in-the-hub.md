@@ -88,7 +88,8 @@ admitted ─► planning ─► coding ─► checking ─► verifying ─► r
 ## References
 
 - Shapes: [vision](../design/vision.md), [Deliveries](../design/deliveries.md),
-  [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Web app](../design/web-app.md), [roadmap](../plans/roadmap.md)
+  [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Web app](../design/web-app.md),
+  [Chief](../design/chief.md), [roadmap](../plans/roadmap.md)
 - Builds on: [ADR-0007](0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md),
   [ADR-0008](0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md),
   [ADR-0016](0016-pin-a-task-to-its-project-version-at-the-first-lease.md)

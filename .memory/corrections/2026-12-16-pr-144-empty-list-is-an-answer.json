@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "An empty list that was read is an answer and takes the place of the old one. Only when nobody knows what there is, the old one stays: an error about one project is not that case.",
+  "evidence": "bketelsen/constellation#144, second cross-review",
+  "promoted_to": "internal/hub/delivery/pulls_test.go"
+}

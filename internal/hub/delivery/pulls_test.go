@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 type pile struct {
 	asked   chan string
 	answers chan error
-	reads   int
+	reads   atomic.Int64
 }
 
 func (p *pile) OpenPulls(_ context.Context, repo string) ([]delivery.OpenPull, bool, error) {
@@ -25,8 +26,7 @@ func (p *pile) OpenPulls(_ context.Context, repo string) ([]delivery.OpenPull, b
 	if err := <-p.answers; err != nil {
 		return nil, false, err
 	}
-	p.reads++
-	return []delivery.OpenPull{{Number: p.reads}}, false, nil
+	return []delivery.OpenPull{{Number: int(p.reads.Add(1))}}, false, nil
 }
 
 func (p *pile) read(t *testing.T, err error) {

@@ -31,8 +31,9 @@ service `constellation-hub` and these places:
 | `/etc/constellation/app.private-key.pem` | the key of the GitHub App | only the Hub's user, who owns it |
 | `/var/lib/constellation` | the database, and the node's key for the tailnet | only the Hub's user |
 
-The heartbeat is a minute, so a restart of the Hub that takes less than that costs a runner no
-work. A task of a runner that is lost waits about three minutes for its next attempt.
+The heartbeat is a minute. A runner then keeps its work for at least a minute without the Hub, and
+may wait up to half of it before it tries to connect again. So a restart of the Hub that takes a
+few seconds costs no work, and a longer one can. A task of a runner that is lost waits about three minutes for its next attempt.
 
 ### A runner
 
@@ -54,10 +55,17 @@ for root only, and the sign-ins in `/home/runner/signin`.
 
 ### The first start
 
-1. **The programs.** In the repository, after `mise install` and `npm ci --ignore-scripts`: run
-   `make sidecar`, then `mkdir -p DIR` and
-   `CGO_ENABLED=0 go build -o DIR ./cmd/hubd ./cmd/hub ./cmd/runner`. Copy `deploy/` and `DIR`
-   to the machines, with `sidecar/dist/constellation-sidecar` in `DIR`.
+1. **The programs.** In the repository, with `DIR` as an empty folder that exists:
+
+   ```
+   mise install
+   mise exec -- npm ci --ignore-scripts
+   mise exec -- make sidecar
+   CGO_ENABLED=0 mise exec -- go build -o DIR ./cmd/hubd ./cmd/hub ./cmd/runner
+   cp sidecar/dist/constellation-sidecar DIR
+   ```
+
+   Copy `deploy/` and `DIR` to the machines.
 2. **The Hub.** Run `sudo ./deploy/hub/install.sh DIR`. Write `deliveries.json`, with
    `/etc/constellation/app.private-key.pem` as the key. Put the App's key there, for the Hub's
    user only, as in `sudo install -o constellation -g constellation -m 0400 KEY FILE`.
@@ -72,7 +80,9 @@ for root only, and the sign-ins in `/home/runner/signin`.
    `CLAUDE_CONFIG_DIR=~/signin/claude /opt/constellation/bin/claude` and
    `CODEX_HOME=~/signin/codex /opt/constellation/bin/codex login --device-auth`.
 7. **The token.** It goes from the Hub to the VM without a screen or a file on the way. From a
-   machine that has SSH to both, with `HUBHOST` and `VMHOST` for them and a `NAME` that is new:
+   machine that has SSH to both, with `HUBHOST` and `VMHOST` for them and a `NAME` that is new.
+   `sudo` must work there without a password; where it does not, run the first half on the Hub's
+   machine itself:
 
    ```
    ssh HUBHOST sudo -u constellation hubd token runner -db /var/lib/constellation/hub.db -isolation sandbox NAME |

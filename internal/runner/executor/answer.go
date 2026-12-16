@@ -16,7 +16,9 @@ func answerFormat(kind runner.StepKind) string {
 
 or, when nothing must change,
 
-{"verdict": "pass", "findings": []}`
+{"verdict": "pass", "findings": []}
+
+A pass can have findings too, in the same form. They are only notes.`
 	example := map[runner.StepKind]string{
 		runner.StepKindPlan:   `{"plan": "…"}`,
 		runner.StepKindCode:   `{"title": "fix(api): …", "body": "…"}`,

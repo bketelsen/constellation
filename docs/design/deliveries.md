@@ -41,7 +41,7 @@ the App, the label that starts a delivery, pull requests and CI. The
 | `planning` | A steward returns a plan | its task | `coding` |
 | `coding` | A coder commits, and the runner pushes | its task | `checking` |
 | `checking` | The Hub reads the diff: the risk level, and what is wrong | GitHub | `verifying`, or `coding` with findings |
-| `verifying` | A draft pull request opens. CI and the review run, for the same commit, and then the draft ends. For `L1` and `L2` a steward then checks the change against the issue | the task of the review, then CI | `ready`, or `coding` with all findings |
+| `verifying` | A draft pull request opens. CI and the review run, for the same commit, and then the draft ends. For `L1` and `L2` a steward then checks the change against the issue | the task of the review, then CI | `ready`, or `coding` with all findings that ask for a change |
 | `ready` | The pull request has `ready-for-human` | the owner | `merged`, `closed` or `coding` |
 | `needs_owner` | Nothing, and the reason says why | the owner | where it stopped |
 | `merged`, `closed`, `cancelled` | The end | nothing | |
@@ -86,7 +86,7 @@ none or with two (the `CHECK` in
 
 The other ways to `needs_owner`:
 
-- **Rounds.** Findings remain after 3 coding rounds.
+- **Rounds.** Findings that ask for a change remain after 3 coding rounds.
 - **Tries.** 2 tasks for one step ended without a usable result: they failed, or
   returned nothing, a result of another kind or about another commit, or a result that
   lacks a field. The second task goes to the next model in the list, if there is one.
@@ -177,13 +177,15 @@ An agent starts fresh at each step, so its prompt has what the last ones found o
 | Each, when there is a pull request | its number, because a repository can ask for it in a file and no agent can look it up |
 
 A reviewer asks for a change only when it can name what goes wrong without it, and when that
-can happen in real use or through an attacker. When the last review of another commit passed it,
-for example because the steward then asked for something, the next reviewer gets that commit. It
-still reads the whole change, but asks for a change in the older part only when that does real
-harm. It ignores the pass when the branch does not contain that commit any more. After a review or
-the steward has sent a commit back, each later coder is told to look for what the repository
-asks for after a blocking finding, beside the fix, and to say what it added. It gets the title of
-each such finding until then, with the commit.
+can happen in real use or through an attacker. When the last review of another commit passed
+it, for example because the steward then asked for something, the next reviewer gets that
+commit. It still reads the whole change, but asks for a change in the older part only when
+that does real harm. It ignores the pass when the branch does not contain that commit any
+more. The steward passes a change in which only small things are left that mislead nobody, and
+names them: `hub delivery show` has them. After a review or the steward has sent a commit
+back, each later coder is told to look for what the repository asks for after a blocking
+finding, beside the fix, and to say what it added. It gets the title of each such finding
+until then, with the commit.
 
 The text of the pull request ends with the line that closes the issue, the level, and at
 most the first 50 paths that are `L1` or `L2`, each with the reason that the repository gives. The title

@@ -1,0 +1,189 @@
+package hub_test
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bketelsen/constellation/internal/hub"
+	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/api"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/wire"
+)
+
+// drain calls the drain endpoint with a client token and decodes the answer.
+func (f *fixture) drain(method, token, body string, want int) api.Drain {
+	f.t.Helper()
+	status, answer := f.request(method, "/v1/drain", token, body)
+	if status != want {
+		f.t.Fatalf("%s /v1/drain: status %d, want %d: %s", method, status, want, answer)
+	}
+	var d api.Drain
+	if want == http.StatusOK {
+		f.ok(wire.API.Decode([]byte(answer), &d))
+	}
+	return d
+}
+
+func drainReason(until time.Time) string {
+	return "the Hub drains, no task starts until " + until.UTC().Format("2006-01-02 15:04 UTC")
+}
+
+// While a drain is on no task is leased, a task that runs goes on to its end, and a new task waits with
+// a reason that says so. The end of the drain by hand starts the waiting tasks.
+func TestNoLeaseDuringADrain(t *testing.T) {
+	f := start(t, hub.Limits{})
+	client := f.client("laptop")
+	m := f.connected("a", 4)
+	running := f.create(spec("acme", "web"))
+	lease := m.accept(running).LeaseID
+
+	d := f.drain(http.MethodPost, client, `{"reason":"update the runner","durationMs":1800000}`, http.StatusOK)
+	until := f.clock.Now().Add(30 * time.Minute)
+	if !d.On || d.Running != 1 || *d.Reason != "update the runner" || !d.Until.Equal(until) || !d.Since.Equal(f.clock.Now()) {
+		t.Errorf("the drain is %+v", d)
+	}
+	waiting := f.create(spec("acme", "api"))
+	f.untilState(waiting, events.TaskStateQueued, drainReason(until))
+	m.quiet() // no offer
+
+	// The running task reports, and ends, and its slot is free; the waiting task still waits.
+	f.pass(beat, map[*machine][]events.Ulid{m: {lease}})
+	m.finish(lease, "done during the drain")
+	if got := f.task(running); got.State != events.TaskStateDone || got.Summary != "done during the drain" {
+		t.Errorf("the running task is %+v", got)
+	}
+	if d := f.drain(http.MethodGet, client, "", http.StatusOK); !d.On || d.Running != 0 {
+		t.Errorf("the drain is %+v", d)
+	}
+	later := f.create(spec("acme", "docs")) // still accepted
+	f.untilState(later, events.TaskStateQueued, drainReason(until))
+	m.quiet()
+
+	if d := f.drain(http.MethodDelete, client, "", http.StatusOK); d.On || d.Reason != nil || d.Until != nil {
+		t.Errorf("after the end by hand: %+v", d)
+	}
+	m.accept(waiting)
+	m.accept(later)
+	if d := f.drain(http.MethodGet, client, "", http.StatusOK); d.On || d.Running != 2 {
+		t.Errorf("the drain is %+v", d)
+	}
+	f.drain(http.MethodDelete, client, "", http.StatusOK) // without a drain it changes nothing
+}
+
+// A drain ends by itself at its time, and the waiting tasks start without another event.
+func TestADrainEndsByTime(t *testing.T) {
+	f := start(t, hub.Limits{})
+	client := f.client("laptop")
+	m := f.connected("a", 4)
+	f.drain(http.MethodPost, client, `{"reason":"short","durationMs":60000}`, http.StatusOK)
+	waiting := f.create(spec("acme", "web"))
+	f.untilState(waiting, events.TaskStateQueued, drainReason(f.clock.Now().Add(time.Minute)))
+	m.quiet()
+
+	f.pass(time.Minute-beat, map[*machine][]events.Ulid{m: nil})
+	if got := f.task(waiting); got.State != events.TaskStateQueued {
+		t.Fatalf("a second early the task is %+v", got)
+	}
+	f.clock.Advance(beat)
+	m.accept(waiting)
+	if d := f.drain(http.MethodGet, client, "", http.StatusOK); d.On || d.Running != 1 {
+		t.Errorf("after its time the drain is %+v", d)
+	}
+}
+
+// The drain is stored: a Hub that starts again is still draining, and a drain that ended while it
+// was down is over.
+func TestADrainSurvivesARestart(t *testing.T) {
+	f := start(t, hub.Limits{})
+	client := f.client("laptop")
+	m := f.connected("a", 4)
+	f.drain(http.MethodPost, client, `{"reason":"restart","durationMs":3600000}`, http.StatusOK)
+	until := f.clock.Now().Add(time.Hour)
+	waiting := f.create(spec("acme", "web"))
+	f.untilState(waiting, events.TaskStateQueued, drainReason(until))
+
+	f.stop()
+	m.expectClosed("")
+	f.clock.Advance(20 * time.Minute)
+	f.boot()
+	d := f.drain(http.MethodGet, client, "", http.StatusOK)
+	if !d.On || *d.Reason != "restart" || !d.Until.Equal(until) {
+		t.Fatalf("after the restart: %+v", d)
+	}
+	m.connect()
+	m.quiet() // the waiting task is not offered
+	if got := f.task(waiting); got.State != events.TaskStateQueued || got.Reason != drainReason(until) {
+		t.Errorf("after the restart the task is %+v", got)
+	}
+
+	f.stop()
+	f.clock.Advance(time.Hour)
+	f.boot()
+	if d := f.drain(http.MethodGet, client, "", http.StatusOK); d.On {
+		t.Errorf("a drain whose time passed while the Hub was down: %+v", d)
+	}
+	m.connect()
+	m.accept(waiting)
+}
+
+// A second start replaces the first; without a length it is one hour, and more than 24 hours is refused.
+func TestStartingADrain(t *testing.T) {
+	f := start(t, hub.Limits{})
+	client := f.client("laptop")
+	if d := f.drain(http.MethodGet, client, "", http.StatusOK); d.On || d.Running != 0 {
+		t.Errorf("no drain: %+v", d)
+	}
+	d := f.drain(http.MethodPost, client, `{"reason":"first"}`, http.StatusOK)
+	if !d.Until.Equal(f.clock.Now().Add(time.Hour)) {
+		t.Errorf("the default is %+v", d)
+	}
+	f.clock.Advance(time.Minute)
+	d = f.drain(http.MethodPost, client, `{"reason":"second","durationMs":86400000}`, http.StatusOK)
+	if *d.Reason != "second" || !d.Until.Equal(f.clock.Now().Add(24*time.Hour)) || !d.Since.Equal(f.clock.Now()) {
+		t.Errorf("the replacement is %+v", d)
+	}
+	for _, body := range []string{`{"reason":"x","durationMs":86400001}`, `{"reason":"x","durationMs":0}`, `{"reason":""}`, `{}`, `{"reason":"x","for":1}`} {
+		f.drain(http.MethodPost, client, body, http.StatusBadRequest)
+	}
+	if got := f.drain(http.MethodGet, client, "", http.StatusOK); *got.Reason != "second" {
+		t.Errorf("a refused start changed the drain: %+v", got)
+	}
+	if got, ok, err := f.db.Drain(t.Context()); err != nil || !ok || got.Reason != "second" {
+		t.Errorf("stored %+v %v %v", got, ok, err)
+	}
+}
+
+// Only a client's token may use the drain.
+func TestDrainIsForClientsOnly(t *testing.T) {
+	f := start(t, hub.Limits{})
+	client := f.client("laptop")
+	m := f.register("a", 1, store.Trust{})
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
+		f.drain(method, m.token, `{"reason":"x"}`, http.StatusForbidden)
+		f.drain(method, "", `{"reason":"x"}`, http.StatusUnauthorized)
+	}
+	if d := f.drain(http.MethodGet, client, "", http.StatusOK); d.On {
+		t.Errorf("a refused request started a drain: %+v", d)
+	}
+}
+
+func TestThePageShowsADrain(t *testing.T) {
+	f := start(t, hub.Limits{})
+	client := f.client("laptop")
+	m := f.connected("a", 4)
+	_, page := f.browse(http.MethodGet, "/", client)
+	if strings.Contains(page, "drains") {
+		t.Errorf("a page without a drain: %s", page)
+	}
+	m.accept(f.create(spec("acme", "web")))
+	f.drain(http.MethodPost, client, `{"reason":"update <b>the</b> runner","durationMs":7200000}`, http.StatusOK)
+	_, page = f.browse(http.MethodGet, "/", client)
+	for _, want := range []string{"The Hub drains", "in 2 h", "update &lt;b&gt;the&lt;/b&gt; runner", "1 task still runs"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page has no %q: %s", want, page)
+		}
+	}
+}

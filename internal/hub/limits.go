@@ -73,3 +73,8 @@ func (l Limits) blocked(w store.Waiting, u store.Usage) (reason string, until ti
 	}
 	return "", until
 }
+
+// drainReason is why a task waits while the Hub drains.
+func drainReason(until time.Time) string {
+	return fmt.Sprintf("the Hub drains, no task starts until %s", until.UTC().Format("2006-01-02 15:04 UTC"))
+}

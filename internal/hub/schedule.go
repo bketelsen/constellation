@@ -60,7 +60,13 @@ func (h *Hub) schedule(ctx context.Context) (next time.Time, err error) {
 	h.mu.Unlock()
 
 	for _, w := range board.Waiting {
-		reason, until := limits.blocked(w, board.Usage)
+		var reason string
+		var until time.Time
+		if board.Draining {
+			reason, until = drainReason(board.Drain.Until), board.Drain.Until
+		} else {
+			reason, until = limits.blocked(w, board.Usage)
+		}
 		if reason == "" {
 			var c *conn
 			var t store.Task

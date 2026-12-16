@@ -113,6 +113,42 @@ func (c *Client) CancelTask(ctx context.Context, id string) (t api.TaskSummary, 
 	return t, wire.API.Decode(raw, &t)
 }
 
+// Drain tells whether the Hub drains.
+func (c *Client) Drain(ctx context.Context) (d api.Drain, err error) {
+	_, raw, err := c.call(ctx, http.MethodGet, c.url.JoinPath("v1/drain"), nil)
+	if err != nil {
+		return d, err
+	}
+	return d, wire.API.Decode(raw, &d)
+}
+
+// StartDrain starts a drain for the duration, or for the Hub's default when it is 0, and
+// replaces the one that is on.
+func (c *Client) StartDrain(ctx context.Context, reason string, length time.Duration) (d api.Drain, err error) {
+	ctx, cancel := context.WithTimeout(ctx, changeTimeout)
+	defer cancel()
+	start := api.StartDrain{Reason: reason}
+	if length > 0 {
+		start.DurationMs = new(int(length.Milliseconds()))
+	}
+	_, raw, err := c.call(ctx, http.MethodPost, c.url.JoinPath("v1/drain"), start)
+	if err != nil {
+		return d, err
+	}
+	return d, wire.API.Decode(raw, &d)
+}
+
+// EndDrain ends the drain.
+func (c *Client) EndDrain(ctx context.Context) (d api.Drain, err error) {
+	ctx, cancel := context.WithTimeout(ctx, changeTimeout)
+	defer cancel()
+	_, raw, err := c.call(ctx, http.MethodDelete, c.url.JoinPath("v1/drain"), nil)
+	if err != nil {
+		return d, err
+	}
+	return d, wire.API.Decode(raw, &d)
+}
+
 // Deliveries returns the open deliveries and the last ones that have ended.
 func (c *Client) Deliveries(ctx context.Context) ([]api.DeliverySummary, error) {
 	_, raw, err := c.call(ctx, http.MethodGet, c.url.JoinPath("v1/deliveries"), nil)

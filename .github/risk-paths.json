@@ -103,6 +103,11 @@
       "why": "auth: decides from the stored trust which runner may get a project's task"
     },
     {
+      "glob": "internal/hub/drain.go",
+      "level": "L1",
+      "why": "auth: the guarded endpoints that stop the Hub from giving out work, for a client token"
+    },
+    {
       "glob": "internal/hub/tasks.go",
       "level": "L1",
       "why": "auth: the guarded endpoint that starts a task for a client token"

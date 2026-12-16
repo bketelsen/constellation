@@ -72,6 +72,29 @@
         "cancelling": { "type": "boolean", "description": "True when a runner holds the task and has been told to stop, and the task has not ended yet." }
       }
     },
+    "StartDrain": {
+      "description": "Client -> Hub, POST /v1/drain: stop giving out new work. A second one replaces the drain that is on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason"],
+      "properties": {
+        "reason": { "type": "string", "minLength": 1, "maxLength": 1000, "description": "Why the Hub drains. A waiting task shows it." },
+        "durationMs": { "type": "integer", "minimum": 1, "maximum": 86400000, "description": "How long the drain lasts, at most 24 hours. The Hub takes 1 hour when it is not there." }
+      }
+    },
+    "Drain": {
+      "description": "Hub -> client, the answer of GET /v1/drain, POST /v1/drain and DELETE /v1/drain: whether the Hub gives out new work. While a drain is on, no task is leased to a runner; the tasks that run go on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "running"],
+      "properties": {
+        "on": { "type": "boolean", "description": "True while a drain is on: it was started and its time has not come." },
+        "since": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When it started. Only with on." },
+        "until": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When it ends by itself. Only with on." },
+        "reason": { "type": "string", "minLength": 1, "description": "Why, as the owner gave it. Only with on." },
+        "running": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "How many tasks hold a lease and run now." }
+      }
+    },
     "DeliveryList": {
       "description": "Hub -> client, the answer of GET /v1/deliveries: first the deliveries that wait for the owner, then the other open ones, each oldest first, then the newest ones that have ended.",
       "type": "object",

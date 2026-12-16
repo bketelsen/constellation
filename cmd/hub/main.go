@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/bketelsen/constellation/internal/cleantext"
 	"github.com/bketelsen/constellation/internal/client"
@@ -41,10 +42,16 @@ const (
   hub delivery show [-hub URL] DELIVERY
   hub delivery retry [-hub URL] [-note NOTE] DELIVERY
   hub delivery cancel [-hub URL] DELIVERY
+  hub drain start [-hub URL] [-for DURATION] REASON
+  hub drain end [-hub URL]
+  hub drain show [-hub URL]
 
 DELIVERY is an id, PROJECT#ISSUE or OWNER/REPO#ISSUE, such as web#57. A retry lets a
 delivery go on that waits for you. NOTE tells the coder what to do; a delivery that is
 ready needs one. A cancelled delivery is over, and its pull request stays open.
+hub drain start stops the Hub from giving out new work: running tasks go on, and new
+tasks wait. DURATION is such as 90m or 2h and is 1h without -for, at most 24h; a second
+start replaces the first. The drain ends at its time or with hub drain end.
 hub task list shows the tasks that have not ended. hub task cancel does not take a task
 that is a step of a delivery: use hub delivery cancel for it.
 
@@ -130,6 +137,7 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 	hub := flags.String("hub", env(hubVariable), "")
 	var projectName, model, modelFile, agent, file, reason, note string
 	var version int
+	var length time.Duration
 	arguments := 1
 	switch name {
 	case "task new":
@@ -143,8 +151,10 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 		arguments = 0
 	case "project get":
 		flags.IntVar(&version, "version", 0, "")
-	case "delivery list", "task list":
+	case "delivery list", "task list", "drain end", "drain show":
 		arguments = 0
+	case "drain start":
+		flags.DurationVar(&length, "for", 0, "")
 	case "delivery retry":
 		flags.StringVar(&note, "note", "", "")
 	case "tail", "task cancel", "delivery show", "delivery cancel":
@@ -182,6 +192,9 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 	}
 
 	switch name {
+	case "drain start", "drain end", "drain show":
+		return drain(ctx, c, args[1], flags.Arg(0), length, flagSet(flags, "for"), stdout)
+
 	case "task new":
 		if projectName == "" || (model == "") == (modelFile == "") {
 			return wrong("-project and one of -model and -model-file are required")
@@ -286,4 +299,10 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 		}
 		return err
 	}
+}
+
+// flagSet says whether a flag was given.
+func flagSet(flags *flag.FlagSet, name string) (set bool) {
+	flags.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
 }

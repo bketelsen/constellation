@@ -61,6 +61,9 @@ type Board struct {
 	Usage   Usage
 	// NextExpiry is the first end of a lease, zero without leases.
 	NextExpiry time.Time
+	// Drain is the drain that is on, if Draining.
+	Drain    Drain
+	Draining bool
 }
 
 // ProjectKey names a project in Usage.
@@ -111,6 +114,9 @@ func (s *Store) Board(ctx context.Context) (b Board, err error) {
 	})
 	if err == nil {
 		b.Usage.Paused, err = s.pauses(ctx, t)
+	}
+	if err == nil {
+		b.Drain, b.Draining, err = s.drain(ctx, t)
 	}
 	return b, err
 }

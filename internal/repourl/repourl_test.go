@@ -64,3 +64,19 @@ func TestGitHub(t *testing.T) {
 		}
 	}
 }
+
+func TestSame(t *testing.T) {
+	for _, repo := range []string{"https://github.com/Acme/Web", "https://www.github.com/acme/web.git/", "git@github.com:acme/web.git", "ssh://git@ssh.github.com:443/acme/web", "https://github.com./acme//web", "https://github.com/acme/%77eb"} {
+		if !Same(repo, "https://github.com/acme/web.git") {
+			t.Errorf("%s is another repository", repo)
+		}
+	}
+	for _, repo := range []string{"https://github.com/acme/web2", "https://example.com/acme/web.git", "file:///acme/web.git", "file:///github.com/acme/web.git"} {
+		if Same(repo, "https://github.com/acme/web.git") {
+			t.Errorf("%s is the same repository", repo)
+		}
+	}
+	if !Same("file:///srv/git/a.git", "file:///srv/git/./a") || Same("file:///srv/git/a.git", "file:///srv/git/b.git") {
+		t.Error("files are told apart by their path")
+	}
+}

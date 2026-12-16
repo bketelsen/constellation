@@ -44,6 +44,37 @@ function Why({ p }: { p: ProjectProposal }) {
   return <ul>{p.weakens.map((w) => <li key={w.field}><code>{clean(w.field)}</code>: {clean(w.why)}</li>)}</ul>;
 }
 
+const changes: Record<string, string> = { "+": "added", "-": "removed" };
+
+/**
+ * A difference, line by line. The sign has a column of its own, and the whole line has its color, so
+ * no text of a client can look like a sign or like a line of its own, wherever the screen breaks it.
+ */
+export function Diff({ text }: { text: string }) {
+  const lines = clean(text).replace(/\n$/, "").split("\n").slice(2); // without the names of the two versions
+  return (
+    <div class="diff">
+      {lines.map((line, i) => {
+        const sign = line.charAt(0);
+        if (sign === "@") return i > 0 && <p key={i} class="quiet">Lines that stay are left out here.</p>;
+        const rest = line.slice(1);
+        const deep = `${Math.min(rest.search(/[^ ]|$/), 16) + 2}ch`; // what wraps is deeper than its line
+        return (
+          <div key={i} class={changes[sign]}>
+            <span class="sign" aria-hidden="true">{sign}</span>
+            {changes[sign] && <span class="spoken">{changes[sign]}: </span>}
+            <code style={{ paddingLeft: deep, textIndent: `-${deep}` }}>{blanks(rest)}</code>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Many spaces could push the rest of a line out of sight, so they are counted. */
+const blanks = (text: string) =>
+  text.split(/(\t+| {17,})/).map((part, i) => (i % 2 === 0 ? part : <mark key={i}>{part.length} {part.startsWith("\t") ? "tab" : "space"}{part.length > 1 && "s"}</mark>));
+
 /** One change, as the owner reads it and decides. Its id stands for exactly this text. */
 export function ProposalPage({ value, now, actions }: { value: ProjectProposalPage; now: Now; actions: Actions }) {
   const { proposal: p, state } = value;
@@ -53,13 +84,18 @@ export function ProposalPage({ value, now, actions }: { value: ProjectProposalPa
   const decide = (what: "approve" | "reject") => void actions.ask(key, `${path(p.id)}/${what}`, {});
   return (
     <main>
-      <p class="summary">{title(p)}</p>
+      <h1 class="summary" tabIndex={-1}>{title(p)}</h1>
       <p class="quiet">Asked for by {clean(p.author)}, <Time at={p.createdAt} now={now} />.</p>
-      <p class="text">{p.reason ? clean(p.reason) : "No reason was given."}</p>
+      {p.reason === "" ? <p class="quiet">They gave no reason.</p> : (
+        <figure>
+          <figcaption class="quiet">Their reason, in their words:</figcaption>
+          <blockquote class="text">{clean(p.reason)}</blockquote>
+        </figure>
+      )}
       <h2>Why it needs you</h2>
       <Why p={p} />
       <h2>All that changes {p.baseVersion > 0 && <span class="quiet">since version {p.baseVersion}</span>}</h2>
-      <pre class="diff">{clean(value.diff)}</pre>
+      <Diff text={value.diff} />
       {state === "open" && (
         <section class="decide">
           <p class="quiet">This approves exactly the change above. Tasks that already have a runner keep the version that they have.</p>
@@ -75,7 +111,7 @@ export function ProposalPage({ value, now, actions }: { value: ProjectProposalPa
           {state === "approved" ? `Approved by ${clean(value.decidedBy!)}. It is version ${value.version} now` : `Rejected by ${clean(value.decidedBy!)}`}, <Time at={value.decidedAt!} now={now} />.
         </p>
       )}
-      {action && action.state !== "done" && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"} role="status">{clean(action.text)}</p>}
+      <div role="status">{action && action.state !== "done" && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>
     </main>
   );
 }

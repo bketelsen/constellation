@@ -138,6 +138,8 @@ as `hub delivery list`, so an older one needs its id.
 ## Operational notes
 
 - `hubd token client NAME` on the Hub's machine prints a client token once.
+- Update `hub` together with the Hub. One from before the approvals says of a change that waits only
+  that the answer is no `api.ProjectVersion`, and exits with 1, though the Hub has stored the proposal.
 - No command says what became of a change that waited. `hub project get NAME` shows the current version,
   and `GET /v1/project-proposals/{proposal}` the [decision](hub-core.md#changes-that-need-an-approval).
 - An interrupt of `hub tail` does not touch the task. Run it again to see the task

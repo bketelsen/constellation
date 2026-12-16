@@ -6,9 +6,9 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
-	"github.com/bketelsen/constellation/internal/cleantext"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 )
@@ -161,9 +161,17 @@ func listed(what string, items []any) string {
 	}
 	names := make([]string, len(items))
 	for i, item := range items {
-		names[i] = cleantext.ASCII(fmt.Sprint(item))
+		names[i] = fmt.Sprint(item)
+		if strings.ContainsFunc(names[i], odd) {
+			names[i] = strconv.QuoteToASCII(names[i]) // it could read as a sentence of the Hub
+		}
 	}
 	return what + " " + strings.Join(names, ", ")
+}
+
+// odd says whether a character is none of those in a host, a label or the name of a secret.
+func odd(r rune) bool {
+	return !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.:*", r)
 }
 
 // covers says whether a host of the allow list, such as *.example.com, allows all of another one.

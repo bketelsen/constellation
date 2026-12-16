@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oklog/ulid/v2"
 
 	"github.com/bketelsen/constellation/internal/hub/weaken"
+	"github.com/bketelsen/constellation/internal/repourl"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
@@ -80,16 +82,56 @@ func proposals(ctx context.Context, db querier, where string, args ...any) (all 
 			return nil, err
 		}
 		p.CreatedAt = time.UnixMilli(created).UTC()
-		before, after, err := p.specs()
-		if err == nil {
-			p.Weakens, err = weaken.Weakens(before, after)
-		}
-		if err != nil { // it must not hide the others, and it cannot be approved
-			p.Weakens = []api.Weakening{{Field: "spec", Why: "this Hub cannot read it: " + err.Error()}}
-		}
 		all = append(all, p)
 	}
-	return all, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	for i := range all {
+		p := &all[i]
+		before, after, err := p.specs()
+		if err == nil {
+			p.Weakens, err = weakenings(ctx, db, before, after)
+		}
+		switch {
+		case err != nil: // it must not hide the others, and it cannot be approved
+			p.Weakens = []api.Weakening{{Field: "spec", Why: "this Hub cannot read it: " + err.Error()}}
+		case len(p.Weakens) == 0:
+			p.Weakens = []api.Weakening{{Field: "repo", Why: "another project had this repository when this was asked for"}}
+		}
+	}
+	return all, nil
+}
+
+// weakenings is weaken.Weakens, and for a new project also whether another one has its repository.
+// The gates and the rules that the owner has given that one would not count for the new one.
+func weakenings(ctx context.Context, db querier, before *project.ProjectSpec, spec project.ProjectSpec) ([]api.Weakening, error) {
+	found, err := weaken.Weakens(before, spec)
+	if err != nil || before != nil {
+		return found, err
+	}
+	// Also one that this Hub cannot read, when what is stored still names its repository.
+	rows, err := db.QueryContext(ctx, `SELECT p.id, CASE WHEN json_valid(v.spec) THEN v.spec ->> '$.repo' END
+		FROM projects p JOIN project_versions v ON v.project_id = p.id AND v.version = p.version WHERE p.id <> ? ORDER BY p.id`, string(spec.Project))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
+	var others []string
+	for rows.Next() {
+		var id string
+		var repo sql.NullString
+		if err := rows.Scan(&id, &repo); err != nil {
+			return nil, err
+		}
+		if repo.Valid && repourl.Same(repo.String, spec.Repo) {
+			others = append(others, id)
+		}
+	}
+	if len(others) > 0 {
+		found = append(found, api.Weakening{Field: "repo", Why: "another project has this repository already, and its gates do not count for this one: " + strings.Join(others, ", ")})
+	}
+	return found, rows.Err()
 }
 
 func (p proposalRow) specs() (before *project.ProjectSpec, after project.ProjectSpec, err error) {

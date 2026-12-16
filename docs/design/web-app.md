@@ -89,8 +89,10 @@ done, what did it cost.
 Its address is `/#delivery/<id>`, so the Hub serves the same file for it, and the way back is
 that of the browser.
 
-**The page of a change of a project,** at `/#proposal/<id>`, has the reason that the client gave, what
-the change allows more, and all that changes, line by line. The owner approves exactly that or rejects it. When
+**The page of a change of a project,** at `/#proposal/<id>`, has the reason in the words of the client and
+marked as these, what the change allows more, and all that changes, line by line. A line that is added or
+removed has its color as a whole and its sign in a column of its own, with a word for screen readers. Where the screen
+breaks it, the rest is deeper than its beginning. The owner approves exactly that or rejects it. When
 the client asks for something else meanwhile, or the project gets another version, the page says so
 and has no buttons any more, and the Hub refuses a click that came before. There is no notification for these
 changes.

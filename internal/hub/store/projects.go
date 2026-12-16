@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bketelsen/constellation/internal/hub/weaken"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
@@ -38,8 +37,8 @@ const MaxProjectBytes = 64 << 10
 // spec equal to the current version changes nothing: the answer is then that
 // version, and created is false. One that weakens the project (see
 // weaken.Weakens) is stored as a proposal instead, and the error is a
-// *WaitsError; only DecideProposal makes a version of it. Each call takes back
-// what the author asked for before.
+// *WaitsError; only DecideProposal makes a version of it. Whatever the author asked
+// for before does not wait any more.
 func (s *Store) ApplyProject(ctx context.Context, spec project.ProjectSpec, author, reason string) (v api.ProjectVersion, created bool, err error) {
 	raw, err := json.Marshal(spec)
 	if err != nil {
@@ -74,16 +73,13 @@ func (s *Store) ApplyProject(ctx context.Context, spec project.ProjectSpec, auth
 		if current.raw != "" {
 			before = &current.Spec
 		}
-		weakens, err := weaken.Weakens(before, spec)
+		weakens, err := weakenings(ctx, tx, before, spec)
 		if err != nil {
 			return err
 		}
 		if len(weakens) > 0 {
 			p, err := s.propose(ctx, tx, api.ProjectProposal{Project: spec.Project, BaseVersion: current.Version, Author: author, Reason: reason, Weakens: weakens}, spec, string(raw), current.raw)
 			waits = &WaitsError{p}
-			return err
-		}
-		if err := withdraw(ctx, tx, id, author); err != nil {
 			return err
 		}
 		created = true

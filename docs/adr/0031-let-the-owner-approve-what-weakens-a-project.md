@@ -43,6 +43,10 @@ before.** A program decides which is which, from the old and the new version:
 - **A new project** is compared with one that has only its names, its repository and its branch.
   It needs no approval for these, because nobody has put trust into it yet, and needs one for a
   host, a secret or `isolation: host`. Else an agent would make a second project instead.
+- **A new project for a repository that another project has** always waits, whatever it says. The gates
+  belong to a project, but the changes go to the repository. So a second project with fewer gates, or with
+  another branch, would be a way around what the owner has asked of the first one. Addresses count as the same
+  without a look at the protocol, the user, the port and the case.
 
 **What waits is a proposal.** It is stored with the spec, the version that it changes, the client
 and its reason, and the database refuses a change of these.
@@ -51,12 +55,14 @@ and its reason, and the database refuses a change of these.
   decision, or with `hubd project approve` on the Hub's machine. The second way also works
   before any browser is paired. A client token gets 403.
 - **An approval is for exactly what was shown.** The page has the whole difference, never cut and with
-  each character that is not ASCII as its number, because some are invisible or look like another one, and
+  each character that is not ASCII as its number, because some are invisible or look like another one. The signs
+  have a column of their own, and long runs of spaces are counted, so that no text can look like another
+  line where the screen breaks it. And
   the approval names the id of the proposal. It works only while the project still has the version that
   the difference was made against. After any newer version the proposal is outdated and must be asked for
   again.
-- **One for each client and project.** The next save of the same client replaces its proposal, also when
-  that save needs no approval. The same spec again keeps the one that waits. Proposals of several clients can wait
+- **One for each client and project.** The next proposal of the same client replaces the one that waits. A save that
+  needs no approval makes it outdated, and the spec as it is takes it back. The same spec again keeps the one that waits. Proposals of several clients can wait
   side by side, and when one is approved, the others are outdated.
 - **The approved version** has the name of the client that asked as its author. The proposal keeps
   who approved it, when, and which version it became.
@@ -75,7 +81,10 @@ what a client has proposed.
 - An added gate needs no approval, although its command is shown to the coder and what it prints
   can become a finding. It runs in a sandbox without a sign-in, and a client token can already
   give the coder a note with a retry.
-- A client token can still make projects and start tasks within the defaults, with any repository.
+- A client token can still make projects and start tasks within the defaults, with any repository that
+  no project has.
+- A repository that its server also serves under an old or another name is not seen as the same. Only the server
+  knows that.
 - Projects that are weak already stay as they are: only changes are compared.
 
 ## Alternatives considered
@@ -83,6 +92,8 @@ what a client has proposed.
 - **An approval for each change:** simpler, but the owner would learn to click it away.
 - **Let only the owner save projects:** a spec is a file that agents can improve, and most
   improvements need nobody.
+- **Compare a second project of a repository with the first:** one that is as strict would need nobody.
+  But there can be several to compare with, and a later change of the first would not reach the second.
 - **A list of the fields that need an approval:** a new field would pass unseen.
 - **Apply a proposal to a newer version too, as a merge:** the owner would approve a result that
   nobody has shown.

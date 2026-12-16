@@ -207,7 +207,9 @@ answers a `ProjectVersion`: the spec, its version, author, reason and time, or t
 A change that gives a project more than it has waits until the owner approves it
 ([ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md) has the fields and why).
 [`internal/hub/weaken`](../../internal/hub/weaken/weaken.go) compares the two versions, field by
-field. A field without a rule there needs an approval for each change.
+field. A field without a rule there needs an approval for each change. A new project also waits when
+another one has its repository, whatever it says. Two addresses are the same for this when their host and path are, as
+`https://github.com/acme/web` and `git@github.com:Acme/web.git`.
 
 | Request | Who | Answer |
 | --- | --- | --- |
@@ -220,8 +222,12 @@ field. A field without a rule there needs an approval for each change.
   `outdated`, and the client has to ask again.
 - Each character of a difference that is not ASCII is shown as its number, such as `\u200d`, so two
   names that look the same do not pass for one.
-- Each client has at most one that waits for a project. Its next `POST /v1/projects` for the project replaces it,
-  or takes it back when that one needs no approval. The same spec again is answered with the
+- The [web app](web-app.md#what-the-owner-sees) and `hubd project proposals` keep the signs of a difference in a
+  column that no text can reach, also where a line is broken. They count a tab and more than 16 spaces
+  in a row, such as `«40 spaces»`. `hubd` breaks the lines itself, so that they fit 80 columns: what goes on has
+  the same sign once more and a `»`.
+- Each client has at most one that waits for a project. The next one that it asks for
+  replaces it. A save that needs no approval makes it outdated, and the spec as it is takes it back. The same spec again is answered with the
   proposal that waits.
 - [`GET /v1/home`](#the-home-page) has those that wait, oldest first.
 - The `changeId` has the rules of a [change of a delivery](#deliveries-in-the-api), so a page that
@@ -248,7 +254,7 @@ is 201 with a `TaskCreated`, the task's id. The events of the task are in the st
 - 400: the body is not a `NewTask`. 401 and 403: see [Tokens](#tokens). 404: the
   registry does not have the project. 413: the task does not fit into the message
   that offers it to a runner, with room for the largest spec.
-- Each client token can start a task for each project, make a project with any repository, and
+- Each client token can start a task for each project, make a project with any repository that no other project has, and
   change one as long as that does not [weaken it](#changes-that-need-an-approval). So a client token
   is worth as much as access to the runners, within what the owner allows the projects.
 

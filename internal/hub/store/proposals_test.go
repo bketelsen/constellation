@@ -180,6 +180,15 @@ func TestAnApprovalIsForWhatWasShown(t *testing.T) {
 	if err := decide(s, again, true); !errors.Is(err, store.ErrOutdated) {
 		t.Errorf("after a harmless version: %v", err)
 	}
+	// Also when its own client saved that version.
+	own := asks(t, s, withHosts("a.example", "b.example", "c.example"), "phone")
+	limited.Limits = &project.Limits{Slots: new(3)}
+	if _, created, err := s.ApplyProject(ctx, limited, "phone", ""); err != nil || !created {
+		t.Fatal(created, err)
+	}
+	if err := decide(s, own, true); !errors.Is(err, store.ErrOutdated) || waitingIDs(t, s) != nil {
+		t.Errorf("after a harmless version of the same client: %v, %v wait", err, waitingIDs(t, s))
+	}
 	mine := asks(t, s, withHosts("d.example"), "phone")
 	if _, created, err := s.ApplyProject(ctx, limited, "phone", ""); err != nil || created {
 		t.Fatal(created, err)
@@ -217,6 +226,41 @@ func TestANewProjectWaits(t *testing.T) {
 	}
 }
 
+// The gates and the rules of a project are for its repository, so a second project for the same one
+// is no way around them, however its address is written.
+func TestASecondProjectOfARepositoryWaits(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	spec := project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git", Gates: []project.Gate{{Name: new("test"), Run: new("make test")}}}
+	if _, created, err := s.ApplyProject(ctx, spec, "laptop", ""); err != nil || !created {
+		t.Fatal(created, err)
+	}
+	second := project.ProjectSpec{Project: "loose", Owner: "acme", Repo: "git@github.com:Acme/Web", Branch: "next"}
+	p := asks(t, s, second, "agent")
+	if len(p.Weakens) != 1 || p.Weakens[0].Field != "repo" || !strings.HasSuffix(p.Weakens[0].Why, ": web") {
+		t.Errorf("it weakens %+v", p.Weakens)
+	}
+	second.Project, second.Repo = "docs", "https://github.com/acme/docs"
+	if _, created, err := s.ApplyProject(ctx, second, "agent", ""); err != nil || !created {
+		t.Errorf("another repository: %t, %v", created, err)
+	}
+	// The reason stays also when the first project has gone to another repository.
+	spec.Repo = "https://github.com/acme/new.git"
+	if err := decide(s, asks(t, s, spec, "laptop"), true); err != nil {
+		t.Fatal(err)
+	}
+	if page, err := s.Proposal(ctx, string(p.ID)); err != nil || len(page.Proposal.Weakens) != 1 || page.Proposal.Weakens[0].Field != "repo" {
+		t.Errorf("%+v, %v", page.Proposal.Weakens, err)
+	}
+	if err := decide(s, p, true); err != nil {
+		t.Error(err)
+	}
+	// Once it is there, what does not weaken it needs nobody.
+	loose := project.ProjectSpec{Project: "loose", Owner: "acme", Repo: "git@github.com:Acme/Web", Branch: "next", Limits: &project.Limits{Slots: new(1)}}
+	if _, created, err := s.ApplyProject(ctx, loose, "agent", ""); err != nil || !created {
+		t.Errorf("a later change: %t, %v", created, err)
+	}
+}
+
 // All of a large change is there to read, while its event is cut.
 func TestNothingIsCutFromWhatIsShown(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "hub.db"))
@@ -248,7 +292,7 @@ func TestWhatLooksTheSameIsShown(t *testing.T) {
 	if err != nil || !strings.Contains(page.Diff, "\n+branch: \"m\\u0430\\u200din\"\n") || !strings.Contains(page.Diff, "\n+    - \"\\u0430\"\n+    - \\u0430\n") {
 		t.Errorf("%v, %s", err, page.Diff)
 	}
-	if why := page.Proposal.Weakens[1].Why; !strings.HasSuffix(why, ` \u0430, \u0430`) {
+	if why := page.Proposal.Weakens[1].Why; !strings.HasSuffix(why, ` "\u0430", "\\u0430"`) {
 		t.Error(why)
 	}
 	if err := decide(s, page.Proposal, true); err != nil || current(t, s).Spec.Branch != spec.Branch {

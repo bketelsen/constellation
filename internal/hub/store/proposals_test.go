@@ -250,6 +250,13 @@ func TestAnApprovalKeepsTheRepository(t *testing.T) {
 	if err := decide(s, p, true); !errors.Is(err, store.ErrRepoInUse) {
 		t.Errorf("approved with an open delivery: %v", err)
 	}
+	if again := asks(t, s, spec, "agent"); again.ID != p.ID {
+		t.Errorf("the same again is %s, want %s", again.ID, p.ID)
+	}
+	spec.Repo = "https://github.com/acme/third.git"
+	if _, _, err := s.ApplyProject(ctx, spec, "agent", ""); !errors.Is(err, store.ErrRepoInUse) {
+		t.Errorf("another repository with an open delivery: %v", err)
+	}
 }
 
 // A browser decides only while it is paired, and the same request twice decides once.

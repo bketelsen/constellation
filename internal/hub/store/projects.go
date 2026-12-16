@@ -70,9 +70,6 @@ func (s *Store) ApplyProject(ctx context.Context, spec project.ProjectSpec, auth
 			v = current.ProjectVersion
 			return withdraw(ctx, tx, id, author)
 		}
-		if err := repoMayChange(ctx, tx, current.raw, spec); err != nil {
-			return err
-		}
 		var before *project.ProjectSpec
 		if current.raw != "" {
 			before = &current.Spec
@@ -82,7 +79,7 @@ func (s *Store) ApplyProject(ctx context.Context, spec project.ProjectSpec, auth
 			return err
 		}
 		if len(weakens) > 0 {
-			p, err := s.propose(ctx, tx, api.ProjectProposal{Project: spec.Project, BaseVersion: current.Version, Author: author, Reason: reason, Weakens: weakens}, string(raw), optionalSpec(current.raw))
+			p, err := s.propose(ctx, tx, api.ProjectProposal{Project: spec.Project, BaseVersion: current.Version, Author: author, Reason: reason, Weakens: weakens}, spec, string(raw), current.raw)
 			waits = &WaitsError{p}
 			return err
 		}

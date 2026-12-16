@@ -31,7 +31,7 @@ before.** A program decides which is which, from the old and the new version:
 | `sandbox.hosts` | a host that no old entry covers; `*.example.com` covers the names below it |
 | `sandbox.prepare` | a new or another script, because it makes the tools of the tasks and can reach every public host |
 | `gates` | the old gates are not all there, unchanged and first. `required` may become true |
-| `hooks` | each change, because a hook can allow and can forbid |
+| `hooks` | each change, because a hook can allow and can forbid. An empty list is the same as none |
 | `tools.mcp`, `secrets` | a new one |
 | `runner.resources`, `limits` | never: they say how much runs, and the Hub has limits of its own |
 

@@ -152,16 +152,21 @@ func optionalSpec(raw string) json.RawMessage {
 }
 
 // propose stores a change that weakens a project, unless the same one of this client waits
-// already. The one that the client asked for before is gone.
-func (s *Store) propose(ctx context.Context, tx *tx, p api.ProjectProposal, spec string, previous json.RawMessage) (api.ProjectProposal, error) {
+// already. The one that the client asked for before is gone. raw is the spec, and current that of
+// the project, empty for a new one.
+func (s *Store) propose(ctx context.Context, tx *tx, p api.ProjectProposal, spec project.ProjectSpec, raw, current string) (api.ProjectProposal, error) {
 	mine, err := proposals(ctx, tx, "WHERE p.project_id = ? AND p.author = ? AND p.outcome IS NULL", string(p.Project), p.Author)
 	if err != nil {
 		return p, err
 	}
 	for _, m := range mine {
-		if m.open() && m.raw == spec {
+		if m.open() && m.raw == raw {
 			return m.ProjectProposal, nil
 		}
+	}
+	// Another repository always needs an approval, so each change of it comes here.
+	if err := repoMayChange(ctx, tx, current, spec); err != nil {
+		return p, err
 	}
 	if err := withdraw(ctx, tx, string(p.Project), p.Author); err != nil {
 		return p, err
@@ -169,10 +174,10 @@ func (s *Store) propose(ctx context.Context, tx *tx, p api.ProjectProposal, spec
 	now := s.clock.Now().UnixMilli()
 	p.ID, p.CreatedAt = events.Ulid(ulid.Make().String()), time.UnixMilli(now).UTC()
 	if _, err := tx.ExecContext(ctx, "INSERT INTO project_proposals (id, project_id, base_version, spec, author, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		string(p.ID), string(p.Project), p.BaseVersion, spec, p.Author, p.Reason, now); err != nil {
+		string(p.ID), string(p.Project), p.BaseVersion, raw, p.Author, p.Reason, now); err != nil {
 		return p, err
 	}
-	diff, err := wholeDiff(previous, json.RawMessage(spec), p.BaseVersion, "proposal")
+	diff, err := wholeDiff(optionalSpec(current), json.RawMessage(raw), p.BaseVersion, "proposal")
 	if err != nil {
 		return p, err
 	}

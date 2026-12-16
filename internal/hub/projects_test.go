@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -154,5 +155,38 @@ func TestWaitingTaskFollowsItsProject(t *testing.T) {
 	f.apply(s.Project)
 	if got := m.accept(task); got.Spec.ProjectVersion != 2 || got.Spec.Project.Runner != nil {
 		t.Errorf("got %+v", got.Spec)
+	}
+}
+
+// A client that follows the stream of a project gets each new version as a
+// project.changed event, and nothing for a spec that changes nothing.
+func TestClientFollowsProjectChanges(t *testing.T) {
+	f := start(t, hub.Limits{})
+	client := f.client("laptop")
+	s := f.listen(client, "", "stream=project/web")
+	const body = `{"reason":"first","spec":{"project":"web","owner":"acme","repo":"https://example.com/r.git"}}`
+	for _, step := range []struct {
+		body    string
+		status  int
+		version int // of the event, 0 for none
+	}{
+		{body, http.StatusCreated, 1},
+		{f.once(body, `"first"`, `"again"`), http.StatusOK, 0}, // only the reason differs
+		{f.once(body, `"repo"`, `"branch":"next","repo"`), http.StatusCreated, 2},
+	} {
+		if status, answer := f.request(http.MethodPost, "/v1/projects", client, step.body); status != step.status {
+			t.Fatalf("status %d, want %d: %s", status, step.status, answer)
+		}
+		if step.version == 0 {
+			continue
+		}
+		got := s.event()
+		var change events.ProjectChanged
+		f.ok(wire.Events.Decode(got.Data, &change))
+		if got.Stream != "project/web" || got.Type != events.EventTypeProjectChanged || got.Seq != step.version ||
+			change.ProjectID != "web" || change.Version != step.version || change.Author != "laptop" || change.Reason != "first" ||
+			!strings.Contains(change.Diff, fmt.Sprintf("+++ version %d\n", step.version)) {
+			t.Fatalf("version %d: got %+v, %+v", step.version, got, change)
+		}
 	}
 }

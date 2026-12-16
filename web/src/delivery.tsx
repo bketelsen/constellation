@@ -3,21 +3,22 @@ import type { Finding } from "@constellation/schema/runner";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { Card, type Now, Time } from "./card.tsx";
-import { costs, duration, rounds, type Step, tokens } from "./steps.ts";
+import { codings, costs, duration, rounds, type Step, tokens } from "./steps.ts";
 import { TaskTranscript } from "./task.tsx";
 import { clean } from "./words.ts";
 
 /** One delivery: what is the decision, what was done, what did it cost. */
 export function DeliveryPage({ value: d, now }: { value: Delivery; now: Now }) {
   const cost = costs(d);
+  const begun = codings(d);
   return (
     <main>
       <Card d={d.summary} now={now} whole />
       <Findings title="Open findings" list={d.findings} />
       <Findings title="Notes of the reviews that passed" list={d.notes} />
-      {rounds(d).map(({ round, steps }) => (
-        <section key={round}>
-          <h2>{round === 0 ? "Before the first round" : `Round ${round}`}</h2>
+      {rounds(d).map(({ round, again, steps }) => (
+        <section key={steps[0]!.key}>
+          <h2>{round === 0 ? "Before the first round" : `Round ${round}`}{again && ", after a retry"}</h2>
           <ol class="steps">{steps.map((s) => <StepLine key={s.key} step={s} at={d.at} now={now} />)}</ol>
         </section>
       ))}
@@ -33,7 +34,7 @@ export function DeliveryPage({ value: d, now }: { value: Delivery; now: Now }) {
         {cost.map((c) => (
           <p key={c.model}>{clean(c.model)}: {c.tasks === 1 ? "1 task" : `${c.tasks} tasks`}, {duration(c.ms)}, {tokens(c.tokens, c.complete)}</p>
         ))}
-        <p class="quiet">Started <Time at={d.summary.createdAt} now={now} />, {d.summary.status.round === 1 ? "1 coding round" : `${d.summary.status.round} coding rounds`}. Most tokens of an agent are read again from a cache.</p>
+        <p class="quiet">Started <Time at={d.summary.createdAt} now={now} />, {begun === 1 ? "1 coding round" : `${begun} coding rounds`}. Most tokens of an agent are read again from a cache.</p>
       </section>
     </main>
   );

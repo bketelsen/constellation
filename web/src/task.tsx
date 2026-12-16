@@ -25,8 +25,8 @@ export function TaskTranscript({ task }: { task: DeliveryTaskRun }) {
       get last() { return kept.last; },
       set last(id: string) { kept.last = id; },
       event: (data: string, id: string) => {
-        kept.seen.add(id);
         kept.transcript.apply(JSON.parse(data));
+        kept.seen.add(id);
         soon();
       },
       reset: () => {

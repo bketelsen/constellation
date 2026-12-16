@@ -231,7 +231,8 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
 | `POST /v1/deliveries/{delivery}/cancel` without a body | 200 with the `DeliverySummary` after it. 404: as for a retry. 409: it has already ended. 502: as for a retry |
 
 - Each answer is from one moment. A `Delivery` has the time of it, and the version of the web
-  app's files as in a [`Home`](#the-home-page). A delivery that the engine cannot read is still in the list.
+  app's files as in a [`Home`](#the-home-page). A delivery that the engine cannot read is still
+  in the list.
   `GET /v1/deliveries/{delivery}` reads in one read transaction, its `tasks` too.
 - `tasks` of a `Delivery` has all tasks that the delivery has made, oldest first, also those that
   failed, were cancelled or were tried again; it is empty when there is none. Which they are, is in

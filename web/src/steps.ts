@@ -24,40 +24,60 @@ export interface Step {
 
 export interface Round {
   round: number;
+  /** The rounds began again with the first one, as they do when the owner lets a delivery go on. */
+  again: boolean;
   steps: Step[];
 }
 
 function outcome(result: DeliveryResult): string {
-  const { kind, passed, findings } = result;
-  if (kind === "pushed") return "its work starts again";
+  const { kind, passed, findings, taskId } = result;
+  if (kind === "pushed") return taskId ? "found on GitHub" : "its work starts again";
   if (kind === "plan" || kind === "code") return passed ? "done" : "not done";
   if (!passed) return kind === "review" || kind === "accept" ? "asks for changes" : "failed";
   return findings.length === 0 ? "passed" : findings.length === 1 ? "passed, 1 note" : `passed, ${findings.length} notes`;
 }
 
-/** Each task and each result once. A result without a task belongs to the round of the last task before it. */
+/**
+ * Each task and each result once. A result belongs to the round of its task. One without a task
+ * belongs to the round that made its commit, and without that to the last round that had begun.
+ */
 export function rounds(d: Delivery): Round[] {
-  const steps: (Step & { round?: number })[] = d.tasks.map((task) => {
-    const result = d.results.find((r) => r.taskId === task.id);
-    return {
-      key: task.id, name: names[task.step], at: task.createdAt, task, result, round: task.round,
-      outcome: result ? outcome(result) : task.state, good: result?.passed ?? (task.state === "failed" ? false : undefined),
-    };
-  });
-  const known = new Set<string | undefined>(d.tasks.map((t) => t.id));
-  d.results.forEach((result, i) => {
-    if (!result.taskId || !known.has(result.taskId)) {
-      steps.push({ key: `result-${i}`, name: names[result.kind], at: result.at, result, outcome: outcome(result), good: result.passed });
-    }
-  });
-  steps.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const all: Round[] = [];
-  for (const { round, ...step } of steps) {
-    const now = round ?? all.at(-1)?.round ?? 0;
-    if (all.at(-1)?.round !== now) all.push({ round: now, steps: [] });
-    all.at(-1)!.steps.push(step);
+  const ofTask = new Map<string, Round>();
+  const left = new Set(d.results);
+  for (const task of d.tasks) { // the Hub has them in their order
+    const before = all.at(-1);
+    if (before?.round !== task.round) all.push({ round: task.round, again: before !== undefined && task.round < before.round, steps: [] });
+    const round = all.at(-1)!;
+    ofTask.set(task.id, round);
+    const result = d.results.find((r) => r.taskId === task.id && r.kind === task.step);
+    if (result) left.delete(result);
+    round.steps.push({
+      key: task.id, name: names[task.step], at: task.createdAt, task, result,
+      outcome: result ? outcome(result) : task.state, good: result?.passed ?? (task.state === "failed" ? false : undefined),
+    });
   }
+  const ofCommit = new Map<string, Round>();
+  for (const { taskId, head } of d.results) {
+    const round = ofTask.get(taskId ?? "");
+    if (round && head && !ofCommit.has(head)) ofCommit.set(head, round);
+  }
+  d.results.forEach((result, i) => {
+    if (!left.has(result)) return;
+    const begun = all.filter((r) => Date.parse(r.steps[0]!.at) < Date.parse(result.at));
+    let round = ofTask.get(result.taskId ?? "") ?? ofCommit.get(result.head ?? "") ?? begun.at(-1) ?? all[0];
+    if (!round) all.push((round = { round: 0, again: false, steps: [] }));
+    const name = result.kind === "pushed" && result.taskId ? "A commit that the coder did not report" : names[result.kind];
+    round.steps.push({ key: `result-${i}`, name, at: result.at, result, outcome: outcome(result), good: result.passed });
+  });
+  // A check that ends makes the next task at the same time, so it comes first then.
+  for (const { steps } of all) steps.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || Number(!!a.task) - Number(!!b.task));
   return all;
+}
+
+/** How often a coder has begun, over all retries of the owner. */
+export function codings(d: Delivery): number {
+  return rounds(d).filter((r) => r.steps.some((s) => s.task?.step === "code" && s.task.startedAt)).length;
 }
 
 export interface Cost {
@@ -94,6 +114,7 @@ export function duration(ms: number): string {
 
 /** A number of tokens, such as "at least 1.2 M tokens". */
 export function tokens(n: number, complete: boolean): string {
-  const short = n < 1_000 ? `${n}` : n < 999_500 ? `${Math.round(n / 1_000)} k` : `${(n / 1_000_000).toFixed(1)} M`;
+  const near = complete ? Math.round : Math.floor; // "at least" must be true
+  const short = n < 1_000 ? `${n}` : n < 999_500 ? `${near(n / 1_000)} k` : `${(near(n / 100_000) / 10).toFixed(1)} M`;
   return `${complete ? "" : "at least "}${short} tokens`;
 }

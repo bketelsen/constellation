@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Delivery, DeliveryResult, DeliveryTaskRun } from "@constellation/schema/api";
-import { costs, duration, rounds, tokens } from "../src/steps.ts";
+import { codings, costs, duration, rounds, tokens } from "../src/steps.ts";
 import { Transcript } from "../src/transcript.ts";
 
 const time = (minute: number) => new Date(Date.UTC(2026, 11, 16, 12, minute)).toISOString();
@@ -30,6 +30,23 @@ test("each task and each result is there once, in the round that it belongs to",
   assert.equal(rounds(d)[2]!.steps[0]!.good, false);
 });
 
+test("a task can have more than one result, and a check can end when the next round begins", () => {
+  const commit = (r: DeliveryResult, head: string): DeliveryResult => ({ ...r, head: head.repeat(40) });
+  const d = delivery(
+    [task("c1", "code", 1, 0, 10), task("c2", "code", 2, 12, 20), task("c3", "code", 1, 40, 50), task("wait", "review", 1, 51, undefined, { state: "queued" })],
+    [commit(result("pushed", 10, true, "c1"), "a"), commit(result("code", 10, false, "c1", 1), "a"), commit(result("checks", 12, false), "a"),
+      commit(result("code", 20, true, "c2"), "b"), commit(result("pushed", 30, true), "c"), commit(result("ci", 45, true), "b"), result("checks", 51, true)],
+  );
+  assert.deepEqual(rounds(d).map((r) => [r.round, r.again, r.steps.map((s) => `${s.name}: ${s.outcome}`)]), [
+    [1, false, ["Code: not done", "A commit that the coder did not report: found on GitHub", "Checks: failed"]],
+    [2, false, ["Code: done", "A commit from somebody else: its work starts again", "CI: passed"]],
+    [1, true, ["Code: done", "Checks: passed", "Review: queued"]],
+  ]);
+  assert.equal(codings(d), 3);
+  // Every result is there without any task too.
+  assert.deepEqual(rounds(delivery([], [result("pushed", 1, true), result("ci", 2, false)])).map((r) => r.steps.length), [2]);
+});
+
 test("what it took, for each model", () => {
   const waits = task("w", "review", 2, 50, undefined, { state: "queued" });
   delete waits.startedAt;
@@ -41,7 +58,8 @@ test("what it took, for each model", () => {
 
 test("short texts for numbers", () => {
   assert.deepEqual([4_000, 252_000, 5_400_000].map(duration), ["4 s", "4 min 12 s", "1 h 30 min"]);
-  assert.deepEqual([tokens(12, true), tokens(81_234, false), tokens(999_700, true), tokens(1_230_000, true)], ["12 tokens", "at least 81 k tokens", "1.0 M tokens", "1.2 M tokens"]);
+  assert.deepEqual([tokens(12, true), tokens(81_234, false), tokens(999_700, true), tokens(1_230_000, true), tokens(1_501, true), tokens(1_501, false), tokens(1_290_000, false)],
+    ["12 tokens", "at least 81 k tokens", "1.0 M tokens", "1.2 M tokens", "2 k tokens", "at least 1 k tokens", "at least 1.2 M tokens"]);
 });
 
 test("a transcript from its events", () => {

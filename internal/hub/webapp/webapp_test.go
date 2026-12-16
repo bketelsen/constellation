@@ -1,6 +1,7 @@
 package webapp
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,7 +10,7 @@ import (
 )
 
 func TestServe(t *testing.T) {
-	files := fstest.MapFS{"index.html": {Data: []byte("<!DOCTYPE html>")}, "app.js": {Data: []byte("1")}, "app.css": {Data: []byte("a{}")}, "icon.svg": {Data: []byte("<svg/>")}}
+	files := fstest.MapFS{"index.html": {Data: []byte(`<!DOCTYPE html><meta name="version" content="VERSION">`)}, "app.js": {Data: []byte("1")}, "app.css": {Data: []byte("a{}")}, "icon.svg": {Data: []byte("<svg/>")}}
 	app := read(files)
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", app)
@@ -33,6 +34,18 @@ func TestServe(t *testing.T) {
 	if got := ask("/app/other.js", "").StatusCode; got != http.StatusNotFound {
 		t.Errorf("another file: %d", got)
 	}
+
+	// The page has the version, and is another file for a browser when any of the files is.
+	page := ask("/", "")
+	if body, err := io.ReadAll(page.Body); err != nil || !strings.Contains(string(body), `content="`+app.Version()+`"`) {
+		t.Errorf("the page: %s, %v", body, err)
+	}
+	newer := files["app.js"]
+	files["app.js"] = &fstest.MapFile{Data: []byte("2")}
+	if read(files).files["index.html"].tag == page.Header.Get("ETag") {
+		t.Error("the page of another version has the same tag")
+	}
+	files["app.js"] = newer
 
 	// The version is that of all files, and a program without one of them has no app.
 	files["app.css"] = &fstest.MapFile{Data: []byte("b{}")}

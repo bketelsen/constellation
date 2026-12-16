@@ -29,6 +29,8 @@ export class Parser {
 export const silence = 45_000;
 /** The time between two connections. */
 export const pause = 2_000;
+/** The same after the Hub refused one. It can be for a moment, such as while its node on the tailnet starts. */
+export const refused = 30_000;
 
 export interface Deps {
   fetch(path: string, init: RequestInit): Promise<Response>;
@@ -39,14 +41,16 @@ export interface Deps {
 export interface Reader {
   /** The last event that the reader has, to go on after it. */
   last: string;
+  /** An event that the reader throws at comes again. */
   event(data: string, id: string): void;
   /** The Hub does not know the last event any more and sends all from the first one. */
   reset(): void;
 }
 
-/** Reads until signal ends it, or until the Hub refuses this browser or the request. */
+/** Reads until signal ends it. */
 export async function follow(path: string, reader: Reader, signal: AbortSignal, deps: Deps): Promise<void> {
   while (!signal.aborted) {
+    let wait = pause;
     const connection = new AbortController();
     const end = () => connection.abort();
     signal.addEventListener("abort", end);
@@ -54,7 +58,7 @@ export async function follow(path: string, reader: Reader, signal: AbortSignal, 
     try {
       const headers: Record<string, string> = reader.last ? { "Last-Event-ID": reader.last } : {};
       const response = await deps.fetch(path, { headers, cache: "no-store", signal: connection.signal });
-      if (response.status >= 400 && response.status < 500) return;
+      if (response.status >= 400 && response.status < 500) wait = refused;
       if (response.ok && response.body) {
         const parser = new Parser();
         const decoder = new TextDecoder();
@@ -64,12 +68,13 @@ export async function follow(path: string, reader: Reader, signal: AbortSignal, 
           deps.clearTimer(timer);
           timer = deps.setTimer(end, silence);
           for (const message of parser.feed(decoder.decode(value, { stream: true }))) {
+            if (signal.aborted) return;
             if (message.event === "reset") {
               reader.last = "";
               reader.reset();
             } else if (message.data) {
-              reader.last = message.id;
               reader.event(message.data, message.id);
+              reader.last = message.id;
             }
           }
         }
@@ -83,8 +88,13 @@ export async function follow(path: string, reader: Reader, signal: AbortSignal, 
     }
     if (signal.aborted) return;
     await new Promise<void>((done) => {
-      const wait = deps.setTimer(done, pause);
-      signal.addEventListener("abort", () => (deps.clearTimer(wait), done()), { once: true });
+      const go = () => {
+        deps.clearTimer(timer);
+        signal.removeEventListener("abort", go);
+        done();
+      };
+      const timer = deps.setTimer(go, wait);
+      signal.addEventListener("abort", go);
     });
   }
 }

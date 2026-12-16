@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Deps, Parser, type Reader, follow, pause, silence } from "../src/sse.ts";
+import { type Deps, Parser, type Reader, follow, pause, refused, silence } from "../src/sse.ts";
 
 test("a message comes out whole, however the text is cut", () => {
   const text = 'id: 1\ndata: {"a":1}\n\n: keepalive\n\nid:\nevent: reset\ndata: {}\n\nid: 2\nda';
@@ -19,7 +19,7 @@ const settled = () => new Promise((done) => setImmediate(done));
 
 /** A Hub whose connections the test feeds, and timers that only the test lets go off. */
 function hub() {
-  const connections: { last: string | undefined; send(text: string): Promise<unknown>; end(): Promise<unknown>; signal: AbortSignal }[] = [];
+  const connections: { last: string | undefined; send(text: string): Promise<unknown>; bytes(b: Uint8Array): Promise<unknown>; end(): Promise<unknown>; signal: AbortSignal }[] = [];
   const timers = new Map<object, { f: () => void; ms: number }>();
   let status = 200;
   const deps: Deps = {
@@ -32,6 +32,7 @@ function hub() {
       connections.push({
         last: (init.headers as Record<string, string>)["Last-Event-ID"], signal,
         send: (text) => (body.enqueue(new TextEncoder().encode(text)), settled()),
+        bytes: (b) => (body.enqueue(b), settled()),
         end: () => (body.close(), settled()),
       });
       return new Response(stream);
@@ -89,9 +90,70 @@ test("a comment shows that the Hub is there", async () => {
   await ended;
 });
 
-test("a refused browser does not ask again", async () => {
-  const { connections, deps, reader, refuse, timers } = hub();
-  refuse(401);
-  await follow("/x", reader, new AbortController().signal, deps);
-  assert.deepEqual([connections.length, timers.size], [0, 0]);
+test("the Hub refuses for a while", async () => {
+  const { connections, deps, reader, got, refuse, timers, pass } = hub();
+  const stop = new AbortController();
+  let listeners = 0;
+  const { signal } = stop;
+  const add = signal.addEventListener.bind(signal);
+  const remove = signal.removeEventListener.bind(signal);
+  signal.addEventListener = (...args: Parameters<typeof add>) => (listeners++, add(...args));
+  signal.removeEventListener = (...args: Parameters<typeof remove>) => (listeners--, remove(...args));
+  refuse(403);
+  const ended = follow("/x", reader, signal, deps);
+  for (let i = 0; i < 4; i++) {
+    await settled();
+    assert.deepEqual([connections.length, timers.size, listeners], [0, 1, 1]);
+    if (i === 3) refuse(200);
+    await pass(refused);
+  }
+  await connections[0]!.send("id: a\ndata: 1\n\n");
+  assert.deepEqual(got, ["1"]);
+  stop.abort();
+  await ended;
+  assert.deepEqual([timers.size, listeners], [0, 0]);
+});
+
+test("the signal ends it between two connections", async () => {
+  const { connections, deps, reader, timers } = hub();
+  const stop = new AbortController();
+  const ended = follow("/x", reader, stop.signal, deps);
+  await settled();
+  await connections[0]!.end();
+  assert.equal(timers.size, 1);
+  stop.abort();
+  await ended;
+  assert.deepEqual([connections.length, timers.size], [1, 0]);
+});
+
+test("an event that the reader could not take comes again, and none comes after the end", async () => {
+  const { connections, deps, reader, got, pass } = hub();
+  const stop = new AbortController();
+  const take = reader.event;
+  let fails = true;
+  reader.event = (data, id) => {
+    if (data === "2" && fails) throw new Error("not now");
+    take(data, id);
+    if (data === "3") stop.abort();
+  };
+  const ended = follow("/x", reader, stop.signal, deps);
+  await settled();
+  await connections[0]!.send("id: a\ndata: 1\n\nid: b\ndata: 2\n\n");
+  fails = false;
+  await pass(pause);
+  assert.equal(connections[1]!.last, "a");
+  await connections[1]!.send("id: b\ndata: 2\n\nid: c\ndata: 3\n\nid: d\ndata: 4\n\n");
+  await ended;
+  assert.deepEqual(got, ["1", "2", "3"]);
+});
+
+test("a character is whole when its bytes come in two parts", async () => {
+  const { connections, deps, reader, got } = hub();
+  const stop = new AbortController();
+  const ended = follow("/x", reader, stop.signal, deps);
+  await settled();
+  for (const byte of new TextEncoder().encode("id: a\ndata: é→😀\n\n")) await connections[0]!.bytes(Uint8Array.of(byte));
+  assert.deepEqual(got, ["é→😀"]);
+  stop.abort();
+  await ended;
 });

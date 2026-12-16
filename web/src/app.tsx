@@ -15,7 +15,8 @@ const env: Env = {
 };
 
 let notice: string | undefined;
-let version: string | undefined;
+/** The version of the app that this page has loaded. */
+const version = document.querySelector<HTMLMetaElement>("meta[name=version]")!.content;
 let view: Pick<View<unknown>, "open" | "close" | "signal" | "ask"> | undefined;
 let draw = () => {};
 
@@ -27,10 +28,7 @@ function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<A
     if (view !== mine) return; // another page is open
     shown = next;
     // The Hub has another version of the app: this page is old.
-    if (next.value) {
-      if (version !== undefined && version !== next.value.app) location.reload();
-      version = next.value.app;
-    }
+    if (next.value && next.value.app !== version) location.reload();
     if (next.refused && next.refused.code !== 404) signals.close();
     else if (next.fresh && !document.hidden) signals.open(); // also after a browser gave up on the stream
     draw();
@@ -77,7 +75,10 @@ function front(): void {
 }
 
 // A link from hubd browser: trade its code for a session, and take the code out of the address.
+let starts = 0;
+
 async function start(): Promise<void> {
+  const mine = ++starts;
   const code = pairingCode(location.hash);
   if (code) history.replaceState(null, "", "/");
   open();
@@ -87,14 +88,18 @@ async function start(): Promise<void> {
     draw();
     try {
       const answer = await pair(code);
+      if (mine !== starts) return; // another link, or another page, was opened since
       notice = answer.status === "ok" ? `This browser is paired, as ${answer.value.name}.` : `Not paired: ${answer.text}`;
       if (answer.status === "ok") {
+        const said = notice;
         setTimeout(() => {
+          if (notice !== said) return;
           notice = undefined;
           draw();
         }, 10_000);
       }
     } catch {
+      if (mine !== starts) return;
       notice = "The Hub did not answer, so this browser may not be paired. If it is not, make a new link with hubd browser.";
     }
   }

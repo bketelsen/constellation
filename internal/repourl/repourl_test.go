@@ -37,6 +37,22 @@ func TestCheckTokenInPath(t *testing.T) {
 	}
 }
 
+func TestCheckEncodedTokenInPath(t *testing.T) {
+	const body = "abcdefghijklmnopqrstuvwxyz0123456789"
+	for _, repo := range []string{
+		"https://github.com/%67hp_" + body + "/web.git",
+		"https://github.com/acme/%67ithub_pat_" + body,
+		"https://github.com/%2567hp_" + body + "/web.git",
+		"git@github.com:%67hp_" + body + "/web.git",
+	} {
+		if err := Check(repo); err == nil {
+			t.Errorf("%q is allowed", repo)
+		} else if strings.Contains(err.Error(), body) {
+			t.Errorf("%q: the error repeats the token: %v", repo, err)
+		}
+	}
+}
+
 func TestGitHub(t *testing.T) {
 	for repo, want := range map[string]string{
 		"https://github.com/Acme/Web.git": "acme/web", "https://GitHub.com/acme/web/": "acme/web", "git@github.com:acme/web.git": "acme/web", "ssh://git@github.com/acme/web": "acme/web",

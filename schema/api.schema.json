@@ -265,10 +265,19 @@
       "description": "Hub -> browser, the answer of GET /v1/push: what a browser needs to turn its notifications on, and whether they are.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["key"],
+      "required": ["key", "endpoints"],
       "properties": {
         "key": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "maxLength": 200, "description": "The Hub's public key for push services, in base64url." },
-        "endpoint": { "type": "string", "minLength": 1, "description": "Where the Hub sends the notifications of this browser. Left out when they are off." }
+        "endpoints": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Where the Hub sends the notifications of this session. A browser and an app that was installed from it can have the same session, so each looks for its own." }
+      }
+    },
+    "EndPush": {
+      "description": "Browser -> Hub, the body of DELETE /v1/push: turn notifications off at this address.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoint"],
+      "properties": {
+        "endpoint": { "type": "string", "minLength": 1, "maxLength": 2048 }
       }
     },
     "PushSubscription": {

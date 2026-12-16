@@ -471,9 +471,18 @@ export interface PushState {
    */
   key: string;
   /**
-   * Where the Hub sends the notifications of this browser. Left out when they are off.
+   * Where the Hub sends the notifications of this session. A browser and an app that was installed from it can have the same session, so each looks for its own.
    */
-  endpoint?: string;
+  endpoints: string[];
+}
+/**
+ * Browser -> Hub, the body of DELETE /v1/push: turn notifications off at this address.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "EndPush".
+ */
+export interface EndPush {
+  endpoint: string;
 }
 /**
  * Browser -> Hub, the body of POST /v1/push: turn notifications on for this browser. All of it comes from the PushSubscription of the browser.

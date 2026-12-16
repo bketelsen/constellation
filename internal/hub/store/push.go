@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
-	"errors"
 
 	"github.com/bketelsen/constellation/pkg/schema/api"
 )
@@ -33,17 +32,17 @@ func (s *Store) PushKey(ctx context.Context, fresh []byte) (key []byte, err erro
 	return key, err
 }
 
-// Subscribe stores where a browser gets its notifications, in place of what it had. What waits
-// now is known to its user. ErrNoToken says that the browser's session has ended.
+// Subscribe stores where a browser gets its notifications. What waits now is known to its user,
+// unless the same subscription was there before. The address is that of one browser, so it goes
+// with it when that is paired anew. ErrNoToken says that the browser's session has ended.
 func (s *Store) Subscribe(ctx context.Context, p PushSubscription) error {
 	return s.tx(ctx, func(tx *tx) error {
-		// The same browser can have been paired by another name before.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE browser_id = ?1 OR endpoint = ?2
-			OR browser_id IN (SELECT id FROM browsers WHERE revoked_at IS NOT NULL)`, p.BrowserID, p.Endpoint); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM push_subscriptions WHERE browser_id IN (SELECT id FROM browsers WHERE revoked_at IS NOT NULL)"); err != nil {
 			return err
 		}
 		ok, err := update(ctx, tx, `INSERT INTO push_subscriptions (browser_id, endpoint, public_key, auth, pos)
-			SELECT id, ?2, ?3, ?4, (SELECT coalesce(max(pos), 0) FROM events) FROM browsers WHERE id = ?1 AND revoked_at IS NULL`,
+			SELECT id, ?2, ?3, ?4, (SELECT coalesce(max(pos), 0) FROM events) FROM browsers WHERE id = ?1 AND revoked_at IS NULL
+			ON CONFLICT (endpoint) DO UPDATE SET browser_id = excluded.browser_id, public_key = excluded.public_key, auth = excluded.auth`,
 			p.BrowserID, p.Endpoint, p.PublicKey, p.Auth)
 		if err == nil && !ok {
 			err = ErrNoToken
@@ -52,28 +51,35 @@ func (s *Store) Subscribe(ctx context.Context, p PushSubscription) error {
 	})
 }
 
-// Unsubscribe forgets where a browser gets its notifications, if it is still this endpoint. An
-// empty one stands for any.
+// Unsubscribe forgets one address of a browser.
 func (s *Store) Unsubscribe(ctx context.Context, browserID, endpoint string) error {
 	return s.tx(ctx, func(tx *tx) error {
-		_, err := tx.ExecContext(ctx, "DELETE FROM push_subscriptions WHERE browser_id = ?1 AND (?2 = '' OR endpoint = ?2)", browserID, endpoint)
+		_, err := tx.ExecContext(ctx, "DELETE FROM push_subscriptions WHERE browser_id = ? AND endpoint = ?", browserID, endpoint)
 		return err
 	})
 }
 
-// PushEndpoint returns where a browser gets its notifications, or "".
-func (s *Store) PushEndpoint(ctx context.Context, browserID string) (endpoint string, err error) {
-	err = s.read.QueryRowContext(ctx, "SELECT endpoint FROM push_subscriptions WHERE browser_id = ?", browserID).Scan(&endpoint)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
+// PushEndpoints returns where a browser gets its notifications.
+func (s *Store) PushEndpoints(ctx context.Context, browserID string) (endpoints []string, err error) {
+	rows, err := s.read.QueryContext(ctx, "SELECT endpoint FROM push_subscriptions WHERE browser_id = ? ORDER BY endpoint", browserID)
+	if err != nil {
+		return nil, err
 	}
-	return endpoint, err
+	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
+	for rows.Next() {
+		var endpoint string
+		if err := rows.Scan(&endpoint); err != nil {
+			return nil, err
+		}
+		endpoints = append(endpoints, endpoint)
+	}
+	return endpoints, rows.Err()
 }
 
 // Notified says that a browser knows what waits for the owner up to a place in the log.
 func (s *Store) Notified(ctx context.Context, p PushSubscription, pos int64) error {
 	return s.tx(ctx, func(tx *tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE push_subscriptions SET pos = ? WHERE browser_id = ? AND endpoint = ?", pos, p.BrowserID, p.Endpoint)
+		_, err := tx.ExecContext(ctx, "UPDATE push_subscriptions SET pos = max(pos, ?) WHERE endpoint = ?", pos, p.Endpoint)
 		return err
 	})
 }
@@ -103,7 +109,7 @@ func (s *Store) Notices(ctx context.Context) (n Notices, err error) {
 		return n, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT p.browser_id, b.name, p.endpoint, p.public_key, p.auth, p.pos
-		FROM push_subscriptions p JOIN browsers b ON b.id = p.browser_id WHERE b.revoked_at IS NULL ORDER BY b.name`)
+		FROM push_subscriptions p JOIN browsers b ON b.id = p.browser_id WHERE b.revoked_at IS NULL ORDER BY b.name, p.endpoint`)
 	if err != nil {
 		return n, err
 	}

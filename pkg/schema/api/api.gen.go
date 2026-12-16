@@ -563,6 +563,37 @@ func (j *Drain) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Browser -> Hub, the body of DELETE /v1/push: turn notifications off at this
+// address.
+type EndPush struct {
+	// Endpoint corresponds to the JSON schema field "endpoint".
+	Endpoint string `json:"endpoint"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *EndPush) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["endpoint"]; raw != nil && !ok {
+		return fmt.Errorf("field endpoint in EndPush: required")
+	}
+	type Plain EndPush
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Endpoint)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "endpoint", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Endpoint)) > 2048 {
+		return fmt.Errorf("field %s length: must be <= %d", "endpoint", 2048)
+	}
+	*j = EndPush(plain)
+	return nil
+}
+
 // Hub -> browser, the answer of GET /v1/home: all that the home page shows. All of
 // it is from one moment, except otherPulls.
 type Home struct {
@@ -1248,9 +1279,10 @@ func (j *PushMessage) UnmarshalJSON(value []byte) error {
 // Hub -> browser, the answer of GET /v1/push: what a browser needs to turn its
 // notifications on, and whether they are.
 type PushState struct {
-	// Where the Hub sends the notifications of this browser. Left out when they are
-	// off.
-	Endpoint *string `json:"endpoint,omitzero"`
+	// Where the Hub sends the notifications of this session. A browser and an app
+	// that was installed from it can have the same session, so each looks for its
+	// own.
+	Endpoints []string `json:"endpoints"`
 
 	// The Hub's public key for push services, in base64url.
 	Key string `json:"key"`
@@ -1262,6 +1294,9 @@ func (j *PushState) UnmarshalJSON(value []byte) error {
 	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
+	if _, ok := raw["endpoints"]; raw != nil && !ok {
+		return fmt.Errorf("field endpoints in PushState: required")
+	}
 	if _, ok := raw["key"]; raw != nil && !ok {
 		return fmt.Errorf("field key in PushState: required")
 	}
@@ -1269,9 +1304,6 @@ func (j *PushState) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
-	}
-	if plain.Endpoint != nil && utf8.RuneCountInString(string(*plain.Endpoint)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "endpoint", 1)
 	}
 	if matched, _ := regexp.MatchString(`^[A-Za-z0-9_-]+$`, string(plain.Key)); !matched {
 		return fmt.Errorf("field %s pattern match: must match %s", "Key", `^[A-Za-z0-9_-]+$`)

@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -113,16 +114,12 @@ func encrypt(s store.PushSubscription, text []byte, key *ecdh.PrivateKey, salt [
 }
 
 // proof shows a push service that the Hub has the key that the browser was told (RFC 8292).
-func proof(key *ecdsa.PrivateKey, endpoint string, now time.Time) (string, error) {
-	u, err := url.Parse(endpoint)
-	if err != nil {
-		return "", err
-	}
+func proof(key *ecdsa.PrivateKey, host string, until time.Time) (string, error) {
 	public, err := key.PublicKey.Bytes()
 	if err != nil {
 		return "", err
 	}
-	claims := fmt.Sprintf(`{"aud":"https://%s","exp":%d,"sub":"%s"}`, u.Host, now.Add(12*time.Hour).Unix(), contact)
+	claims := fmt.Sprintf(`{"aud":"https://%s","exp":%d,"sub":"%s"}`, host, until.Unix(), contact)
 	text := encode([]byte(`{"typ":"JWT","alg":"ES256"}`)) + "." + encode([]byte(claims))
 	sum := sha256.Sum256([]byte(text))
 	r, s, err := ecdsa.Sign(rand.Reader, key, sum[:])
@@ -142,8 +139,13 @@ func parseKey(raw []byte) (*ecdsa.PrivateKey, error) {
 	return ecdsa.ParseRawPrivateKey(elliptic.P256(), raw)
 }
 
-// send gives one message to the push service, which keeps it for a day when the browser is away.
-func send(ctx context.Context, client *http.Client, key *ecdsa.PrivateKey, s store.PushSubscription, text []byte, now time.Time) error {
+// reason finds why a service refuses a message, when it says that in one word, as Apple does. The
+// rest of its answer can have the address of the browser in it.
+var reason = regexp.MustCompile(`"reason"\s*:\s*"([A-Za-z]{1,40})"`)
+
+// send gives one message to the push service, and asks it to keep it for a day when the browser is
+// away. proof is what proof has made for this service.
+func send(ctx context.Context, client *http.Client, proof string, s store.PushSubscription, text []byte) error {
 	if err := check(s); err != nil {
 		return err
 	}
@@ -159,15 +161,11 @@ func send(ctx context.Context, client *http.Client, key *ecdsa.PrivateKey, s sto
 	if err != nil {
 		return err
 	}
-	header, err := proof(key, s.Endpoint, now)
-	if err != nil {
-		return err
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.Endpoint, bytes.NewReader(body))
 	if err != nil {
 		return errors.New("the address of the browser cannot be used")
 	}
-	req.Header.Set("Authorization", header)
+	req.Header.Set("Authorization", proof)
 	req.Header.Set("Content-Encoding", "aes128gcm")
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("TTL", "86400")
@@ -189,5 +187,9 @@ func send(ctx context.Context, client *http.Client, key *ecdsa.PrivateKey, s sto
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		return ErrGone
 	}
-	return fmt.Errorf("the push service at %s answers %d: %s", req.URL.Host, resp.StatusCode, strings.ReplaceAll(strings.TrimSpace(string(said)), s.Endpoint, "…"))
+	why := ""
+	if found := reason.FindSubmatch(said); found != nil {
+		why = ": " + string(found[1])
+	}
+	return fmt.Errorf("the push service at %s answers %d%s", req.URL.Host, resp.StatusCode, why)
 }

@@ -1,7 +1,7 @@
 // The notifications of this browser (ADR-0024): the switch on the home page, and the number on the
 // app's icon. sw.ts shows them.
 import type { PushState } from "@constellation/schema/api";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 
 type State =
   | { is: "asking" | "on" | "off" | "blocked" | "missing" | "none" }
@@ -9,9 +9,12 @@ type State =
 
 const asJSON = { "Content-Type": "application/json" };
 
+/** The Hub has answered, and says no. */
+class Refused extends Error {}
+
 async function ask(method: string, body?: object): Promise<Response> {
   const response = await fetch("/v1/push", { method, cache: "no-store", headers: asJSON, body: body ? JSON.stringify(body) : null, signal: AbortSignal.timeout(30_000) });
-  if (!response.ok && response.status !== 404) throw new Error((await response.text()).trim());
+  if (!response.ok && response.status !== 404) throw new Refused((await response.text()).trim());
   return response;
 }
 
@@ -26,8 +29,9 @@ async function look(): Promise<State> {
   const response = await ask("GET");
   if (response.status === 404) return { is: "none" };
   if (Notification.permission === "denied") return { is: "blocked" };
-  const { endpoint } = (await response.json()) as PushState;
-  return { is: endpoint !== undefined && (await own())?.endpoint === endpoint ? "on" : "off" };
+  const { endpoints } = (await response.json()) as PushState;
+  const mine = await own();
+  return { is: mine && endpoints.includes(mine.endpoint) ? "on" : "off" };
 }
 
 async function turnOn(): Promise<void> {
@@ -43,6 +47,8 @@ async function turnOn(): Promise<void> {
   try {
     await ask("POST", { endpoint: made.endpoint, publicKey: keys!.p256dh, auth: keys!.auth });
   } catch (e) {
+    // When the answer got lost, the Hub can have stored it. Then look says which it is.
+    if (!(e instanceof Refused)) return;
     await made.unsubscribe();
     throw e;
   }
@@ -50,8 +56,11 @@ async function turnOn(): Promise<void> {
 
 async function turnOff(): Promise<void> {
   // After this nothing comes any more, also when the Hub does not hear of it.
-  await (await own())?.unsubscribe();
-  await ask("DELETE");
+  const mine = await own();
+  if (!mine) return;
+  const { endpoint } = mine;
+  await mine.unsubscribe();
+  await ask("DELETE", { endpoint }).catch(() => {}); // the push service tells the Hub too
 }
 
 function bytes(base64url: string): Uint8Array<ArrayBuffer> {
@@ -63,18 +72,33 @@ const onHomeScreenOnly = (): boolean => /iPhone|iPad|Macintosh/.test(navigator.u
 
 export function Notifications() {
   const [state, setState] = useState<State>({ is: "asking" });
+  const busy = useRef(false);
   const then = (work: Promise<unknown>) => {
+    busy.current = true;
     setState({ is: "asking" });
-    work.then(look).then(setState, (e: Error) => setState({ is: "failed", text: e.message }));
+    work.then(look).catch((e: Error): State => ({ is: "failed", text: e.message })).then((state) => {
+      busy.current = false;
+      setState(state);
+    });
   };
-  useEffect(() => then(Promise.resolve()), []);
+  useEffect(() => {
+    then(Promise.resolve());
+    // It can have changed meanwhile, such as in another tab that was paired again.
+    const back = () => !document.hidden && !busy.current && then(Promise.resolve());
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("online", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("online", back);
+    };
+  }, []);
   if (state.is === "none") return null;
   return (
     <section class="notifications">
       <h2>Notifications</h2>
       {state.is === "asking" && <p class="quiet">Asking.</p>}
       {state.is === "missing" && <p class="quiet">{onHomeScreenOnly()
-        ? "On this device only an app on the home screen has them: add this page to the home screen, and pair it there once more if it asks."
+        ? "On this device only an app on the home screen has them: add this page to the home screen, and open it there. If it asks, pair it once more."
         : "This browser has none."}</p>}
       {state.is === "blocked" && <p class="quiet">This browser blocks them for this page. Its settings can allow them.</p>}
       {state.is === "failed" && <p class="bad text" role="status">{state.text}</p>}

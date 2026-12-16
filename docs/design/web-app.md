@@ -164,13 +164,16 @@ rest is in
 - The last part of the home page turns them on for this browser, with one click and the browser's own
   question. A first notification says that it works; when the push service does not take it, they
   are off and the page says why.
-- On an iPhone only an app on the home screen can have them, and the page says so. That app has a
-  session of its own, so it is paired there.
+- On an iPhone only an app on the home screen can have them, and the page says so. An app that was
+  installed may have the session of its browser or need a pairing of its own. Each turns its
+  notifications on for itself.
 - The Hub sends one when a delivery starts to need the owner: which one, whether it is
-  ready or has stopped, and why it has stopped. It sends none for work that moves.
-- A click opens the delivery, in the page that is open or in a new one.
+  ready or has stopped, and why it has stopped. It sends none for work that moves. A click opens the
+  delivery, in the page that is open or in a new one.
 - After one, the next comes a minute later at the earliest, with all that has begun to wait in
-  between. One that does not wait any more is not in it.
+  between. One that does not wait any more is not in it. For several, it has the titles of the first 4
+  without the reasons, and a click opens the home page.
+- The page looks again whether they are on when it comes back to the front.
 - They go through the browser's push service, encrypted for that browser. The service learns
   that there was a message, when, and for which browser.
 - The number of deliveries that need the owner is on the app's icon, where the browser can do that. A

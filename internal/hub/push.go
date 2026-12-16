@@ -17,16 +17,12 @@ func (h *Hub) servePush(w http.ResponseWriter, r *http.Request, token store.Toke
 		http.Error(w, "this Hub sends no notifications: it was started without -deliveries", http.StatusNotFound)
 		return
 	}
-	endpoint, err := h.Store.PushEndpoint(r.Context(), token.ID)
+	endpoints, err := h.Store.PushEndpoints(r.Context(), token.ID)
 	if err != nil {
 		h.failed(w, token, "push", err)
 		return
 	}
-	state := api.PushState{Key: h.Push.Key()}
-	if endpoint != "" {
-		state.Endpoint = &endpoint
-	}
-	h.writeJSON(w, http.StatusOK, token, state)
+	h.writeJSON(w, http.StatusOK, token, api.PushState{Key: h.Push.Key(), Endpoints: append([]string{}, endpoints...)})
 }
 
 // serveSubscribe turns the notifications of a browser on.
@@ -61,7 +57,11 @@ func (h *Hub) serveSubscribe(w http.ResponseWriter, r *http.Request, token store
 
 // serveUnsubscribe turns the notifications of a browser off.
 func (h *Hub) serveUnsubscribe(w http.ResponseWriter, r *http.Request, token store.Token) {
-	if err := h.Store.Unsubscribe(r.Context(), token.ID, ""); err != nil {
+	var body api.EndPush
+	if !readBody(w, r, wire.API, 4<<10, &body) {
+		return
+	}
+	if err := h.Store.Unsubscribe(r.Context(), token.ID, body.Endpoint); err != nil {
 		h.failed(w, token, "push", err)
 		return
 	}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/bketelsen/constellation/internal/hub"
@@ -42,10 +43,7 @@ func TestABrowserTurnsNotificationsOn(t *testing.T) {
 		if resp.StatusCode != 200 || state.Key != f.hub.Push.Key() {
 			t.Errorf("status %d, %+v", resp.StatusCode, state)
 		}
-		if state.Endpoint == nil {
-			return ""
-		}
-		return *state.Endpoint
+		return strings.Join(state.Endpoints, " ")
 	}
 	key, err := ecdh.P256().GenerateKey(rand.Reader)
 	f.ok(err)
@@ -87,12 +85,15 @@ func TestABrowserTurnsNotificationsOn(t *testing.T) {
 	if got := f.fromPage("DELETE", "/v1/push", "", client).StatusCode; got != 403 {
 		t.Errorf("a client token: %d", got)
 	}
-	for _, who := range []func(*http.Request){laptop, phone} {
-		if got := f.fromPage("DELETE", "/v1/push", "", who).StatusCode; got != 204 {
-			t.Errorf("off: %d", got)
-		}
+	end := `{"endpoint":"` + good + `"}`
+	if got := f.fromPage("DELETE", "/v1/push", end, laptop).StatusCode; got != 204 || endpoint(phone) != good {
+		t.Errorf("off by another browser: %d", got)
 	}
-	if got := endpoint(phone); got != "" {
-		t.Errorf("after the end: %q", got)
+	// An app that was installed from the browser has the same session.
+	if got := f.fromPage("POST", "/v1/push", body(good+"2", public), phone).StatusCode; got != 204 || endpoint(phone) != good+" "+good+"2" {
+		t.Errorf("on in the app: %d, %s", got, endpoint(phone))
+	}
+	if got := f.fromPage("DELETE", "/v1/push", end, phone).StatusCode; got != 204 || endpoint(phone) != good+"2" {
+		t.Errorf("off: %d, %s", got, endpoint(phone))
 	}
 }

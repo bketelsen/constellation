@@ -306,22 +306,30 @@ The Hub tells browsers when a delivery starts to wait for the owner
 
 | Request | Answer |
 | --- | --- |
-| `GET /v1/push` | 200 with a `PushState`: the Hub's public key, and where the notifications of this browser go. 404: the Hub was started without `-deliveries` |
-| `POST /v1/push` with a `PushSubscription` | 204 when the push service has taken a first notification. 400: the address is at no known push service, or the keys are wrong. 502: the service did not take it, and the notifications are not on |
-| `DELETE /v1/push` | 204, also when they were off |
+| `GET /v1/push` | 200 with a `PushState`: the Hub's public key, and the addresses where the notifications of this session go. 404: the Hub was started without `-deliveries` |
+| `POST /v1/push` with a `PushSubscription` | 204 when the push service has taken a first notification. 400: the address is at no known push service, or the keys are wrong. 502: the service did not take it, and nothing is stored |
+| `DELETE /v1/push` with an `EndPush` | 204, also when they were off at this address |
 
 - **What is new to a browser:** a delivery that waits for the owner and came into its state after the
   place in the log that is stored with the subscription. A change within the state, such as
   that of the label, is not new. The Hub looks at each change of the log and reads all from one
   moment of the database.
-- **After a notification** the Hub stores the new place. The next one for this browser waits a minute.
+- **One session can have several addresses,** because Safari gives a copy of its session to an app that is
+  installed from it. An address belongs to the session that has named it last. Naming it again
+  loses nothing that was not sent yet.
+- **After a notification** the Hub stores the new place. The next one for this address waits a minute.
+  It is sent twice only when the answer of the service gets lost, or when the Hub ends between the
+  answer and the store.
 - **When the service does not answer, or refuses,** the Hub tries again after 1, 2, 4 and so on up to
-  60 minutes, with what waits then. The service keeps a message for a day when the browser is away.
+  60 minutes, with what waits then. A Hub that starts again does not wait for the rest of such a time, or
+  of the minute. The Hub asks the service to keep a message for a day when the browser is away; it can
+  keep it for less.
 - **404 or 410 from the service** means that the browser has ended its subscription, and the Hub forgets
   it.
 - `hubd token revoke browser NAME`, and pairing the name again, ends the notifications too.
 - **Known services:** those of Apple, Google, Mozilla and Microsoft, by the name of the host, over HTTPS and
   without redirects. The list is in [`message.go`](../../internal/hub/push/message.go).
+- The proof of the Hub's key is the same for up to 11 hours, because Apple refuses a new one for each message.
 - The log of the Hub never has the address of a browser at its service, because whoever knows it can try to
   write to it.
 

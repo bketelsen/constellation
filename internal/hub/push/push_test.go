@@ -12,6 +12,7 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -152,6 +153,7 @@ func (b browser) read(t *testing.T, body []byte) (m api.PushMessage) {
 type world struct {
 	*testing.T
 	db     *store.Store
+	path   string
 	clock  *clock.Fake
 	n      *Notifier
 	status int
@@ -167,7 +169,7 @@ func (w *world) RoundTrip(r *http.Request) (*http.Response, error) {
 	body, err := io.ReadAll(r.Body)
 	w.ok(err)
 	w.got, w.bodies = append(w.got, r), append(w.bodies, body)
-	return &http.Response{StatusCode: w.status, Body: io.NopCloser(strings.NewReader("said for " + r.URL.String())), Header: http.Header{}, Request: r}, nil
+	return &http.Response{StatusCode: w.status, Body: io.NopCloser(strings.NewReader(`{"reason":"BadJwtToken","for":"` + r.URL.String() + `"}`)), Header: http.Header{}, Request: r}, nil
 }
 
 func (w *world) ok(err error) {
@@ -180,7 +182,8 @@ func (w *world) ok(err error) {
 func newWorld(t *testing.T) *world {
 	w := &world{T: t, clock: clock.NewFake(time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)), status: http.StatusCreated}
 	var err error
-	w.db, err = store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), w.clock)
+	w.path = filepath.Join(t.TempDir(), "hub.db")
+	w.db, err = store.Open(ctx, w.path, w.clock)
 	w.ok(err)
 	t.Cleanup(func() { w.ok(w.db.Close()) })
 	_, _, err = w.db.ApplyProject(ctx, project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git"}, "test", "")
@@ -328,15 +331,15 @@ func TestWhoGetsNoMore(t *testing.T) {
 		w.status = status
 		if err := w.n.Subscribe(ctx, phone.PushSubscription); err == nil {
 			t.Errorf("%d is a success", status)
-		} else if strings.Contains(err.Error(), phone.Endpoint) {
-			t.Errorf("the error shows the address: %v", err)
+		} else if strings.Contains(err.Error(), phone.Name) || status == http.StatusForbidden && !strings.HasSuffix(err.Error(), "403: BadJwtToken") {
+			t.Errorf("the error: %v", err)
 		}
 	}
 	w.down = errors.New("no way")
-	if err := w.n.Subscribe(ctx, phone.PushSubscription); err == nil || strings.Contains(err.Error(), phone.Endpoint) {
+	if err := w.n.Subscribe(ctx, phone.PushSubscription); err == nil || strings.Contains(err.Error(), phone.Name) {
 		t.Errorf("without an answer: %v", err)
 	}
-	if on, err := w.db.PushEndpoint(ctx, phone.BrowserID); on != "" || err != nil {
+	if on, err := w.db.PushEndpoints(ctx, phone.BrowserID); len(on) != 0 || err != nil {
 		t.Errorf("%q is stored, %v", on, err)
 	}
 	w.down, w.status = nil, http.StatusCreated
@@ -353,7 +356,7 @@ func TestWhoGetsNoMore(t *testing.T) {
 	if _, next := w.pass(phone); next != 0 || len(w.got) != 1 || w.got[0].URL.String() != phone.Endpoint {
 		t.Errorf("%d requests, the next one in %s", len(w.got), next)
 	}
-	if on, err := w.db.PushEndpoint(ctx, phone.BrowserID); on != "" || err != nil {
+	if on, err := w.db.PushEndpoints(ctx, phone.BrowserID); len(on) != 0 || err != nil {
 		t.Errorf("%q is still stored, %v", on, err)
 	}
 
@@ -368,6 +371,69 @@ func TestWhoGetsNoMore(t *testing.T) {
 	if got, _ := w.pass(phone); len(got) != 1 {
 		t.Errorf("got %q", got)
 	}
+}
+
+// What happens while a push service takes its time.
+func TestWhileAServiceAnswers(t *testing.T) {
+	w := newWorld(t)
+	a, b := w.paired("a"), w.paired("b")
+	w.ok(w.n.Subscribe(ctx, a.PushSubscription))
+	w.ok(w.n.Subscribe(ctx, b.PushSubscription))
+	d := w.admit(1)
+	w.to(&d, ready, "")
+	var asked []string
+	during := func() {}
+	w.n.client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked = append(asked, r.URL.Path)
+		during()
+		return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody, Request: r}, nil
+	})
+	// The delivery goes on, so the second browser gets nothing.
+	during = func() { w.to(&d, checking, "again") }
+	w.n.pass(ctx)
+	if got := strings.Join(asked, " "); got != "/a" {
+		t.Errorf("asked %q", got)
+	}
+	// The first one turns them on once more, and that loses nothing.
+	w.clock.Advance(time.Hour)
+	w.to(&d, ready, "")
+	during = func() {}
+	w.ok(w.n.Subscribe(ctx, a.PushSubscription))
+	asked = nil
+	w.n.pass(ctx)
+	if got := strings.Join(asked, " "); got != "/a /b" {
+		t.Errorf("asked %q", got)
+	}
+
+	// The Hub cannot store that it has sent one. It sends it once all the same.
+	w.clock.Advance(time.Hour)
+	w.to(&d, checking, "again")
+	w.to(&d, ready, "")
+	raw, err := sql.Open("sqlite", w.path)
+	w.ok(err)
+	defer raw.Close() //nolint:errcheck // the test ends
+	run := func(query string) {
+		_, err := raw.ExecContext(ctx, query)
+		w.ok(err)
+	}
+	run("CREATE TRIGGER no BEFORE UPDATE ON push_subscriptions BEGIN SELECT RAISE(ABORT, 'no'); END")
+	asked = nil
+	for range 3 {
+		if next := w.n.pass(ctx); next.IsZero() {
+			t.Error("it is not tried again")
+		}
+		w.clock.Advance(time.Hour)
+	}
+	run("DROP TRIGGER no")
+	if next := w.n.pass(ctx); !next.IsZero() || strings.Join(asked, " ") != "/a /b" {
+		t.Errorf("asked %q, and the next is at %s", asked, next)
+	}
+	w.start()
+	w.n.client.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+		t.Error("the place was not stored")
+		return nil, errors.New("no")
+	})
+	w.n.pass(ctx)
 }
 
 // What a push service sees: the proof of the Hub's key, and nothing of the text.
@@ -404,6 +470,20 @@ func TestWhatTheServiceSees(t *testing.T) {
 	w.ok(json.Unmarshal(decode(t, parts[1]), &claims))
 	if claims.Aud != "https://web.push.apple.com" || claims.Sub != contact || claims.Exp != w.clock.Now().Add(12*time.Hour).Unix() {
 		t.Errorf("%+v", claims)
+	}
+	// Apple wants the same proof for at least an hour, and it must not be too old either.
+	use := func() string {
+		w.ok(w.n.Subscribe(ctx, phone.PushSubscription))
+		return w.got[len(w.got)-1].Header.Get("Authorization")
+	}
+	proof := r.Header.Get("Authorization")
+	w.clock.Advance(10 * time.Hour)
+	if use() != proof {
+		t.Error("another proof after 10 hours")
+	}
+	w.clock.Advance(2 * time.Hour)
+	if use() == proof {
+		t.Error("the proof is too old")
 	}
 	before := w.n.Key()
 	w.start()

@@ -1,6 +1,6 @@
 NODE_MAJOR := $(shell node -p "process.versions.node.split('.')[0]" 2>/dev/null)
 
-.PHONY: verify check ci generate check-generated test-go test-ts web sidecar test-sidecar test-keys
+.PHONY: verify check ci generate check-generated test-go test-ts web test-web sidecar test-sidecar test-keys
 
 verify:
 	@if ! command -v node >/dev/null 2>&1; then echo "FAIL: make verify requires Node.js 22 or later and make; run: mise install"; exit 1; fi
@@ -33,6 +33,11 @@ test-ts:
 # Builds the web app, which the next build of hubd takes in.
 web:
 	node web/build.mjs
+
+# Runs the built web app in a browser. CHROME is its path, without it the machine's Chrome is used.
+test-web: web
+	go build -o web/dist/scripted-hub ./web/test/browser/hub
+	SCRIPTED_HUB=web/dist/scripted-hub node --test 'web/test/browser/*.test.ts'
 
 # Builds the sidecar's single executable for this platform in sidecar/dist/.
 sidecar:

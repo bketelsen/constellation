@@ -227,7 +227,9 @@ func TestACertificateEndsWithTheHub(t *testing.T) {
 	defer theirs.Close() //nolint:errcheck // the test is over
 	ended := make(chan error, 1)
 	go func() { ended <- tls.Server(ours, n.tls(name)).HandshakeContext(ctx) }()
-	go func() { _ = tls.Client(theirs, &tls.Config{ServerName: name, MinVersion: tls.VersionTLS12}).HandshakeContext(ctx) }()
+	go func() {
+		_ = tls.Client(theirs, &tls.Config{ServerName: name, MinVersion: tls.VersionTLS12}).HandshakeContext(ctx)
+	}()
 	<-asked
 	stop()
 	if err := <-ended; !errors.Is(err, context.Canceled) {

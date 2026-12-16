@@ -352,7 +352,7 @@ func (d *Disk) databaseBack(files []Saved, aside string) (kept bool, err error) 
 	if all {
 		return false, nil
 	}
-	const ready = ".old" // the end of the name of a copy that has yet to take its place
+	const ready = ".updater" // ends the name of a copy that has yet to take its place
 	for _, f := range files {
 		if f.Copy != "" {
 			if err := d.copy(f.Copy, f.Target+ready, 0); err != nil {

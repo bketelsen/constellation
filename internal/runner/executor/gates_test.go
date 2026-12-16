@@ -142,6 +142,11 @@ func TestAGateThatDoesNotRun(t *testing.T) {
 	if how, kept := howFailed(t.Context(), time.Minute, err); how != "exit status 4" || kept != nil {
 		t.Errorf("%v counts as %q, %v", err, how, kept)
 	}
+	// The sandbox that could not start its own program says so with a status of its own.
+	err = session.Run(t.Context(), t.TempDir(), nil, io.Discard, "sh", "-c", "exit 199")
+	if how, kept := howFailed(t.Context(), time.Minute, err); kept == nil {
+		t.Errorf("a sandbox that did not start counts as %q", how)
+	}
 }
 
 // What a gate writes to the tool cache is gone for the next one, and only a coder reads which

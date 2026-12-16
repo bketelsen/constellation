@@ -2219,3 +2219,22 @@ func TestACancelledQueuedTaskIsNoAuthor(t *testing.T) {
 		t.Errorf("trying %v, want %v: the entry of the earlier task stays, the cancelled one goes", d.Trying, want)
 	}
 }
+
+// A gate that failed is kept also when the task is cancelled and GitHub is down at the same
+// time, so that an older pass of the commit cannot count again.
+func TestAFailedGateIsKeptWhileGitHubIsDown(t *testing.T) {
+	w := newWorld(t)
+	w.gated([]project.Gate{{Name: new("verify"), Run: new("make verify")}}, func(int) []runner.GateResult {
+		return []runner.GateResult{{Name: "verify", Output: new("red")}}
+	})
+	id := w.admit()
+	w.cancelled, w.gh.down = true, true
+	w.pass() // the coder is asked
+	w.work()
+	w.pass()
+	results, err := w.db.DeliveryResults(ctx, id)
+	w.ok(err)
+	if len(results) == 0 || results[len(results)-1].Kind != "code" || results[len(results)-1].Pass {
+		t.Errorf("the failed gate is not kept: %+v", results)
+	}
+}

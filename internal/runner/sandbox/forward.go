@@ -17,10 +17,17 @@ const (
 	serveName   = "constellation-sandbox-forward"
 )
 
+// StartFailed is the exit status of a sandbox that could not start its program or the
+// forwarder. The program never ran, so it says nothing about the commit.
+const StartFailed = 199
+
+// StartFailedState is the State of a session.ExitError for StartFailed.
+const StartFailedState = "exit status 199"
+
 func init() {
 	if len(os.Args) > 2 && os.Args[1] == forwardName {
 		fmt.Fprintln(os.Stderr, "sandbox:", become(os.Args[2:]))
-		os.Exit(126)
+		os.Exit(StartFailed)
 	}
 	if len(os.Args) == 2 && os.Args[1] == serveName {
 		forward(os.NewFile(3, "listener"))

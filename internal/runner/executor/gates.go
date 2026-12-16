@@ -104,6 +104,9 @@ func (e *Executor) gate(ctx context.Context, task hubclient.Task, src source, ca
 // about the commit, and so its error stays one.
 func howFailed(limited context.Context, most time.Duration, err error) (string, error) {
 	if exit, ok := errors.AsType[*session.ExitError](err); ok {
+		if exit.State == sandbox.StartFailedState {
+			return "", fmt.Errorf("the sandbox did not start: %w", err)
+		}
 		return exit.State, nil
 	}
 	if limited.Err() != nil {

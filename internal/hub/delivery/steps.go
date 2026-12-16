@@ -546,20 +546,23 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 	}
 	var evidence []store.DeliveryResult
 	if kind == runner.StepKindCode {
-		before := d
-		if d, evidence, err = e.unreported(ctx, d, task); err != nil {
+		// A gate that failed is no less true, and is kept before GitHub is asked, which may
+		// not answer for a while.
+		if r := task.Result; r != nil && r.Head != nil {
+			if pass, findings := gates(task.Spec.Project, r.Gates); !pass {
+				evidence = append(evidence, store.DeliveryResult{Kind: string(kind), Head: string(*r.Head), Findings: findings, TaskID: task.ID, Coders: d.Coders})
+			}
+		}
+		before, lost := d, evidence
+		var found []store.DeliveryResult
+		if d, found, err = e.unreported(ctx, d, task); err != nil {
 			if before.Reason == lookingUp {
 				return nil, nil, err
 			}
 			before.Reason, before.Until = lookingUp, e.Clock.Now().Add(e.Limits.GitHub)
-			return nil, &move{Delivery: before}, nil
+			return nil, &move{Delivery: before, results: lost}, nil
 		}
-		// A gate that failed before the step did is no less true.
-		if r := task.Result; r != nil && r.Head != nil && string(*r.Head) == d.Head {
-			if pass, findings := gates(task.Spec.Project, r.Gates); !pass {
-				evidence = append(evidence, store.DeliveryResult{Kind: string(kind), Head: d.Head, Findings: findings, TaskID: task.ID, Coders: d.Coders})
-			}
-		}
+		evidence = append(found, evidence...)
 	}
 	var m *move
 	if stop != "" {

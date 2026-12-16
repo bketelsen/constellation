@@ -140,10 +140,12 @@ kills the updater after it.
 ### The token
 
 ADR-0027 asks for a token for the drain alone. `hubd token updater` makes it, and the Hub takes it only for
-`GET`, `POST` and `DELETE /v1/drain`. Everywhere else it gets 403. Who has it, such as root in a runner's VM, can:
+`GET`, `POST` and `DELETE /v1/drain`. Every other endpoint that takes a token in the header `Authorization` answers 403. It is
+no browser's session either, and what needs no token, such as the files of the web app, stays as it is. Who has it, such as root in a runner's VM, can:
 
 - see whether the Hub drains, why, and how many tasks run
-- pause all new work, with any reason, for up to 24 hours at a time, and start that again until the token is revoked
+- keep every task that waits from starting, with any reason, for up to 24 hours at a time, and do so again until the
+  token is revoked. The Hub still takes in new tasks and deliveries, and [the chief](chief.md) still answers
 - end a drain that somebody else has started, also one of another update
 
 It can do nothing more: it starts, stops and shows no task, and changes no project or delivery.

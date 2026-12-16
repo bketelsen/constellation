@@ -112,7 +112,7 @@ type requirement struct {
 // started by hand tests what that person chose.
 var counts = []string{"pull_request", "pull_request_target", "push"}
 
-// byHand says whether somebody started the run. It does not show that CI has run.
+// byHand says whether somebody started the run.
 func (r run) byHand() bool { return r.Event == "workflow_dispatch" }
 
 // CI returns what the workflows, the checks of other apps and the commit statuses say
@@ -156,14 +156,13 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 		}
 	}
 	runs := newest(all, p.Branch)
+	ci.ByHand = true // until something else is found
 	for _, r := range runs {
 		if r.triages() {
 			continue
 		}
-		if !r.byHand() {
-			began(r.CreatedAt)
-		}
-		if r.Status != "completed" {
+		ci.ByHand = ci.ByHand && r.byHand()
+		if began(r.CreatedAt); r.Status != "completed" {
 			return pending, nil
 		}
 	}
@@ -208,7 +207,8 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 					eligible = false // GitHub looks for a required one only in the newest run
 				}
 			}
-			if c.StartedAt != nil && !byHand {
+			ci.ByHand = ci.ByHand && byHand
+			if c.StartedAt != nil {
 				began(*c.StartedAt)
 			}
 			if c.Status != "completed" {
@@ -221,6 +221,7 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 			}
 		}
 		for _, s := range statuses {
+			ci.ByHand = false
 			began(s.CreatedAt)
 			switch s.State {
 			case "pending":

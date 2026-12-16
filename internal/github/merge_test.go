@@ -31,6 +31,9 @@ func mergeable(change obj) func(string, obj) any {
 				shown[field] = value
 			}
 		}
+		if !strings.Contains(query, "pageInfo{hasNextPage}") {
+			delete(shown, "latestOpinionatedReviews")
+		}
 		return repository(obj{"squashMergeAllowed": change["squash"] == nil, "pullRequest": shown})
 	}
 }

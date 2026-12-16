@@ -471,7 +471,7 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 	if len(findings) > 0 {
 		m = e.sendBack(d, findings)
 	} else {
-		byRule, why, err := e.byRule(ctx, d, results, evidence)
+		byRule, why, err := e.byRule(ctx, d, results, evidence, ci.ByHand)
 		if byRule != nil || err != nil {
 			return byRule, err
 		}
@@ -479,7 +479,10 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 		// happens. Then ready, once the owner can see it.
 		if !d.Labelled || d.Reason != labelling {
 			d.Labelled = true
-			return e.await(d, d.State, e.Limits.GitHub, labelling), nil
+			m = e.await(d, d.State, e.Limits.GitHub, labelling)
+			// From now on it is the owner's, also when the delivery stops before it is ready.
+			m.results = []store.DeliveryResult{evidence}
+			return m, nil
 		}
 		if !pull.Ready {
 			if err := e.GitHub.ShowReady(ctx, d.Approval.Repo, d.Pull, d.Head); err != nil {
@@ -492,6 +495,9 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 			d.Reason += ". The Hub did not merge it: " + why
 		}
 		m = &move{Delivery: d}
+		if last := said(results, d.Head, store.ResultCI); last != nil && last.Pass {
+			return m, nil // it is there already
+		}
 	}
 	m.results = []store.DeliveryResult{evidence}
 	return m, nil

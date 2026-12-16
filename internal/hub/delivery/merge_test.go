@@ -158,6 +158,19 @@ func TestARuleIsNotForWhatIsReady(t *testing.T) {
 	if w.run(id, ready); len(w.gh.merges) != 0 {
 		t.Errorf("merges %v", w.gh.merges)
 	}
+
+	// Or stopped just before that, because the label could not be set.
+	w = newWorld(t)
+	id = w.admit()
+	w.gh.refuses = true
+	w.run(id, needsOwner)
+	w.rule("L3")
+	w.gh.refuses = false
+	_, err = w.engine.Retry(ctx, id, "", newID())
+	w.ok(err)
+	if d := w.run(id, ready); len(w.gh.merges) != 0 {
+		t.Errorf("%q, merges %v", d.Reason, w.gh.merges)
+	}
 }
 
 // Each of these is true only after the rule has taken the commit up, or is nothing that the reviews
@@ -167,6 +180,7 @@ func TestWhatARuleDoesNotMerge(t *testing.T) {
 		change func(w *world, id string)
 		why    string
 	}{
+		"CI only by hand":   {func(w *world, id string) { w.gh.ci[w.get(id).Head] = delivery.CI{ByHand: true} }, "by hand"},
 		"turned off":        {func(w *world, _ string) { w.rule("") }, "turned off"},
 		"changed":           {func(w *world, _ string) { w.rule("L4") }, "changed"},
 		"changed and back":  {func(w *world, _ string) { w.rule(""); w.rule("L3") }, "changed"},
@@ -445,6 +459,13 @@ func TestSetMergeRule(t *testing.T) {
 	if err := w.engine.SetMergeRule(ctx, repo, "trunk", "L4", 0, "phone", on); !errors.Is(err, store.ErrOtherChange) {
 		t.Errorf("the same id for another change: %v", err)
 	}
+	// Off counts also when the rule is off already.
+	seen, err := w.db.MergeRuleChanges(ctx, repo, "trunk")
+	w.ok(err)
+	w.rule("")
+	if err := w.engine.SetMergeRule(ctx, repo, "trunk", "L3", seen, "phone", newID()); !errors.Is(err, delivery.ErrRuleChanged) {
+		t.Errorf("a request from before the owner turned it off: %v", err)
+	}
 	// One that was lost before it came here, while the rule was turned on and off in another browser.
 	if err := w.engine.SetMergeRule(ctx, repo, "trunk", "L3", 0, "phone", newID()); !errors.Is(err, delivery.ErrRuleChanged) {
 		t.Errorf("a request from an old page: %v", err)
@@ -453,7 +474,7 @@ func TestSetMergeRule(t *testing.T) {
 	// An edit of the project does not take the rule along to another branch, and it can be ended.
 	w.rule("L4")
 	spec := project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git", Branch: "next"}
-	_, _, err := w.db.ApplyProject(ctx, spec, "test", "test")
+	_, _, err = w.db.ApplyProject(ctx, spec, "test", "test")
 	w.ok(err)
 	if got := now(); got != "acme/web next web; acme/web trunk  L4 phone" {
 		t.Errorf("after the edit: %s", got)

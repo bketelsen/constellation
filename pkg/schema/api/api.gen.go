@@ -1059,7 +1059,8 @@ func (j *MergeRules) UnmarshalJSON(value []byte) error {
 
 // What a merge rule did about a commit that had passed everything.
 type MergeTry struct {
-	// When the Hub first asked GitHub to merge it. Left out when it never did.
+	// When the Hub first asked GitHub to merge it, stored right before the request.
+	// Left out when it never came to that.
 	AskedAt *time.Time `json:"askedAt,omitzero"`
 
 	// When the rule took the commit up.

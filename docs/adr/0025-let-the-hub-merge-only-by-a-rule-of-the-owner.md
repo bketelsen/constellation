@@ -47,10 +47,10 @@ before it asks, and at what GitHub says last, right before the request:
   and the text that were checked.
 - A coder has reported this commit, and its gates, the Hub's own checks and the reviews have passed it. A commit that
   somebody else pushed had no gates, and is the owner's.
-- CI of this commit has passed and is not empty
+- CI of this commit has passed and is not empty, and more has run than what somebody started by hand
   ([when CI is over](../design/deliveries.md#github)).
 - The risk level is computed again, with the list that the base has now. The stricter one of both counts.
-- The issue was not marked as `L1` or `L2`, and no note for the agents can have come with a client token. Nobody knows
+- The issue was not marked as `L1` or `L2` when the owner approved it, and no note for the agents can have come with a client token. Nobody knows
   that of a delivery from before this decision, so those are the owner's.
 - The pull request is no draft, and nobody has made it one since the Hub opened it. Nobody asks for changes at GitHub, also nobody without the right to write. No
   review of a person that a rule of GitHub requires is missing. GitHub itself says that it can be merged.

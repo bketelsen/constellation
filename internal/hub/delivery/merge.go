@@ -33,7 +33,7 @@ var ErrRuleChanged = errors.New("the rule has been changed since this page showe
 // byRule lets a rule of the owner take up a commit that has passed everything, and merges it
 // (ADR-0025). It returns no move for a commit that is the owner's to merge, and then why, if there
 // is a rule that does not merge it.
-func (e *Engine) byRule(ctx context.Context, d store.Delivery, results []store.DeliveryResult, ci store.DeliveryResult) (m *move, why string, err error) {
+func (e *Engine) byRule(ctx context.Context, d store.Delivery, results []store.DeliveryResult, ci store.DeliveryResult, byHand bool) (m *move, why string, err error) {
 	try, err := e.tried(ctx, d)
 	switch {
 	case err != nil:
@@ -49,7 +49,7 @@ func (e *Engine) byRule(ctx context.Context, d store.Delivery, results []store.D
 		passed := slices.ContainsFunc(results, func(r store.DeliveryResult) bool {
 			return r.Kind == store.ResultCI && r.Head == d.Head && r.Pass
 		})
-		if passed || d.Labelled && d.Reason == labelling {
+		if passed {
 			return nil, "the rule was turned on only after this commit had passed", nil
 		}
 		// Stored before anything is asked for at GitHub. The owner's label is not set, because
@@ -64,7 +64,11 @@ func (e *Engine) byRule(ctx context.Context, d store.Delivery, results []store.D
 		m.results = []store.DeliveryResult{ci}
 		return m, "", nil
 	}
-	err = e.merge(ctx, d, *try, results)
+	if byHand {
+		err = &Hindrance{"CI has not run by itself, only what somebody started by hand", true}
+	} else {
+		err = e.merge(ctx, d, *try, results)
+	}
 	var h *Hindrance
 	switch {
 	case err == nil:

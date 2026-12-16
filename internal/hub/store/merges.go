@@ -83,10 +83,19 @@ func (s *Store) SetMergeRule(ctx context.Context, r MergeRule, c Change) error {
 			return err
 		}
 		now := s.clock.Now().UnixMilli()
-		if _, err := tx.ExecContext(ctx, "UPDATE merge_rules SET ended_by = ?, ended_at = ? WHERE repo = ? COLLATE NOCASE AND base = ? AND ended_at IS NULL", r.Browser, now, r.Repo, r.Base); err != nil || r.UpTo == "" {
+		ended, err := tx.ExecContext(ctx, "UPDATE merge_rules SET ended_by = ?, ended_at = ? WHERE repo = ? COLLATE NOCASE AND base = ? AND ended_at IS NULL", r.Browser, now, r.Repo, r.Base)
+		if err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "INSERT INTO merge_rules (repo, base, up_to, browser, at) VALUES (?, ?, ?, ?, ?)", r.Repo, r.Base, r.UpTo, r.Browser, now)
+		if r.UpTo == "" {
+			// Off counts also when nothing was on, so that a request from before it turns nothing on.
+			if n, err := ended.RowsAffected(); err != nil || n > 0 {
+				return err
+			}
+			_, err = tx.ExecContext(ctx, "INSERT INTO merge_rules (repo, base, up_to, browser, at, ended_by, ended_at) VALUES (?, ?, '', ?, ?, ?, ?)", r.Repo, r.Base, r.Browser, now, r.Browser, now)
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "INSERT INTO merge_rules (repo, base, up_to, browser, at) VALUES (?, ?, ?, ?, ?)", r.Repo, r.Base, r.UpTo, r.Browser, now)
 		return err
 	})
 }

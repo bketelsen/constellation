@@ -20,7 +20,7 @@ func TestMergeRulesAreKept(t *testing.T) {
 	if err := s.SetMergeRule(ctx, store.MergeRule{Repo: "acme/web", Base: "main", UpTo: "L3", Browser: "phone"}, store.Change{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, upTo := range []string{"L1", "L2", "L5"} {
+	for _, upTo := range []string{"L1", "L2", "L5", " "} {
 		if err := s.SetMergeRule(ctx, store.MergeRule{Repo: "acme/web", Base: "main", UpTo: upTo, Browser: "phone"}, store.Change{}); err == nil {
 			t.Errorf("a rule up to %s is taken", upTo)
 		}

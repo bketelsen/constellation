@@ -375,7 +375,7 @@ export interface MergeTry {
    */
   at: string;
   /**
-   * When the Hub first asked GitHub to merge it. Left out when it never did.
+   * When the Hub first asked GitHub to merge it, stored right before the request. Left out when it never came to that.
    */
   askedAt?: string;
   /**

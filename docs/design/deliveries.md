@@ -135,7 +135,7 @@ The other ways to `needs_owner`:
 - **A note with a client token** is not surely the owner's, so no [merge rule](#merging-by-a-rule) merges that
   delivery after it, and none from before there were rules, because the Hub did not store this then.
 - **Cancel** ends the delivery and its task. The pull request stays open. While the Hub waits for the answer to a
-  [merge](#merging-by-a-rule), it asks GitHub first, and the delivery ends as merged if it is.
+  [merge](#merging-by-a-rule), it asks GitHub first, and the delivery ends as merged if GitHub has done it by then.
 - **How.** [`hub delivery retry` and `hub delivery cancel`](cli.md#deliveries) do it, with a
   client token, and so does the page of a delivery in the [web app](web-app.md), with the session
   of a paired browser. Both can do the same, except that a token can be an agent's, as said above. The Hub does not ask who the person is: who has such a token can already
@@ -207,7 +207,7 @@ Without a rule the Hub merges nothing, and there is none until the owner turns o
   other step. A retry goes on with the merge, with an hour of time.
 - **A restart or a lost answer:** the next pass sees the pull request first, and whether it is merged.
 - **The record** is in the tables of [`merges.sql`](../../internal/hub/store/merges.sql): the rules that held once, with who turned
-  them on and off, and for each commit its rule, when GitHub was first asked (stored right before the request) and why it is the owner's after all. The log of the Hub has
+  them on and off, and for each commit its rule, when GitHub was first asked (stored right before the request, so also when the Hub stopped in between) and why it is the owner's after all. The log of the Hub has
   a line `the Hub merges` for each request.
 
 ### What each agent knows
@@ -261,7 +261,8 @@ review.
   GitHub starts them one after the other. And each check that the rules of the base branch
   require has passed. If the rule names an app, the check must come from it; a commit
   status does not say its app, so it counts only when the rule names none. A check that
-  somebody started by hand does not count for that, and does not show that CI has run. The App cannot read an old branch protection:
+  somebody started by hand does not count for that. When nothing else has run, it is enough for `ready` and not for a [merge by a
+  rule](#merging-by-a-rule). The App cannot read an old branch protection:
   there, a check that never starts is not missed. A rule that requires a workflow of
   another repository needs the owner, because the Hub cannot tell whether it passed.
 - **One pull request for a branch.** With a second one for the same commit, nobody can tell

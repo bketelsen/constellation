@@ -6,12 +6,13 @@ CREATE TABLE merge_rules (
   ord      INTEGER PRIMARY KEY AUTOINCREMENT,
   repo     TEXT NOT NULL CHECK (repo <> ''), -- owner/name on GitHub
   base     TEXT NOT NULL CHECK (base <> ''), -- the branch that it merges into
-  up_to    TEXT NOT NULL CHECK (up_to IN ('L3', 'L4')), -- the strictest risk level that it merges
+  up_to    TEXT NOT NULL CHECK (up_to IN ('L3', 'L4', '')), -- the strictest risk level that it merges; '' when it was turned off while it was off
   browser  TEXT NOT NULL CHECK (browser <> ''), -- the paired browser that turned it on
   at       INTEGER NOT NULL,
   ended_by TEXT, -- the paired browser that ended it
   ended_at INTEGER,
-  CHECK ((ended_by IS NULL) = (ended_at IS NULL))
+  CHECK ((ended_by IS NULL) = (ended_at IS NULL)),
+  CHECK (up_to <> '' OR ended_at IS NOT NULL)
 ) STRICT;
 CREATE UNIQUE INDEX merge_rules_now ON merge_rules (repo COLLATE NOCASE, base) WHERE ended_at IS NULL;
 CREATE TRIGGER merge_rules_kept BEFORE DELETE ON merge_rules BEGIN SELECT RAISE(ABORT, 'merge rules are kept'); END;

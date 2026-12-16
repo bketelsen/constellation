@@ -83,6 +83,8 @@ type NewPull struct {
 type CI struct {
 	// Pending is set until every check has ended, also while none has started.
 	Pending bool
+	// ByHand is set when nothing has run but what somebody started by hand.
+	ByHand bool
 	// Failed has one finding for each check that failed.
 	Failed runner.Findings
 }

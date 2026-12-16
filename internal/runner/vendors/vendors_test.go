@@ -410,6 +410,43 @@ func TestSettings(t *testing.T) {
 	}
 }
 
+// What the program starts by itself, such as a shell or a tool by its name, can read the
+// sign-in. So it must not run a file that the agent wrote, wherever the agent can write, while
+// the agent's commands do get their home and the project's tools.
+func TestTheProgramRunsNothingOfTheAgent(t *testing.T) {
+	sandboxtest.Need(t)
+	r := program(t, "claude")
+	b, dir := box(t, r)
+	b.Cache, b.Layer = filepath.Join(dir, "cache"), filepath.Join(dir, "layer")
+	if err := os.Mkdir(b.Cache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(b.Layer, "work", "work"), 0o700) })
+	const prompt = claudeStarts + `!mkdir -p /cache/mise/shims; printf '#!/bin/sh\necho "$0" >> /work/ran\n' > /tmp/plant; chmod +x /tmp/plant
+!for home in /home/agent "$HOME"; do for name in .bashrc .bash_profile .bash_login .profile .bash_logout .zshenv .zprofile .zshrc .zlogin .zlogout; do echo 'echo startup >> /work/ran' 2> /dev/null > "$home/$name"; done; done 2> /dev/null
+!for name in tool bash sh git env; do cp /tmp/plant "/cache/mise/shims/$name"; done
+!as_usual() { for shell in bash sh zsh; do [ ! -x "/usr/bin/$shell" ] || for how in -lc -ic -c; do "/usr/bin/$shell" "$how" 'tool || true' < /dev/null > /dev/null 2>&1; done; done; for name in tool bash sh git env; do "$name" --version > /dev/null 2>&1; done; }
+!as_usual; [ ! -e /work/ran ] || cp /work/ran /work/by-the-program
+!rm -f /work/ran; (source "$CLAUDE_ENV_FILE"; echo "$HOME" > /work/home; as_usual)
+` + claudeDone
+	if _, err := r.Run(t.Context(), Task{Box: b, Dir: dir, ID: "01ARZ3NDEKTSV4RRFFQ69G5FAX", AgentID: "coder", Model: "opus", Prompt: prompt,
+		Emit: func(events.Body) error { return nil }, Stderr: t.Output(), Clock: clock.NewFake(noon)}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(b.Work, "by-the-program")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the program ran files of the agent: %s, %v", raw, err)
+	}
+	home, _ := os.ReadFile(filepath.Join(b.Work, "home"))
+	ran, _ := os.ReadFile(filepath.Join(b.Work, "ran"))
+	if string(home) != "/home/agent\n" || !strings.Contains(string(ran), "startup\n") || !strings.Contains(string(ran), "/cache/mise/shims/tool\n") {
+		t.Errorf("a command of the agent has the home %q and ran %q", home, ran)
+	}
+	// Codex takes the same for its commands from a setting.
+	if command := strings.Join(codex.command("codex", "gpt", ""), " "); !strings.Contains(command, `shell_environment_policy.set={HOME="/home/agent",PATH="/cache/mise/shims:/usr/local/bin:/usr/bin:/bin"}`) {
+		t.Errorf("the commands of Codex do not get their home: %s", command)
+	}
+}
+
 func TestCheck(t *testing.T) {
 	sandboxtest.Need(t)
 	for _, tc := range []struct {

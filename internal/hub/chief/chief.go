@@ -33,6 +33,7 @@ Each message has the newest question of the owner, and "records": what the Hub h
 - moving: deliveries that agents, checks or reviews work on.
 - recent: the last deliveries that have ended.
 - otherPulls: open pull requests that no delivery has. Only the first ones are there, otherPullsInAll says how many there are.
+- otherPullsMissing: why otherPulls may not be all that GitHub has. When you speak of other pull requests, say so.
 - standstill: why no work can start, when that is so.
 
 Rules:
@@ -102,7 +103,9 @@ func others(home api.Home) []pull {
 	all := []pull{}
 	for _, r := range home.OtherPulls {
 		for _, p := range r.Pulls {
-			all = append(all, pull{r.Repo, p})
+			if r.Repo != nil { // one without it has no pull requests
+				all = append(all, pull{*r.Repo, p})
+			}
 		}
 	}
 	rank := func(p pull) int {
@@ -115,6 +118,32 @@ func others(home api.Home) []pull {
 		return cmp.Or(rank(a)-rank(b), a.CreatedAt.Compare(b.CreatedAt))
 	})
 	return all
+}
+
+// missing says which pull requests the records do not have, as the home page does. Without it, "there
+// are none" and "nobody knows" look the same.
+func missing(home api.Home) []string {
+	reasons := []string{}
+	if home.OtherPulls == nil {
+		return append(reasons, "The Hub has not read the pull requests at GitHub.")
+	}
+	for _, r := range home.OtherPulls {
+		name := "a repository"
+		if r.Repo != nil {
+			name = *r.Repo
+		} else if r.Project != nil {
+			name = "the project " + string(*r.Project)
+		}
+		switch {
+		case r.Error != nil && r.At != nil:
+			reasons = append(reasons, fmt.Sprintf("The pull requests of %s are those of %s: %s", name, r.At.UTC().Format(time.RFC3339), *r.Error))
+		case r.Error != nil:
+			reasons = append(reasons, fmt.Sprintf("The pull requests of %s cannot be read now: %s", name, *r.Error))
+		case r.More:
+			reasons = append(reasons, "Only the newest pull requests of "+name+" are known.")
+		}
+	}
+	return reasons
 }
 
 func standstill(home api.Home) []string {
@@ -135,11 +164,12 @@ func Prompt(home api.Home, before []Message, question string) (string, error) {
 		At      time.Time `json:"at"`
 		Summary string    `json:"summary"`
 		groups
-		OtherPulls      []pull    `json:"otherPulls"`
-		OtherPullsInAll int       `json:"otherPullsInAll"`
-		Drain           api.Drain `json:"drain"`
-		Standstill      []string  `json:"standstill"`
-	}{home.At, g.sentence(), g, pulls[:min(len(pulls), pullsShown)], len(pulls), home.Drain, standstill(home)}
+		OtherPulls        []pull    `json:"otherPulls"`
+		OtherPullsInAll   int       `json:"otherPullsInAll"`
+		OtherPullsMissing []string  `json:"otherPullsMissing"`
+		Drain             api.Drain `json:"drain"`
+		Standstill        []string  `json:"standstill"`
+	}{home.At, g.sentence(), g, pulls[:min(len(pulls), pullsShown)], len(pulls), missing(home), home.Drain, standstill(home)}
 	var b bytes.Buffer
 	// JSON writes < and > as escapes, so no text in it can end its part.
 	write := func(name string, v any) error {

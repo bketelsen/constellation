@@ -19,11 +19,11 @@ export function ChiefPage({ value: { turns: all, runner }, now, actions }: { val
   };
   return (
     <main>
-      <p class="summary">Ask the chief</p>
+      <h1 class="summary" tabIndex={-1}>Ask the chief</h1>
       <label for="question">It knows what the home page shows, and changes nothing.</label>
       <textarea id="question" rows={3} maxLength={8000} value={question} disabled={sends} onInput={(e) => actions.write("chief", e.currentTarget.value)} />
       {all.length > 0 && (
-        <p><label><input type="checkbox" checked={fresh} disabled={sends} onChange={(e) => setFresh(e.currentTarget.checked)} /> Start anew, without what was said before</label></p>
+        <p><label class="choice"><input type="checkbox" checked={fresh} disabled={sends} onChange={(e) => setFresh(e.currentTarget.checked)} /> Start anew, without what was said before</label></p>
       )}
       <p><button type="button" disabled={now === undefined || sends || open || question.trim() === ""} onClick={() => void ask()}>Ask</button></p>
       <Said action={action} />
@@ -40,10 +40,10 @@ function Turn({ turn, runner, now, actions, busy }: { turn: ChiefTurn; runner: b
   const cost = turnCost(turn);
   return (
     <article class={`turn ${turn.state}`}>
-      <p class="top"><span class="quiet">You, <Time at={turn.at} now={now} />{turn.fresh && ", starting anew"}</span></p>
-      <h3 class="text">{clean(turn.question)}</h3>
+      <p class="quiet">You, <Time at={turn.at} now={now} />{turn.fresh && ", starting anew"}</p>
+      <h2 class="text">{clean(turn.question)}</h2>
       {turn.text !== "" && <p class="text answer">{clean(turn.text)}</p>}
-      {state && <p class={turn.state === "failed" ? "bad text" : "quiet"} role="status">{clean(state)}</p>}
+      <div role="status">{state && <p class={turn.state === "failed" ? "bad text" : "quiet"}>{clean(state)}</p>}</div>
       {turn.retryAt && <p class="quiet">Try again <Time at={turn.retryAt} now={now} />. Until then the Hub does not ask it.</p>}
       {cost && <p class="quiet">{clean(cost)}</p>}
       {opens(turn) && <p><button type="button" class="plain" disabled={waits} onClick={() => void actions.ask(key, `${turns}/${turn.id}/stop`, {})}>Stop</button></p>}
@@ -57,6 +57,9 @@ function Turn({ turn, runner, now, actions, busy }: { turn: ChiefTurn; runner: b
 
 /** Where a request is. One that is done shows in the conversation. */
 function Said({ action }: { action: ReturnType<Actions["get"]> }) {
-  if (!action || action.state === "done") return null;
-  return <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"} role="status">{clean(action.text)}</p>;
+  return (
+    <div role="status">
+      {action && action.state !== "done" && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}
+    </div>
+  );
 }

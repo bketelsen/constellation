@@ -5,6 +5,7 @@ package executor
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -212,13 +213,25 @@ func converse(ctx context.Context, cfg session.Config, prompt string) (string, e
 // gate allows each tool call as long as the runner surely holds the task's
 // lease. The project's hooks and gates come later; until then the Hub gives no
 // project that has some to a runner.
+//
+// A result that the schema of a step allows, but the Hub would refuse, such as a review that
+// asks for changes and names none, goes back to the model here.
 func gate(task hubclient.Task) session.Gate {
-	return func(ctx context.Context, _ sidecar.ToolBeforeParams) (sidecar.Verdict, error) {
+	return func(ctx context.Context, call sidecar.ToolBeforeParams) (sidecar.Verdict, error) {
 		if ctx.Err() != nil {
 			return sidecar.Verdict{}, context.Cause(ctx)
 		}
 		if !task.Held() {
 			return sidecar.Verdict{}, hubclient.ErrLeaseLost
+		}
+		if step := task.Spec.Step; step != nil && call.Name == session.ResultTool {
+			args, err := json.Marshal(call.Args)
+			if err == nil {
+				_, err = readAnswer(step.Kind, string(args))
+			}
+			if err != nil {
+				return sidecar.Verdict{Verdict: sidecar.VerdictVerdictDeny, Reason: new(fmt.Sprintf("This is no result of a %s step: %v", step.Kind, err))}, nil
+			}
 		}
 		return sidecar.Verdict{Verdict: sidecar.VerdictVerdictAllow}, nil
 	}

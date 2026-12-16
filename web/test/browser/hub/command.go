@@ -31,6 +31,10 @@ type command struct {
 		Fail      string
 		Used      bool // with Fail: the plan has reached its limit
 	}
+	Project *struct { // make it, or give it another repository
+		Name, Repo string
+		Broken     bool // so that the Hub cannot read it
+	}
 	Prune  string // remove the transcript of the task with this id
 	Stop   bool   // end all connections and answer none
 	Start  bool   // at the same address, with what is stored

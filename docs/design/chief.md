@@ -135,8 +135,9 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
   turns. A question without a whole answer is not among them.
 - **The brief:** what `GET /v1/home` answers at this moment, in JSON, in the groups and the order of
   the [home page](web-app.md#what-the-owner-sees), with its first sentence. Of the other pull
-  requests it has the 10 that the page shows first, and the number of all. So "what needs me?" needs
-  no tool call.
+  requests it has the 10 that the page shows first, and the number of all. It also says which
+  repositories GitHub gave no answer for, so that the chief does not take that for "none". So "what
+  needs me?" needs no tool call.
 - **The question.**
 
 ### Tools
@@ -174,11 +175,10 @@ An offer is only stored with the turn. What a tap does:
 | New issue | the title and the text that the chief wrote, which the owner can change | `POST /v1/issues/{project}`, new | a paired browser, with the title, the text, the repository and the id of the change |
 | Note | the line, and where it goes | `POST /v1/chief/notes` | a paired browser, with the id of the change |
 
-- The first three rows use what is there, with one addition: a start also names the repository that
-  was on the screen. Today the digest is only of the title and the text, so a project that has got
-  another repository in between could start an issue there that has the same number and the same
-  words. A card has no state of its own: it shows where the issue or the delivery is now, so after
-  the tap, or after the same change elsewhere, its button is gone.
+- The first three rows use what is there. A start has the digest of the repository, the title and
+  the text that were on the screen, so it starts nothing else. A card has no state of its own: it
+  shows where the issue or the delivery is now, so after the tap, or after the same change
+  elsewhere, its button is gone.
 - **A new issue** is made by the App. The owner approves the title and the text in the request, and
   the delivery stores exactly these. At GitHub the text also ends with a comment, which GitHub does
   not show, with the id of the change.

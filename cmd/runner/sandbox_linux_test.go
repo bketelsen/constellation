@@ -90,7 +90,7 @@ func TestStepOfADelivery(t *testing.T) {
 		Task: api.NewTask{Project: "web", AgentID: "coder", Prompt: "go", Model: sidecartest.Scripted(
 			sidecartest.Bash(look),
 			sidecartest.Bash("echo more >> name.txt && git commit --quiet --all --message more"),
-			sidecartest.Text(`{"title":"feat: more","body":"More."}`))},
+			sidecartest.Submit(`{"blocked":null,"title":"feat: more","body":"More."}`))},
 		Step: runner.Step{DeliveryID: events.Ulid(d.ID), Kind: runner.StepKindCode, Base: "main", Branch: "constellation/1"}}})
 	if err != nil {
 		t.Fatal(err)

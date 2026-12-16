@@ -56,6 +56,15 @@ export function mismatch(type: keyof SidecarTypes, value: unknown): string | und
   return validate(value) ? undefined : ajv.errorsText(validate.errors, { dataVar: type });
 }
 
+/**
+ * Compiles a JSON Schema that is no contract, such as the form of a result. The check returns
+ * the reason why a value does not match, or undefined, and changes nothing in the value.
+ */
+export function checker(schema: object): (value: unknown) => string | undefined {
+  const validate = ajv.compile(schema);
+  return (value) => (validate(value) ? undefined : ajv.errorsText(validate.errors, { dataVar: "the result" }));
+}
+
 /** mismatch as a type guard. */
 export function matches<T extends keyof SidecarTypes>(type: T, value: unknown): value is SidecarTypes[T] {
   return mismatch(type, value) === undefined;

@@ -28,7 +28,9 @@ func newChiefs(t *testing.T) chiefs {
 	return chiefs{t, openAt(t, path, now), now, path}
 }
 
-func (c chiefs) id() string { return ulid.MustNew(ulid.Timestamp(c.now.Now()), ulid.DefaultEntropy()).String() }
+func (c chiefs) id() string {
+	return ulid.MustNew(ulid.Timestamp(c.now.Now()), ulid.DefaultEntropy()).String()
+}
 
 func (c chiefs) ask(question string) store.ChiefTurn {
 	c.Helper()

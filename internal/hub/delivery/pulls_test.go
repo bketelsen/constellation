@@ -2,13 +2,13 @@ package delivery_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bketelsen/constellation/internal/hub/delivery"
@@ -117,13 +117,7 @@ func TestPullRequestsBesideAnUnreadableProject(t *testing.T) {
 			t.Fatal("no list")
 		}
 	}
-	db, err := sql.Open("sqlite", w.path)
-	w.ok(err)
-	_, err = db.ExecContext(ctx, "DROP TRIGGER project_versions_no_update; UPDATE project_versions SET spec = 'x' WHERE project_id = 'api'")
-	w.ok(errors.Join(err, db.Close()))
-	if _, err := w.db.Project(ctx, "api", 0); err == nil {
-		t.Fatal("the project can be read")
-	}
+	w.broken("api", fromNewerHub)
 	w.clock.Advance(time.Minute)
 	if got := read(); got[0] != "acme/web" {
 		t.Fatalf("asked for %q", got)
@@ -138,6 +132,64 @@ func TestPullRequestsBesideAnUnreadableProject(t *testing.T) {
 			t.Fatalf("%+v", all)
 		}
 	}
+}
+
+// crowd answers for each repository but a slow one.
+type crowd struct{ slow string }
+
+func (c crowd) OpenPulls(ctx context.Context, repo string) ([]delivery.OpenPull, bool, error) {
+	if repo == c.slow {
+		<-ctx.Done()
+		return nil, false, ctx.Err()
+	}
+	return []delivery.OpenPull{{Number: 1}}, false, nil
+}
+
+// The page shows what GitHub has answered, and why the rest is not there, from the first answer on.
+func TestPullRequestsBesideASlowRepository(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t)
+		w.project("old", "https://github.com/acme/old.git")
+		w.project("slow", "https://github.com/acme/slow.git")
+		w.broken("old", noSpec)
+		watch := delivery.NewPullWatch(w.db, crowd{"acme/slow"}, w.clock, slog.New(slog.DiscardHandler))
+		run, stop := context.WithCancel(ctx)
+		defer stop()
+		go watch.Run(run)
+		for _, reason := range []string{"GitHub has not answered yet", context.DeadlineExceeded.Error()} {
+			synctest.Wait()
+			all := watch.Latest()
+			if len(all) != 3 || all[0].Repo != "acme/slow" || !all[0].At.IsZero() || all[0].Err == nil || all[0].Err.Error() != reason ||
+				all[1].Repo != "acme/web" || len(all[1].Pulls) != 1 || all[1].Err != nil || all[2].Project != "old" || all[2].Repo != "" || all[2].Err == nil {
+				t.Errorf("%+v", all)
+			}
+			time.Sleep(time.Minute) // by the clock of synctest
+		}
+	})
+}
+
+// The last repository at GitHub goes away while another project cannot be read.
+func TestPullRequestsOfAProjectThatLeavesGitHub(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t)
+		w.project("local", "file:///srv/repo")
+		w.broken("local", fromNewerHub)
+		watch := delivery.NewPullWatch(w.db, crowd{}, w.clock, slog.New(slog.DiscardHandler))
+		run, stop := context.WithCancel(ctx)
+		defer stop()
+		go watch.Run(run)
+		synctest.Wait()
+		if all := watch.Latest(); len(all) != 1 || all[0].Repo != "acme/web" {
+			t.Fatalf("%+v", all)
+		}
+		w.project("web", "file:///srv/web")
+		synctest.Wait()
+		w.clock.Advance(time.Minute)
+		synctest.Wait()
+		if all := watch.Latest(); all == nil || len(all) != 0 {
+			t.Errorf("%+v", all)
+		}
+	})
 }
 
 // When nobody asks, the list is still read now and then, so that a page that opens has no old one.

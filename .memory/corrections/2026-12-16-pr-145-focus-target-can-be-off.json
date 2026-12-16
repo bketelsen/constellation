@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "web",
+  "correction": "A page that moves the focus after a press must check that the target can take it and has its new text: a button that is off takes no focus, and a title is still the old one until the page is drawn again.",
+  "evidence": "bketelsen/constellation#145, cross-review before the pull request was opened",
+  "promoted_to": "web/test/browser/home.test.ts"
+}

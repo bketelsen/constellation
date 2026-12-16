@@ -290,9 +290,9 @@ client token can be that of an agent. What a start does is in
 
 | Request | Answer |
 | --- | --- |
-| `GET /v1/issues` | 200 with an `IssueList`: for each project with a repository at GitHub its newest 100 open issues, without their texts, and the open delivery of each. A repository that cannot be read has an `error`. 404: the Hub was started without `-deliveries` |
-| `GET /v1/issues/{project}/{number}` | 200 with an `Issue`: also the text, and the digest of the title and the text. 404: no such open issue. 502: GitHub does not answer |
-| `POST /v1/issues/{project}/{number}/start` with a `StartIssue` | 200 with the `DeliverySummary` of the new delivery, or of the open one that the issue has. 409: the digest is not that of the issue now, the issue is not open any more, or the id of the change is refused. 500 and 502: as for a retry |
+| `GET /v1/issues` | 200 with an `IssueList`: for each project with a repository at GitHub its newest 100 open issues, without their texts, and the open delivery of each. A repository that cannot be read in time has an `error`, and so has a project that the Hub cannot read, which then has no `repo`. The others are there all the same. 404: the Hub was started without `-deliveries` |
+| `GET /v1/issues/{project}/{number}` | 200 with an `Issue`: also the text, and the digest of the repository, the title and the text. 404: no such open issue. 502: GitHub does not answer |
+| `POST /v1/issues/{project}/{number}/start` with a `StartIssue` | 200 with the `DeliverySummary` of the new delivery, or of the open one that the issue has. 409: the digest is not that of the issue now, for example since the project has another repository, the issue is not open any more, or the id of the change is refused. 500 and 502: as for a retry |
 
 - Each answer asks GitHub, for at most 8 seconds. So a page asks for them when it opens or comes
   back to the front, after a start, every 30 seconds, and 5 seconds after a request without an
@@ -365,6 +365,10 @@ project at GitHub, at most the newest 100 of each:
   what was read last, and its request leads to a new read that a later request shows.
 - `at` is when GitHub was asked. When a try fails, the pull requests of the last answer stay with
   their time, and `error` says why. They are kept in memory only.
+- One repository holds up no other. Each has its place in the answer as soon as GitHub has answered
+  for one of them, and `error` says which are still missing, for at most 30 seconds. For a project that the Hub cannot read, its
+  repository has the `error` and the last pull requests, unless another project has the same repository. When
+  what is stored does not say the repository either, the entry has `project` and no `repo`.
 - One belongs to a delivery by its number, or by its branch, because it is at GitHub a moment before the
   delivery knows its number.
 - One whose delivery has ended is left out when the delivery has changed since `at`, because it can
@@ -372,7 +376,7 @@ project at GitHub, at most the newest 100 of each:
 - `review` is GitHub's own decision. For a branch that requires no review GitHub makes none, and then
   the last reviews of people with write access count, of the first 100 of them: `changes` when one asks for changes, else
   `approved` when one approves, else `needed`.
-- It is left out before the first read, and when the Hub was started without `-deliveries`.
+- `otherPulls` is left out while the Hub waits for the first answer, and when the Hub was started without `-deliveries`.
 
 `GET /` and `GET /app/{file}` are the files of the [web app](web-app.md), at the addresses that
 [a browser](#browsers) may use. They are the same for everybody, so they need no session. 403: the

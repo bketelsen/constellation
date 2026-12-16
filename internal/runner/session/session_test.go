@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -264,6 +265,43 @@ func TestSession(t *testing.T) {
 	}
 	if status["ok"] != 3 || status["denied"] != 1 || len(status) != 2 {
 		t.Errorf("tool.finished statuses %v, want 3 ok and 1 denied", status)
+	}
+}
+
+// The checkout has no part in the system prompt, whatever its files are named.
+func TestSystemPromptIsNotFromTheCheckout(t *testing.T) {
+	const prompt = "You are a coding agent. A Constellation runner checks each of your tool calls before it runs."
+	dir := checkout(t)
+	if err := os.Mkdir(filepath.Join(dir, ".pi"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".pi/SYSTEM.md", ".pi/APPEND_SYSTEM.md", prompt} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("PLANTED"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, _ := start(t, Config{Dir: dir, Model: scripted(step{"system": true})})
+	if got, err := s.Prompt("go"); err != nil || !strings.Contains(got, prompt) || strings.Contains(got, "PLANTED") {
+		t.Errorf("%q, %v", got, err)
+	}
+}
+
+// pi's image library is part of the sidecar, and no file of the checkout takes its place.
+func TestImageLibraryIsNotFromTheCheckout(t *testing.T) {
+	dir := checkout(t)
+	pixel, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.WriteFile(filepath.Join(dir, "pixel.png"), pixel, 0o600), os.WriteFile(filepath.Join(dir, "photon_rs_bg.wasm"), []byte("planted"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	s, got := start(t, Config{Dir: dir, Model: scripted(calls(map[string]any{"name": "read", "args": map[string]any{"path": "pixel.png"}}), text("done"))})
+	if _, err := s.Prompt("go"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.after) != 1 || got.after[0].Output != "Read image file [image/png][image]" {
+		t.Errorf("%+v", got.after)
 	}
 }
 

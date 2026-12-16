@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "docs",
+  "correction": "A design for a change that a page can ask for again after a lost answer names the id of the change, also when the request has the version that it changes. With the version alone, the second request is refused although the first one was done. For something that GitHub makes, it also says what happens when the outcome stays unknown.",
+  "evidence": "bketelsen/constellation#134, cross-review of the first commit of docs/chief",
+  "promoted_to": "docs/design/chief.md"
+}

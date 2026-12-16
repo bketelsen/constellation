@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "docs",
+  "correction": "What the owner approves on a page includes the repository. A digest of only the title and the text also fits another repository, when the project has got another one since the page was opened.",
+  "evidence": "bketelsen/constellation#134, cross-review of the first commit of docs/chief",
+  "promoted_to": "docs/design/chief.md"
+}

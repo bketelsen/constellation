@@ -123,17 +123,20 @@ the steps, is in [Web app](../design/web-app.md), and follows
 
 ## Phase 5 — The chief
 
-A chat with one chief of staff, in the web app.
+A chat with one chief of staff, in the web app. The design, with the steps, is in
+[Chief](../design/chief.md), and follows
+[ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md).
 
-- The chief reads deliveries, projects and proposals through tools of the Hub, and cites
-  the record it answers from.
-- It can start work that the owner asked for, change the order, and stop work. It cannot
-  approve a proposal, change a merge rule or skip a check.
-- Notes that last: what the owner prefers, for everything or for one group of
-  repositories. The owner can read and edit them.
+- The chief reads deliveries and projects through tools of the Hub, and cites the record it
+  answers from. Proposals come with Phase 6.
+- It can change the order of the work. It prepares a start, a stop, a retry or a new issue
+  that the owner asked for, and the owner's tap does it. It cannot approve a proposal,
+  change a merge rule or skip a check.
+- Notes that last: what the owner prefers, for everything or for one project, and from
+  Phase 6 on for one group of repositories. The owner can read and edit them.
 - **Done when:** a chief with an empty conversation answers "what needs me?" the same as
   the page does, and a request in chat becomes a delivery that the owner did not touch
-  until it was ready.
+  between the tap and `ready`.
 
 ## Phase 6 — Stewards and shifts
 
@@ -185,5 +188,5 @@ Decided by the owner on 2026-12-15:
 ## References
 
 - Vision: [Product vision](../design/vision.md)
-- Implements: [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md), [Deliveries](../design/deliveries.md), [Task sandbox](../design/task-sandbox.md), [Web app](../design/web-app.md)
-- Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md)
+- Implements: [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md), [Deliveries](../design/deliveries.md), [Task sandbox](../design/task-sandbox.md), [Web app](../design/web-app.md), [Chief](../design/chief.md)
+- Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md)

@@ -49,6 +49,8 @@ func (h *Hub) serveSubscribe(w http.ResponseWriter, r *http.Request, token store
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, push.ErrService), errors.Is(err, push.ErrKeys):
 		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, push.ErrNotStored):
+		h.failed(w, token, "push", err)
 	default:
 		h.Logger.Warn("notifications cannot be turned on", "browser", token.Name, "error", err)
 		http.Error(w, "notifications are not on: "+err.Error(), http.StatusBadGateway)

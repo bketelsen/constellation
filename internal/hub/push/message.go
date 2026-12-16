@@ -5,6 +5,7 @@ package push
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
@@ -13,11 +14,15 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -113,7 +118,8 @@ func encrypt(s store.PushSubscription, text []byte, key *ecdh.PrivateKey, salt [
 	return gcm.Seal(out, nonce, plain, nil), nil
 }
 
-// proof shows a push service that the Hub has the key that the browser was told (RFC 8292).
+// proof shows a push service that the Hub has the key that the browser was told (RFC 8292). The
+// signature has no random part, so the same input gives the same proof.
 func proof(key *ecdsa.PrivateKey, host string, until time.Time) (string, error) {
 	public, err := key.PublicKey.Bytes()
 	if err != nil {
@@ -122,13 +128,17 @@ func proof(key *ecdsa.PrivateKey, host string, until time.Time) (string, error) 
 	claims := fmt.Sprintf(`{"aud":"https://%s","exp":%d,"sub":"%s"}`, host, until.Unix(), contact)
 	text := encode([]byte(`{"typ":"JWT","alg":"ES256"}`)) + "." + encode([]byte(claims))
 	sum := sha256.Sum256([]byte(text))
-	r, s, err := ecdsa.Sign(rand.Reader, key, sum[:])
+	der, err := key.Sign(nil, sum[:], crypto.SHA256)
 	if err != nil {
 		return "", err
 	}
+	var parts struct{ R, S *big.Int }
+	if _, err := asn1.Unmarshal(der, &parts); err != nil {
+		return "", err
+	}
 	signature := make([]byte, 64)
-	r.FillBytes(signature[:32])
-	s.FillBytes(signature[32:])
+	parts.R.FillBytes(signature[:32])
+	parts.S.FillBytes(signature[32:])
 	return "vapid t=" + text + "." + encode(signature) + ", k=" + encode(public), nil
 }
 
@@ -173,11 +183,21 @@ func send(ctx context.Context, client *http.Client, proof string, s store.PushSu
 	req.Header.Set("User-Agent", "constellation-hub")
 	resp, err := client.Do(req)
 	if err != nil {
-		// The error of the client has the address, and whoever knows that can write to the browser.
-		if inner := (*url.Error)(nil); errors.As(err, &inner) {
-			err = inner.Err
+		// The error itself can have the address in it, also from a wrong redirect. Whoever knows
+		// the address can write to the browser.
+		why := "the request failed"
+		var dns *net.DNSError
+		var timeout net.Error
+		var certificate *tls.CertificateVerificationError
+		switch {
+		case errors.As(err, &timeout) && timeout.Timeout():
+			why = "no answer in time"
+		case errors.As(err, &dns):
+			why = "its name is not found"
+		case errors.As(err, &certificate):
+			why = "its certificate is not valid"
 		}
-		return fmt.Errorf("the push service at %s does not answer: %w", req.URL.Host, err)
+		return fmt.Errorf("the push service at %s: %s", req.URL.Host, why)
 	}
 	defer resp.Body.Close() //nolint:errcheck // it was only read
 	said, _ := io.ReadAll(io.LimitReader(resp.Body, 300))

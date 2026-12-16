@@ -169,7 +169,7 @@ func (w *world) RoundTrip(r *http.Request) (*http.Response, error) {
 	body, err := io.ReadAll(r.Body)
 	w.ok(err)
 	w.got, w.bodies = append(w.got, r), append(w.bodies, body)
-	return &http.Response{StatusCode: w.status, Body: io.NopCloser(strings.NewReader(`{"reason":"BadJwtToken","for":"` + r.URL.String() + `"}`)), Header: http.Header{}, Request: r}, nil
+	return &http.Response{StatusCode: w.status, Body: io.NopCloser(strings.NewReader(`{"reason":"BadJwtToken","for":"` + r.URL.String() + `"}`)), Header: http.Header{"Location": {"%zz" + r.URL.String()}}, Request: r}, nil
 }
 
 func (w *world) ok(err error) {
@@ -436,6 +436,46 @@ func TestWhileAServiceAnswers(t *testing.T) {
 	w.n.pass(ctx)
 }
 
+// A read that fails does not make the Hub forget what it has sent.
+func TestAReadThatFails(t *testing.T) {
+	w := newWorld(t)
+	for _, name := range []string{"a", "b", "c"} {
+		w.ok(w.n.Subscribe(ctx, w.paired(name).PushSubscription))
+	}
+	raw, err := sql.Open("sqlite", w.path)
+	w.ok(err)
+	defer raw.Close() //nolint:errcheck // the test ends
+	run := func(query string) {
+		_, err := raw.ExecContext(ctx, query)
+		w.ok(err)
+	}
+	run("CREATE TRIGGER no BEFORE UPDATE ON push_subscriptions WHEN old.endpoint LIKE '%/c' BEGIN SELECT RAISE(ABORT, 'no'); END")
+	var asked []string
+	first := true
+	w.n.client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked = append(asked, r.URL.Path)
+		status := http.StatusCreated
+		if r.URL.Path == "/a" && first {
+			first, status = false, http.StatusInternalServerError
+		} else if r.URL.Path == "/a" {
+			run("ALTER TABLE push_subscriptions RENAME TO away")
+		}
+		return &http.Response{StatusCode: status, Body: http.NoBody, Request: r}, nil
+	})
+	d := w.admit(1)
+	w.to(&d, ready, "")
+	w.n.pass(ctx) // a is refused, and that c has got it cannot be stored
+	w.clock.Advance(time.Hour)
+	w.n.pass(ctx) // after a, nothing can be read
+	run("ALTER TABLE away RENAME TO push_subscriptions")
+	run("DROP TRIGGER no")
+	w.clock.Advance(time.Hour)
+	w.n.pass(ctx)
+	if got := strings.Join(asked, " "); got != "/a /b /c /a" {
+		t.Errorf("asked %q", got)
+	}
+}
+
 // What a push service sees: the proof of the Hub's key, and nothing of the text.
 func TestWhatTheServiceSees(t *testing.T) {
 	w := newWorld(t)
@@ -468,7 +508,7 @@ func TestWhatTheServiceSees(t *testing.T) {
 		Exp      int64
 	}
 	w.ok(json.Unmarshal(decode(t, parts[1]), &claims))
-	if claims.Aud != "https://web.push.apple.com" || claims.Sub != contact || claims.Exp != w.clock.Now().Add(12*time.Hour).Unix() {
+	if claims.Aud != "https://web.push.apple.com" || claims.Sub != contact || claims.Exp != w.clock.Now().Add(13*time.Hour).Unix() {
 		t.Errorf("%+v", claims)
 	}
 	// Apple wants the same proof for at least an hour, and it must not be too old either.
@@ -478,8 +518,9 @@ func TestWhatTheServiceSees(t *testing.T) {
 	}
 	proof := r.Header.Get("Authorization")
 	w.clock.Advance(10 * time.Hour)
+	w.start()
 	if use() != proof {
-		t.Error("another proof after 10 hours")
+		t.Error("another proof after 10 hours and a restart")
 	}
 	w.clock.Advance(2 * time.Hour)
 	if use() == proof {
@@ -532,6 +573,17 @@ func TestRun(t *testing.T) {
 	}
 	w.to(&a, ready, "")
 	wait()
+	// The minute begins when the first one is stored.
+	for end := time.Now().Add(10 * time.Second); ; {
+		all, err := w.db.Notices(ctx)
+		w.ok(err)
+		if len(all.Waiting) == 1 && all.Subscriptions[0].Pos >= all.Waiting[0].Since {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the place is not stored")
+		}
+	}
 	w.to(&b, ready, "")
 	w.clock.Advance(gather)
 	wait()

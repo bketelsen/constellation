@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -79,6 +80,18 @@ func TestABrowserTurnsNotificationsOn(t *testing.T) {
 	if got := [2]string{endpoint(phone), endpoint(laptop)}; got != [2]string{good, ""} {
 		t.Errorf("on at %q", got)
 	}
+
+	// The service has taken it, and the Hub cannot store it.
+	raw, err := sql.Open("sqlite", f.path)
+	f.ok(err)
+	defer raw.Close() //nolint:errcheck // the test ends
+	_, err = raw.ExecContext(t.Context(), "CREATE TRIGGER no BEFORE INSERT ON push_subscriptions BEGIN SELECT RAISE(ABORT, 'no'); END")
+	f.ok(err)
+	if got := f.fromPage("POST", "/v1/push", body(good+"1", public), laptop).StatusCode; got != 500 || endpoint(laptop) != "" {
+		t.Errorf("not stored: %d", got)
+	}
+	_, err = raw.ExecContext(t.Context(), "DROP TRIGGER no")
+	f.ok(err)
 
 	// Only a browser can, and only for itself.
 	client := func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+f.client("cli")) }

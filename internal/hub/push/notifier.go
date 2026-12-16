@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bketelsen/constellation/internal/cleantext"
@@ -43,9 +42,6 @@ type Notifier struct {
 	public string
 
 	sent map[string]*history // by endpoint, only for Run
-
-	mu     sync.Mutex
-	proofs map[string]shown // by the host of the service
 }
 
 // history is what Run keeps about a browser. A Hub that starts again knows nothing of it.
@@ -55,14 +51,9 @@ type history struct {
 	told  int64     // the place in the log of the last one that was sent, also when it is not stored
 }
 
-// shown is a proof of the Hub's key. Apple wants the same one for at least an hour.
-type shown struct {
-	proof string
-	until time.Time
-}
-
-// proofAge is how long a proof is good. RFC 8292 allows a day, and the clocks may differ.
-const proofAge = 12 * time.Hour
+// ErrNotStored says that the push service took the first notification, and the Hub could not store
+// the subscription.
+var ErrNotStored = errors.New("the subscription is not stored")
 
 // New makes a Notifier with the key that the store has. transport is how it reaches the push
 // services, nil for the usual way.
@@ -89,7 +80,7 @@ func New(ctx context.Context, db *store.Store, c clock.Clock, logger *slog.Logge
 	client := &http.Client{Timeout: patience, Transport: transport,
 		// A redirect could lead to a host that is no push service.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Notifier{store: db, clock: c, logger: logger, client: client, key: key, public: encode(public), sent: map[string]*history{}, proofs: map[string]shown{}}, nil
+	return &Notifier{store: db, clock: c, logger: logger, client: client, key: key, public: encode(public), sent: map[string]*history{}}, nil
 }
 
 // Key is the public key that a browser needs to turn notifications on.
@@ -101,7 +92,10 @@ func (n *Notifier) Subscribe(ctx context.Context, s store.PushSubscription) erro
 	if err := n.send(ctx, s, api.PushMessage{Title: "Notifications are on", Body: "One comes when a delivery is ready for you or has stopped.", To: "#", Tag: "on"}); err != nil {
 		return err
 	}
-	return n.store.Subscribe(ctx, s)
+	if err := n.store.Subscribe(ctx, s); err != nil {
+		return fmt.Errorf("%w: %w", ErrNotStored, err)
+	}
+	return nil
 }
 
 func (n *Notifier) send(ctx context.Context, s store.PushSubscription, m api.PushMessage) error {
@@ -111,35 +105,24 @@ func (n *Notifier) send(ctx context.Context, s store.PushSubscription, m api.Pus
 	if err := e.Encode(m); err != nil {
 		return err
 	}
-	proof, err := n.proof(s)
+	if err := check(s); err != nil {
+		return err
+	}
+	u, err := url.Parse(s.Endpoint)
+	if err != nil {
+		return ErrService
+	}
+	proof, err := proof(n.key, u.Host, proofEnd(n.now()))
 	if err != nil {
 		return err
 	}
 	return send(ctx, n.client, proof, s, text.Bytes())
 }
 
-// proof returns the proof for the service of a browser, the last one while it is good for long enough.
-func (n *Notifier) proof(s store.PushSubscription) (string, error) {
-	if err := check(s); err != nil {
-		return "", err
-	}
-	u, err := url.Parse(s.Endpoint)
-	if err != nil {
-		return "", err
-	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	now := n.now()
-	if p := n.proofs[u.Host]; now.Add(time.Hour).Before(p.until) && !p.until.After(now.Add(proofAge)) {
-		return p.proof, nil
-	}
-	until := now.Add(proofAge)
-	made, err := proof(n.key, u.Host, until)
-	if err == nil {
-		n.proofs[u.Host] = shown{made, until}
-	}
-	return made, err
-}
+// proofEnd returns the time up to which a proof that is made now is good. Apple refuses a new proof
+// for each message, and wants one to stay for an hour. So it is the same time for 12 hours, also
+// after a restart, and the proof with it. It is 1 to 13 hours ahead; RFC 8292 allows a day.
+func proofEnd(now time.Time) time.Time { return now.Truncate(12 * time.Hour).Add(13 * time.Hour) }
 
 // now is the time of day. Without the clock that stands still while the machine sleeps, because
 // the Hub waits for a time of day too.
@@ -170,19 +153,20 @@ func (n *Notifier) pass(ctx context.Context) (next time.Time) {
 	}
 	known := n.sent
 	n.sent = map[string]*history{}
-	for i, s := range all.Subscriptions {
-		h := known[s.Endpoint]
-		if h == nil {
-			h = &history{}
+	// For all of them first: what was sent must not be forgotten when a read below fails.
+	for _, s := range all.Subscriptions {
+		if n.sent[s.Endpoint] = known[s.Endpoint]; n.sent[s.Endpoint] == nil {
+			n.sent[s.Endpoint] = &history{}
 		}
-		n.sent[s.Endpoint] = h
+	}
+	for i, s := range all.Subscriptions {
 		now := all
 		if i > 0 { // the one before can have taken long
 			if now, err = n.store.Notices(ctx); err != nil {
 				return n.unread(ctx, err)
 			}
 		}
-		if due := n.tell(ctx, now, s.Endpoint, h); !due.IsZero() && (next.IsZero() || due.Before(next)) {
+		if due := n.tell(ctx, now, s.Endpoint, n.sent[s.Endpoint]); !due.IsZero() && (next.IsZero() || due.Before(next)) {
 			next = due
 		}
 	}

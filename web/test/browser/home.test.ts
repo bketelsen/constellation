@@ -358,8 +358,32 @@ test("notifications", async () => {
       return made as PushSubscription;
     };
   });
-  await page.getByRole("button", { name: "Tell me when a delivery needs me" }).click();
+  // The Hub does it, and its answers get lost. Then the page offers to ask, not to turn them on.
+  const on = page.getByRole("button", { name: "Tell me when a delivery needs me" });
+  let lost = false;
+  await page.route("**/v1/push", async (route) => {
+    if (route.request().method() === "POST") {
+      assert.equal((await route.fetch()).status(), 204);
+      lost = true;
+    }
+    await (lost ? route.abort() : route.continue());
+  });
+  await on.click();
+  await shows("The Hub does not say whether they are on.");
+  assert.equal(await on.count(), 0);
+  // An answer from before a change elsewhere does not stay: the page asks once more.
+  await page.unroute("**/v1/push");
+  let asked = 0;
+  await page.route("**/v1/push", async (route) => {
+    if (++asked > 1) return route.continue();
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    const { key } = (await (await route.fetch()).json()) as { key: string };
+    await route.fulfill({ json: { key, endpoints: [] } });
+  });
+  await page.getByRole("button", { name: "Ask again" }).click();
   await shows("This browser tells you when a delivery is ready or has stopped.");
+  assert.equal(asked, 2);
+  await page.unroute("**/v1/push");
 
   // What the Hub sends becomes a notification.
   const link = (await page.locator("section", { hasText: "Needs you" }).locator("h3 a").first().getAttribute("href"))!;
@@ -372,7 +396,7 @@ test("notifications", async () => {
   const there = () => page.evaluate(async () =>
     (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.title, n.body, n.tag, n.data as string]));
   let got = await there();
-  for (let i = 0; i < 1_000 && got.length === 0; i++) got = await there();
+  for (const end = performance.now() + 10_000; got.length === 0 && performance.now() < end; ) got = await there();
   assert.deepEqual(got, [["Ready: a\\u202eb", "acme/web#13", "13", link]]);
 
   // A click on it opens its delivery in the page that is there.

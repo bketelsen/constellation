@@ -3,9 +3,7 @@
 import type { PushState } from "@constellation/schema/api";
 import { useEffect, useRef, useState } from "preact/hooks";
 
-type State =
-  | { is: "asking" | "on" | "off" | "blocked" | "missing" | "none" }
-  | { is: "failed"; text: string };
+type State = "asking" | "on" | "off" | "blocked" | "missing" | "none" | "unknown";
 
 const asJSON = { "Content-Type": "application/json" };
 
@@ -25,13 +23,13 @@ async function own(): Promise<PushSubscription | null> {
 }
 
 async function look(): Promise<State> {
-  if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) return { is: "missing" };
+  if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) return "missing";
   const response = await ask("GET");
-  if (response.status === 404) return { is: "none" };
-  if (Notification.permission === "denied") return { is: "blocked" };
+  if (response.status === 404) return "none";
+  if (Notification.permission === "denied") return "blocked";
   const { endpoints } = (await response.json()) as PushState;
   const mine = await own();
-  return { is: mine && endpoints.includes(mine.endpoint) ? "on" : "off" };
+  return mine && endpoints.includes(mine.endpoint) ? "on" : "off";
 }
 
 async function turnOn(): Promise<void> {
@@ -71,20 +69,37 @@ function bytes(base64url: string): Uint8Array<ArrayBuffer> {
 const onHomeScreenOnly = (): boolean => /iPhone|iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 
 export function Notifications() {
-  const [state, setState] = useState<State>({ is: "asking" });
+  const [state, setState] = useState<State>("asking");
+  const [problem, setProblem] = useState("");
   const busy = useRef(false);
-  const then = (work: Promise<unknown>) => {
+  const again = useRef(false);
+  /** Does what the owner asked for, if anything, and then looks what is true. */
+  const then = async (work?: () => Promise<void>) => {
     busy.current = true;
-    setState({ is: "asking" });
-    work.then(look).catch((e: Error): State => ({ is: "failed", text: e.message })).then((state) => {
-      busy.current = false;
-      setState(state);
-    });
+    setState("asking");
+    setProblem("");
+    try {
+      await work?.();
+    } catch (e) {
+      setProblem((e as Error).message);
+    }
+    let found: State;
+    do {
+      again.current = false;
+      found = await look().catch((): State => "unknown");
+    } while (again.current);
+    busy.current = false;
+    setState(found);
   };
   useEffect(() => {
-    then(Promise.resolve());
-    // It can have changed meanwhile, such as in another tab that was paired again.
-    const back = () => !document.hidden && !busy.current && then(Promise.resolve());
+    void then();
+    // It can have changed meanwhile, such as in another tab that was paired again. An answer that
+    // is still on its way can be from before that.
+    const back = () => {
+      if (document.hidden) return;
+      if (busy.current) again.current = true;
+      else void then();
+    };
     document.addEventListener("visibilitychange", back);
     window.addEventListener("online", back);
     return () => {
@@ -92,20 +107,20 @@ export function Notifications() {
       window.removeEventListener("online", back);
     };
   }, []);
-  if (state.is === "none") return null;
+  if (state === "none") return null;
   return (
     <section class="notifications">
       <h2>Notifications</h2>
-      {state.is === "asking" && <p class="quiet">Asking.</p>}
-      {state.is === "missing" && <p class="quiet">{onHomeScreenOnly()
+      {problem && <p class="bad text" role="status">{problem}</p>}
+      {state === "asking" && <p class="quiet">Asking.</p>}
+      {state === "missing" && <p class="quiet">{onHomeScreenOnly()
         ? "On this device only an app on the home screen has them: add this page to the home screen, and open it there. If it asks, pair it once more."
         : "This browser has none."}</p>}
-      {state.is === "blocked" && <p class="quiet">This browser blocks them for this page. Its settings can allow them.</p>}
-      {state.is === "failed" && <p class="bad text" role="status">{state.text}</p>}
-      {(state.is === "off" || state.is === "failed") && (
-        <p><button type="button" class="plain" onClick={() => then(turnOn())}>Tell me when a delivery needs me</button></p>
-      )}
-      {state.is === "on" && <p>This browser tells you when a delivery is ready or has stopped. <button type="button" class="plain" onClick={() => then(turnOff())}>Turn off</button></p>}
+      {state === "blocked" && <p class="quiet">This browser blocks them for this page. Its settings can allow them.</p>}
+      {/* Turning them on ends what is there, so first it must be known. */}
+      {state === "unknown" && <p>The Hub does not say whether they are on. <button type="button" class="plain" onClick={() => void then()}>Ask again</button></p>}
+      {state === "off" && <p><button type="button" class="plain" onClick={() => void then(turnOn)}>Tell me when a delivery needs me</button></p>}
+      {state === "on" && <p>This browser tells you when a delivery is ready or has stopped. <button type="button" class="plain" onClick={() => void then(turnOff)}>Turn off</button></p>}
     </section>
   );
 }

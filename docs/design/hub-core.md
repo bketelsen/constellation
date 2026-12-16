@@ -307,7 +307,7 @@ The Hub tells browsers when a delivery starts to wait for the owner
 | Request | Answer |
 | --- | --- |
 | `GET /v1/push` | 200 with a `PushState`: the Hub's public key, and the addresses where the notifications of this session go. 404: the Hub was started without `-deliveries` |
-| `POST /v1/push` with a `PushSubscription` | 204 when the push service has taken a first notification. 400: the address is at no known push service, or the keys are wrong. 502: the service did not take it, and nothing is stored |
+| `POST /v1/push` with a `PushSubscription` | 204 when the push service has taken a first notification. 400: the address is at no known push service, or the keys are wrong. 502: the service did not take it, and nothing is stored. 500: the service took it, and the Hub could not store it |
 | `DELETE /v1/push` with an `EndPush` | 204, also when they were off at this address |
 
 - **What is new to a browser:** a delivery that waits for the owner and came into its state after the
@@ -329,7 +329,8 @@ The Hub tells browsers when a delivery starts to wait for the owner
 - `hubd token revoke browser NAME`, and pairing the name again, ends the notifications too.
 - **Known services:** those of Apple, Google, Mozilla and Microsoft, by the name of the host, over HTTPS and
   without redirects. The list is in [`message.go`](../../internal/hub/push/message.go).
-- The proof of the Hub's key is the same for up to 11 hours, because Apple refuses a new one for each message.
+- The proof of the Hub's key changes at 0 and 12 hours UTC and stays the same over a restart, because
+  Apple refuses a new one for each message.
 - The log of the Hub never has the address of a browser at its service, because whoever knows it can try to
   write to it.
 

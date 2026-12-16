@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "web",
+  "correction": "When the answer to a change gets lost and the state cannot be read either, the page says that it does not know and offers only to ask again. It does not offer the change, because doing it again can undo what worked. A refresh that comes while an answer is on its way is done after it, not dropped.",
+  "evidence": "bketelsen/constellation#132, cross-review of head df0a396c7064c84b150611cc6473e2fb776d525f",
+  "promoted_to": "web/test/browser/home.test.ts"
+}

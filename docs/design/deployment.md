@@ -104,6 +104,19 @@ the tailnet.
 the address from `CONSTELLATION_HUB`: `http://127.0.0.1:7717` on the Hub's machine, and the
 tailnet address elsewhere.
 
+### The chief
+
+[The chief](chief.md) is off until all of this is done. Update the Hub and the runner first. One runner is enough.
+
+1. **The token.** Trust is set when a runner is registered, so this runner needs a new token. Run the
+   command of step 7 above with `-chief` after `-isolation sandbox`, the other flags that this runner had, and a new `NAME`.
+2. **The runner.** Add `-chief` to `RUNNER_ARGS` in `runner.env`, and restart `constellation-runner` when
+   no task runs on it ([a new version](#a-new-version) says how to drain). End the old token with
+   `hubd token revoke runner OLDNAME`.
+3. **The Hub.** Add `"chief": [{ "runtime": "claude", "id": "sonnet" }]` to `models` in `deliveries.json`,
+   and restart `constellation-hub`. The home page then has the button "Ask the chief".
+4. Do [the first real run](chief.md#the-first-real-run).
+
 ### A new version
 
 1. `hub drain start -for 12h "new version"`. Go on when `hub drain show` says `draining` and that
@@ -138,5 +151,5 @@ database.
 ## References
 
 - Rationale: [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md)
-- Related: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Deliveries](deliveries.md)
+- Related: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Deliveries](deliveries.md), [Chief](chief.md)
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

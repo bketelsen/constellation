@@ -275,7 +275,8 @@ for the first model in the list that fits and is not paused. When all are paused
 the one that comes back first, and waits in the queue with the reason. All tasks of the step
 that come after a limit share the time limit that the first one had, also when the engine has
 to look for a commit at GitHub in between, so the owner hears of a step that waits too long. A queued task of somebody else for the same provider waits too, and
-the pause stays after a restart of the Hub.
+the pause stays after a restart of the Hub. An answer of [the chief](chief.md) that ends at the limit pauses `claude`
+in the same way, and during a pause of `claude` the chief does not start.
 
 ### Notes of a passing review
 
@@ -379,6 +380,9 @@ each step. Each ends the same, with one pull request.
   it the model is one of pi: `provider` is the name that pi has for it, and `vendor` says who
   made the model, also when somebody else runs it. Write each vendor in one way. A list cannot
   have a model twice.
+- `models.chief` is no step of a delivery. It turns on [the chief](chief.md) and has exactly one entry,
+  with the runtime `claude` and an `id`, such as `[{ "runtime": "claude", "id": "sonnet" }]`. Without
+  it there is no chief.
 - **The App** needs these permissions for repositories: read and write for contents, issues,
   pull requests and workflows, and read for actions, checks and commit statuses. It needs no
   webhook. It must be installed on each repository.
@@ -405,5 +409,5 @@ each step. Each ends the same, with one pull request.
 
 - Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (a start in the web app)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json), [api.schema.json](../../schema/api.schema.json), [schema/README.md](../../schema/README.md)
-- Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Command-line client](cli.md)
+- Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Chief](chief.md), [Command-line client](cli.md)
 - Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

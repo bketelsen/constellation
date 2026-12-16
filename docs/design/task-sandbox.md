@@ -176,6 +176,10 @@ programs.
   no task to that provider until the time is over
   ([Deliveries](deliveries.md#when-a-plan-is-used-up)).
 
+**A question for [the chief](chief.md#the-program)** runs in such a sandbox too, with `-chief`. Claude Code then
+has no tools at all, an empty `/work`, and only its two hosts. The adapter stops it when it does not say that
+it has no tools.
+
 ### Tools and dependencies
 
 A tool cache is a directory `constellation-tools-<project>-<sum>` in the work directory. The
@@ -277,5 +281,5 @@ when the project has a newer one and its last task is over.
   [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json),
   [project.schema.json](../../schema/project.schema.json), [schema/README.md](../../schema/README.md)
-- Beside it: [Runner and sidecar](runner-sidecar.md), [Deliveries](deliveries.md), [Hub core](hub-core.md), [Deployment](deployment.md)
+- Beside it: [Runner and sidecar](runner-sidecar.md), [Deliveries](deliveries.md), [Hub core](hub-core.md), [Chief](chief.md), [Deployment](deployment.md)
 - Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

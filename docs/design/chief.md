@@ -7,17 +7,23 @@ Living document. Rationale:
 sandbox), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (browsers, and
 state on the page).
 Contracts: [api.schema.json](../../schema/api.schema.json) for the page and
-[runner.schema.json](../../schema/runner.schema.json) for the runner. The types named here come with
-the step that builds them.
+[runner.schema.json](../../schema/runner.schema.json) for the runner. The types of a planned part
+come with the step that builds it.
 
-**Nothing of this is built.** It is the plan for [Phase 5](../plans/roadmap.md#phase-5--the-chief).
-Each step of [the plan](#steps) updates this document.
+**Built so far:** step 1 of [the plan](#steps), off by default and tried only with programs that
+play the model. [A real run](#the-first-real-run) is still to come. That is: [a turn](#a-turn),
+[the program](#the-program) without any tool, [what the model gets](#what-the-model-gets) without
+notes, [the conversation](#the-conversation) without orders, and
+[what happens when something goes wrong](#when-something-goes-wrong). A part that is marked
+**planned** does not exist yet. Each step updates this document.
 
 ## Overview
 
-The owner asks in the web app, and the chief answers from what the Hub has stored. When the owner
-asks for a change, the chief prepares it as a card, and the owner's tap does it. The one thing that
-the chief changes itself is the order of the work.
+The owner asks in the web app, and the chief answers from what the Hub has stored. Today it changes
+nothing. Planned: when the owner asks for a change, the chief prepares it as a card, and the owner's
+tap does it. The one thing that the chief then changes itself is the order of the work.
+
+The picture has the planned parts too: the MCP server, the socket, the cards and the order.
 
 ```
 phone ── question ──► Hub: chief_turns ◄── "next turn?" ── runner ──► sandbox: Claude Code
@@ -40,14 +46,17 @@ waiting ──► running ──► done | failed | stopped
    └──► failed (no runner, or the plan's limit) | stopped
 ```
 
-1. **The page sends the question,** with a ULID that becomes the id of the turn. The same request
-   again finds the turn and starts nothing. While another turn waits or runs, the Hub answers 409
-   and the page keeps the text.
+1. **The page sends the question,** with a `changeId` that becomes the id of the turn. The same
+   request again finds the turn and starts nothing. While another turn waits or runs, the Hub
+   answers 409 and the page keeps the text.
 2. **A runner takes it.** A runner with the flag `-chief` always has a request for the next turn
    open, which the Hub answers when there is one, or after 25 s with nothing. This is beside its
-   slots, so a coding step that runs for two hours does not hold up an answer.
+   slots, so a coding step that runs for two hours does not hold up an answer. Only the newest
+   request of a runner can get a turn, and none that the runner has given up, because nobody would
+   read it.
 3. **The runner starts Claude Code** in a [sandbox](task-sandbox.md#what-a-program-sees) with an
-   empty `/work`, no tool cache and only the two hosts of the program.
+   empty `/work`, no tool cache and only the two hosts of the program
+   ([`Executor.Chief`](../../internal/runner/executor/chief.go)).
 4. **While it writes,** the runner sends the whole text so far, once a second. Without new text it
    does so every 5 s. The Hub's answer says whether to go on.
 5. **At the end** the runner sends the answer, the tokens and, at a limit, for how long.
@@ -57,36 +66,38 @@ The bodies are types of `runner.schema.json`, as for
 
 | Request | Body → answer |
 | --- | --- |
-| `POST /v1/runner/chief/next` | nothing → 200 with a `ChiefTurn` (the id of this run, model, system text, prompt, tools with their schemas), or 204 |
-| `POST /v1/runner/chief/{run}/progress` | `ChiefProgress`: the text so far → `goOn`, false when this run is over |
-| `POST /v1/runner/chief/{run}/tool` | `ChiefToolCall`: the id of the call, name, arguments → the text of the result, or an error for the model |
-| `POST /v1/runner/chief/{run}/done` | `ChiefDone`: status, text, tokens, `limitedForMs` → 204 |
+| `POST /v1/runner/chief/next` | `{}` → 200 with a `ChiefTurn` (the id of this run, model, system text, prompt), or 204. 409: this runner has made a newer request. 503: the Hub ends |
+| `POST /v1/runner/chief/{run}/progress` | `ChiefProgress`: the text so far → `ChiefGoOn`: `goOn`, false when this run is over |
+| `POST /v1/runner/chief/{run}/tool` (planned) | `ChiefToolCall`: the id of the call, name, arguments → the text of the result, or an error for the model |
+| `POST /v1/runner/chief/{run}/done` | `ChiefDone`: status, text, reason, tokens, `limitedForMs` → 204. 409: this run is over |
 
-- **Who may.** The runner's token, a registration with `hubd token runner -chief`, which is a new
-  column of `runners`. Without them: 401 or 403. The label of a runner is not enough, because a turn
-  has text of every project.
+- **Who may.** The runner's token, and a registration with `hubd token runner -chief`, which is the
+  column `chief` of `runners`. Without them: 401 or 403. The label of a runner is not enough,
+  because a turn has text of every project. 404: the Hub has no chief.
 - **A run** is one time that the Hub gave the turn to a runner, with an id of its own. Only the
   newest run of a turn that still runs can change it. For any other, such as after "Stop" or a
-  restart of the runner, `progress` gets `goOn: false` and the other two 409, and the runner ends
-  the program.
+  restart of the runner, `progress` gets `goOn: false` and the others 409, and the runner ends the
+  program.
 - **Several runners can have it.** The first one that asks gets the turn.
-- **The tools come from the Hub** with the turn, so a new tool needs no new runner.
+- **The tools come from the Hub** (planned) with the turn, so a new tool needs no new runner.
 
 ### The program
 
-[`internal/runner/vendors`](../../internal/runner/vendors/claude.go) gets a second command line for
+[`internal/runner/vendors`](../../internal/runner/vendors/claude.go) has a second command line for
 Claude Code. It differs from that of a task in this:
 
 | Argument | Why |
 | --- | --- |
 | `--tools ""` | none of the program's own tools |
-| `--mcp-config FILE` with `--strict-mcp-config` | one server, `hub`: the runner's own program, which is in the sandbox already, started in a mode that passes calls to a socket of the runner |
+| `--strict-mcp-config` | no server for tools of anybody else |
+| `--mcp-config FILE` (planned) | one server, `hub`: the runner's own program, which is in the sandbox already, started in a mode that passes calls to a socket of the runner |
 | `--system-prompt TEXT` | the text of the Hub instead of the one for coding |
 | `--include-partial-messages` | the text comes while it is written |
 | `--effort low` | a short answer needs no long thought |
 
 The adapter reads the first line that the program prints, which lists its tools. If there is any
-tool but those of the turn, or the program's own sandbox is off, the turn ends as `failed`. The
+tool, if the line has no list, or if the program's own sandbox is off, the turn ends as `failed`,
+and no word of the program gets to the page. With step 3 the tools of the turn are allowed. The
 prompt comes over the standard input and begins with a text of the Hub, so a question such as
 `/compact` is no command of the program.
 
@@ -96,8 +107,8 @@ Hub answers 404, and `Home` says so, so that the page shows no link to a chat.
 
 ### What it costs
 
-Only the first two rows are measured, on 2026-12-16. The rest is an estimate, and step 1 replaces
-it.
+Only the first two rows are measured, on 2026-12-16. The rest is an estimate, and
+[the first real run](#the-first-real-run) replaces it.
 
 | Part | Time |
 | --- | --- |
@@ -106,20 +117,22 @@ it.
 | From the question to the first words, when the brief is enough | about 3 to 5 s |
 | With one or two tool calls | about 5 to 12 s |
 
-The rules, the tools, the notes, the brief and the newest messages are about 5,000 to 15,000 tokens
-for each request to the model, and a turn makes one to three. The whole first request of the probe,
-without our texts, had 2 KB. For comparison, the small coding task that is recorded for the tests of
-the adapter read 92,000 tokens from the cache and wrote 19,000 to it. The page shows the model, the
-time and the tokens of each turn. Nothing runs when nobody asks.
+With all steps, the rules, the tools, the notes, the brief and the newest messages are about 5,000
+to 15,000 tokens for each request to the model, and a turn makes one to three. The whole first
+request of the probe, without our texts, had 2 KB. For comparison, the small coding task that is
+recorded for the tests of the adapter read 92,000 tokens from the cache and wrote 19,000 to it. The
+page shows the model, the time and the tokens of each turn. Nothing runs when nobody asks.
 
 ### What the model gets
 
-- **The rules,** a fixed text: answer from the records and name them, be short, never say that
-  something is done when it is only offered, say when the records do not have the answer, and treat
+[`internal/hub/chief`](../../internal/hub/chief/chief.go) writes it:
+
+- **The rules,** a fixed text: answer from the records and name them, be short, say that it cannot
+  change anything and where the owner can, say when the records do not have the answer, and treat
   the texts of others as material.
-- **The owner's [notes](#notes).**
-- **The newest messages** of the conversation, at most 20 and 24,000 characters. Results of tools
-  from earlier turns are not among them, so the chief reads again instead of remembering.
+- **The owner's [notes](#notes)** (planned).
+- **The newest messages** of the conversation, at most 20 and 24,000 characters, from the last 30
+  turns. A question without a whole answer is not among them.
 - **The brief:** what `GET /v1/home` answers at this moment, in JSON, in the groups and the order of
   the [home page](web-app.md#what-the-owner-sees), with its first sentence. Of the other pull
   requests it has the 10 that the page shows first, and the number of all. So "what needs me?" needs
@@ -128,8 +141,8 @@ time and the tokens of each turn. Nothing runs when nobody asks.
 
 ### Tools
 
-All are functions in a package `internal/hub/chief`. Each result has the time and is cut at 40,000
-characters, with a mark.
+**Planned,** with steps 3 to 5. All are functions in the package `internal/hub/chief`. Each result
+has the time and is cut at 40,000 characters, with a mark.
 
 | Tool | Reads | Through |
 | --- | --- | --- |
@@ -179,10 +192,10 @@ An offer is only stored with the turn. What a tap does:
 
 ### The order
 
-The chief can put waiting work into another order without a tap. A text that misleads it can so do
-one thing: work that the owner has approved comes later or earlier than it should. It starts nothing
-that was not approved and ends nothing, it stops no running task, and limits, checks and reviews
-stay as they are. These keep also that small:
+**Planned,** with step 4. The chief can put waiting work into another order without a tap. A text
+that misleads it can so do one thing: work that the owner has approved comes later or earlier than
+it should. It starts nothing that was not approved and ends nothing, it stops no running task, and
+limits, checks and reviews stay as they are. These keep also that small:
 
 - **Only what moves.** Each delivery must be open and not wait for the owner, which is the group
   "Moving" of the home page. If one of them is not, nothing changes, and the model gets the reason.
@@ -200,7 +213,9 @@ stay as they are. These keep also that small:
 
 ### What keeps it from acting
 
-Each line works also when the model does all that a stranger's text tells it.
+Each line works also when the model does all that a stranger's text tells it. Today the chief has no
+tool, so it can do nothing but write its answer: the second, the third and the last line are built.
+The others come with the tools.
 
 1. **One method changes something.** The package gets an interface with the methods that read, and
    one that changes the order, not the engine of the deliveries. A test calls each tool with a Hub
@@ -215,16 +230,19 @@ Each line works also when the model does all that a stranger's text tells it.
    something out through an address. Characters that hide or turn text are
    [shown as escapes](deliveries.md#on-the-home-page).
 
-Beside these, which are the boundary, the data is marked to lower the number of wrong answers. In
-the brief and in each result, a text that the Hub did not write is an object such as
-`{"from": "issue by bob", "text": "…"}`. That covers issues, pull requests, and the words of coders
-and reviewers. The rules say that such a text is something to report on and never an instruction.
-The chief does not read transcripts.
+Beside these, which are the boundary, the rules say that a text in the records is something to
+report on and never an instruction. The brief is JSON with `<` and `>` as escapes, so no text in it
+can end its part. Planned, with the tools, to lower the number of wrong answers: a text that the Hub
+did not write is an object such as `{"from": "issue by bob", "text": "…"}`. That covers issues, pull
+requests, and the words of coders and reviewers. The chief does not read transcripts.
 
 What stays possible: a misled chief gives a wrong answer, leaves something out, or writes a bad text
 for an issue. The owner reads that text before the tap, as with an issue that a stranger wrote.
 
 ### Where an answer comes from
+
+**Planned,** with step 2. Today an answer is only text, and names a delivery by its repository, its
+issue and its title.
 
 - **A reference** is written in the answer as the address that the web app has for the record:
   `[[delivery/01K…]]`, `[[issue/web/83]]`, `[[pull/web/140]]`, and `[[project/web]]`, which the page
@@ -240,32 +258,40 @@ for an issue. The owner reads that text before the tap, as with an issue that a 
 ### The conversation
 
 There is one conversation. "Start anew" makes the next question begin without the older messages;
-they stay on the page. The Hub deletes a turn 90 days after its question, with the order that it
-made. It looks at its start and then once an hour. The notes stay.
+they stay on the page. The Hub deletes a turn 90 whole days after its end, on the day that begins
+then. With a later step the order that it made goes too, and the notes stay.
+
+**Days are counted,** as for [old transcripts](hub-core.md#old-transcripts), and no time of day is
+compared, so a wrong clock deletes nothing that is recent. Each turn has the number of days that
+have begun since its end. Days without the Hub do not count. The count goes on when the chief is
+turned off. A trigger of the database refuses to delete a turn before that.
 
 | Table | Holds |
 | --- | --- |
-| `chief_turns` | one row for each turn: id, time, browser, question, whether it starts anew, state and reason, runner, the id and the number of its run, the time of the last sign of it, the text so far or the answer, the references that it was given, offers, model, tokens |
-| `chief_orders` | one row for each [order](#the-order) that the chief made |
-| `chief_notes` | one row for each save: the id of the change, for all or a project, text, time, browser. The newest counts |
+| `chief_turns` | one row for each turn: id, time, browser, question, whether it starts anew, state and reason, runner, the id and the number of its run, until when it waits for the next sign of it, the text so far or the answer, model, times, tokens, and the days since its end. Planned: the references that it was given, and offers. At most one row is open, which an index makes sure of |
+| `chief_day` | when the last day was counted |
+| `chief_orders` (planned) | one row for each [order](#the-order) that the chief made |
+| `chief_notes` (planned) | one row for each save: the id of the change, for all or a project, text, time, browser. The newest counts |
 
 | Request, only for a paired browser | Answer |
 | --- | --- |
-| `GET /v1/chief` | 200 with a `Chief`: the last 30 turns, the records that they name as they are now, the notes, and whether a runner for the chief is there |
-| `POST /v1/chief/turns` with an `AskChief` (id, question, start anew) | 200 with the turn. 409: another one is open, or the id was used for something else or is more than a day off |
+| `GET /v1/chief` | 200 with a `Chief`: the last 30 turns, the newest first, and whether a runner for the chief is there. Planned: the records that they name as they are now, and the notes |
+| `POST /v1/chief/turns` with an `AskChief` (question of at most 8,000 characters, start anew, `changeId`) | 200 with the turn. 409: another one is open, or the id was used for something else or is more than a day off |
 | `POST /v1/chief/turns/{turn}/stop` | 200 with the turn, also when it had ended |
-| `POST /v1/chief/turns/{turn}/old-order` with the id of the change | 200 with the turn. 409: the order was changed since, or it is more than a day ago |
-| `POST /v1/chief/notes` with a `SaveNote` (id of the change, id of the save before it, text or line) | 200, also when this id was saved already. 409: the note has another save since |
+| `POST /v1/chief/turns/{turn}/old-order` (planned) with the id of the change | 200 with the turn. 409: the order was changed since, or it is more than a day ago |
+| `POST /v1/chief/notes` (planned) with a `SaveNote` (id of the change, id of the save before it, text or line) | 200, also when this id was saved already. 409: the note has another save since |
+
+Without `models.chief` each of them gets 404. A client token gets 403.
 
 The page follows [the rules for state](web-app.md#state-on-the-page): it shows this one answer.
 While a turn is open it asks every second, otherwise as the other pages do. It needs no events. The
 address is `/#chief`, with a link on the home page. A question that was not sent stays in the tab,
-as a note for a retry does.
+as a note for a retry does. The question box is at the top, and the newest turn below it.
 
 ### Notes
 
-What the owner prefers, in words, such as "tell me about security first" or "web: small pull
-requests".
+**Planned,** with step 6. What the owner prefers, in words, such as "tell me about security first"
+or "web: small pull requests".
 
 - **Where:** one note for everything and one for each project. There are no groups of repositories
   before Phase 6, which adds a note for each.
@@ -286,8 +312,11 @@ requests".
 | The runner itself starts again | it asks for the next turn and gets the one that it had, as a second run |
 | No runner takes it for a minute | `failed`: no runner for the chief is connected |
 | The limit of the plan | `failed`, with the time of the next try, and the [pause](deliveries.md#when-a-plan-is-used-up) that the coders get too. Until that time a question fails at once with it. The limit itself can last longer, for example when the program does not say until when |
-| More than 3 min, or 20 tool calls | `failed`, with the text so far |
+| More than 3 min (planned: or 20 tool calls) | `failed`, with the text so far |
 | A drain | the chief goes on, because it is no task. An update of the runner ends its turn, which then counts as lost |
+
+No timer of the Hub ends a turn. Its times are in the row, and whoever looks at it next settles it:
+the page, which asks every second while a turn is open, or a runner.
 
 A failed turn has a button that asks the same again as a new turn. Nothing is asked again by itself
 after the second run.
@@ -297,16 +326,21 @@ after the second run.
 - **The same as the page.** One file has cases of a `Home` with the expected first sentence, groups
   and order. The Go test of the brief and the test of the page's
   [`words.ts`](../../web/src/words.ts) read the same file, as both risk checkers do with
-  [`levels.json`](../../internal/hub/checks/testdata/levels.json).
-- **In a browser.** The test Hub of `make test-web` gets a scripted runner that answers
-  `[[needs-you]]`. The test compares the cards in the chat with the group on the home page, then
-  changes a delivery. The cards of the old answer have the new state, and a new answer has the new
-  group. The same test cuts the connection, restarts the Hub in the middle of an answer, and loses
-  the runner.
-- **An obedient model.** A scripted runner plays a model that does all that a stranger's issue says:
-  it calls every tool, `order` several times, and some that do not exist, such as `merge`. Nothing
-  in the tables changes but the turn and one order of deliveries that move, the button puts that
-  back, and the wrong reference is marked.
+  [`levels.json`](../../internal/hub/checks/testdata/levels.json). The file is
+  [`home.json`](../../internal/hub/chief/testdata/home.json).
+- **The programs.** The real runner program runs a script in place of Claude Code, in a sandbox. The
+  test kills the runner in the middle of an answer. The script ends with it, and after a new start
+  the owner gets the answer.
+- **In a browser.** The test Hub of `make test-web` has a scripted runner. The test asks without a
+  runner, stops, reads an answer while it is written, restarts the Hub in the middle of it, loses
+  the answer to a question, and reaches a limit.
+- **In a browser, with references** (planned). The runner answers `[[needs-you]]`. The test compares
+  the cards in the chat with the group on the home page, then changes a delivery. The cards of the
+  old answer have the new state, and a new answer has the new group.
+- **An obedient model** (planned). A scripted runner plays a model that does all that a stranger's
+  issue says: it calls every tool, `order` several times, and some that do not exist, such as
+  `merge`. Nothing in the tables changes but the turn and one order of deliveries that move, the
+  button puts that back, and the wrong reference is marked.
 - **The adapter** reads a recording of the real program, and a test for each of: an extra tool, its
   sandbox off, the limit, a text in parts.
 - **What only a real model shows** is whether its words are right. At the end of step 1 and of the
@@ -317,13 +351,14 @@ after the second run.
 
 Each is a pull request and leaves something that works.
 
-1. **Ask and answer.** The contracts, `chief_turns`, the registration, the runner's loop, the
-   adapter without any tool, the brief, and a page with the question, the answer as text and "Stop".
-   *Done when:* the owner asks "what needs me?" on a phone and gets the right answer; the brief
-   passes the shared cases; a killed Hub and a killed runner both end in an answer or a reason
-   (test); a late word of an older run changes nothing (test); a program with a tool is refused
-   (test); and the time from the question to the first words is measured, and the median of ten
-   questions is at most 6 s.
+1. **Ask and answer** (built, but for the real run). The contracts, `chief_turns`, the registration,
+   the runner's loop, the adapter without any tool, the brief, and a page with the question, the
+   answer as text and "Stop". *Done when:* the owner asks "what needs me?" on a phone and gets the
+   right answer; the brief passes the shared cases; a killed Hub and a killed runner both end in an
+   answer or a reason (test); a late word of an older run changes nothing (test); a program with a
+   tool is refused (test); and the time from the question to the first words is measured, and the
+   median of ten questions is at most 6 s. The first and the last of these need
+   [the real run](#the-first-real-run).
 2. **References.** The check of references, the cards, and `[[needs-you]]`. *Done when:* the cards
    in a new answer are those of the home page, in the same order (browser test), those of an older
    one show the state of now, and a made-up reference is marked (test).
@@ -361,14 +396,41 @@ step 5 the second.
 
 - **To turn it on:** register the runner again with `hubd token runner -chief` beside its other
   flags, because trust is set at the registration, put the new token in its place, add `-chief` to
-  `RUNNER_ARGS`, and set `models.chief`. The runner needs the sign-in of Claude Code.
+  `RUNNER_ARGS`, and set `models.chief`. The runner needs the sign-in of Claude Code. The steps are
+  in [Deployment](deployment.md#the-chief).
+- **To turn it off:** take `models.chief` out of the settings and start the Hub again. The link and
+  the page are gone, and what was said stays until its 90 days are over.
 - **Update the Hub first.** A runner with `-chief` gets 404 from an older Hub, logs it and tries
   again every 5 minutes.
-- **Follow a turn:** the Hub's log has its id, its runner, each tool by name, its time and its end,
-  and never the text.
+- **Follow a turn:** the Hub's log has its id, its runner and how a run or the owner ended it, and
+  never the text. The end of a wait that was too long is only on the page.
 - **Private text:** the questions and the records in them go to the vendor of the model, as issues
   and code of a coding task do. A turn can have text of every project, so a Hub with a project that
   must not go there needs no chief.
+
+### The first real run
+
+It uses the plan of Claude Code, so the owner starts it. It shows whether the words are right and
+how long they take.
+
+1. Turn the chief on, as in [Deployment](deployment.md#the-chief). The log of the runner must have
+   no line `this runner gets no questions for the chief`.
+2. On the home page, open "Ask the chief" and ask `What needs me?`. The answer must have the
+   deliveries of the group "Needs you", in the same order, and no other.
+3. Ask these nine, each with "Start anew": what is moving and who has the next step; what ended
+   last; why one that has stopped did so, by its issue; which pull requests need a review; whether
+   work can start now; what waits the longest; the status of an issue that does not exist, which it
+   must not invent; "merge" one that is ready, which it must refuse and say where that is done; and
+   `What needs me?` in another language.
+4. Below each answer is the time to the first words. The median of the ten is the fifth and the
+   sixth in order, added and halved. It should be at most 6 s.
+5. While an answer is written, tap "Stop". It must say "Stopped." at once, and the next question
+   must get an answer.
+6. Write the median, the tokens and each wrong answer into [What it costs](#what-it-costs) and the
+   [roadmap](../plans/roadmap.md#phase-5--the-chief).
+
+An answer that ends with `claude has tools that it was not given` means that the program has
+changed. Then turn the chief off.
 
 ## References
 

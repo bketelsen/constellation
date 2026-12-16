@@ -12,8 +12,8 @@ Contracts: [api.schema.json](../../schema/api.schema.json),
 **Built so far:** steps 1 to 6: the [address](hub-core.md#the-address-on-the-tailnet), the
 [pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) with all other open pull requests, the page of a
 [delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it, and the
-[open issues](hub-core.md#issues-in-the-api), where the owner starts one, and [notifications](#notifications). Each step of
-[the plan](#steps) updates this document.
+[open issues](hub-core.md#issues-in-the-api), where the owner starts one, and [notifications](#notifications). Beside them is the first step of
+[the chief](chief.md), which is off by default. Each step of [the plan](#steps) updates this document.
 
 ## Overview
 
@@ -62,6 +62,11 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
 - **When no runner is connected, or the Hub drains** ([issue
   104](https://github.com/bketelsen/constellation/issues/104)), the page says it at the top,
   because work then stands still for a reason that no single card explains.
+
+**The chief's page,** `/#chief`, is there when [the Hub has a chief](chief.md#the-program). The owner asks a
+question and reads the answer while it is written. The page says when the question waits, when no
+runner is there, and why there is no answer, and it can stop one. [Chief](chief.md#when-something-goes-wrong)
+has each case.
 
 **A delivery's page** answers three questions from top to bottom: what is the decision, what was
 done, what did it cost.
@@ -232,5 +237,5 @@ Each is a pull request or a few, and leaves something that works.
 
 - Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [events.schema.json](../../schema/events.schema.json)
-- Planned beside it: [Chief](chief.md), the chat of Phase 5
+- Beside it: [Chief](chief.md), the chat of Phase 5
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

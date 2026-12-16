@@ -154,6 +154,8 @@ func (s *scripted) do(ctx context.Context, c command) error {
 		return nil
 	case c.Task != nil:
 		return s.work(ctx, c)
+	case c.Try != nil:
+		return s.try(ctx, c.Try.Issue, c.Try.Refused)
 	}
 	return s.deliver(ctx, c.Delivery.Issue, c.Delivery.Title, events.DeliveryStateState(c.Delivery.State), c.Delivery.Reason)
 }
@@ -179,6 +181,28 @@ func (s *scripted) deliver(ctx context.Context, issue int, title string, state e
 		d.WaitsFor, d.Until = events.DeliveryStateWaitsForNothing, time.Time{}
 	}
 	_, err = s.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: d})
+	return err
+}
+
+// try stores what the engine stores when it asks GitHub for a merge.
+func (s *scripted) try(ctx context.Context, issue int, refused string) error {
+	d, err := s.admit(ctx, issue, "")
+	if err != nil {
+		return err
+	}
+	rule, err := s.db.MergeRule(ctx, d.Approval.Repo, d.Base)
+	if err != nil || rule == nil {
+		return errors.Join(err, store.ErrNoRule)
+	}
+	t := store.MergeTry{Head: d.Head, Rule: *rule}
+	if d, err = s.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Try: &t}); err != nil {
+		return err
+	}
+	if err := s.db.AskMerge(ctx, d.ID, d.Head); err != nil || refused == "" {
+		return err
+	}
+	t.Refused = refused
+	_, err = s.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Try: &t})
 	return err
 }
 
@@ -235,6 +259,10 @@ func (e deliveries) Retry(ctx context.Context, id, note, changeID string) (store
 	})
 }
 
+func (e deliveries) RetryByClient(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return e.Retry(ctx, id, note, changeID)
+}
+
 func (e deliveries) Cancel(ctx context.Context, id, changeID string) (store.Delivery, error) {
 	return e.change(ctx, id, store.Change{ID: changeID, Request: "cancel " + id}, func(d *store.Delivery) error {
 		if d.WaitsFor == events.DeliveryStateWaitsForNothing {
@@ -283,9 +311,9 @@ func (s *scripted) start(ctx context.Context) error {
 		return err
 	}
 	s.db, s.address = db, ln.Addr().String()
-	// The engine does not run, so a delivery that is started stays as it is.
-	desk := &delivery.Desk{Engine: &delivery.Engine{Config: delivery.Config{Store: db, Clock: clock.Real{}, Owner: "ann", Limits: delivery.Limits{GitHub: time.Hour}}}, GitHub: s.issues}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	// The engine does not run, so a delivery that is started stays as it is.
+	desk := &delivery.Desk{Engine: &delivery.Engine{Config: delivery.Config{Store: db, Clock: clock.Real{}, Logger: logger, Owner: "ann", Limits: delivery.Limits{GitHub: time.Hour}}}, GitHub: s.issues}
 	pulls := delivery.NewPullWatch(db, s.issues, clock.Real{}, logger)
 	pulls.Least = time.Millisecond
 	// The messages go nowhere: the test gives them to the browser itself.
@@ -294,7 +322,7 @@ func (s *scripted) start(ctx context.Context) error {
 		return err
 	}
 	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls, Push: notifier,
-		Match: hub.MatchProject, Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Browsers: hub.Browsers{Local: []string{s.address}}})
+		Match: hub.MatchProject, Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Merges: desk.Engine, Browsers: hub.Browsers{Local: []string{s.address}}})
 	if err != nil {
 		return err
 	}

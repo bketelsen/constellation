@@ -51,7 +51,8 @@ type server struct {
 	tokens int    // made so far; the newest one is valid
 	dead   string // a token that was revoked
 	asked  []string
-	access []string // the rights of the tokens that were made for runners
+	access []string // the rights of the tokens that were made for runners and merges
+	lacks  bool     // the App has no right to write contents
 	// answers has what a path answers, without the query. A handler can also be set.
 	answers map[string]any
 	// graph answers each GraphQL query.
@@ -114,9 +115,13 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if repos := fmt.Sprint(in["repositories"]); repos != "[web]" {
 			s.t.Errorf("a token for %s", repos)
 		}
+		if strings.Contains(fmt.Sprint(in["permissions"]), "contents:write") && s.lacks {
+			write(answer{422, nil, map[string]any{"message": "The permissions requested are not granted to this installation."}})
+			return
+		}
 		switch rights, _ := in["permissions"].(map[string]any); fmt.Sprint(rights) {
 		case "map[actions:read checks:read contents:read issues:write pull_requests:write statuses:read]": // the Hub's own
-		case "map[contents:read]", "map[contents:write workflows:write]":
+		case "map[contents:read]", "map[contents:write workflows:write]", "map[contents:write]":
 			s.access = append(s.access, fmt.Sprint(rights))
 		default:
 			s.t.Errorf("a token with the rights %v", rights)

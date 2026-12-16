@@ -40,6 +40,7 @@ type Whole struct {
 	Delivery Delivery
 	Results  []DeliveryResult
 	Tasks    []api.DeliveryTaskRun
+	Tries    []MergeTry
 }
 
 // WholeDelivery returns a delivery with its summary, its evidence and its tasks.
@@ -57,6 +58,9 @@ func (s *Store) WholeDelivery(ctx context.Context, id string) (w Whole, err erro
 		return w, err
 	}
 	if w.Results, err = deliveryResults(ctx, tx, id); err != nil {
+		return w, err
+	}
+	if w.Tries, err = mergeTries(ctx, tx, id); err != nil {
 		return w, err
 	}
 	w.Tasks, err = deliveryTasks(ctx, tx, id)

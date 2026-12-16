@@ -312,6 +312,10 @@ type github struct {
 	look     func()                 // at each look at a pull request
 	ci       map[string]delivery.CI // what is not here has passed
 	down     bool
+	merges   []string // the commit and the title of each request for a merge
+	mayMerge func() error
+	// merging can answer a request for a merge. done says whether GitHub has merged.
+	merging func() (done bool, err error)
 }
 
 var errDown = errors.New("GitHub is down")
@@ -434,6 +438,37 @@ func (g *github) CI(_ context.Context, _ string, number int, commit string) (del
 		return delivery.CI{}, errDown
 	}
 	return g.ci[commit], nil
+}
+
+func (g *github) MayMerge(_ context.Context, _ string, number int, _ string) error {
+	if g.down {
+		return errDown
+	}
+	if g.mayMerge != nil {
+		return g.mayMerge()
+	}
+	if p := g.pull(number); p.Draft || p.State != delivery.PullOpen {
+		return fmt.Errorf("pull request %d is %s", number, p.State)
+	}
+	return nil
+}
+
+func (g *github) Merge(_ context.Context, _ string, number int, commit, title, _ string) error {
+	return g.act("merge", func() error {
+		p := g.pull(number)
+		g.merges = append(g.merges, commit+" "+title)
+		if head := g.heads[g.branches[slices.Index(g.pulls, p)]]; head != commit || p.State != delivery.PullOpen {
+			return &delivery.Hindrance{Why: "GitHub refuses the merge: it is at " + head}
+		}
+		done, err := true, error(nil)
+		if g.merging != nil {
+			done, err = g.merging()
+		}
+		if done {
+			p.State = delivery.PullMerged
+		}
+		return err
+	})
 }
 
 func (g *github) Diff(_ context.Context, _, base, commit string) (delivery.Diff, error) {

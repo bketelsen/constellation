@@ -25,6 +25,10 @@ type command struct {
 		Title, By string
 		Closed    bool
 	}
+	Try *struct { // a merge rule takes up the commit of the delivery, and leaves it to the owner or not
+		Issue   int
+		Refused string
+	}
 	Stop   bool // end all connections and answer none
 	Start  bool // at the same address, with what is stored
 	Revoke bool // the session of the browser

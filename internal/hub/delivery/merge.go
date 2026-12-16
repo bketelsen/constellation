@@ -1,0 +1,211 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/internal/repourl"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+)
+
+// Hindrance is why GitHub does not merge a commit now. Every other error of a merge says that
+// nobody knows whether it was done.
+type Hindrance struct {
+	Why string
+	// Stays is set when only somebody else can change it, so that there is no use in waiting.
+	Stays bool
+}
+
+func (h *Hindrance) Error() string { return h.Why }
+
+// ErrNoBranch is returned for a merge rule for a branch that no project has.
+var ErrNoBranch = errors.New("no project has this branch of this repository")
+
+// byRule lets a rule of the owner take up a commit that has passed everything, and merges it
+// (ADR-0025). It returns no move for a commit that is the owner's to merge, and then why, if there
+// is a rule that does not merge it.
+func (e *Engine) byRule(ctx context.Context, d store.Delivery, results []store.DeliveryResult, ci store.DeliveryResult) (m *move, why string, err error) {
+	try, err := e.tried(ctx, d)
+	switch {
+	case err != nil:
+		return nil, "", err
+	case try != nil && try.Refused != "":
+		return nil, try.Refused, nil
+	case try == nil:
+		rule, err := e.Store.MergeRule(ctx, d.Approval.Repo, d.Base)
+		if err != nil || rule == nil {
+			return nil, "", err
+		}
+		// Stored before anything is asked for at GitHub. The owner's label is not set, because
+		// nothing waits for the owner.
+		t := store.MergeTry{Head: d.Head, Rule: *rule, Refused: uncovered(d, *rule, d.Level, results)}
+		if t.Refused != "" {
+			m = e.handOver(d, t)
+		} else {
+			m = e.await(d, d.State, e.Limits.GitHub, fmt.Sprintf("the merge by the Hub: the owner's rule for %s of %s is up to %s", rule.Base, rule.Repo, rule.UpTo))
+			m.try = &t
+		}
+		m.results = []store.DeliveryResult{ci}
+		return m, "", nil
+	}
+	err = e.merge(ctx, d, *try, results)
+	var h *Hindrance
+	switch {
+	case err == nil:
+		return end(d, events.DeliveryStateStateMerged), "", nil
+	case !errors.As(err, &h) || !h.Stays && e.Clock.Now().Before(d.Until):
+		return nil, "", err // looked at again soon, and GitHub then says whether it was merged
+	}
+	try.Refused = h.Why
+	return e.handOver(d, *try), "", nil
+}
+
+// tried returns what a rule did about the head of a delivery, or nil.
+func (e *Engine) tried(ctx context.Context, d store.Delivery) (*store.MergeTry, error) {
+	tries, err := e.Store.MergeTries(ctx, d.ID)
+	if i := slices.IndexFunc(tries, func(t store.MergeTry) bool { return t.Head == d.Head }); i >= 0 {
+		return &tries[i], err
+	}
+	return nil, err
+}
+
+// heldBack leaves a commit to the owner when somebody makes its pull request a draft while the Hub is
+// about to merge it. The Hub itself has ended the draft before.
+func (e *Engine) heldBack(ctx context.Context, d store.Delivery) (*move, error) {
+	try, err := e.tried(ctx, d)
+	if err != nil || try == nil || try.Refused != "" {
+		return nil, err
+	}
+	try.Refused = "somebody made the pull request a draft"
+	return e.handOver(d, *try), nil
+}
+
+// handOver leaves a commit to the owner, with the label that shows it.
+func (e *Engine) handOver(d store.Delivery, t store.MergeTry) *move {
+	d.Labelled = true
+	m := e.await(d, d.State, e.Limits.GitHub, labelling)
+	m.try = &t
+	return m
+}
+
+// merge asks GitHub to merge the commit, if all that a rule needs is still true.
+func (e *Engine) merge(ctx context.Context, d store.Delivery, t store.MergeTry, results []store.DeliveryResult) error {
+	if rule, err := e.Store.MergeRule(ctx, d.Approval.Repo, d.Base); err != nil {
+		return err
+	} else if rule == nil || rule.ID != t.Rule.ID {
+		return &Hindrance{store.ErrNoRule.Error(), true}
+	}
+	// The list of risky paths can have become stricter since the checks.
+	diff, err := e.GitHub.Diff(ctx, d.Approval.Repo, d.Base, d.Head)
+	if err != nil {
+		return err
+	}
+	if why := uncovered(d, t.Rule, e.Check(d, diff, nil).Level, results); why != "" {
+		return &Hindrance{why, true}
+	}
+	if err := e.GitHub.MayMerge(ctx, d.Approval.Repo, d.Pull, d.Head); err != nil {
+		return err
+	}
+	// From here to the answer no rule ends, so that one that the owner turned off merges nothing
+	// any more.
+	e.merging.Lock()
+	defer e.merging.Unlock()
+	if err := e.Store.AskMerge(ctx, d.ID, d.Head); errors.Is(err, store.ErrNoRule) {
+		return &Hindrance{err.Error(), true}
+	} else if err != nil {
+		return err
+	}
+	e.Logger.Info("the Hub merges", "delivery", d.ID, "repo", d.Approval.Repo, "pull", d.Pull, "commit", d.Head, "rule", t.Rule.ID)
+	return e.GitHub.Merge(ctx, d.Approval.Repo, d.Pull, d.Head, fmt.Sprintf("%s (#%d)", d.PullTitle, d.Pull), d.PullBody)
+}
+
+// uncovered says why a rule does not cover the head of a delivery that has passed its reviews
+// and CI, or "". The level is the one of now.
+func uncovered(d store.Delivery, rule store.MergeRule, level string, results []store.DeliveryResult) string {
+	gates, checked := said(results, d.Head, string(runner.StepKindCode)), said(results, d.Head, store.ResultChecks)
+	level = min(level, d.Level) // the strictest one
+	switch {
+	case rule.UpTo != "L3" && rule.UpTo != "L4" || level < rule.UpTo:
+		return fmt.Sprintf("the change is %s, and the rule is up to %s", level, rule.UpTo)
+	case d.Plan != "":
+		return "the issue was marked as L1 or L2"
+	case d.Steered:
+		return "a note for its agents came with a client token"
+	case gates == nil || !gates.Pass || checked == nil || !checked.Pass:
+		// Such as a commit that somebody pushed.
+		return "no coder has reported this commit with its gates"
+	}
+	return ""
+}
+
+// Rule is a branch that the Hub could merge into, and the rule for it.
+type Rule struct {
+	Repo, Base string
+	Projects   []string         // none when only the rule is left
+	Rule       *store.MergeRule // nil when the Hub merges nothing there
+}
+
+// MergeRules returns the branches of the projects, and the rules that hold.
+func (e *Engine) MergeRules(ctx context.Context) (all []Rule, err error) {
+	projects, err := e.Store.Projects(ctx)
+	if err != nil {
+		// One that cannot be read hides no rule, so that the owner can always turn one off.
+		e.Logger.Error("the projects cannot all be read", "error", err)
+	}
+	rules, err := e.Store.MergeRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	at := func(repo, base string) *Rule {
+		i := slices.IndexFunc(all, func(r Rule) bool { return strings.EqualFold(r.Repo, repo) && r.Base == base })
+		if i < 0 {
+			i, all = len(all), append(all, Rule{Repo: repo, Base: base})
+		}
+		return &all[i]
+	}
+	for _, p := range projects {
+		if repo := repourl.GitHub(p.Spec.Repo); repo != "" {
+			r := at(repo, p.Spec.Branch)
+			r.Projects = append(r.Projects, string(p.Spec.Project))
+		}
+	}
+	for _, r := range rules {
+		at(r.Repo, r.Base).Rule = &r
+	}
+	return all, nil
+}
+
+// SetMergeRule turns the rule for a branch on, or off when upTo is empty. When it returns, the rule
+// before it merges nothing any more. The same change again does nothing.
+func (e *Engine) SetMergeRule(ctx context.Context, repo, base, upTo, browser, changeID string) error {
+	e.ruling.Lock()
+	defer e.ruling.Unlock()
+	c := store.Change{ID: changeID, Request: fmt.Sprintf("merge rule %s %s %s", repo, base, upTo)}
+	_, done, err := e.Store.ChangeMade(ctx, c)
+	if err != nil {
+		return err
+	}
+	if upTo != "" && !done {
+		all, err := e.MergeRules(ctx)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(all, func(r Rule) bool { return strings.EqualFold(r.Repo, repo) && r.Base == base && len(r.Projects) > 0 }) {
+			return ErrNoBranch
+		}
+	}
+	if !done {
+		if err := e.Store.SetMergeRule(ctx, store.MergeRule{Repo: repo, Base: base, UpTo: upTo, Browser: browser}, c); err != nil {
+			return err
+		}
+	}
+	// Nothing new is asked for now. A request that is on its way ends first.
+	e.merging.Lock()
+	defer e.merging.Unlock()
+	return nil
+}

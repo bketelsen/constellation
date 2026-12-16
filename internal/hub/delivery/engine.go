@@ -87,6 +87,8 @@ type Engine struct {
 	known map[string]*known // of each delivery since the start of the Hub: an item is small
 	// ordering lets one change of the order run at a time.
 	ordering sync.Mutex
+	// ruling lets one change of a merge rule run at a time, and merging one request for a merge.
+	ruling, merging sync.Mutex
 	// waits is called before something waits for a delivery that is being moved. Only
 	// tests set it.
 	waits func()
@@ -255,6 +257,8 @@ type move struct {
 	failed string
 	// change is the id of what the owner asked for, if this move is that.
 	change store.Change
+	// try is what a merge rule does about the head, if this move is that.
+	try *store.MergeTry
 }
 
 // advance moves one delivery until it has to wait, and returns until when.
@@ -378,7 +382,7 @@ func (e *Engine) save(ctx context.Context, m *move) (store.Delivery, error) {
 		}
 		m.task.Task.Prompt = prompt(m.Delivery, m.task.Step.Kind, append(results, m.results...), m.failed)
 	}
-	d, err := e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Task: m.task, Results: m.results, GivesUp: m.givesUp, Change: m.change})
+	d, err := e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Task: m.task, Results: m.results, GivesUp: m.givesUp, Change: m.change, Try: m.try})
 	if errors.Is(err, store.ErrSpecTooLarge) {
 		stopped := needsOwner(m.Delivery, "the prompt is too long: "+err.Error(), m.State)
 		stopped.results, stopped.change, m = m.results, m.change, stopped
@@ -429,6 +433,16 @@ func (e *Engine) Admit(ctx context.Context, a store.Approval) (store.Delivery, b
 // With the id of a change that was made already, Retry and Cancel change nothing and return where
 // the delivery is now. One that could not be made is not stored, and can be asked for again.
 func (e *Engine) Retry(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return e.retry(ctx, id, note, changeID, false)
+}
+
+// RetryByClient is a Retry with a client token. Whoever has one need not be the owner, so after a
+// note from there no rule merges the delivery.
+func (e *Engine) RetryByClient(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return e.retry(ctx, id, note, changeID, note != "")
+}
+
+func (e *Engine) retry(ctx context.Context, id, note, changeID string, steered bool) (store.Delivery, error) {
 	return e.change(ctx, id, store.Change{ID: changeID, Request: "retry " + id + " " + note}, func(d store.Delivery) (*move, error) {
 		if d.WaitsFor != events.DeliveryStateWaitsForOwner {
 			return nil, ErrNotWaiting
@@ -443,7 +457,7 @@ func (e *Engine) Retry(ctx context.Context, id, note, changeID string) (store.De
 				resume = events.DeliveryStateStateCoding
 			}
 		}
-		d.Round, d.Tries = 0, 0
+		d.Round, d.Tries, d.Steered = 0, 0, d.Steered || steered
 		switch resume {
 		case events.DeliveryStateStatePlanning:
 			return e.start(d, runner.StepKindPlan), nil

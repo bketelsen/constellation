@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, test } from "node:test";
+import type { MergeRules } from "@constellation/schema/api";
 import { type Browser, type Page, chromium } from "playwright-core";
 
 const dir = mkdtempSync(join(tmpdir(), "constellation-web-"));
@@ -411,6 +412,54 @@ test("notifications", async () => {
   await page.goBack();
   await page.getByRole("button", { name: "Turn off" }).click();
   await page.getByRole("button", { name: "Tell me when a delivery needs me" }).waitFor({ timeout: 5_000 });
+  await same();
+});
+
+test("the owner lets the Hub merge, and stops it", async () => {
+  await page.goto(`${url}/#`);
+  await page.getByRole("link", { name: "Merge rules" }).click();
+  await shows("The Hub merges nothing here.");
+  /** What the Hub has stored. */
+  const stored = () => page.evaluate(async () => ((await (await fetch("/v1/merge-rules")).json()) as MergeRules).branches.map((b) => `${b.repo} ${b.base} ${b.rule?.upTo} ${b.rule?.browser}`));
+
+  // Nothing is on before the owner has said it twice.
+  await page.getByRole("button", { name: "Let it merge L3 and L4" }).click();
+  await shows("nobody reads the change before. Turn this on?");
+  assert.deepEqual(await stored(), ["acme/web main undefined undefined"]);
+  await page.getByRole("button", { name: "No", exact: true }).click();
+  await page.getByRole("button", { name: "Let it merge L3 and L4" }).click();
+  await page.getByRole("button", { name: "Yes, turn it on" }).click();
+  await shows("The Hub merges L3 and L4 into main without asking you.");
+  assert.deepEqual(await stored(), ["acme/web main L3 test"]);
+
+  // A delivery says what the rule did, and why one is the owner's after all.
+  await deliver(31, "Tenth", "ready", "a decision on pull request 131. The Hub did not merge it: <b>bob</b> asked for changes");
+  await tell({ try: { issue: 31, refused: "<b>bob</b> asked for changes" } });
+  await page.goto(`${url}/#`);
+  await shows("The Hub did not merge it: <b>bob</b> asked for changes");
+  await page.getByRole("link", { name: "Tenth" }).click();
+  await shows("the Hub asked GitHub to merge it now. It is yours: <b>bob</b> asked for changes");
+  await deliver(31, "Tenth", "merged");
+
+  // The answer gets lost, and the rule is off all the same.
+  await page.goto(`${url}/#rules`);
+  const sent: string[] = [];
+  await page.route("**/v1/merge-rules", async (route) => {
+    if (route.request().method() === "GET") return route.continue();
+    sent.push(route.request().postData()!);
+    if (sent.length === 2) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await page.getByRole("button", { name: "Turn it off" }).click();
+  await shows("The Hub has not answered yet.");
+  assert.deepEqual(await stored(), ["acme/web main undefined undefined"]);
+  await page.clock.runFor(5_500);
+  await shows("The Hub merges nothing here.");
+  await page.getByText("The Hub has not answered yet.").waitFor({ state: "detached", timeout: 5_000 });
+  assert.deepEqual([sent.length, new Set(sent).size], [2, 1]);
+  await page.goto(`${url}/#`);
+  await shows("Start an issue");
   await same();
 });
 

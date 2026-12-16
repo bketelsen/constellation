@@ -24,7 +24,9 @@ func TestDeliveryCommands(t *testing.T) {
 		"findings":[{"title":"Hole","detail":"It\nleaks","path":"a.go","line":3}],"at":"2026-12-15T12:00:00Z"}],
 		"tasks":[{"id":"` + taskID + `","state":"done","model":"claude/opus","step":"code","round":1,"createdAt":"2026-12-15T10:00:00Z","startedAt":"2026-12-15T10:01:00Z","endedAt":"2026-12-15T10:05:12Z","tokens":{"input":1,"output":2,"cacheRead":3,"cacheWrite":4,"total":10},"tokensComplete":true},
 		{"id":"` + endedID + `","state":"running","model":"","step":"review","round":2,"createdAt":"2026-12-15T11:00:00Z","startedAt":"2026-12-15T11:01:00Z","tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0},"tokensComplete":false},
-		{"id":"` + openID + `","state":"queued","model":"codex/x","step":"accept","round":2,"createdAt":"2026-12-15T11:30:00Z","tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0},"tokensComplete":false}]}`
+		{"id":"` + openID + `","state":"queued","model":"codex/x","step":"accept","round":2,"createdAt":"2026-12-15T11:30:00Z","tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0},"tokensComplete":false}],
+		"merges":[{"head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","at":"2026-12-15T12:00:00Z","rule":{"upTo":"L3","browser":"phone","at":"2026-12-15T09:00:00Z"},"refused":"the change is L2"},
+		{"head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","at":"2026-12-15T12:00:00Z","askedAt":"2026-12-15T12:01:00Z","rule":{"upTo":"L4","browser":"phone","at":"2026-12-15T09:00:00Z"},"refused":"GitHub\nrefuses"}]}`
 	for name, tc := range map[string]struct {
 		args     []string
 		stdin    string
@@ -69,6 +71,12 @@ Notes:
 - Small
   | a
   | b
+
+Merging by rule:
+- bbbbbbbbbbbb: not merged by the Hub. It is the owner's: the change is L2
+  the rule: up to L3, turned on 2026-12-15 09:00 UTC in the browser phone
+- aaaaaaaaaaaa: the Hub asked GitHub to merge it, 2026-12-15 12:01 UTC. It is the owner's: GitHub refuses
+  the rule: up to L4, turned on 2026-12-15 09:00 UTC in the browser phone
 
 Tasks:
   code  round 1  done  claude/opus  4m12s  10 tokens

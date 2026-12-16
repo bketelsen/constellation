@@ -33,6 +33,12 @@ type GitHub interface {
 	CI(ctx context.Context, repo string, number int, commit string) (CI, error)
 	// Diff returns what a commit changes, seen from a base branch.
 	Diff(ctx context.Context, repo, base, commit string) (Diff, error)
+	// MayMerge says whether GitHub would let this commit of a pull request be merged now, and
+	// nobody asks for changes. If not, it returns a Hindrance.
+	MayMerge(ctx context.Context, repo string, number int, commit string) error
+	// Merge merges a pull request as one commit with this title and text, if this commit is its newest one.
+	// It returns a Hindrance when GitHub refuses. After any other error it can be merged all the same.
+	Merge(ctx context.Context, repo string, number int, commit, title, text string) error
 }
 
 // Pull is a pull request as GitHub has it now.

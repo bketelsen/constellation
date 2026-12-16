@@ -5,6 +5,13 @@ import type * as runner from "./runner.gen.ts";
 import type * as sidecar from "./sidecar.gen.ts";
 
 /**
+ * The strictest risk level that a rule merges. L1 and L2 are always the owner's.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "MergeLevel".
+ */
+export type MergeLevel = "L3" | "L4";
+/**
  * SHA-256 of the title and the text of an issue, in hex.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
@@ -271,6 +278,10 @@ export interface Delivery {
    * All tasks that the delivery has made, oldest first, also those that failed, were cancelled or were tried again. The delivery's own events say which they are.
    */
   tasks: DeliveryTaskRun[];
+  /**
+   * What merge rules did about the commits of the delivery, oldest first. Left out when no rule has taken one up.
+   */
+  merges?: MergeTry[];
 }
 /**
  * What a step, a check or CI said about a commit. It never changes.
@@ -349,6 +360,127 @@ export interface TaskTokens {
   cacheRead: number;
   cacheWrite: number;
   total: number;
+}
+/**
+ * What a merge rule did about a commit that had passed everything.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "MergeTry".
+ */
+export interface MergeTry {
+  head: runner.Commit;
+  rule: MergeRule;
+  /**
+   * When the rule took the commit up.
+   */
+  at: string;
+  /**
+   * When the Hub first asked GitHub to merge it. Left out when it never did.
+   */
+  askedAt?: string;
+  /**
+   * Why it is the owner's to merge after all.
+   */
+  refused?: string;
+}
+/**
+ * The rule as it was then.
+ */
+export interface MergeRule {
+  upTo: MergeLevel;
+  /**
+   * The paired browser that turned it on.
+   */
+  browser: string;
+  /**
+   * When it was turned on.
+   */
+  at: string;
+}
+/**
+ * Lets the Hub merge changes into one branch of a repository.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "MergeRule".
+ */
+export interface MergeRule1 {
+  upTo: MergeLevel;
+  /**
+   * The paired browser that turned it on.
+   */
+  browser: string;
+  /**
+   * When it was turned on.
+   */
+  at: string;
+}
+/**
+ * Hub -> browser, the answer of GET /v1/merge-rules and of POST /v1/merge-rules: each branch that the Hub could merge into, with the rule for it.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "MergeRules".
+ */
+export interface MergeRules {
+  /**
+   * The time of the answer, by the Hub's clock.
+   */
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
+  /**
+   * Those of the projects at GitHub, and then those that only a rule has any more.
+   */
+  branches: MergeBranch[];
+}
+/**
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "MergeBranch".
+ */
+export interface MergeBranch {
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  /**
+   * The branch that the changes go to.
+   */
+  base: string;
+  projects: project.Name[];
+  rule?: MergeRule2;
+}
+/**
+ * Left out when the Hub merges nothing there.
+ */
+export interface MergeRule2 {
+  upTo: MergeLevel;
+  /**
+   * The paired browser that turned it on.
+   */
+  browser: string;
+  /**
+   * When it was turned on.
+   */
+  at: string;
+}
+/**
+ * Browser -> Hub, the body of POST /v1/merge-rules: turn the rule for a branch on, change it, or turn it off.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "SetMergeRule".
+ */
+export interface SetMergeRule {
+  repo: string;
+  base: string;
+  /**
+   * The strictest risk level that a rule merges. L1 and L2 are always the owner's.
+   */
+  upTo?: "L3" | "L4";
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
 }
 /**
  * Client -> Hub, POST /v1/deliveries/{delivery}/retry: let a delivery go on that waits for the owner.

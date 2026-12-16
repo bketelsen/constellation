@@ -62,6 +62,8 @@ type Config struct {
 	Pulls Pulls
 	// Push sends notifications to browsers, nil and settable like GitAccess.
 	Push *push.Notifier
+	// Merges has the merge rules, nil and settable like GitAccess.
+	Merges Merges
 	// Browsers says in which ways a browser may come, settable like GitAccess.
 	Browsers Browsers
 }
@@ -69,6 +71,7 @@ type Config struct {
 // Deliveries is what a client can ask of the engine, see delivery.Engine.
 type Deliveries interface {
 	Retry(ctx context.Context, id, note, changeID string) (store.Delivery, error)
+	RetryByClient(ctx context.Context, id, note, changeID string) (store.Delivery, error)
 	Cancel(ctx context.Context, id, changeID string) (store.Delivery, error)
 	First(ctx context.Context, id, changeID string) (store.Delivery, error)
 }
@@ -83,6 +86,12 @@ type Issues interface {
 // Pulls is what the home page shows of pull requests, see delivery.PullWatch.
 type Pulls interface {
 	Latest() []delivery.RepoPulls
+}
+
+// Merges is what a paired browser can ask about merge rules, see delivery.Engine.
+type Merges interface {
+	MergeRules(ctx context.Context) ([]delivery.Rule, error)
+	SetMergeRule(ctx context.Context, repo, base, upTo, browser, changeID string) error
 }
 
 // Hub runs tasks on runners. Create it with New, serve Handler and call Run.
@@ -160,6 +169,8 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/push", h.guardBrowser(h.servePush))
 	mux.HandleFunc("POST /v1/push", h.guardBrowser(h.serveSubscribe))
 	mux.HandleFunc("DELETE /v1/push", h.guardBrowser(h.serveUnsubscribe))
+	mux.HandleFunc("GET /v1/merge-rules", h.guardMerges(h.serveMergeRules))
+	mux.HandleFunc("POST /v1/merge-rules", h.guardMerges(h.serveSetMergeRule))
 	mux.HandleFunc("GET /{$}", h.servePage)
 	mux.HandleFunc("GET /app/{file}", h.servePage)
 	return mux

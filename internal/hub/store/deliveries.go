@@ -96,6 +96,9 @@ type Delivery struct {
 	Trying []string
 	// Labelled is set before the pull request gets the label for the owner.
 	Labelled bool
+	// Steered is set once a note for its agents came with a client token, so it may not be the
+	// owner's. No rule merges it then.
+	Steered bool
 }
 
 // The kinds of evidence, beside the four kinds of a step.
@@ -138,6 +141,8 @@ type DeliveryChange struct {
 	GivesUp bool
 	// Change is the id of what the owner asked for, if this is that.
 	Change Change
+	// Try is what a merge rule does about the head, if it does something now.
+	Try *MergeTry
 }
 
 // Admit stores a delivery for an approved issue. It waits until then for the
@@ -247,6 +252,11 @@ func (s *Store) SaveDelivery(ctx context.Context, c DeliveryChange) (Delivery, e
 				return err
 			}
 		}
+		if c.Try != nil {
+			if err := s.keepTry(ctx, tx, d.ID, *c.Try); err != nil {
+				return err
+			}
+		}
 		var until *int64
 		if !d.Until.IsZero() {
 			until = new(d.Until.UnixMilli())
@@ -256,9 +266,9 @@ func (s *Store) SaveDelivery(ctx context.Context, c DeliveryChange) (Delivery, e
 			stepUntil = d.StepUntil.UnixMilli()
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET rev = rev + 1, state = ?, waits_for = ?, task_id = nullif(?, ''), until = ?, reason = ?, resume = ?, round = ?, tries = ?,
-			level = ?, plan = ?, findings = ?, head = ?, pull_title = ?, pull_body = ?, pull = nullif(?, 0), coders = ?, trying = ?, labelled = ?, step_until = ? WHERE id = ?`,
+			level = ?, plan = ?, findings = ?, head = ?, pull_title = ?, pull_body = ?, pull = nullif(?, 0), coders = ?, trying = ?, labelled = ?, step_until = ?, steered = ? WHERE id = ?`,
 			string(d.State), string(d.WaitsFor), d.TaskID, until, d.Reason, string(d.Resume), d.Round, d.Tries,
-			d.Level, d.Plan, findings, d.Head, d.PullTitle, d.PullBody, d.Pull, formatList(d.Coders), formatList(d.Trying), d.Labelled, stepUntil, d.ID); err != nil {
+			d.Level, d.Plan, findings, d.Head, d.PullTitle, d.PullBody, d.Pull, formatList(d.Coders), formatList(d.Trying), d.Labelled, stepUntil, d.Steered, d.ID); err != nil {
 			return err
 		}
 		if old[0].WaitsFor != events.DeliveryStateWaitsForNothing {
@@ -415,7 +425,7 @@ type querier interface {
 
 func deliveries(ctx context.Context, db querier, where string, args ...any) ([]Delivery, error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, rev, project_id, repo, base, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, coalesce(task_id, ''), coalesce(until, 0),
-		reason, resume, round, tries, level, plan, findings, head, pull_title, pull_body, coalesce(pull, 0), coders, trying, labelled, step_until FROM deliveries `+where, args...)
+		reason, resume, round, tries, level, plan, findings, head, pull_title, pull_body, coalesce(pull, 0), coders, trying, labelled, step_until, steered FROM deliveries `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -427,7 +437,7 @@ func deliveries(ctx context.Context, db querier, where string, args ...any) ([]D
 		var created, until, stepUntil int64
 		if err := rows.Scan(&d.ID, &d.Rev, &d.Approval.Project, &d.Approval.Repo, &d.Base, &d.Approval.Issue, &d.Approval.Title, &d.Approval.Body, &d.Approval.By, &created,
 			&d.State, &d.WaitsFor, &d.TaskID, &until, &d.Reason, &d.Resume, &d.Round, &d.Tries, &d.Level, &d.Plan, &findings, &d.Head,
-			&d.PullTitle, &d.PullBody, &d.Pull, &coders, &trying, &d.Labelled, &stepUntil); err != nil {
+			&d.PullTitle, &d.PullBody, &d.Pull, &coders, &trying, &d.Labelled, &stepUntil, &d.Steered); err != nil {
 			return nil, err
 		}
 		d.Findings = readFindings(findings)

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub deliveries",
+  "correction": "Count a review that passed a commit only with the title and the text that it has read, and use the same rule to find out which review is running.",
+  "evidence": "bketelsen/constellation#85, second cross-vendor review by Codex before the pull request opened, finding B2: a gate that passed later let a new text go to ready with the old review. The test for it then showed that the engine took the second review of a commit for the steward's.",
+  "promoted_to": "internal/hub/delivery/engine_test.go: TestAGateThatFailsLater"
+}

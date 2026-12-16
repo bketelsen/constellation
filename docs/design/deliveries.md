@@ -145,7 +145,9 @@ round, before a pull request opens and before a reviewer spends anything.
   organization for words such as `signing`. It reads `.github/risk-paths.json` from the base
   branch, so no change makes itself less strict. Without the file, a path is `L3` or what the
   floor says. A file that is not valid makes each change `L1`: nobody knows how strict it was
-  meant to be, and the change that repairs it must be possible. The vendored code of core,
+  meant to be, and the change that repairs it must be possible. The level is the one at the time of
+  the check: a list that becomes stricter on the base branch later counts from the next check on,
+  and not for a commit that was checked already. The vendored code of core,
   which sets the label in CI, and the Go code here are tested with
   [the same cases](../../internal/hub/checks/testdata/levels.json).
 - **The size.** More than 2000 new lines are a finding that names the largest files. It comes
@@ -154,6 +156,7 @@ round, before a pull request opens and before a reviewer spends anything.
 - **The title** must be a Conventional Commit. The messages of the commits are not checked:
   the runner pushes no rewritten history, so a coder could never settle such a finding. With
   a squash merge, the title is what stays.
+- **Their length.** A title can have 256 characters, as at GitHub, and a text 50,000.
 - **Closing words.** The title and the text may not close another issue than the approved one.
 
 ### What each agent knows
@@ -170,8 +173,11 @@ An agent starts fresh at each step, so its prompt has what the last ones found o
 A reviewer asks for a change only when it can name what goes wrong without it.
 
 The text of the pull request ends with the line that closes the issue, the level, and the first
-50 paths that are `L1` or `L2`, each with the reason that the repository gives. When somebody
-sets the branch back to an older commit, the title and the text of that commit come back too.
+50 paths that are `L1` or `L2`, each with the reason that the repository gives. The title
+and the text belong to a commit: each result is stored with those of its time. When somebody sets
+the branch back to an older commit, the ones that were checked with it come back too. A review
+that passed a commit counts only together with the title and the text that it has read, so after
+a new text there is a new review.
 
 ### GitHub
 

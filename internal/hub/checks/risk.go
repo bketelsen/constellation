@@ -7,6 +7,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/bketelsen/constellation/pkg/jsonint"
@@ -97,13 +98,16 @@ func parseList(raw []byte) (riskList, error) {
 			return riskList{}, fmt.Errorf("paths[%d]: %q is no valid pattern", i, e.glob)
 		case slices.ContainsFunc(list.entries, func(o riskEntry) bool { return o.glob == e.glob }):
 			return riskList{}, fmt.Errorf("paths[%d]: %q is there twice", i, e.glob)
-		case strings.TrimSpace(e.why) == "" || utf8.RuneCountInString(e.why) > maxWhy:
+		case strings.TrimFunc(e.why, space) == "" || utf8.RuneCountInString(e.why) > maxWhy:
 			return riskList{}, fmt.Errorf("paths[%d]: why must have 1 to %d characters", i, maxWhy)
 		}
 		list.entries = append(list.entries, e)
 	}
 	return list, nil
 }
+
+// space is what JavaScript, and so core's code, takes for a space.
+func space(r rune) bool { return r == '\ufeff' || r != '\u0085' && unicode.IsSpace(r) }
 
 func exactly(object map[string]any, names []string) error {
 	if got := slices.Sorted(maps.Keys(object)); !slices.Equal(got, names) {

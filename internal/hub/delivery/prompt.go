@@ -9,8 +9,9 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 )
 
-// maxText is how much of a text that an agent wrote goes to the next agent.
-const maxText = 20000
+// maxText is how many bytes of a text that an agent wrote go to the next agent. It is more
+// than the checks let a pull request have.
+const maxText = 300_000
 
 var jobs = map[runner.StepKind]string{
 	runner.StepKindPlan: `You are the steward of this repository. Plan how to make the change below. Read the code and the

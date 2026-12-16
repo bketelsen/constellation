@@ -94,7 +94,7 @@ func (e *Engine) took(ctx context.Context, d store.Delivery) (*move, error) {
 	if err != nil {
 		return nil, err
 	}
-	if said(results, d.Head, string(runner.StepKindReview)) == nil {
+	if read(results, d, runner.StepKindReview) == nil {
 		return e.reviewed(ctx, d, runner.StepKindReview)
 	}
 	return e.reviewed(ctx, d, runner.StepKindAccept)
@@ -154,15 +154,8 @@ func (e *Engine) compare(ctx context.Context, d store.Delivery, k *known, pull *
 	}
 	late := len(d.Trying) > 0
 	d, evidence := unknown(d, results, pull.Head)
-	// A review of this commit has read the text of that time, and no later one.
-	if task := textOf(results, d.Head); task != "" {
-		old, err := e.Store.Task(ctx, task)
-		if err != nil && !errors.Is(err, store.ErrUnreadable) {
-			return nil, err
-		}
-		if r := old.Result; r != nil && r.Title != nil && r.Body != nil {
-			d.PullTitle, d.PullBody = *r.Title, *r.Body
-		}
+	if r := said(results, d.Head, store.ResultChecks); r != nil && r.Title != "" {
+		d.PullTitle, d.PullBody = r.Title, r.Body // what the newer commits say is not about this one
 	}
 	if late && d.State == events.DeliveryStateStateNeedsOwner {
 		// It can come from the coder that was stopped, so it decides nothing for the owner.
@@ -172,19 +165,6 @@ func (e *Engine) compare(ctx context.Context, d store.Delivery, k *known, pull *
 	m := e.await(d, events.DeliveryStateStateChecking, e.Limits.GitHub, "the checks of the diff")
 	m.results = evidence
 	return m, nil
-}
-
-// textOf returns the coding task whose title and text a commit had when it was checked last,
-// or "" for a commit that is new.
-func textOf(results []store.DeliveryResult, head string) string {
-	checked := false
-	for _, r := range slices.Backward(results) {
-		checked = checked || r.Head == head && r.Kind == store.ResultChecks
-		if checked && r.Kind == string(runner.StepKindCode) {
-			return r.TaskID
-		}
-	}
-	return ""
 }
 
 // unknown moves a delivery to a commit of which nobody said what is in it. So it can
@@ -226,6 +206,16 @@ func said(results []store.DeliveryResult, head, kind string) *store.DeliveryResu
 		}
 	}
 	return nil
+}
+
+// read returns the review of the commit that counts, or nil when it needs one. One that passed
+// the commit with another title or text has not read what the owner will read.
+func read(results []store.DeliveryResult, d store.Delivery, kind runner.StepKind) *store.DeliveryResult {
+	r := said(results, d.Head, string(kind))
+	if r != nil && r.Pass && (r.Title != d.PullTitle || r.Body != d.PullBody) {
+		return nil
+	}
+	return r
 }
 
 // with adds what a list does not have yet.
@@ -270,12 +260,10 @@ func (e *Engine) coded(ctx context.Context, d store.Delivery) (*move, error) {
 		return nil, err
 	}
 	pass, findings := gates(r.project, r.Gates)
-	evidence := store.DeliveryResult{Kind: string(r.Kind), Head: string(*r.Head), Pass: pass, Findings: findings, TaskID: r.task, Model: r.model}
+	evidence := store.DeliveryResult{Kind: string(r.Kind), Head: string(*r.Head), Pass: pass, Findings: findings, TaskID: r.task, Model: r.model, Coders: d.Coders}
 	if string(*r.Head) == d.Head && said(results, d.Head, store.ResultChecks) != nil && !(pass && settled(d, results, r)) {
 		m = needsOwner(d, "the coder made no new commit: "+*r.Body, events.DeliveryStateStateCoding)
-		if !pass { // a commit that passed its gates before does not keep that
-			m.results = []store.DeliveryResult{evidence}
-		}
+		m.results = []store.DeliveryResult{evidence} // what the gates say now counts from now on
 		return m, nil
 	}
 	d = wrote(d, results, string(*r.Head))
@@ -430,7 +418,7 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 		if kind == runner.StepKindAccept && (!strict(d.Level) || len(findings) > 0) {
 			break // the steward looks only at what the reviewer has passed
 		}
-		r := said(results, d.Head, string(kind))
+		r := read(results, d, kind)
 		if r == nil {
 			if err := hide(); err != nil {
 				return nil, err

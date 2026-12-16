@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner gates",
+  "correction": "Keep that a required gate has failed when a later one cannot run.",
+  "evidence": "bketelsen/constellation#85, second cross-vendor review by Codex before the pull request opened, finding B3: the error of the second gate threw away the result of the first.",
+  "promoted_to": "internal/runner/executor/gates_test.go: TestAGateFailsAndAnotherCannotRun"
+}

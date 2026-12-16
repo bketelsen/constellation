@@ -97,7 +97,8 @@ project's `gates`, one after the other, with
   by default. The result then has the last 8000 bytes that it printed, and the hosts that the
   proxy refused.
 - When the sandbox or the checkout itself does not work, the step is `failed`, with the commit:
-  that says nothing about the change.
+  that says nothing about the change. Only after a required gate has failed, the commit counts as
+  one that does not pass, and the gate that could not run says so.
 - The tests of a project run in a sandbox here too, so one that needs what the sandbox lacks, such
   as a container, root, or a host that is not allowed, can never pass. Such a test must skip
   itself, or the gate needs another command.

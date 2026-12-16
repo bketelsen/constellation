@@ -22,6 +22,8 @@
     "no entry": "{\"schema_version\": 1, \"paths\": []}",
     "the same twice": "{\"schema_version\": 1, \"paths\": [{\"glob\": \"a\", \"why\": \"auth\"}, {\"glob\": \"a\", \"why\": \"auth\"}]}",
     "no reason": "{\"schema_version\": 1, \"paths\": [{\"glob\": \"a\", \"why\": \"  \"}]}",
+    "a reason that nobody sees": "{\"schema_version\": 1, \"paths\": [{\"glob\": \"a\", \"why\": \" \\ufeff\\u2003\"}]}",
+    "a control character as the reason": "{\"schema_version\": 1, \"paths\": [{\"glob\": \"a\", \"why\": \"\\u0085\"}]}",
     "an array": "[]",
     "empty": ""
   },
@@ -93,6 +95,9 @@
     {"list": "no entry", "paths": [], "level": null},
     {"list": "the same twice", "paths": [], "level": null},
     {"list": "no reason", "paths": [], "level": null},
+    {"list": "a reason that nobody sees", "paths": [], "level": null},
+    {"list": "a control character as the reason", "paths": ["a"], "level": "L1"},
+    {"list": "a control character as the reason", "paths": ["b"], "level": "L3"},
     {"list": "an array", "paths": [], "level": null},
     {"list": "empty", "paths": [], "level": null}
   ]

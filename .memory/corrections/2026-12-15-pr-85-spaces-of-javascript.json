@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub checks",
+  "correction": "Take for a space what JavaScript does when a rule is the same as in code of frostyard/core: strings.TrimSpace leaves U+FEFF and removes U+0085.",
+  "evidence": "bketelsen/constellation#85, second cross-vendor review by Codex before the pull request opened, finding B4: a list whose reason nobody can see counted as valid.",
+  "promoted_to": "internal/hub/checks/testdata/levels.json: \"a reason that nobody sees\" and \"a control character as the reason\", held by TestLevels and test/risk-levels.test.mjs"
+}

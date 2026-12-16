@@ -250,8 +250,46 @@ func TestAGateThatFailsLater(t *testing.T) {
 		w.clock.Advance(time.Minute)
 		w.pass()
 	}
-	if d := w.get(id); d.State != coding || d.Head != first || len(d.Findings) != 1 || d.Findings[0].Title != "The gate verify fails" {
+	d := w.get(id)
+	if d.State != coding || d.Head != first || len(d.Findings) != 1 || d.Findings[0].Title != "The gate verify fails" {
 		t.Errorf("%s at %s with %v", d.State, d.Head, d.Findings)
+	}
+
+	// The gate passes there again, and the coder has a new text. The old review of the commit
+	// has not read that.
+	asked := len(w.asked)
+	w.agents = func(_ int, s runner.Step) *runner.TaskDone {
+		if s.Kind == review {
+			return returns(runner.StepResult{Kind: review, Head: s.Head, Verdict: new(runner.StepResultVerdictPass)})
+		}
+		return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: another claim"), Body: new("y"), Gates: []runner.GateResult{{Name: "verify", Passed: true}}})
+	}
+	w.run(id, ready)
+	if n := len(w.asked); n != asked+2 || w.asked[n-1].Kind != review || w.gh.pulls[0].Title != "fix: another claim" {
+		t.Errorf("%d more tasks, the last one is %s, and the title is %q", n-asked, w.asked[n-1].Kind, w.gh.pulls[0].Title)
+	}
+}
+
+// What the gates say about an old commit is stored each time, also when they pass.
+func TestAGateThatPassesLater(t *testing.T) {
+	w := newWorld(t)
+	w.gated([]project.Gate{{Name: new("verify"), Run: new("make verify")}}, func(int) []runner.GateResult {
+		return []runner.GateResult{{Name: "verify", Passed: true}}
+	})
+	id := w.admit()
+	w.run(id, ready)
+	for _, passed := range []bool{false, true} {
+		w.agents = func(_ int, s runner.Step) *runner.TaskDone {
+			return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: x"), Body: new("x"), Gates: []runner.GateResult{{Name: "verify", Passed: passed}}})
+		}
+		_, err := w.engine.Retry(ctx, id, "Look again.")
+		w.ok(err)
+		w.run(id, needsOwner)
+		results, err := w.db.DeliveryResults(ctx, id)
+		w.ok(err)
+		if last := results[len(results)-1]; last.Kind != "code" || last.Pass != passed {
+			t.Errorf("the newest result is %+v, want %t", last, passed)
+		}
 	}
 }
 
@@ -284,17 +322,22 @@ func TestTheTextGoesBackToo(t *testing.T) {
 	if w.gh.pulls[0].Title != "fix: number 4" {
 		t.Fatalf("title %q", w.gh.pulls[0].Title)
 	}
-	for _, back := range []string{own, first} {
+	second := w.get(id).Head
+	for i, back := range []string{own, first, second, first, own} {
+		title, text := "fix: number 1", "Text 1."
+		if back == second {
+			title, text = "fix: number 4", "Text 4."
+		}
 		w.gh.push(w.gh.branches[0], back)
 		for range 3 {
 			w.clock.Advance(time.Minute)
 			w.pass()
 		}
-		if d := w.run(id, ready); d.Head != back || w.gh.pulls[0].Title != "fix: number 1" || !strings.HasPrefix(w.gh.pulls[0].Body, "Text 1.") {
-			t.Errorf("back at %s the title is %q and the text %q", d.Head, w.gh.pulls[0].Title, w.gh.pulls[0].Body)
+		if d := w.run(id, ready); d.Head != back || w.gh.pulls[0].Title != title || !strings.HasPrefix(w.gh.pulls[0].Body, text) {
+			t.Errorf("%d: back at %s the title is %q and the text %q", i, d.Head, w.gh.pulls[0].Title, w.gh.pulls[0].Body)
 		}
 	}
-	w.wantKinds(code, review, review, code, review)
+	w.wantKinds(code, review, review, code, review) // each has read what is there now
 }
 
 // A runner that does not know the gates of a project must not look like one that passed them.

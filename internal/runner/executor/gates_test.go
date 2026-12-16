@@ -2,6 +2,7 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -84,18 +85,41 @@ func TestAGateHasALimit(t *testing.T) {
 	}
 
 	// When the task itself ends, nobody knows what the gate says. The pushed commit is not lost.
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	stopped := errors.New("stopped while the gate ran")
 	task = s.task(runner.StepKindCode, s.tip(branch), sidecartest.Bash(commit), sidecartest.Text(codeAnswer))
 	task.Spec.Project.Gates = []project.Gate{{Name: new("slow"), Run: new("curl --silent https://it-runs.invalid/; sleep 600")}}
 	before := s.tip(branch)
 	s.e.cfg.Logger = slog.New(slog.NewTextHandler(writer(func(line string) {
 		if strings.Contains(line, "it-runs.invalid") {
-			cancel()
+			cancel(stopped)
 		}
 	}), nil))
 	result, err = s.e.Execute(ctx, task, ignore)
-	if err == nil || result.Step == nil || s.tip(branch) == before || string(*result.Step.Head) != s.tip(branch) || result.Step.Title != nil || result.Step.Gates != nil {
+	if !errors.Is(err, stopped) || result.Step == nil || s.tip(branch) == before || string(*result.Step.Head) != s.tip(branch) || result.Step.Title != nil || result.Step.Gates != nil {
+		t.Errorf("%+v, %v", result.Step, err)
+	}
+	s.clean()
+}
+
+// When a gate has failed, one after it that cannot run does not hide that.
+func TestAGateFailsAndAnotherCannotRun(t *testing.T) {
+	s := newSteps(t)
+	broken := project.Gate{Name: new("broken"), Run: new("true"), Timeout: new(project.Duration("no time"))}
+	task := s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Text(codeAnswer))
+	task.Spec.Project.Gates = []project.Gate{{Name: new("red"), Run: new("false")}, broken, {Name: new("green"), Run: new("true")}}
+	result, err := s.e.Execute(t.Context(), task, ignore)
+	if err != nil || len(result.Step.Gates) != 3 || result.Step.Gates[0].Passed || result.Step.Gates[1].Passed || !result.Step.Gates[2].Passed {
+		t.Fatalf("%+v, %v", result.Step, err)
+	}
+	if out := *result.Step.Gates[1].Output; !strings.Contains(out, "it could not run") {
+		t.Errorf("the second one says %q", out)
+	}
+	// Without a required gate that failed, nobody knows whether the commit passes.
+	task = s.task(runner.StepKindCode, s.tip(branch), sidecartest.Bash(commit), sidecartest.Text(codeAnswer))
+	task.Spec.Project.Gates = []project.Gate{{Name: new("hint"), Run: new("false"), Required: new(false)}, broken}
+	if result, err = s.e.Execute(t.Context(), task, ignore); err == nil || result.Step.Gates != nil || string(*result.Step.Head) != s.tip(branch) {
 		t.Errorf("%+v, %v", result.Step, err)
 	}
 	s.clean()

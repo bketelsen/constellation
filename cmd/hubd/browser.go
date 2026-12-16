@@ -56,9 +56,9 @@ func localHosts(address net.Addr) []string {
 	}
 	var hosts []string
 	switch four, six := net.IPv4(127, 0, 0, 1), net.IPv6loopback; {
-	case tcp.IP.IsUnspecified():
+	case tcp.IP.Equal(net.IPv6unspecified): // IPv4 too
 		hosts = []string{"localhost", four.String(), "[" + six.String() + "]"}
-	case tcp.IP.Equal(four):
+	case tcp.IP.Equal(four), tcp.IP.Equal(net.IPv4zero):
 		hosts = []string{"localhost", four.String()}
 	case tcp.IP.Equal(six):
 		hosts = []string{"localhost", "[" + six.String() + "]"}

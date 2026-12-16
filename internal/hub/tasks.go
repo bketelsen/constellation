@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
-	"strings"
 
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runnerproto"
@@ -40,34 +38,16 @@ func (h *Hub) serveNewTask(w http.ResponseWriter, r *http.Request, token store.T
 	}
 }
 
-// summarize says where a task is. A task that a runner has been told to stop is marked.
-func summarize(t store.Task) api.TaskSummary {
-	s := api.TaskSummary{ID: events.Ulid(t.ID), State: t.State, Project: t.Spec.Project.Project, CreatedAt: t.CreatedAt, Cancelling: t.Cancelling}
-	if t.Reason != "" {
-		s.Reason = &t.Reason
-	}
-	return s
-}
-
-// serveTasks returns the tasks that have not ended, oldest first.
+// serveTasks returns the tasks that have not ended, oldest first. It reads the summaries
+// only: the specs of the tasks, which can be large, are not loaded.
 func (h *Hub) serveTasks(w http.ResponseWriter, r *http.Request, token store.Token) {
-	open, err := h.Store.OpenTasks(r.Context())
+	list, err := h.Store.TaskSummaries(r.Context())
 	if err != nil {
 		h.Logger.Error("tasks", "client", token.Name, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	slices.SortFunc(open, func(a, b store.Task) int {
-		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
-			return c
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
-	list := api.TaskList{Tasks: []api.TaskSummary{}}
-	for _, t := range open {
-		list.Tasks = append(list.Tasks, summarize(t))
-	}
-	h.writeJSON(w, http.StatusOK, token, list)
+	h.writeJSON(w, http.StatusOK, token, api.TaskList{Tasks: list})
 }
 
 // serveCancelTask cancels a task that is queued or running, and answers with where it is
@@ -75,8 +55,8 @@ func (h *Hub) serveTasks(w http.ResponseWriter, r *http.Request, token store.Tok
 // Any client token can do it.
 func (h *Hub) serveCancelTask(w http.ResponseWriter, r *http.Request, token store.Token) {
 	id := r.PathValue("task")
-	task, err := h.Store.Task(r.Context(), id)
-	if err == nil && task.Spec.Step != nil && task.State != events.TaskStateDone && task.State != events.TaskStateFailed && task.State != events.TaskStateCancelled {
+	task, step, err := h.Store.TaskSummary(r.Context(), id)
+	if err == nil && step && task.State != events.TaskStateDone && task.State != events.TaskStateFailed && task.State != events.TaskStateCancelled {
 		http.Error(w, "this task is a step of a delivery, and the delivery would start it again: use hub delivery cancel", http.StatusConflict)
 		return
 	}
@@ -97,11 +77,11 @@ func (h *Hub) serveCancelTask(w http.ResponseWriter, r *http.Request, token stor
 	}
 	h.Logger.Info("task cancelled", "client", token.Name, "task", id)
 	// It is done, so the end of the request must not make an error of it.
-	after, err := h.Store.Task(context.WithoutCancel(r.Context()), id)
+	after, _, err := h.Store.TaskSummary(context.WithoutCancel(r.Context()), id)
 	if err != nil {
 		h.Logger.Error("task", "client", token.Name, "task", id, "error", err)
 		http.Error(w, "this is done, but the Hub cannot read where the task is now", http.StatusInternalServerError)
 		return
 	}
-	h.writeJSON(w, http.StatusOK, token, summarize(after))
+	h.writeJSON(w, http.StatusOK, token, after)
 }

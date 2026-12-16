@@ -364,8 +364,8 @@ project at GitHub, at most the newest 100 of each:
   what was read last, and its request leads to a new read that a later request shows.
 - `at` is when GitHub was asked. When a try fails, the pull requests of the last answer stay with
   their time, and `error` says why. They are kept in memory only.
-- One repository holds up no other. Each has its place in the answer as soon as GitHub has answered for one of them, and
-  `error` says which are still missing, for at most 30 seconds. For a project that the Hub cannot read, its
+- One repository holds up no other. Each has its place in the answer as soon as GitHub has answered
+  for one of them, and `error` says which are still missing, for at most 30 seconds. For a project that the Hub cannot read, its
   repository has the `error` and the last pull requests, unless another project has the same repository. When
   what is stored does not say the repository either, the entry has `project` and no `repo`.
 - One belongs to a delivery by its number, or by its branch, because it is at GitHub a moment before the

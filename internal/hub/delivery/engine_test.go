@@ -622,6 +622,30 @@ func TestAgentsKnowTheNumberOfThePullRequest(t *testing.T) {
 	}
 }
 
+// A commit that has passed a review is not read as if nobody had: only the steward's findings
+// brought it back. A commit that the last reviewer did not pass is no such commit.
+func TestAReviewerKnowsWhatHasPassed(t *testing.T) {
+	w, id := hard(t)
+	w.run(id, ready)
+	var last string // the commit of the last review
+	ok := false     // and whether it passed
+	told := 0
+	for i, a := range w.asked {
+		const title = "# What has passed a review before"
+		if want := a.Kind == review && ok; strings.Contains(a.prompt, title) != want || want && !strings.Contains(a.prompt, "`git diff "+last+" HEAD`") {
+			t.Errorf("step %d (%s) after a review of %s, passed %t: %s", i+1, a.Kind, last, ok, a.prompt)
+		} else if want {
+			told++
+		}
+		if a.Kind == review {
+			last, ok = string(*a.Head), i+1 < len(w.asked) && w.asked[i+1].Kind == accept
+		}
+	}
+	if told != 1 {
+		t.Errorf("%d reviewers know of a commit that passed", told)
+	}
+}
+
 // The Hub dies at each moment at which it acts: before and after each change at
 // GitHub, and after each task that it makes. The end is always the same.
 func TestKilledAtAnyMoment(t *testing.T) {

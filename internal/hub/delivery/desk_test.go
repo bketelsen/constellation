@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,9 +19,17 @@ import (
 
 // shelf plays the open issues at GitHub.
 type shelf struct {
+	mu    sync.Mutex
 	all   map[string]delivery.OpenIssue // by owner/name#number
 	down  map[string]bool
 	reads int
+	read  func() // during a read
+}
+
+func (s *shelf) set(name string, i delivery.OpenIssue) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.all[name] = i
 }
 
 func (s *shelf) OpenIssues(_ context.Context, repo string) (issues []delivery.OpenIssue, more bool, err error) {
@@ -36,7 +45,12 @@ func (s *shelf) OpenIssues(_ context.Context, repo string) (issues []delivery.Op
 }
 
 func (s *shelf) OpenIssue(_ context.Context, repo string, number int) (delivery.OpenIssue, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.reads++
+	if s.read != nil {
+		s.read()
+	}
 	if s.down[repo] {
 		return delivery.OpenIssue{}, errDown
 	}
@@ -133,8 +147,28 @@ func TestTheOwnerStartsAnIssue(t *testing.T) {
 	if _, err := desk.Start(gone, delivery.Start{Project: "web", Number: 7, Digest: read.Digest(), Browser: "phone", ChangeID: id}); !errors.Is(err, delivery.ErrUnsure) {
 		t.Errorf("a lookup that fails: %v", err)
 	}
-	// A new one starts it again.
+	// The same request comes again while the first one is at GitHub, and the issue changes then.
+	// The second one hears that it has started.
 	gh.down["acme/web"] = false
+	w.clock.Advance(time.Minute)
+	twice := delivery.Start{Project: "web", Number: 7, Digest: read.Digest(), Browser: "phone", ChangeID: newID()}
+	second := make(chan error, 1)
+	gh.read = func() {
+		gh.read = nil
+		go func() {
+			_, err := desk.Start(ctx, twice)
+			second <- err
+		}()
+	}
+	one, err := desk.Start(ctx, twice)
+	w.ok(err)
+	gh.set("acme/web#7", delivery.OpenIssue{Number: 7, Title: "Another"})
+	w.ok(<-second)
+	gh.set("acme/web#7", read)
+	_, err = w.engine.Cancel(ctx, one.ID, "")
+	w.ok(err)
+
+	// A new one starts it again.
 	w.clock.Advance(time.Minute)
 	if next, err := ask(func(*delivery.Start) {}); err != nil || next.ID == d.ID {
 		t.Errorf("a new start after the end: %s, %v", next.ID, err)

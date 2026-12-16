@@ -61,6 +61,10 @@ type ProjectIssues struct {
 type Desk struct {
 	Engine *Engine
 	GitHub OpenIssues
+
+	// starting lets one start run at a time. The same request that comes twice at once must not
+	// hear from GitHub that the issue has changed while the other one starts it.
+	starting sync.Mutex
 }
 
 // listing is how long GitHub may take for the issues of all projects. A page waits for them.
@@ -122,13 +126,32 @@ func (d *Desk) Start(ctx context.Context, s Start) (store.Delivery, error) {
 	if s.ChangeID == "" || s.Browser == "" {
 		return store.Delivery{}, errors.New("a start needs an id and a browser")
 	}
+	d.starting.Lock()
+	defer d.starting.Unlock()
 	c := store.Change{ID: s.ChangeID, Request: fmt.Sprintf("start %s#%d %s", s.Project, s.Number, s.Digest)}
-	if id, done, err := d.Engine.Store.ChangeMade(ctx, c); err != nil {
-		return store.Delivery{}, unsure(c, err)
-	} else if done {
-		made, err := d.Engine.Store.Delivery(ctx, id)
-		return made, unsure(c, err)
+	if made, done, err := d.made(ctx, c); done || err != nil {
+		return made, err
 	}
+	started, failed := d.start(ctx, s, c)
+	if failed != nil {
+		// The delivery can be there all the same, when only the read after it has failed.
+		if made, done, err := d.made(ctx, c); done || err != nil {
+			return made, err
+		}
+	}
+	return started, failed
+}
+
+// made returns the delivery of a start that was made.
+func (d *Desk) made(ctx context.Context, c store.Change) (made store.Delivery, done bool, err error) {
+	id, done, err := d.Engine.Store.ChangeMade(ctx, c)
+	if done {
+		made, err = d.Engine.Store.Delivery(ctx, id)
+	}
+	return made, done, unsure(c, err)
+}
+
+func (d *Desk) start(ctx context.Context, s Start, c store.Change) (store.Delivery, error) {
 	repo, issue, err := d.Issue(ctx, s.Project, s.Number)
 	if err != nil {
 		return store.Delivery{}, err

@@ -115,7 +115,7 @@ shows answers, and events only tell it to ask.
 
 - **One answer for each view.** One `GET` has all that the view needs, read from the database
   at one moment, with that time in it. Which runners are connected is not in the database, so
-  the Hub adds that from its memory.
+  the Hub adds that from its memory, and the other pull requests too, which have a time of their own.
 - **When it asks:** when the view opens, at a signal, after each action, when the page comes
   back to the front, after a reconnect, 5 seconds after a request without an answer, and every 30
   seconds in any case. So a signal that is

@@ -37,6 +37,8 @@ const (
 type OpenPull struct {
 	Number    int
 	Title, By string
+	// Branch is the branch of the repository that it comes from, "" for one of a fork.
+	Branch    string
 	CreatedAt time.Time
 	Draft     bool
 	Review    Review
@@ -95,8 +97,11 @@ func (w *PullWatch) Latest() []RepoPulls {
 // Run reads until ctx ends.
 func (w *PullWatch) Run(ctx context.Context) {
 	for {
-		began := w.Clock.Now()
-		w.read(ctx)
+		select {
+		case <-w.wanted: // this read is for everybody who has asked until now
+		default:
+		}
+		began := w.read(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -111,13 +116,15 @@ func (w *PullWatch) Run(ctx context.Context) {
 	}
 }
 
-func (w *PullWatch) read(ctx context.Context) {
+// read reads once, and returns when it began to ask GitHub.
+func (w *PullWatch) read(ctx context.Context) (began time.Time) {
+	began = w.Clock.Now()
 	projects, err := w.Store.Projects(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			w.Logger.Error("the projects cannot be read", "error", err)
 		}
-		return
+		return began
 	}
 	w.mu.Lock()
 	before := w.last
@@ -135,17 +142,17 @@ func (w *PullWatch) read(ctx context.Context) {
 		}
 		all = append(all, known)
 	}
+	began = w.Clock.Now() // before the question, so that nothing newer counts as older
 	limited, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
 	for i := range all {
 		r := &all[i]
 		wg.Go(func() {
-			at := w.Clock.Now() // before the question, so that nothing newer counts as older
 			pulls, more, err := w.GitHub.OpenPulls(limited, r.Repo)
 			switch {
 			case err == nil:
-				*r = RepoPulls{Repo: r.Repo, At: at, Pulls: pulls, More: more}
+				*r = RepoPulls{Repo: r.Repo, At: began, Pulls: pulls, More: more}
 			case ctx.Err() == nil:
 				if r.Err == nil { // once, and not at each try
 					w.Logger.Warn("the pull requests of a repository cannot be read", "repo", r.Repo, "error", err)
@@ -155,10 +162,10 @@ func (w *PullWatch) read(ctx context.Context) {
 		})
 	}
 	wg.Wait()
-	if ctx.Err() != nil {
-		return
+	if ctx.Err() == nil {
+		w.mu.Lock()
+		w.last = all
+		w.mu.Unlock()
 	}
-	w.mu.Lock()
-	w.last = all
-	w.mu.Unlock()
+	return began
 }

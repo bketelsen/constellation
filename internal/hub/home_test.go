@@ -97,7 +97,12 @@ func TestOtherPulls(t *testing.T) {
 	if got := numbers(); got != "8 9" {
 		t.Errorf("without a delivery: %s", got)
 	}
-	d := f.admit("Title", "why")
+	d := f.admit("Title", "why") // with the pull request 9, as far as it knows
+	f.hub.Pulls.(pulls)[1].Pulls[0].Branch = delivery.Branch(d)
+	if got := numbers(); got != "" {
+		t.Errorf("with a delivery that does not know its new pull request: %s", got)
+	}
+	f.hub.Pulls.(pulls)[1].Pulls[0].Branch = ""
 	save := func(state events.DeliveryStateState, waits events.DeliveryStateWaitsFor) {
 		t.Helper()
 		d.State, d.WaitsFor, d.Until, d.Reason, d.Pull, d.Head = state, waits, time.Time{}, "", 8, strings.Repeat("a", 40)

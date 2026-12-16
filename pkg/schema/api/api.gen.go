@@ -563,8 +563,8 @@ func (j *Drain) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Hub -> browser, the answer of GET /v1/home: all that the home page shows, from
-// one moment.
+// Hub -> browser, the answer of GET /v1/home: all that the home page shows. All of
+// it is from one moment, except otherPulls.
 type Home struct {
 	// It changes with the files of the web app, so a page that is open for long knows
 	// when to load itself again. Empty when the Hub has no web app.
@@ -582,10 +582,10 @@ type Home struct {
 	// False when the Hub was started without -deliveries.
 	MovesDeliveries bool `json:"movesDeliveries"`
 
-	// The open pull requests that belong to no open delivery, for each repository of
-	// a project at GitHub. The Hub reads them in the background, so they are older
-	// than the rest. Left out before the first read, and when the Hub was started
-	// without -deliveries.
+	// The open pull requests that belong to no open delivery, as they were at the
+	// time that each repository has, for each repository of a project at GitHub. The
+	// Hub reads them in the background, so they are older than the rest. Left out
+	// before the first read, and when the Hub was started without -deliveries.
 	OtherPulls []RepoPulls `json:"otherPulls,omitzero"`
 
 	// How many runners are connected.
@@ -1066,7 +1066,10 @@ type PullLine struct {
 	// Number corresponds to the JSON schema field "number".
 	Number int `json:"number"`
 
-	// needed: nobody with write access has approved it or asked for changes.
+	// As GitHub decides for the branch that it goes to. When GitHub makes no
+	// decision, because the branch requires no review: changes when somebody with
+	// write access asks for changes, else approved when one of them approves, else
+	// needed.
 	Review PullLineReview `json:"review"`
 
 	// Title corresponds to the JSON schema field "title".

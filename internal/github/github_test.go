@@ -485,11 +485,11 @@ func TestOpenPulls(t *testing.T) {
 	}
 	s.graph = func(string, obj) any {
 		return repository(obj{"pullRequests": obj{"pageInfo": obj{"hasNextPage": true}, "nodes": []obj{
-			node(1, obj{"isDraft": true, "author": nil}),
+			node(1, obj{"isDraft": true, "author": nil, "headRefName": "fix", "isCrossRepository": true}),
 			node(2, obj{"latestOpinionatedReviews": said("APPROVED"), "commits": checks("SUCCESS")}),
 			node(3, obj{"latestOpinionatedReviews": said("APPROVED", "CHANGES_REQUESTED"), "commits": checks("ERROR")}),
 			node(4, obj{"latestOpinionatedReviews": said("APPROVED"), "reviewDecision": "REVIEW_REQUIRED", "commits": checks("PENDING")}),
-			node(5, obj{"reviewDecision": "CHANGES_REQUESTED", "commits": checks("FAILURE")}),
+			node(5, obj{"headRefName": "fix", "reviewDecision": "CHANGES_REQUESTED", "commits": checks("FAILURE")}),
 		}}})
 	}
 	got, more, err := app.OpenPulls(ctx, repo)
@@ -498,7 +498,7 @@ func TestOpenPulls(t *testing.T) {
 		{Number: 2, Review: delivery.ReviewApproved, Checks: delivery.ChecksPassed},
 		{Number: 3, Review: delivery.ReviewChanges, Checks: delivery.ChecksFailed},
 		{Number: 4, Review: delivery.ReviewNeeded, Checks: delivery.ChecksRunning},
-		{Number: 5, Review: delivery.ReviewChanges, Checks: delivery.ChecksFailed},
+		{Number: 5, Branch: "fix", Review: delivery.ReviewChanges, Checks: delivery.ChecksFailed},
 	}
 	for i := range want {
 		want[i].Title, want[i].CreatedAt, want[i].By = "t", at, cmp.Or(want[i].By, "bob")

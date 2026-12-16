@@ -379,7 +379,7 @@ export interface CancelDelivery {
   changeId?: events.Ulid;
 }
 /**
- * Hub -> browser, the answer of GET /v1/home: all that the home page shows, from one moment.
+ * Hub -> browser, the answer of GET /v1/home: all that the home page shows. All of it is from one moment, except otherPulls.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "Home".
@@ -407,7 +407,7 @@ export interface Home {
   runners: number;
   drain: Drain;
   /**
-   * The open pull requests that belong to no open delivery, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out before the first read, and when the Hub was started without -deliveries.
+   * The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out before the first read, and when the Hub was started without -deliveries.
    */
   otherPulls?: RepoPulls[];
 }
@@ -451,7 +451,7 @@ export interface PullLine {
   createdAt: string;
   draft: boolean;
   /**
-   * needed: nobody with write access has approved it or asked for changes.
+   * As GitHub decides for the branch that it goes to. When GitHub makes no decision, because the branch requires no review: changes when somebody with write access asks for changes, else approved when one of them approves, else needed.
    */
   review: "needed" | "changes" | "approved";
   /**

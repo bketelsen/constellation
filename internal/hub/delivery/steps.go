@@ -20,8 +20,11 @@ import (
 
 // Branch is the branch of a delivery. It is made from the approval alone, so the
 // Hub finds its pull request again after a restart.
-func Branch(d store.Delivery) string {
-	return fmt.Sprintf("constellation/%d-%s", d.Approval.Issue, strings.ToLower(d.ID))
+func Branch(d store.Delivery) string { return BranchOf(d.Approval.Issue, d.ID) }
+
+// BranchOf is the Branch of the delivery of an issue with this id.
+func BranchOf(issue int, id string) string {
+	return fmt.Sprintf("constellation/%d-%s", issue, strings.ToLower(id))
 }
 
 // step looks at what a delivery waits for and returns its next form, or nil when

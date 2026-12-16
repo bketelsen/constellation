@@ -543,8 +543,8 @@ func (a *App) OpenPulls(ctx context.Context, repo string) (pulls []delivery.Open
 		} `json:"repository"`
 	}
 	if err := a.query(ctx, repo, `query($owner:String!,$name:String!){repository(owner:$owner,name:$name,followRenames:false){
-		pullRequests(states:OPEN,first:100,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{number title createdAt isDraft author`+who+`
-			reviewDecision latestOpinionatedReviews(first:20,writersOnly:true){nodes{state}}
+		pullRequests(states:OPEN,first:100,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{number title createdAt isDraft isCrossRepository headRefName author`+who+`
+			reviewDecision latestOpinionatedReviews(first:100,writersOnly:true){nodes{state}}
 			commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}`, vars, &data); err != nil {
 		return nil, false, err
 	}
@@ -552,18 +552,24 @@ func (a *App) OpenPulls(ctx context.Context, repo string) (pulls []delivery.Open
 		return nil, false, fmt.Errorf("GitHub shows no repository %s", repo)
 	}
 	for _, p := range data.Repository.PullRequests.Nodes {
-		pulls = append(pulls, delivery.OpenPull{Number: p.Number, Title: p.Title, By: a.owner.name(p.Author), CreatedAt: p.CreatedAt, Draft: p.IsDraft, Review: p.review(), Checks: p.checks()})
+		seen := delivery.OpenPull{Number: p.Number, Title: p.Title, By: a.owner.name(p.Author), CreatedAt: p.CreatedAt, Draft: p.IsDraft, Review: p.review(), Checks: p.checks()}
+		if !p.IsCrossRepository {
+			seen.Branch = p.HeadRefName
+		}
+		pulls = append(pulls, seen)
 	}
 	return pulls, data.Repository.PullRequests.PageInfo.HasNextPage, nil
 }
 
 type openPull struct {
-	Number         int       `json:"number"`
-	Title          string    `json:"title"`
-	CreatedAt      time.Time `json:"createdAt"`
-	IsDraft        bool      `json:"isDraft"`
-	Author         *actor    `json:"author"`
-	ReviewDecision string    `json:"reviewDecision"`
+	Number            int       `json:"number"`
+	Title             string    `json:"title"`
+	CreatedAt         time.Time `json:"createdAt"`
+	IsDraft           bool      `json:"isDraft"`
+	IsCrossRepository bool      `json:"isCrossRepository"`
+	HeadRefName       string    `json:"headRefName"`
+	Author            *actor    `json:"author"`
+	ReviewDecision    string    `json:"reviewDecision"`
 	// Reviews has the last one of each person with write access that approves or asks for changes.
 	Reviews struct {
 		Nodes []struct {

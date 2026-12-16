@@ -313,6 +313,8 @@ project at GitHub, at most the newest 100 of each:
   what was read last, and its request leads to a new read that a later request shows.
 - `at` is when GitHub was asked. When a try fails, the pull requests of the last answer stay with
   their time, and `error` says why. They are kept in memory only.
+- One belongs to a delivery by its number, or by its branch, because it is at GitHub a moment before the
+  delivery knows its number.
 - One whose delivery has ended is left out when the delivery has changed since `at`, because it can
   be merged by now. The answer knows only the last 10 deliveries that have ended.
 - `review` is GitHub's own decision. For a branch that requires no review GitHub makes none, and then

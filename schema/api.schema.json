@@ -221,7 +221,7 @@
       }
     },
     "Home": {
-      "description": "Hub -> browser, the answer of GET /v1/home: all that the home page shows, from one moment.",
+      "description": "Hub -> browser, the answer of GET /v1/home: all that the home page shows. All of it is from one moment, except otherPulls.",
       "type": "object",
       "additionalProperties": false,
       "required": ["at", "app", "deliveries", "movesDeliveries", "runners", "drain"],
@@ -232,7 +232,7 @@
         "movesDeliveries": { "type": "boolean", "description": "False when the Hub was started without -deliveries." },
         "runners": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "How many runners are connected." },
         "drain": { "$ref": "#/$defs/Drain" },
-        "otherPulls": { "type": "array", "items": { "$ref": "#/$defs/RepoPulls" }, "description": "The open pull requests that belong to no open delivery, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out before the first read, and when the Hub was started without -deliveries." }
+        "otherPulls": { "type": "array", "items": { "$ref": "#/$defs/RepoPulls" }, "description": "The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out before the first read, and when the Hub was started without -deliveries." }
       }
     },
     "RepoPulls": {
@@ -257,7 +257,7 @@
         "by": { "type": "string", "minLength": 1, "description": "The login of who opened it, with [bot] behind that of an app." },
         "createdAt": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" },
         "draft": { "type": "boolean" },
-        "review": { "enum": ["needed", "changes", "approved"], "description": "needed: nobody with write access has approved it or asked for changes." },
+        "review": { "enum": ["needed", "changes", "approved"], "description": "As GitHub decides for the branch that it goes to. When GitHub makes no decision, because the branch requires no review: changes when somebody with write access asks for changes, else approved when one of them approves, else needed." },
         "checks": { "enum": ["passed", "failed", "running"], "description": "Of the newest commit. Left out when it has no checks." }
       }
     },

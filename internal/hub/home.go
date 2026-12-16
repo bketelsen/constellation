@@ -56,8 +56,9 @@ func otherPulls(all []delivery.RepoPulls, deliveries []api.DeliverySummary) []ap
 		}
 		for _, p := range r.Pulls {
 			if slices.ContainsFunc(deliveries, func(d api.DeliverySummary) bool {
-				return d.Status.Pull != nil && int(*d.Status.Pull) == p.Number && strings.EqualFold(d.Repo, r.Repo) &&
-					(d.Status.WaitsFor != events.DeliveryStateWaitsForNothing || !d.UpdatedAt.Before(r.At))
+				// It is at GitHub before the delivery has its number, and only the branch tells then.
+				its := d.Status.Pull != nil && int(*d.Status.Pull) == p.Number || p.Branch == delivery.BranchOf(int(d.Issue), string(d.ID))
+				return its && strings.EqualFold(d.Repo, r.Repo) && (d.Status.WaitsFor != events.DeliveryStateWaitsForNothing || !d.UpdatedAt.Before(r.At))
 			}) {
 				continue
 			}

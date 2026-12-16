@@ -18,6 +18,9 @@ import (
 //go:embed chief.sql
 var chiefSQL string
 
+//go:embed refs.sql
+var refsSQL string
+
 const (
 	// ChiefPatience is how long a question waits for a runner, and a run for the next word of it.
 	ChiefPatience = time.Minute
@@ -50,6 +53,8 @@ type ChiefTurn struct {
 	Retry, First, Ended   time.Time // zero when there is none
 	Input, Output         int
 	CacheRead, CacheWrite int
+	// Refs are those of the newest run.
+	Refs ChiefRefs
 }
 
 // Open says whether the turn goes on.
@@ -58,16 +63,20 @@ func (t ChiefTurn) Open() bool {
 }
 
 const chiefColumns = `id, browser, question, at, fresh, state, reason, answer, model, runner_id, run_id,
-	CASE WHEN state = 'running' THEN min(until, run_until) ELSE until END, retry_at, first_at, ended_at, input, output, cache_read, cache_write`
+	CASE WHEN state = 'running' THEN min(until, run_until) ELSE until END, retry_at, first_at, ended_at, input, output, cache_read, cache_write, refs`
 
 func scanChief(scan func(...any) error) (t ChiefTurn, err error) {
 	var at, until, retry, first, ended int64
+	var refs string
 	err = scan(&t.ID, &t.Browser, &t.Question, &at, &t.Fresh, &t.State, &t.Reason, &t.Answer, &t.Model, &t.RunnerID, &t.RunID,
-		&until, &retry, &first, &ended, &t.Input, &t.Output, &t.CacheRead, &t.CacheWrite)
+		&until, &retry, &first, &ended, &t.Input, &t.Output, &t.CacheRead, &t.CacheWrite, &refs)
 	for to, from := range map[*time.Time]int64{&t.At: at, &t.Until: until, &t.Retry: retry, &t.First: first, &t.Ended: ended} {
 		if from != 0 {
 			*to = time.UnixMilli(from).UTC()
 		}
+	}
+	if err == nil {
+		err = t.Refs.parse(refs)
 	}
 	return t, err
 }
@@ -167,7 +176,7 @@ func (s *Store) ChiefTurns(ctx context.Context, n int) (all []ChiefTurn, err err
 // runner has: it asks for the next one only when it does not know of it any more. It returns
 // false when there is none such, and ErrNoToken when the runner's token was revoked, which can be
 // while its request waited for the question.
-func (s *Store) TakeChief(ctx context.Context, id, runnerID, model string) (t ChiefTurn, ok bool, err error) {
+func (s *Store) TakeChief(ctx context.Context, id, runnerID, model string, refs ChiefRefs) (t ChiefTurn, ok bool, err error) {
 	err = s.chief(ctx, func(tx *tx, now int64) error {
 		if valid, err := validToken(ctx, tx, runnerID); err != nil || !valid {
 			return cmp.Or(err, ErrNoToken)
@@ -176,15 +185,30 @@ func (s *Store) TakeChief(ctx context.Context, id, runnerID, model string) (t Ch
 			WHERE id = ? AND state = 'running' AND runner_id = ? AND runs >= ?`, now, id, runnerID, chiefRuns); err != nil {
 			return err
 		}
-		if ok, err = update(ctx, tx, `UPDATE chief_turns SET state = 'running', runner_id = ?1, run_id = ?2, runs = runs + 1, model = ?3, answer = '', first_at = 0, until = ?4, run_until = ?5
+		if ok, err = update(ctx, tx, `UPDATE chief_turns SET state = 'running', runner_id = ?1, run_id = ?2, runs = runs + 1, model = ?3, answer = '', first_at = 0, until = ?4, run_until = ?5, refs = ?7
 			WHERE id = ?6 AND (state = 'waiting' OR state = 'running' AND runner_id = ?1)`,
-			runnerID, ulid.Make().String(), model, now+ChiefPatience.Milliseconds(), now+ChiefRunTime.Milliseconds(), id); err != nil || !ok {
+			runnerID, ulid.Make().String(), model, now+ChiefPatience.Milliseconds(), now+ChiefRunTime.Milliseconds(), id, refs.format()); err != nil || !ok {
 			return err
 		}
 		t, err = chiefTurn(ctx, tx, id)
 		return err
 	})
 	return t, ok, err
+}
+
+// Named returns the deliveries with these ids, and all changes of projects that wait for the owner, as
+// they are now and from one moment. An id that the Hub does not have is left out.
+func (s *Store) Named(ctx context.Context, ids []string) (deliveries []api.DeliverySummary, changes []api.ProjectProposal, err error) {
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback() //nolint:errcheck // a read has nothing to undo
+	if deliveries, err = summaries(ctx, tx, "WHERE d.id IN (SELECT value FROM json_each(?)) ORDER BY d.ord", formatList(ids)); err != nil {
+		return nil, nil, err
+	}
+	changes, err = waitingProposals(ctx, tx)
+	return deliveries, changes, err
 }
 
 // validToken says whether a token is there and was not revoked. The requests of a runner look at their

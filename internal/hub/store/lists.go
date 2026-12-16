@@ -2,7 +2,7 @@ package store
 
 import "encoding/json"
 
-// Lists of plain strings are stored as JSON. They are not wire input, and this
+// Lists of plain strings are stored as JSON, also two in one object. They are not wire input, and this
 // file does not import pkg/schema, so it may decode them by itself.
 
 func formatList(list []string) string {
@@ -28,3 +28,16 @@ func parseList(raw string) (list []string, err error) {
 	err = json.Unmarshal([]byte(raw), &list)
 	return list, err
 }
+
+// ChiefRefs are the references that a run of the chief got with its records, as chief.Refs.
+type ChiefRefs struct {
+	All      []string `json:"all,omitempty"`
+	NeedsYou []string `json:"needsYou,omitempty"`
+}
+
+func (r ChiefRefs) format() string {
+	raw, _ := json.Marshal(r) // lists of strings always encode
+	return string(raw)
+}
+
+func (r *ChiefRefs) parse(raw string) error { return json.Unmarshal([]byte(raw), r) }

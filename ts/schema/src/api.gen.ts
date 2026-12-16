@@ -803,6 +803,14 @@ export interface Chief {
    * Whether a runner for the chief has asked for work in the last minute, or works on a turn.
    */
   runner: boolean;
+  /**
+   * Those that the turns refer to, as they are now. One that the Hub does not have any more is left out.
+   */
+  deliveries: DeliverySummary[];
+  /**
+   * As in Home, and empty when there is none. A turn can refer to one that does not wait any more.
+   */
+  proposals: ProjectProposal[];
 }
 /**
  * One question and its answer. waiting and running are open, and at most one turn is.
@@ -820,7 +828,7 @@ export interface ChiefTurn {
   fresh: boolean;
   state: "waiting" | "running" | "done" | "failed" | "stopped";
   /**
-   * The answer, or as much of it as there is.
+   * The answer, or as much of it as there is. A record of the Hub is in it as [[delivery/ID]], [[proposal/ID]] or [[pull/OWNER/NAME/NUMBER]]. The Hub lets only those through that it gave to the chief with this question, and says so of any other one.
    */
   text: string;
   /**

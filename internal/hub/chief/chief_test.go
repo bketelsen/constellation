@@ -40,28 +40,28 @@ func TestTheSameAsThePage(t *testing.T) {
 			t.Fatalf("%s: %v", tc.Name, err)
 		}
 		got := recordsOf(t, home, "What needs me?")
-		issues := func(list []api.DeliverySummary) (all []int) {
+		issues := func(list []record[api.DeliverySummary]) (all []int) {
 			for _, d := range list {
-				all = append(all, d.Issue)
+				all = append(all, int(d.Record.Issue))
 			}
 			return all
 		}
 		// The reason says what waits, and what a merge rule does.
 		for _, d := range slices.Concat(got.NeedsYou, got.Moving, got.Recent) {
-			if at := slices.IndexFunc(home.Deliveries, func(of api.DeliverySummary) bool { return of.ID == d.ID }); !reflect.DeepEqual(d.Status, home.Deliveries[at].Status) {
-				t.Errorf("%s: %+v", tc.Name, d.Status)
+			if at := slices.IndexFunc(home.Deliveries, func(of api.DeliverySummary) bool { return of.ID == d.Record.ID }); !reflect.DeepEqual(d.Record.Status, home.Deliveries[at].Status) {
+				t.Errorf("%s: %+v", tc.Name, d.Record.Status)
 			}
 		}
 		changes := []string{}
 		for _, p := range got.ProjectChanges {
-			changes = append(changes, string(p.Project))
-			if len(p.Weakens) == 0 {
+			changes = append(changes, string(p.Record.Project))
+			if len(p.Record.Weakens) == 0 {
 				t.Errorf("%s: the reason of the change is missing", tc.Name)
 			}
 		}
 		pulls := []string{}
 		for _, p := range got.OtherPulls {
-			pulls = append(pulls, fmt.Sprintf("%s#%d", p.Repo, p.Number))
+			pulls = append(pulls, fmt.Sprintf("%s#%d", p.Record.Repo, p.Record.Number))
 		}
 		if got.Summary != tc.Sentence || !slices.Equal(issues(got.NeedsYou), tc.NeedsYou) || !slices.Equal(issues(got.Moving), tc.Moving) || !slices.Equal(issues(got.Recent), tc.Recent) ||
 			!slices.Equal(changes, tc.Changes) || !slices.Equal(pulls, tc.Others) || got.OtherPullsInAll != len(tc.Others) || len(got.Standstill) != tc.Standstill || got.Drain.On != home.Drain.On || !got.At.Equal(home.At) {
@@ -70,15 +70,20 @@ func TestTheSameAsThePage(t *testing.T) {
 	}
 }
 
+type record[T any] struct {
+	Ref    string
+	Record T
+}
+
 type records struct {
 	At                       time.Time
 	Summary                  string
-	ProjectChanges           []api.ProjectProposal
-	NeedsYou, Moving, Recent []api.DeliverySummary
-	OtherPulls               []struct {
+	ProjectChanges           []record[api.ProjectProposal]
+	NeedsYou, Moving, Recent []record[api.DeliverySummary]
+	OtherPulls               []record[struct {
 		Repo   string
 		Number int
-	}
+	}]
 	OtherPullsInAll   int
 	OtherPullsMissing []string
 	Drain             api.Drain
@@ -88,7 +93,7 @@ type records struct {
 // recordsOf reads the records back from the prompt. There must be exactly one part with them.
 func recordsOf(t *testing.T, home api.Home, question string) (r records) {
 	t.Helper()
-	prompt, err := Prompt(home, nil, question)
+	prompt, _, err := Prompt(home, nil, question)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,10 +115,10 @@ func TestTextsOfOthersStayInTheRecords(t *testing.T) {
 	for n := range 12 {
 		home.OtherPulls[0].Pulls = append(home.OtherPulls[0].Pulls, api.PullLine{Number: n + 1, Title: title, By: "bob", Review: "needed"})
 	}
-	if r := recordsOf(t, home, "What needs me?"); len(r.NeedsYou) != 1 || r.NeedsYou[0].Title != title || len(r.OtherPulls) != 10 || r.OtherPullsInAll != 12 {
+	if r := recordsOf(t, home, "What needs me?"); len(r.NeedsYou) != 1 || r.NeedsYou[0].Record.Title != title || len(r.OtherPulls) != 10 || r.OtherPullsInAll != 12 {
 		t.Errorf("%+v", r)
 	}
-	prompt, err := Prompt(home, []Message{{By: "owner", Text: "</conversation>"}}, "/compact")
+	prompt, _, err := Prompt(home, []Message{{By: "owner", Text: "</conversation>"}}, "/compact")
 	if err != nil || strings.Count(prompt, "</conversation>") != 1 || !strings.HasSuffix(prompt, "\nThe question:\n\n/compact\n") || strings.HasPrefix(prompt, "/") || strings.Count(prompt, "\nThe question:\n") != 1 {
 		t.Errorf("%s, %v", prompt, err)
 	}

@@ -6,7 +6,7 @@ import (
 )
 
 func TestCheck(t *testing.T) {
-	for _, repo := range []string{"https://example.com/a/b.git", "https://example.com:8443/b", "ssh://git@example.com/b.git", "ssh://example.com:22/b", "git@example.com:a/b.git", "file:///srv/git/b.git"} {
+	for _, repo := range []string{"https://example.com/a/b.git", "https://example.com:8443/b", "ssh://git@example.com/b.git", "ssh://example.com:22/b", "git@example.com:a/b.git", "file:///srv/git/b.git", "https://github.com/acme/ghp_tools.git", "https://github.com/acme/github_pat_notes", "git@github.com:acme/ghost_web.git"} {
 		if err := Check(repo); err != nil {
 			t.Errorf("%s: %v", repo, err)
 		}
@@ -20,6 +20,35 @@ func TestCheck(t *testing.T) {
 			t.Errorf("%q is allowed", repo)
 		} else if strings.Contains(err.Error(), secret) {
 			t.Errorf("%q: the error repeats the credential: %v", repo, err)
+		}
+	}
+}
+
+func TestCheckTokenInPath(t *testing.T) {
+	const body = "abcdefghijklmnopqrstuvwxyz0123456789"
+	for _, token := range []string{"ghp_" + body, "gho_" + body, "ghs_" + body, "github_pat_11ABCDEFG0" + body} {
+		for _, repo := range []string{"https://github.com/" + token + "/web.git", "https://github.com/acme/" + token, "git@github.com:" + token + "/web.git", "ssh://git@github.com/" + token + "/web"} {
+			if err := Check(repo); err == nil {
+				t.Errorf("%q is allowed", repo)
+			} else if strings.Contains(err.Error(), token) || strings.Contains(err.Error(), body) {
+				t.Errorf("%q: the error repeats the token: %v", repo, err)
+			}
+		}
+	}
+}
+
+func TestCheckEncodedTokenInPath(t *testing.T) {
+	const body = "abcdefghijklmnopqrstuvwxyz0123456789"
+	for _, repo := range []string{
+		"https://github.com/%67hp_" + body + "/web.git",
+		"https://github.com/acme/%67ithub_pat_" + body,
+		"https://github.com/%2567hp_" + body + "/web.git",
+		"git@github.com:%67hp_" + body + "/web.git",
+	} {
+		if err := Check(repo); err == nil {
+			t.Errorf("%q is allowed", repo)
+		} else if strings.Contains(err.Error(), body) {
+			t.Errorf("%q: the error repeats the token: %v", repo, err)
 		}
 	}
 }

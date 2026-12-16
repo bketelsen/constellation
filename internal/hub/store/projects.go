@@ -199,14 +199,16 @@ func (s *Store) Projects(ctx context.Context) (all []api.ProjectVersion, err err
 	}
 	var unreadable UnreadableProjects
 	for _, id := range ids {
-		p, err := scanProject(s.read.QueryRowContext(ctx, projectQuery+"p.version", id))
+		p, err := s.Project(ctx, id, 0)
 		if err != nil {
-			var spec struct{ Repo string }
-			_ = json.Unmarshal([]byte(p.raw), &spec) // a spec of a newer Hub has one
-			unreadable = append(unreadable, UnreadableProject{Project: id, Repo: spec.Repo, Err: err})
+			u := UnreadableProject{Project: id, Err: err}
+			// A spec of a newer Hub has one. Without an answer it stays empty.
+			_ = s.read.QueryRowContext(ctx, `SELECT coalesce(v.spec ->> '$.repo', '') FROM projects p JOIN project_versions v ON v.project_id = p.id AND v.version = p.version
+				WHERE p.id = ? AND json_valid(v.spec)`, id).Scan(&u.Repo)
+			unreadable = append(unreadable, u)
 			continue
 		}
-		all = append(all, p.ProjectVersion)
+		all = append(all, p)
 	}
 	if len(unreadable) > 0 {
 		return all, unreadable

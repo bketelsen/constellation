@@ -2,6 +2,6 @@
   "date": "2026-12-16",
   "scope": "docs",
   "correction": "When a change alters behavior that a doc describes, search the whole doc for other statements of it (such as the Limits section) and fix them in the same PR.",
-  "evidence": "PR 100, review at 70d87933fd63e083fde6a8b3b8e0d71da972c503: Limits still said the Unix socket tests fail in Claude Code",
+  "evidence": "bketelsen/constellation#100, review at 70d87933fd63e083fde6a8b3b8e0d71da972c503: Limits still said the Unix socket tests fail in Claude Code",
   "promoted_to": ""
 }

@@ -21,15 +21,16 @@ const (
 		WHERE stream = ? AND type = 'delivery.state' AND data ->> '$.taskId' IS NOT NULL ORDER BY seq`
 	// taskStateEvents lists the task.state events of a task.
 	taskStateEvents = `SELECT ts, data ->> '$.state', coalesce(data ->> '$.reason', '') FROM events WHERE stream = ? ORDER BY seq`
-	// taskTokens sums the turns of a task.
+	// taskTokens sums the turns of a task. A sum stops at the largest integer that the API allows
+	// (2^53-1), so that many valid reports cannot make a response that its clients refuse.
 	taskTokens = `SELECT
 		count(*) FILTER (WHERE type = 'turn.started'),
 		count(*) FILTER (WHERE type = 'turn.finished'),
-		coalesce(sum(CASE WHEN type = 'turn.finished' THEN data ->> '$.usage.input' END), 0),
-		coalesce(sum(CASE WHEN type = 'turn.finished' THEN data ->> '$.usage.output' END), 0),
-		coalesce(sum(CASE WHEN type = 'turn.finished' THEN data ->> '$.usage.cacheRead' END), 0),
-		coalesce(sum(CASE WHEN type = 'turn.finished' THEN data ->> '$.usage.cacheWrite' END), 0),
-		coalesce(sum(CASE WHEN type = 'turn.finished' THEN data ->> '$.usage.totalTokens' END), 0)
+		min(CAST(total(CASE WHEN type = 'turn.finished' THEN data ->> '$.usage.input' END) AS INTEGER), 9007199254740991),
+		min(CAST(total(CASE WHEN type = 'turn.finished' THEN data ->> '$.usage.output' END) AS INTEGER), 9007199254740991),
+		min(CAST(total(CASE WHEN type = 'turn.finished' THEN data ->> '$.usage.cacheRead' END) AS INTEGER), 9007199254740991),
+		min(CAST(total(CASE WHEN type = 'turn.finished' THEN data ->> '$.usage.cacheWrite' END) AS INTEGER), 9007199254740991),
+		min(CAST(total(CASE WHEN type = 'turn.finished' THEN data ->> '$.usage.totalTokens' END) AS INTEGER), 9007199254740991)
 		FROM events WHERE stream = ?`
 	// taskLastEvent is the newest event of a task.
 	taskLastEvent = `SELECT id FROM events WHERE stream = ? ORDER BY seq DESC LIMIT 1`

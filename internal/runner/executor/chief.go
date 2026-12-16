@@ -33,7 +33,7 @@ func (e *Executor) Chief(ctx context.Context, turn runner.ChiefTurn, say func(te
 	}
 	defer proxy.Close()
 	answer.Text, answer.Usage, err = program.Answer(ctx, vendors.Question{Box: box, Dir: dir, Model: turn.Model, System: turn.System, Prompt: turn.Prompt,
-		Say: say, Stderr: e.cfg.Stderr, Clock: e.cfg.Clock})
+		Say: say, Clock: e.cfg.Clock})
 	if limit, ok := errors.AsType[*vendors.LimitError](err); ok {
 		answer.LimitedUntil = limit.Until
 	}

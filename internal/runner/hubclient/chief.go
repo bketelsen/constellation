@@ -28,7 +28,10 @@ const (
 	// chiefSilence is as long as the Hub waits for the next word of a run, so after it nobody
 	// waits for this one.
 	chiefSilence = time.Minute
-	// chiefRefused is the wait after a Hub that has no chief, or does not want this runner for it.
+	// chiefMissing is the wait after a Hub that has no chief. It is shorter than a question waits for a
+	// runner, so it does not matter whether the Hub or the runner is set up first.
+	chiefMissing = 30 * time.Second
+	// chiefRefused is the wait after any other refusal. Most need a new token, and so a new start.
 	chiefRefused = 5 * time.Minute
 	// Text goes out at most once in chiefPace, and a sign of life without any once in chiefSign.
 	chiefPace = time.Second
@@ -74,7 +77,7 @@ func (c Chief) Run(ctx context.Context) error {
 	}
 	u.Scheme = strings.NewReplacer("wss", "https", "ws", "http").Replace(strings.ToLower(u.Scheme))
 	c.Client, c.URL = huburl.Client(u, c.Client), u.JoinPath(runnerproto.ChiefPath).String()
-	backoff := minBackoff
+	backoff, told := minBackoff, 0
 	for ctx.Err() == nil {
 		var turn runner.ChiefTurn
 		got, err := c.post(ctx, "/next", struct{}{}, &turn)
@@ -82,14 +85,21 @@ func (c Chief) Run(ctx context.Context) error {
 		switch {
 		case ctx.Err() != nil:
 		case isRefused:
-			c.Logger.Warn("this runner gets no questions for the chief", "error", refused, "again", chiefRefused)
-			c.pause(ctx, chiefRefused)
+			wait := chiefRefused
+			if refused.status == http.StatusNotFound {
+				wait = chiefMissing
+			}
+			if told != refused.status { // once, and not every time that it asks
+				told = refused.status
+				c.Logger.Warn("this runner gets no questions for the chief", "error", refused, "asks again every", wait)
+			}
+			c.pause(ctx, wait)
 		case err != nil:
 			c.Logger.Warn("no answer about questions for the chief", "error", err)
 			c.pause(ctx, retryDelay(backoff))
 			backoff = min(2*backoff, maxBackoff)
 		default:
-			backoff = minBackoff
+			backoff, told = minBackoff, 0
 			if got {
 				c.run(ctx, turn)
 			}
@@ -187,7 +197,9 @@ func (c Chief) run(ctx context.Context, turn runner.ChiefTurn) {
 
 	done := runner.ChiefDone{Status: runner.ChiefDoneStatusDone, Text: clipText(answer.Text, maxChiefText), Usage: answer.Usage}
 	if failure != nil {
-		log.Warn("the chief did not answer", "error", failure)
+		// Not the error: what a program says about its end can have words of the answer, and a log is
+		// kept and read in other ways than the conversation. The page has the whole reason.
+		log.Warn("the chief did not answer, and the page has the reason", "limit", !answer.LimitedUntil.IsZero())
 		done.Status, done.Text, done.Reason = runner.ChiefDoneStatusFailed, text.now(), new(clipText(failure.Error(), maxChiefReason))
 		if !answer.LimitedUntil.IsZero() {
 			done.LimitedForMs = new(int(max(1, answer.LimitedUntil.Sub(c.Clock.Now()).Milliseconds())))

@@ -127,7 +127,6 @@ type Question struct {
 	System string // the rules, instead of those of the program
 	Prompt string
 	Say    func(text string) // gets the whole answer so far, each time that there is more
-	Stderr io.Writer
 	Clock  clock.Clock
 }
 
@@ -169,8 +168,9 @@ func (r Runtime) Answer(ctx context.Context, q Question) (string, events.Usage, 
 	if err != nil {
 		return "", events.Usage{}, err
 	}
-	// There is no record of it: the Hub keeps the answer.
-	task := Task{Box: q.Box, Dir: q.Dir, Model: q.Model, Prompt: q.Prompt, Emit: func(events.Body) error { return nil }, Stderr: q.Stderr, Clock: q.Clock, bare: true, say: q.Say}
+	// There is no record of it: the Hub keeps the answer. What the program writes beside it is in an
+	// error, and in no log, because it can have words of the answer.
+	task := Task{Box: q.Box, Dir: q.Dir, Model: q.Model, Prompt: q.Prompt, Emit: func(events.Body) error { return nil }, Stderr: io.Discard, Clock: q.Clock, bare: true, say: q.Say}
 	return r.run(ctx, v, task, v.chat(r.Program, q.Model, q.System))
 }
 

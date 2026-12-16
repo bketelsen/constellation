@@ -29,6 +29,7 @@ type chiefHub struct {
 	idle  chan struct{} // the runner asks for the question after this one
 
 	mu       sync.Mutex
+	log      strings.Builder
 	given    int
 	answer   func(path string, n int) (status int, body string) // of the n-th request there
 	asked    map[string]int
@@ -88,6 +89,15 @@ func (h *chiefHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// logged keeps the log of the runner.
+type logged struct{ *chiefHub }
+
+func (l logged) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.log.Write(p)
+}
+
 // serve starts a runner with this program. The clock moves by itself.
 func (h *chiefHub) serve(answer func(ctx context.Context, turn runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error)) {
 	srv := httptest.NewServer(h)
@@ -95,7 +105,7 @@ func (h *chiefHub) serve(answer func(ctx context.Context, turn runner.ChiefTurn,
 	ctx, cancel := context.WithCancel(context.Background())
 	over := make(chan error, 1)
 	go func() {
-		over <- hubclient.Chief{URL: srv.URL, Token: "secret", Clock: h.fake, Logger: slog.New(slog.NewTextHandler(h.t.Output(), nil)), Answer: answer}.Run(ctx)
+		over <- hubclient.Chief{URL: srv.URL, Token: "secret", Clock: h.fake, Logger: slog.New(slog.NewTextHandler(io.MultiWriter(h.t.Output(), logged{h}), nil)), Answer: answer}.Run(ctx)
 	}()
 	h.t.Cleanup(func() {
 		cancel()
@@ -152,7 +162,8 @@ func TestTheChiefAnswers(t *testing.T) {
 	get(t, h.idle, "the next request")
 }
 
-// A failure comes with what there was before it, and a limit with its length.
+// A failure comes with what there was before it, and a limit with its length. The log has none of the
+// words, because they can be of the answer.
 func TestTheChiefFails(t *testing.T) {
 	h := newChiefHub(t)
 	h.serve(func(_ context.Context, _ runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error) {
@@ -161,6 +172,11 @@ func TestTheChiefFails(t *testing.T) {
 	})
 	if d := get(t, h.ended, "the answer"); d.Status != "failed" || d.Text != "Two" || !strings.HasPrefix(*d.Reason, "used up x") || len([]rune(*d.Reason)) != 2000 || *d.LimitedForMs < 3_500_000_000 {
 		t.Errorf("%+v", d)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if log := h.log.String(); !strings.Contains(log, "did not answer") || !strings.Contains(log, "limit=true") || strings.Contains(log, "used up") || strings.Contains(log, "Two") {
+		t.Error(log)
 	}
 }
 
@@ -208,24 +224,30 @@ func TestNobodyWaitsForTheChief(t *testing.T) {
 	}
 }
 
-// A Hub without a chief is asked again, but seldom.
-func TestAHubThatHasNoChief(t *testing.T) {
-	h := newChiefHub(t)
-	var first, second time.Time
-	twice := make(chan struct{})
-	h.answer = func(_ string, n int) (int, string) {
-		switch n {
-		case 1:
-			first = h.fake.Now()
-		case 2:
-			second = h.fake.Now()
-			close(twice)
+// A Hub without a chief is asked again before a question of the owner is given up, which is after a
+// minute, so the Hub can be set up after the runner. Other refusals need more than a wait.
+func TestAHubThatRefusesTheChief(t *testing.T) {
+	for status, want := range map[int][2]time.Duration{
+		http.StatusNotFound:  {20 * time.Second, 45 * time.Second},
+		http.StatusForbidden: {5 * time.Minute, 6 * time.Minute},
+	} {
+		h := newChiefHub(t)
+		var first, second time.Time
+		twice := make(chan struct{})
+		h.answer = func(_ string, n int) (int, string) {
+			switch n {
+			case 1:
+				first = h.fake.Now()
+			case 2:
+				second = h.fake.Now()
+				close(twice)
+			}
+			return status, "no"
 		}
-		return http.StatusNotFound, "404 page not found"
-	}
-	h.serve(nil)
-	get(t, twice, "a second request")
-	if d := second.Sub(first); d < 5*time.Minute {
-		t.Errorf("it asks again after %s", d)
+		h.serve(nil)
+		get(t, twice, "a second request")
+		if d := second.Sub(first); d < want[0] || d > want[1] {
+			t.Errorf("after a %d it asks again after %s", status, d)
+		}
 	}
 }

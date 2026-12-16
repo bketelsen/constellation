@@ -60,7 +60,7 @@ func prompt(d store.Delivery, kind runner.StepKind, results []store.DeliveryResu
 			}
 		}
 		if head := passed(d, results); head != "" && kind == runner.StepKindReview {
-			fmt.Fprintf(&b, "\n# What has passed a review before\n\nA reviewer has read this branch up to the commit %s and passed it. `git diff %s HEAD` shows what is new.\nStill read the whole change. But ask for a change in the older part only when it does real harm, such as lost work,\na security problem or a wrong result that nobody notices.\n", head, head)
+			fmt.Fprintf(&b, "\n# What has passed a review before\n\nA reviewer has passed the commit %s. This counts only when `git merge-base --is-ancestor %s HEAD` succeeds:\nthen `git diff %s HEAD` shows what is new. If not, somebody has set the branch back, so ignore this part.\nStill read the whole change. But ask for a change in the older part only when it does real harm, such as lost work,\na security problem or a wrong result that nobody notices.\n", head, head, head)
 		}
 		if before := earlier(d, results); len(before) > 0 {
 			b.WriteString("\n# What the last review asked for\n\nLook at first whether each of these is settled. Then read the whole change again.\n")
@@ -71,7 +71,10 @@ func prompt(d store.Delivery, kind runner.StepKind, results []store.DeliveryResu
 			fmt.Fprintf(&b, "\n# The title and the text until now\n\nReturn both again, with what you change.\n\n%s\n\n%s\n", d.PullTitle, cut(d.PullBody))
 		}
 		if len(d.Findings) > 0 {
-			b.WriteString("\n# Settle each of these\n\nWhen one is wrong, or when it comes from the place where a command runs and not from the change, make no new\ncommit for it and say why in your text. The owner then reads that.\n\nThe repository's instructions can ask for more when a review finds something that blocks, such as a test or a\nrecord of it. The findings of a review here do block, so do that in the same round.\n")
+			b.WriteString("\n# Settle each of these\n\nWhen one is wrong, or when it comes from the place where a command runs and not from the change, make no new\ncommit for it and say why in your text. The owner then reads that.\n")
+			if kind == runner.StepKindCode && blocked(d, results) {
+				b.WriteString("\nThe repository's instructions can ask for more when a review finds something that blocks, such as a test or a\nrecord of it. A review has found some of these, and they block, so do that in the same round.\n")
+			}
 			write(&b, d.Findings)
 		}
 	}
@@ -110,7 +113,17 @@ func strictPaths(d store.Delivery, results []store.DeliveryResult) runner.Findin
 	return nil
 }
 
-// passed returns the newest older commit that a reviewer passed, or "".
+// blocked says whether a review or the steward's check sent the commit back.
+func blocked(d store.Delivery, results []store.DeliveryResult) bool {
+	for _, kind := range []runner.StepKind{runner.StepKindReview, runner.StepKindAccept} {
+		if r := said(results, d.Head, string(kind)); r != nil && !r.Pass {
+			return true
+		}
+	}
+	return false
+}
+
+// passed returns the commit of the last review of another commit, when that one passed, or "".
 func passed(d store.Delivery, results []store.DeliveryResult) string {
 	for _, r := range slices.Backward(results) {
 		if r.Kind == string(runner.StepKindReview) && r.Head != d.Head {

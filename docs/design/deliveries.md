@@ -177,11 +177,12 @@ An agent starts fresh at each step, so its prompt has what the last ones found o
 | Each, when there is a pull request | its number, because a repository can ask for it in a file and no agent can look it up |
 
 A reviewer asks for a change only when it can name what goes wrong without it, and when that
-can happen in real use or through an attacker. When an older commit has passed its review, for
-example because the steward then asked for something, the next reviewer gets that commit. It
+can happen in real use or through an attacker. When the last review of another commit passed it,
+for example because the steward then asked for something, the next reviewer gets that commit. It
 still reads the whole change, but asks for a change in the older part only when that does real
-harm. A coder learns that the findings of a review block, so that it also does what the
-repository asks for after such a finding in the same round.
+harm. It ignores the pass when the branch does not contain that commit any more. When a review or
+the steward sent the commit back, the coder learns that this blocks, so that it also does what
+the repository asks for after such a finding in the same round.
 
 The text of the pull request ends with the line that closes the issue, the level, and at
 most the first 50 paths that are `L1` or `L2`, each with the reason that the repository gives. The title

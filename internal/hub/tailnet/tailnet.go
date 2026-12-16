@@ -136,8 +136,10 @@ func (n *Node) tls(name string) *tls.Config {
 			if !strings.EqualFold(hello.ServerName, name) {
 				return nil, fmt.Errorf("no certificate for %q", hello.ServerName)
 			}
-			// It ends with the Hub. Tailscale's own GetCertificate would go on for a minute.
-			cert, key, err := n.certificate(hello.Context(), name)
+			// It ends with the Hub, which Tailscale's own GetCertificate does not do.
+			ctx, cancel := context.WithTimeout(hello.Context(), time.Minute)
+			defer cancel()
+			cert, key, err := n.certificate(ctx, name)
 			if err != nil {
 				return nil, err
 			}

@@ -166,7 +166,7 @@ start with `-chief` in `RUNNER_ARGS`, and a Hub does not start with `chief` in `
 
 ### A new version
 
-The [updater](updater.md) installs each release once [it is turned on](updater.md#operational-notes). Or by hand, as below. A release that
+The [updater](updater.md) installs each release once [it is turned on](updater.md#operational-notes), first on the runners and then on the Hub. Or by hand, as below. A release that
 changes the setup of the VMs always needs the steps by hand.
 
 1. `hub drain start -for 12h "new version"`. Go on when `hub drain show` says `draining` and that

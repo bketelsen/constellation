@@ -163,6 +163,7 @@ client token or an [updater's](updater.md#the-token): a runner's token gets 403 
 | `GET /v1/drain` | 200 with a `Drain`: `on`, and while it is on `since`, `until` and `reason`; and `running`, the number of tasks that hold a lease |
 | `POST /v1/drain` with a `StartDrain` | 200 with the `Drain` after it. 400: the reason is empty or the length is not from 1 ms to 24 hours |
 | `DELETE /v1/drain` | 200 with the `Drain` after it. Without a drain it changes nothing |
+| `GET /v1/runners` | 200 with a `RunnerList`: the name of each runner that is connected, and the version that it said when it connected. The [updater](updater.md#design) of the Hub waits for these ([ADR-0033](../adr/0033-update-the-hub-when-its-runners-have-the-release.md)) |
 
 ### Projects
 
@@ -585,7 +586,7 @@ repository of a delivery, for a step that it holds the lease of
 
 `Authorization: Bearer`, never in the URL. A paired [browser](#browsers) has a cookie instead. A token is for clients, for one
 runner or for one [updater](updater.md#the-token). Each endpoint takes one kind, and only the
-[drain](#draining-the-hub) takes two, a client's and an updater's, which opens nothing else: 401 for a missing, wrong or revoked
+[drain](#draining-the-hub) and the list of connected runners take two, a client's and an updater's, which opens nothing else: 401 for a missing, wrong or revoked
 token, 403 for the wrong kind. The Hub stores a SHA-256 hash and compares it in
 constant time. A runner connection checks for a revoked token at each message, and a runner's request for a
 question of the [chief](chief.md#a-turn) again before it gets one.
@@ -690,7 +691,7 @@ an address of this machine.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md), [ADR-0033](../adr/0033-update-the-hub-when-its-runners-have-the-release.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Plugin host](plugin-host.md), [Chief](chief.md), and [Deployment](deployment.md), which puts the Hub on a machine, and the [Updater](updater.md) ([ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md))
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)

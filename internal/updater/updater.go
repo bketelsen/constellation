@@ -35,6 +35,10 @@ const (
 	settleTime = 45 * time.Second
 	healthTime = 5 * time.Minute
 	pollTime   = 5 * time.Second
+
+	// The timer starts the updater each quarter of an hour. A release that it has tried to install in
+	// vain is left alone for holdTime, so that work goes on and nothing is downloaded again and again.
+	holdTime = 3 * time.Hour
 )
 
 // Role is what a machine has.
@@ -53,6 +57,7 @@ type Hub interface {
 	Drain(context.Context) (Drain, error)
 	StartDrain(ctx context.Context, reason string, length time.Duration) error
 	EndDrain(context.Context) error
+	Runners(context.Context) ([]ConnectedRunner, error)
 }
 
 // Services is systemd.
@@ -83,7 +88,8 @@ type Updater struct {
 	Releases Releases
 	Clock    clock.Clock
 	Log      *slog.Logger
-	// Wait is the most time for running tasks to end, and Age how old a release must be.
+	// Wait is the most time for running tasks to end, and Age how old a release must be. A Hub takes a
+	// younger one too, when all connected runners have it.
 	Wait, Age time.Duration
 }
 
@@ -114,6 +120,7 @@ type state struct {
 var (
 	stateFile   = filepath.Join(Dir, "state.json")
 	refusedFile = filepath.Join(Dir, "refused")
+	laterFile   = filepath.Join(Dir, "later")
 	staging     = filepath.Join(Dir, "new")
 	copies      = filepath.Join(Dir, "old")
 )
@@ -190,8 +197,13 @@ func (u *Updater) recoverFiles(ctx context.Context, s state) (done bool, err err
 		return true, u.refuse(steps, s)
 	case release:
 		// It may do well by now, and have new work: what failed may have been the machine.
-		if err := u.place(steps); err != nil {
+		// VERSION is the last file, so with it all are in place, and each start only looks.
+		if installed, err := u.Disk.readLine(versionFile); err != nil {
 			return true, err
+		} else if installed != s.To {
+			if err := u.place(steps); err != nil {
+				return true, err
+			}
 		}
 		return true, u.start(ctx, s)
 	}
@@ -234,26 +246,106 @@ func (u *Updater) update(ctx context.Context) error {
 		u.Log.Warn("this release did not work here and is not tried again; remove the file to try it", "version", version, "why", why, "file", refusedFile)
 		return nil
 	}
-	if from := release.Published.Add(u.Age); u.Clock.Now().Before(from) {
-		u.Log.Info("the release is too new for this machine", "version", release.Version, "from", from.UTC())
-		return nil
+	if why, err := u.notYet(ctx, release); err != nil || why != "" {
+		if err == nil {
+			u.Log.Info("the release waits", "version", release.Version, "why", why)
+		}
+		return err
 	}
 	if err := u.Releases.Fetch(ctx, release, u.Disk.path(staging)); err != nil {
-		return errors.Join(fmt.Errorf("release %s is not installed: %w", release.Version, err), u.Disk.removeAll(staging))
+		return u.later(ctx, release, fmt.Errorf("release %s is not installed: %w", release.Version, err))
 	}
 	s := state{From: installed, To: release.Version}
 	if err := u.forHand(); err != nil {
-		return errors.Join(err, u.Disk.removeAll(staging))
+		return u.later(ctx, release, err)
 	}
 	s.Phase = draining
 	if err := u.Disk.writeJSON(stateFile, s); err != nil {
-		return errors.Join(err, u.Disk.removeAll(staging))
+		return u.later(ctx, release, err)
 	}
 	ready, err := u.drain(ctx, &s)
 	if !ready {
-		return errors.Join(err, u.Disk.remove(stateFile), u.Disk.removeAll(staging))
+		return u.later(ctx, release, errors.Join(err, u.Disk.remove(stateFile)))
 	}
-	return u.replace(ctx, s)
+	if err := u.replace(ctx, s); err != nil {
+		return errors.Join(err, u.hold(ctx, release.Version))
+	}
+	return nil
+}
+
+// notYet says why this machine does not take the release now, or "". It costs nothing to ask again soon.
+func (u *Updater) notYet(ctx context.Context, r Release) (why string, err error) {
+	now := u.Clock.Now()
+	if until, err := u.held(r.Version); err != nil || until != "" {
+		return "it was tried in vain, and is tried again from " + until + "; remove " + laterFile + " to try it now", err
+	}
+	// Asked before the drain: a runner that is missing because of its own update is then seen by its drain.
+	wait := ""
+	if from := r.Published.Add(u.Age); now.Before(from) {
+		wait = "it is too new for this machine until " + from.UTC().Format(time.RFC3339)
+		if u.Role == HubRole {
+			if wait = u.runnersWithout(ctx, r.Version); wait != "" {
+				wait += ", so the Hub takes it at " + from.UTC().Format(time.RFC3339) + " at the latest"
+			}
+		}
+	}
+	// When the Hub does not answer, the drain of the update says so.
+	if d, err := u.Hub.Drain(ctx); err == nil && d.On {
+		switch other := strings.HasPrefix(d.Reason, drainOwner); {
+		case !other:
+			return "the Hub drains for somebody else: " + d.Reason, nil
+		case u.Role == HubRole:
+			return "another machine updates now: " + d.Reason, nil
+		}
+	}
+	return wait, nil
+}
+
+// runnersWithout says why the Hub's runners are not known to have the version or a newer one, or "".
+// One that is not connected does not count: both orders work, and it must not hold up the Hub for good.
+func (u *Updater) runnersWithout(ctx context.Context, version string) string {
+	runners, err := u.Hub.Runners(ctx)
+	if err != nil {
+		return "the Hub does not say which version its runners have: " + err.Error()
+	}
+	if len(runners) == 0 {
+		return "no runner is connected"
+	}
+	for _, r := range runners {
+		if has := "v" + r.Version; !IsVersion(has) || newer(version, has) {
+			return fmt.Sprintf("the runner %s has version %s", r.Name, r.Version)
+		}
+	}
+	return ""
+}
+
+// later ends a try that has changed nothing.
+func (u *Updater) later(ctx context.Context, r Release, err error) error {
+	// First the download goes away, which can have filled the disk.
+	return errors.Join(err, u.Disk.removeAll(staging), u.hold(ctx, r.Version))
+}
+
+// hold leaves the version alone for a while. A signal to stop says nothing about the version.
+func (u *Updater) hold(ctx context.Context, version string) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	return u.Disk.write(laterFile, []byte(version+" "+u.Clock.Now().Add(holdTime).UTC().Format(time.RFC3339)+"\n"))
+}
+
+// held returns until when hold leaves the version alone, or "".
+func (u *Updater) held(version string) (until string, err error) {
+	noted, err := u.Disk.readLine(laterFile)
+	if err != nil {
+		return "", err
+	}
+	of, text, _ := strings.Cut(noted, " ")
+	end, err := time.Parse(time.RFC3339, text)
+	// A time that is further away comes from a clock that was wrong.
+	if now := u.Clock.Now(); err != nil || of != version || !now.Before(end) || end.Sub(now) > holdTime {
+		return "", nil
+	}
+	return text, nil
 }
 
 // forHand fails when the release needs a person, because it changes what no updater puts in place.
@@ -315,7 +407,7 @@ func (u *Updater) drain(ctx context.Context, s *state) (ready bool, err error) {
 			mine = before
 			u.Log.Warn("the Hub does not answer", "error", err)
 		case !d.On && before:
-			u.Log.Info("somebody ended the drain, so the update waits for the next time", "version", s.To)
+			u.Log.Info("somebody ended the drain, so the update waits", "version", s.To)
 			return false, nil
 		case !d.On:
 			// Replaces nothing, unless another one starts at this moment. The next look shows whose it is.
@@ -329,13 +421,13 @@ func (u *Updater) drain(ctx context.Context, s *state) (ready bool, err error) {
 		case mine && *d.Running == 0:
 			return true, nil
 		case !mine && !strings.HasPrefix(owner, drainOwner):
-			u.Log.Info("the Hub drains for somebody else, so the update waits for the next time", "reason", owner)
+			u.Log.Info("the Hub drains for somebody else, so the update waits", "reason", owner)
 			return false, nil
 		}
 		now := u.Clock.Now()
 		if !now.Before(end) || ctx.Err() != nil {
 			u.endDrain(context.WithoutCancel(ctx))
-			u.Log.Warn("tasks still run or the Hub does not answer, so the update waits for the next time", "version", s.To)
+			u.Log.Warn("tasks still run or the Hub does not answer, so the update waits", "version", s.To)
 			return false, err
 		}
 		u.pause(ctx)
@@ -479,10 +571,15 @@ func (u *Updater) start(ctx context.Context, s state) error {
 			"The updater changes nothing more and installs nothing: you decide whether %s comes back, see https://github.com/%s/blob/main/docs/design/updater.md#when-you-have-to-decide",
 			s.To, s.Why, s.From, repository)
 	}
+	// Other machines go on with their work, so this one does not drain the Hub for it all the time.
+	if until, err := u.held(s.To); err != nil || until != "" {
+		return errors.Join(fmt.Errorf("release %s does not work here: %s. The old version %s comes back when no task runs, and the next try begins at %s; remove %s to try it now",
+			s.To, s.Why, s.From, until, laterFile), err)
+	}
 	// Tasks may run again, also on this machine. After the wait for them, it may do well.
 	if ready, err := u.drain(ctx, &s); !ready {
-		return errors.Join(fmt.Errorf("release %s does not work here: %s. The old version %s comes back when no task runs, and this was not so in time: the next start of the updater tries it again",
-			s.To, s.Why, s.From), err)
+		return errors.Join(fmt.Errorf("release %s does not work here: %s. The old version %s comes back when no task runs, and this was not so in time: the updater tries it again in %v",
+			s.To, s.Why, s.From, holdTime), err, u.hold(ctx, s.To))
 	}
 	return u.start(ctx, s)
 }

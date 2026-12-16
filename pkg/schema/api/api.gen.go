@@ -426,6 +426,42 @@ func (j *Chief) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A runner that is connected.
+type ConnectedRunner struct {
+	// Its name at the Hub.
+	Name string `json:"name"`
+
+	// Version of its program, as it said when it connected, such as 0.2.0.
+	Version string `json:"version"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ConnectedRunner) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["name"]; raw != nil && !ok {
+		return fmt.Errorf("field name in ConnectedRunner: required")
+	}
+	if _, ok := raw["version"]; raw != nil && !ok {
+		return fmt.Errorf("field version in ConnectedRunner: required")
+	}
+	type Plain ConnectedRunner
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Name)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "name", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Version)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "version", 1)
+	}
+	*j = ConnectedRunner(plain)
+	return nil
+}
+
 // Browser -> Hub, POST /v1/project-proposals/{proposal}/approve and /reject: the
 // owner's decision on exactly this proposal.
 type DecideProjectProposal struct {
@@ -2261,6 +2297,31 @@ func (j *RetryDelivery) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be <= %d", "note", 10000)
 	}
 	*j = RetryDelivery(plain)
+	return nil
+}
+
+// Hub -> client, the answer of GET /v1/runners: the runners that are connected
+// now, by name.
+type RunnerList struct {
+	// Runners corresponds to the JSON schema field "runners".
+	Runners []ConnectedRunner `json:"runners"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RunnerList) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["runners"]; raw != nil && !ok {
+		return fmt.Errorf("field runners in RunnerList: required")
+	}
+	type Plain RunnerList
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = RunnerList(plain)
 	return nil
 }
 

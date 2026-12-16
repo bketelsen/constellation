@@ -1,7 +1,8 @@
 # Updater
 
 Living document. Rationale:
-[ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md).
+[ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md) and
+[ADR-0033](../adr/0033-update-the-hub-when-its-runners-have-the-release.md) (when).
 On 2026-12-16 it installed its first release, `v0.1.1`, on a Hub and two runners, see
 [the first updates](#the-first-updates). The step back after a bad start has only run in tests.
 Contracts: none of its own; the list of files is in `deploy/hub/files` and `deploy/runner/files`.
@@ -9,7 +10,7 @@ Contracts: none of its own; the list of files is in `deploy/hub/files` and `depl
 ## Overview
 
 `updater` installs a new release on a machine that has the Hub or a runner, when no task runs. A
-systemd timer starts it as root. No task of Constellation can start, stop or change it.
+systemd timer starts it as root, each quarter of an hour. No task of Constellation can start, stop or change it.
 
 ```
 timer ──► updater ──► GitHub: release, sums, attestation
@@ -25,18 +26,24 @@ The program is [`cmd/updater`](../../cmd/updater/main.go), and its work is in
 1. **Is there one?** It reads the installed version from `/usr/local/lib/constellation/VERSION`, and
    asks GitHub for the newest release. When there is no version, because the programs are no release, it
    installs nothing and its unit fails. A release that you installed by hand is updated like any other.
+   - **A runner's machine** takes a new release at once.
+   - **The Hub's** takes it when all runners that are connected have it or a newer one, which the Hub
+     says (`GET /v1/runners`), and at least one is connected. Otherwise it takes it 36 hours after the release. So one
+     runner that is off or cannot update does not hold up the Hub for good. Both orders work.
+   - While the Hub drains for somebody else, and on the Hub's machine also while another machine
+     updates, it downloads nothing and looks again at the next start.
 2. **Where does it come from?** It downloads the archive into its own folder, and checks the sum
    and the attestation. Only then does it unpack it. What this check says, and what it does not, is
    [below](#what-the-attestation-says).
 3. **Drain.** It starts a [drain](hub-core.md#draining-the-hub) with the reason
    `updater NAME: update to VERSION`, where NAME ends with a part of the id of its token, which the Hub's page and `hub drain show` have, and waits
    until no task runs.
-   - When tasks still run after `-wait`, it gives up until the next time.
+   - When tasks still run after `-wait`, it gives up [for 3 hours](#operational-notes).
    - It stops the service only after it has seen that the Hub drains for it and no task runs. When somebody
      ends the drain in the moment after that look, a task that starts then is stopped with the service, and
      goes back to the queue when its lease ends.
    - It waits for the drain of another updater to end. A drain of somebody else, or its own one that
-     somebody ends by hand, makes it give up until the next time.
+     somebody ends by hand, makes it give up for 3 hours too.
    - The Hub keeps one drain and no owner of it. So one that starts in the moment in which the updater starts
      or ends its own can be replaced, or ended with it.
    - The drain is 30 minutes longer than the wait, so an updater that is gone holds up no work for long.
@@ -56,7 +63,7 @@ The program is [`cmd/updater`](../../cmd/updater/main.go), and its work is in
      until the time of the drain is over. After that the Hub may have new work, which the copy does not
      have. So the updater [leaves the decision to you](#when-you-have-to-decide).
    - A runner has no database. Its updater drains the Hub again, waits until no task runs, looks once more,
-     and only then goes back.
+     and only then goes back. When tasks run for too long, it tries that again 3 hours later, and not at each start.
 8. The drain ends last.
 
 A release that changes a file with `hand` behind it in the list, such as the setup of the VM or its
@@ -75,7 +82,7 @@ the machine. It then goes by the state:
 | `save` | the service may be stopped | starts the old version |
 | `install`, with the old program | some files are new, and the new program never ran | puts the old files back, not the database |
 | `return`, with the old program | the old version may have done new work | the same |
-| both, with the program of the release | the new version may have run, and may have new work | puts its files in place again, and looks whether it is well; if not, see 7 |
+| both, with the program of the release | the new version may have run, and may have new work | puts the files in place that are not there yet, starts the service if it does not run, and looks whether it is well; if not, see 7. It looks at each start, also in the 3 hours after a try in vain |
 | both, with any other program | somebody has installed another version by hand | forgets the update, leaves that version as it is, and begins from the start |
 | `return`, without the program | the database is half back | puts the copy and the old files back |
 
@@ -126,10 +133,15 @@ kills the updater after it.
   systemctl enable --now constellation-updater.timer
   ```
 
-- **Once a day** the timer starts it, at 04:00, and 2 minutes after the machine starts. The time is the machine's own: the VM of a
-  runner has UTC, whatever its host has.
+- **Each quarter of an hour** the timer starts it, and 2 minutes after the machine starts. So an update comes soon after the
+  release, at any time of the day, and new work waits meanwhile for the tasks that run.
+- **After a try in vain** it leaves that release alone for 3 hours, so that work goes on and nothing is downloaded again and
+  again. Such a try is one in which tasks ran for too long, somebody ended the drain, the release did not pass its check, needs a
+  hand, or could not be put in place. The file `/var/lib/constellation-updater/later` has the version and the time. Remove it and start
+  `constellation-updater` to try it now.
 - **The flags** are in `UPDATER_ARGS` in that file: `-role`, `-name` for the reason of the drain, `-wait`
-  (3 hours), and `-age`, how old a release has to be. It is 36 hours for a Hub, so that the runners come first.
+  (3 hours), and `-age`, how old a release has to be. It is 0 for a runner. For a Hub it is 36 hours, and counts only while not
+  all connected runners have the release. With `-age 0` a Hub does not wait for them.
 - **The folder `old`** there has the files and the database from before the last update. The
   next update replaces them. What the Hub did since then is not in it.
 - **"Well" is not everything.** The updater asks the Hub at its own machine. It does not see that the Hub has no
@@ -141,11 +153,12 @@ kills the updater after it.
 
 ### The token
 
-ADR-0027 asks for a token for the drain alone. `hubd token updater` makes it, and the Hub takes it only for
-`GET`, `POST` and `DELETE /v1/drain`. Every other endpoint that takes a token in the header `Authorization` answers 403. It is
+ADR-0027 asks for a token for the drain alone, and ADR-0033 adds the list of connected runners. `hubd token updater` makes it, and the Hub takes it only for
+`GET`, `POST` and `DELETE /v1/drain`, and for `GET /v1/runners`. Every other endpoint that takes a token in the header `Authorization` answers 403. It is
 no browser's session either, and what needs no token, such as the files of the web app, stays as it is. Who has it, such as root in a runner's VM, can:
 
 - see whether the Hub drains, why, and how many tasks run
+- see the name and the version of each runner that is connected
 - keep every task that waits from starting, with any reason, for up to 24 hours at a time, and do so again until the
   token is revoked. The Hub still takes in new tasks and deliveries, and [the chief](chief.md) still answers
 - end a drain that somebody else has started, also one of another update
@@ -211,14 +224,15 @@ Nobody is told. The Hub's page shows the drain with its reason, and nothing else
 | What happened | The unit | What the log says | What to do |
 | --- | --- | --- | --- |
 | nothing new, or updated | ends well | `nothing to do`, `updated` | nothing |
-| tasks ran for too long, the Hub drained for somebody else, or somebody ended the drain | ends well | `the update waits for the next time` | nothing; when it is so every day, raise `-wait`. Until it gives up, no new task starts |
+| the Hub waits for its runners or for a drain, or a try was in vain less than 3 hours ago | ends well | `the release waits`, with the reason | nothing; a runner that it names for long has a reason in its own log |
+| tasks ran for too long, the Hub drained for somebody else, or somebody ended the drain | ends well | `the update waits` | nothing; it tries again after 3 hours. When it is so each time, raise `-wait`. Until it gives up, no new task starts |
 | the release did not work, and the old version is back | fails once | `release … does not work here, and … is back`, with the reason | look at the log of the service from that time |
-| the same release on the days after | ends well | a warning: `this release did not work here and is not tried again` | wait for the next release, or remove the file `/var/lib/constellation-updater/refused` to try it again |
-| the release is not attested, GitHub or the Hub does not answer, or the disk is full | fails | `release … is not installed`, with the reason | the next start tries it again |
-| the release changes a file with `hand` | fails each day | `it has to be installed by hand` | run `create.sh`. Until then this runner stays on its version, and the Hub goes on to the next one |
-| the programs are no release | fails each day | `the programs on this machine are no release` | install a release by hand, or turn the timer off |
+| the same release after that | ends well | a warning: `this release did not work here and is not tried again` | wait for the next release, or remove the file `/var/lib/constellation-updater/refused` to try it again |
+| the release is not attested, GitHub or the Hub does not answer, or the disk is full | fails | `release … is not installed`, with the reason | it tries it again after 3 hours. At the next start, when GitHub did not even name the release, or when the disk has no room for the note of the 3 hours: the download then ends at its first write |
+| the release changes a file with `hand` | fails each 3 hours | `it has to be installed by hand` | run `create.sh`. Until then this runner stays on its version, and the Hub takes the release after 36 hours |
+| the programs are no release | fails each time | `the programs on this machine are no release` | install a release by hand, or turn the timer off |
 | you installed another version after an update that was cut off | goes on | a warning: `somebody has installed another version since then` | nothing |
-| the new Hub does not work, and the drain is over | fails each day | `you decide whether … comes back` | see below |
+| the new Hub does not work, and the drain is over | fails each time | `you decide whether … comes back` | see below |
 | a new Hub or runner was being looked at, and the updater got a signal to stop, as when the machine goes down | fails | `interrupted: context canceled` | start `constellation-updater` again, which 2 minutes after a start of the machine the timer does. [Until then the Hub drains](#when-the-updater-was-interrupted) |
 | the release did not work, and the disk is full on the way back | fails | `The way back to … is not finished, and … is stopped`, with `no space left on device` | **the service is stopped.** Make room and start `constellation-updater` again: it finishes the way back. Delete neither `state.json` nor the folder `old`. With `has not begun` instead, the new version is still in place; do the same |
 | the old version is back, and the disk is full for the note in `refused` | fails | `… is back`, and `That is not noted yet` | make room. The old version works on, and the next start writes the note |
@@ -274,6 +288,6 @@ The age that a release must have was set to 0 for these runs.
 
 ## References
 
-- Rationale: [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
+- Rationale: [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md), [ADR-0033](../adr/0033-update-the-hub-when-its-runners-have-the-release.md)
 - Related: [Deployment](deployment.md), [Hub core](hub-core.md)
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

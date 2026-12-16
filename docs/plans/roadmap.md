@@ -120,6 +120,7 @@ the steps, is in [Web app](../design/web-app.md), and follows
 - Releases, and an [updater](../design/updater.md) that installs them when no task runs
   ([ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)). Both are in use since 2026-12-16:
   a Hub and two runners have [updated themselves](../design/updater.md#the-first-updates) to `v0.1.1`.
+  The Hub follows its runners ([ADR-0033](../adr/0033-update-the-hub-when-its-runners-have-the-release.md)).
 - **Done when:** for one week the owner starts from this page and not from GitHub or
   another tool, and an end-to-end test shows that a lost connection leaves no wrong or
   missing state on it.

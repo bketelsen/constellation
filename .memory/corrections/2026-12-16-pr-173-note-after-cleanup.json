@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "updater",
+  "correction": "A note that keeps a failed download from being repeated is written after the download is removed: the download can have filled the disk, and then the note fails and the cleanup makes room for the next one.",
+  "evidence": "bketelsen/constellation#173, cross-review of head 1d423dffcead0551b8b53468f8aa60fd050b22e1",
+  "promoted_to": "internal/updater/updater_test.go"
+}

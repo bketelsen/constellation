@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "updater",
+  "correction": "A pause after a failed try has to hold on every path that begins a new one. The way back of an update that was cut off runs before the look for a release, so it needs the pause too, or it drains the Hub at each start of the timer.",
+  "evidence": "bketelsen/constellation#173, cross-review of head 1d423dffcead0551b8b53468f8aa60fd050b22e1",
+  "promoted_to": "internal/updater/updater_test.go"
+}

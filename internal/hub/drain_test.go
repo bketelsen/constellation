@@ -13,6 +13,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
 
@@ -159,13 +160,42 @@ func TestStartingADrain(t *testing.T) {
 	}
 }
 
-// An updater's token opens the drain and no other endpoint, also not one that is added later.
-func TestUpdaterTokenOpensOnlyTheDrain(t *testing.T) {
+// The Hub's updater asks which version the runners have.
+func TestConnectedRunners(t *testing.T) {
+	f := start(t, hub.Limits{})
+	client := f.client("laptop")
+	list := func() []api.ConnectedRunner {
+		t.Helper()
+		status, answer := f.request(http.MethodGet, "/v1/runners", client, "")
+		var l api.RunnerList
+		f.ok(wire.API.Decode([]byte(answer), &l))
+		if status != http.StatusOK {
+			t.Errorf("status %d", status)
+		}
+		return l.Runners
+	}
+	if got := list(); len(got) != 0 {
+		t.Errorf("without a runner: %+v", got)
+	}
+	b, a := f.connected("b", 1), f.connected("a", 1)
+	if got := list(); len(got) != 2 || got[0].Name != "a" || got[1].Name != "b" || got[0].Version != a.hello().Version {
+		t.Errorf("%+v", got)
+	}
+	f.ok(f.db.Revoke(t.Context(), auth.Runner, "b"))
+	b.send(runner.Heartbeat{Leases: []events.Ulid{}}) // the Hub looks at the token with each message
+	b.expectClosed("revoked token")
+	if got := list(); len(got) != 1 || got[0].Name != "a" {
+		t.Errorf("after the end of a connection: %+v", got)
+	}
+}
+
+// An updater's token opens the drain and the list of connected runners, and no other endpoint, also not one that is added later.
+func TestWhatAnUpdaterTokenOpens(t *testing.T) {
 	f := start(t, hub.Limits{})
 	client := f.client("box")
 	token, err := auth.NewUpdater(t.Context(), f.db, "box") // a client can have the same name
 	f.ok(err)
-	drain := []string{"DELETE /v1/drain", "GET /v1/drain", "POST /v1/drain"}
+	drain := []string{"DELETE /v1/drain", "GET /v1/drain", "GET /v1/runners", "POST /v1/drain"}
 	// These look at no token: the files of the web app, and the code that pairs a browser.
 	open := []string{"GET /app/{file}", "GET /{$}", "POST /v1/session"}
 	// Unlike request, it does not read what is open: an event stream has no end.

@@ -3,6 +3,8 @@ package hub
 import (
 	"context"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/bketelsen/constellation/internal/hub/store"
@@ -95,4 +97,19 @@ func (h *Hub) serveEndDrain(w http.ResponseWriter, r *http.Request, token store.
 		return
 	}
 	h.writeJSON(w, http.StatusOK, token, answer)
+}
+
+// serveRunners tells which runners are connected, and with which version. An updater asks it too: the
+// Hub's takes a release when they have it.
+func (h *Hub) serveRunners(w http.ResponseWriter, _ *http.Request, token store.Token) {
+	list := api.RunnerList{Runners: []api.ConnectedRunner{}}
+	h.mu.Lock()
+	for _, c := range h.conns {
+		if c != nil {
+			list.Runners = append(list.Runners, api.ConnectedRunner{Name: c.Name, Version: c.Hello.Version})
+		}
+	}
+	h.mu.Unlock()
+	slices.SortFunc(list.Runners, func(a, b api.ConnectedRunner) int { return strings.Compare(a.Name, b.Name) })
+	h.writeJSON(w, http.StatusOK, token, list)
 }

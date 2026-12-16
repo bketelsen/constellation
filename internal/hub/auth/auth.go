@@ -1,6 +1,6 @@
 // Package auth issues and checks the Hub's bearer tokens. A client token opens
 // the API, a runner token opens the runner connection, and neither does the
-// other's job. An updater token opens only the drain, which a client's does too. The Hub stores only a hash, and no error here holds a token.
+// other's job. An updater token opens only the drain and the list of connected runners, which a client's does too. The Hub stores only a hash, and no error here holds a token.
 package auth
 
 import (

@@ -319,6 +319,9 @@ func (m *machine) expectClosed(text string) {
 	if err == nil {
 		m.f.t.Fatalf("got %T, want the end of the connection", data)
 	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		m.f.t.Fatalf("the Hub does not end the connection within %v", patience)
+	}
 	if text != "" && (websocket.CloseStatus(err) != websocket.StatusPolicyViolation || !strings.Contains(err.Error(), text)) {
 		m.f.t.Errorf("connection ended with %v, want a policy violation with %q", err, text)
 	}

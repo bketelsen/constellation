@@ -228,4 +228,5 @@ Each is a pull request or a few, and leaves something that works.
 
 - Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [events.schema.json](../../schema/events.schema.json)
+- Planned beside it: [Chief](chief.md), the chat of Phase 5
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

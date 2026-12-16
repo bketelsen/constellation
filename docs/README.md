@@ -37,6 +37,7 @@ Docs are split by the question they answer:
 - [0022 — Pair each browser with the Hub, and let events only signal](adr/0022-pair-each-browser-and-let-events-only-signal.md)
 - [0023 — Run each runner in a VM that reaches only the Hub and the internet](adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md)
 - [0024 — Notify the owner through the browser's push service](adr/0024-notify-the-owner-through-the-browsers-push-service.md)
+- [0030 — Let the chief read and prepare, and the owner tap](adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md) (proposed)
 
 ### Org-wide decisions
 
@@ -55,6 +56,7 @@ Docs are split by the question they answer:
 - [Runner and sidecar](design/runner-sidecar.md) — the runner program, its checkouts, the agent session and its limits
 - [Task sandbox](design/task-sandbox.md) — what a task sees and can reach, its tools, and how its commits get to GitHub
 - [Web app](design/web-app.md) — the page that says what needs the owner: what it shows, how it stays right, and how a browser signs in
+- [Chief](design/chief.md) — planned: the chat with one chief of staff, what it can read and prepare, and what only the owner's tap does
 - [Deployment](design/deployment.md) — the Hub as a service, runners in VMs, the first start, and a new version
 - [Command-line client](design/cli.md) — the `hub` commands, how it follows a task, its output and exit codes
 - [Plugin host](design/plugin-host.md) — how a plugin is approved, started, watched and stopped, and what it may ask the Hub for

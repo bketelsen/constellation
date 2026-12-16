@@ -334,15 +334,15 @@ func (e *Engine) once(ctx context.Context, id string) (at time.Time, more bool, 
 	return at, false, nil
 }
 
-// unrun takes the vendor of a coding task out of Trying when the task waited in the queue
-// and was never leased: it cannot have written anything. When the task cannot be read, the
-// vendor stays, which is the safe side.
+// unrun takes the vendor of a coding task out of Trying when the task was never leased,
+// whether it still waits in the queue or ended without a runner: it cannot have written
+// anything. When the task cannot be read, the vendor stays, which is the safe side.
 func (e *Engine) unrun(ctx context.Context, d store.Delivery) store.Delivery {
 	if d.State != events.DeliveryStateStateCoding || d.TaskID == "" || len(d.Trying) == 0 {
 		return d
 	}
 	task, err := e.Store.Task(ctx, d.TaskID)
-	if err == nil && !ended(task.State) && task.Attempts == 0 && task.LeaseID == "" {
+	if err == nil && task.Attempts == 0 && task.LeaseID == "" {
 		d.Trying = d.Trying[:len(d.Trying)-1]
 	}
 	return d

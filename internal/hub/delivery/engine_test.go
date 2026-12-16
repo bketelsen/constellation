@@ -2067,3 +2067,27 @@ func TestAQueuedTaskIsNoAuthor(t *testing.T) {
 		t.Errorf("trying %v, want %v: only the task that ran counts", d.Trying, want)
 	}
 }
+
+// A queued task is cancelled while GitHub is down, so nobody can look for its commit.
+func TestACancelledQueuedTaskIsNoAuthor(t *testing.T) {
+	w := newWorld(t)
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if n > 1 {
+			tasks, err := w.db.OpenTasks(ctx)
+			w.ok(err)
+			for _, task := range tasks {
+				_, _, err := w.db.Cancel(ctx, task.ID)
+				w.ok(err)
+			}
+			w.gh.down, w.lose = true, false
+			return nil
+		}
+		return &runner.TaskDone{Status: runner.TaskDoneStatusDone, Artifacts: []string{}}
+	}
+	w.lose = true // the runner of the first task is lost, so it may have pushed
+	id := w.admit()
+	d := w.run(id, needsOwner)
+	if want := []string{"one"}; !slices.Equal(d.Trying, want) {
+		t.Errorf("trying %v, want %v: the entry of the earlier task stays, the cancelled one goes", d.Trying, want)
+	}
+}

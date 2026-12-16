@@ -37,14 +37,14 @@ type chiefHub struct {
 	answer   func(path string, n int) (status int, body string) // of the n-th request there
 	asked    map[string]int
 	progress []string
-	ids      map[string]bool // of the calls of tools
+	ids      map[int]bool // of the calls of tools
 
 	hangs bool // a call of a tool, until the runner gives up
 }
 
 func newChiefHub(t *testing.T) *chiefHub {
 	return &chiefHub{t: t, fake: clock.NewFake(epoch), turn: runner.ChiefTurn{Run: newID(), Model: "sonnet", System: "Be short.", Prompt: "What needs me?"},
-		ended: make(chan runner.ChiefDone, 1), idle: make(chan struct{}, 1), asked: map[string]int{}, ids: map[string]bool{},
+		ended: make(chan runner.ChiefDone, 1), idle: make(chan struct{}, 1), asked: map[string]int{}, ids: map[int]bool{},
 		answer: func(string, int) (int, string) { return http.StatusOK, `{"goOn":true}` }}
 }
 
@@ -73,7 +73,7 @@ func (h *chiefHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if path == "tool" {
-		h.ids[string(call.ID)] = true
+		h.ids[call.ID] = true
 	}
 	h.asked[path]++
 	status, body := h.answer(path, h.asked[path])

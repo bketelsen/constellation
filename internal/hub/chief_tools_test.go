@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -31,12 +32,12 @@ func (a *asked) nextWithTools() (t runner.ChiefTurn) {
 // call uses a tool. The status is not 200 when the run is over.
 func (a *asked) call(run events.Ulid, name, args string) (r runner.ChiefToolResult, status int) {
 	a.t.Helper()
-	return a.callAs(run, a.newID(), name, args)
+	return a.callAs(run, int(a.calls.Add(1)), name, args)
 }
 
-func (a *asked) callAs(run events.Ulid, id, name, args string) (r runner.ChiefToolResult, status int) {
+func (a *asked) callAs(run events.Ulid, id int, name, args string) (r runner.ChiefToolResult, status int) {
 	a.t.Helper()
-	status, answer := a.request(http.MethodPost, "/v1/runner/chief/"+string(run)+"/tool", a.runner, `{"id":"`+id+`","name":"`+name+`","args":`+args+`}`)
+	status, answer := a.request(http.MethodPost, "/v1/runner/chief/"+string(run)+"/tool", a.runner, `{"id":`+strconv.Itoa(id)+`,"name":"`+name+`","args":`+args+`}`)
 	if status == http.StatusOK {
 		a.ok(wire.Runner.Decode([]byte(answer), &r))
 	}
@@ -48,7 +49,7 @@ func startReading(t *testing.T) (a *asked, d store.Delivery, run events.Ulid, gi
 	t.Helper()
 	github = &desk{}
 	f := start(t, hub.Limits{}, withChief, func(c *hub.Config) { c.Issues = github })
-	a = &asked{f, f.pair("phone"), f.chiefRunner("box")}
+	a = &asked{fixture: f, cookie: f.pair("phone"), runner: f.chiefRunner("box")}
 	d = a.admit("Fix the menu", "no more rounds")
 	a.ask("Why did this one stop?", "")
 	given := a.nextWithTools()
@@ -213,7 +214,7 @@ func TestReferencesOfATool(t *testing.T) {
 // only when the last answer has it too. The call counts once.
 func TestALostAnswerOfATool(t *testing.T) {
 	a, _, run, github := startReading(t)
-	id, says := a.newID(), func(want string) {
+	id, says := 1000, func(want string) {
 		t.Helper()
 		a.say(string(run), "See [[issue/web/8]].")
 		if text := a.chief().Turns[0].Text; text != want {

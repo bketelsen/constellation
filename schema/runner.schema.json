@@ -345,7 +345,7 @@
       "additionalProperties": false,
       "required": ["id", "name", "args"],
       "properties": {
-        "id": { "$ref": "events.schema.json#/$defs/Ulid", "description": "Names this call. The same one again means that the runner got no answer: it counts once, and only what the last answer had can be named by the chief." },
+        "id": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The number of this call in its run. The same one again means that the runner got no answer: it counts once, and only what the last answer had can be named by the chief." },
         "name": { "type": "string", "maxLength": 200 },
         "args": { "type": "object", "additionalProperties": true, "description": "As the model wrote them." }
       }

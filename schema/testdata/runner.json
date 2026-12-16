@@ -5,7 +5,7 @@
       {"name": "issue", "description": "One open issue.", "input": {"type": "object", "properties": {"number": {"type": "integer"}}, "required": ["number"]}}]}},
     {"name": "a runner that has tools", "def": "ChiefNext", "value": {"tools": true}},
     {"name": "a runner from before the tools", "def": "ChiefNext", "value": {}},
-    {"name": "call of a tool of the chief", "def": "ChiefToolCall", "value": {"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "name": "issue", "args": {"project": "web", "number": 7}}},
+    {"name": "call of a tool of the chief", "def": "ChiefToolCall", "value": {"id": 1, "name": "issue", "args": {"project": "web", "number": 7}}},
     {"name": "result of a tool of the chief", "def": "ChiefToolResult", "value": {"text": "there is no such tool", "failed": true}},
     {"name": "progress of the chief", "def": "ChiefProgress", "value": {"text": ""}},
     {"name": "end of a run of the chief", "def": "ChiefGoOn", "value": {"goOn": false}},
@@ -35,7 +35,7 @@
     {"name": "task.ack", "value": {"type": "task.ack", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y"}}}
   ],
   "invalid": [
-    {"name": "call of a tool of the chief without arguments", "def": "ChiefToolCall", "value": {"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "name": "issue"}},
+    {"name": "call of a tool of the chief without arguments", "def": "ChiefToolCall", "value": {"id": 1, "name": "issue"}},
     {"name": "call of a tool of the chief without an id", "def": "ChiefToolCall", "value": {"name": "issue", "args": {}}},
     {"name": "result of a tool of the chief that does not say whether it failed", "def": "ChiefToolResult", "value": {"text": "fine"}},
     {"name": "turn of the chief without a model", "def": "ChiefTurn", "value": {"run": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "model": "", "system": "Answer.", "prompt": "What needs me?"}},

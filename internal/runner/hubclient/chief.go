@@ -11,16 +11,14 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
-
-	"github.com/oklog/ulid/v2"
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/huburl"
 	"github.com/bketelsen/constellation/internal/runner/mcp"
 	"github.com/bketelsen/constellation/internal/runnerproto"
-	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
@@ -188,13 +186,14 @@ func (c Chief) run(ctx context.Context, turn runner.ChiefTurn) {
 	text := &said{news: make(chan struct{}, 1)}
 	var answer ChiefAnswer
 	var failure error
+	var calls atomic.Int64
 	ended := make(chan struct{})
 	program, stop := context.WithCancelCause(work)
 	defer stop(nil)
 	go func() {
 		defer close(ended)
 		answer, failure = c.Answer(program, turn, text.say, func(ctx context.Context, name string, args map[string]any) (string, bool) {
-			text, failed, err := c.call(ctx, turn, name, args)
+			text, failed, err := c.call(ctx, turn, int(calls.Add(1)), name, args)
 			if err != nil {
 				stop(err)
 			}
@@ -242,11 +241,11 @@ var errNoTool = errors.New("a tool got no answer from the Hub")
 
 // call passes the call of a tool on to the Hub. One whose answer was lost is sent again with its id, for example
 // when the Hub starts again.
-func (c Chief) call(ctx context.Context, turn runner.ChiefTurn, name string, args map[string]any) (text string, failed bool, err error) {
+func (c Chief) call(ctx context.Context, turn runner.ChiefTurn, id int, name string, args map[string]any) (text string, failed bool, err error) {
 	if args == nil {
 		args = map[string]any{} // the contract has no null
 	}
-	body := runner.ChiefToolCall{ID: events.Ulid(ulid.Make().String()), Name: name, Args: args}
+	body := runner.ChiefToolCall{ID: id, Name: name, Args: args}
 	try, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {

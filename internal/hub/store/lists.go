@@ -37,8 +37,8 @@ func parseList(raw string) (list []string, err error) {
 type ChiefRefs struct {
 	All      []string `json:"all,omitempty"`
 	NeedsYou []string `json:"needsYou,omitempty"`
-	// Calls are those of the tools, by the id of the call.
-	Calls map[string]ChiefGiven `json:"calls,omitempty"`
+	// Calls are those of the tools, by the number of the call.
+	Calls map[int]ChiefGiven `json:"calls,omitempty"`
 }
 
 // ChiefGiven is what a call of a tool has returned. Try counts how often the runner has sent it.
@@ -63,9 +63,9 @@ func (r ChiefRefs) format() string {
 
 func (r *ChiefRefs) parse(raw string) error { return json.Unmarshal([]byte(raw), r) }
 
-func (r *ChiefRefs) give(id string, given ChiefGiven) {
+func (r *ChiefRefs) give(id int, given ChiefGiven) {
 	if r.Calls == nil {
-		r.Calls = map[string]ChiefGiven{}
+		r.Calls = map[int]ChiefGiven{}
 	}
 	r.Calls[id] = given
 }

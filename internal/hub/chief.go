@@ -344,7 +344,7 @@ func (h *Hub) serveChiefTool(w http.ResponseWriter, r *http.Request, token store
 		return
 	}
 	run := r.PathValue("run")
-	try, goOn, err := h.Store.ChiefCall(r.Context(), token.ID, run, string(call.ID), chief.MaxCalls)
+	try, goOn, err := h.Store.ChiefCall(r.Context(), token.ID, run, call.ID, chief.MaxCalls)
 	if err != nil {
 		h.failed(w, token, "chief", err)
 		return
@@ -361,7 +361,7 @@ func (h *Hub) serveChiefTool(w http.ResponseWriter, r *http.Request, token store
 		} else {
 			out.Text = text
 			// The run can have ended meanwhile, its runner was revoked, or it has sent the call again.
-			if goOn, err = h.Store.GiveChief(r.Context(), token.ID, run, string(call.ID), try, refs); err != nil {
+			if goOn, err = h.Store.GiveChief(r.Context(), token.ID, run, call.ID, try, refs); err != nil {
 				h.failed(w, token, "chief", err)
 				return
 			}

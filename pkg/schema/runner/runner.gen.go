@@ -195,9 +195,10 @@ type ChiefToolCall struct {
 	// As the model wrote them.
 	Args ChiefToolCallArgs `json:"args"`
 
-	// Names this call. The same one again means that the runner got no answer: it
-	// counts once, and only what the last answer had can be named by the chief.
-	ID events.Ulid `json:"id"`
+	// The number of this call in its run. The same one again means that the runner
+	// got no answer: it counts once, and only what the last answer had can be named
+	// by the chief.
+	ID int `json:"id"`
 
 	// Name corresponds to the JSON schema field "name".
 	Name string `json:"name"`
@@ -225,6 +226,12 @@ func (j *ChiefToolCall) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if 9007199254740991 < plain.ID {
+		return fmt.Errorf("field %s: must be <= %v", "id", 9007199254740991)
+	}
+	if 1 > plain.ID {
+		return fmt.Errorf("field %s: must be >= %v", "id", 1)
 	}
 	if utf8.RuneCountInString(string(plain.Name)) > 200 {
 		return fmt.Errorf("field %s length: must be <= %d", "name", 200)

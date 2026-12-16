@@ -32,13 +32,14 @@ type asked struct {
 	*fixture
 	cookie *http.Cookie
 	runner string // its token
+	calls  atomic.Int64
 }
 
 func withChief(c *hub.Config) { withBrowsers(c); c.Chief = "sonnet" }
 
 func startChief(t *testing.T) *asked {
 	f := start(t, hub.Limits{}, withChief)
-	return &asked{f, f.pair("phone"), f.chiefRunner("box")}
+	return &asked{fixture: f, cookie: f.pair("phone"), runner: f.chiefRunner("box")}
 }
 
 func (f *fixture) chiefRunner(name string) (token string) {
@@ -265,7 +266,7 @@ func TestWhoMayUseTheChief(t *testing.T) {
 // Without a model in the settings there is no chief, for the page and for a runner.
 func TestAHubWithoutAChief(t *testing.T) {
 	f := start(t, hub.Limits{}, withBrowsers)
-	a := &asked{f, f.pair("phone"), f.chiefRunner("box")}
+	a := &asked{fixture: f, cookie: f.pair("phone"), runner: f.chiefRunner("box")}
 	var h api.Home
 	if status := a.page(http.MethodGet, "/v1/home", "", &h); status != http.StatusOK || h.Chief {
 		t.Errorf("status %d, %+v", status, h)
@@ -408,7 +409,7 @@ func TestAQuestionIsFreeDuringARequest(t *testing.T) {
 		t.Run(strconv.Itoa(int(n)+1), func(t *testing.T) {
 			var j *jumpy
 			f := start(t, hub.Limits{}, withChief, func(c *hub.Config) { j = &jumpy{Fake: c.Clock.(*clock.Fake)}; c.Clock = j })
-			a := &asked{f, f.pair("phone"), f.chiefRunner("box")}
+			a := &asked{fixture: f, cookie: f.pair("phone"), runner: f.chiefRunner("box")}
 			a.ask("What needs me?", "")
 			a.next()
 			a.runner = a.chiefRunner("other")

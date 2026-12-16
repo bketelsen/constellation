@@ -68,7 +68,7 @@ The bodies are types of `runner.schema.json`, as for
 | --- | --- |
 | `POST /v1/runner/chief/next` | `ChiefNext`: whether this runner can pass on calls of tools → 200 with a `ChiefTurn` (the id of this run, model, system text, prompt, tools), or 204. 409: this runner has made a newer request. 503: the Hub ends |
 | `POST /v1/runner/chief/{run}/progress` | `ChiefProgress`: the text so far → `ChiefGoOn`: `goOn`, false when this run is over |
-| `POST /v1/runner/chief/{run}/tool` | `ChiefToolCall`: the id of the call, name, arguments → `ChiefToolResult`: the text of the result, or why there is none, for the model. 409: this run is over |
+| `POST /v1/runner/chief/{run}/tool` | `ChiefToolCall`: the number of the call in its run, name, arguments → `ChiefToolResult`: the text of the result, or why there is none, for the model. 409: this run is over |
 | `POST /v1/runner/chief/{run}/done` | `ChiefDone`: status, text, reason, tokens, `limitedForMs` → 204. 409: this run is over |
 
 - **Who may.** The runner's token, and a registration with `hubd token runner -chief`, which is the
@@ -84,7 +84,7 @@ The bodies are types of `runner.schema.json`, as for
 - **The tools come from the Hub** with the turn, so a new tool needs no new runner. A runner from
   before the tools does not ask for them. It then gets a question without any, with rules that name
   none. An older Hub does not read that the runner asks, and gives none.
-- **A call of a tool** that gets no answer is sent again with its id for 20 s, for example while the
+- **A call of a tool** that gets no answer is sent again with its number for 20 s, for example while the
   Hub starts again. It counts once. The Hub then takes back what the lost answer had given, so that
   only what the last answer had [counts as read](#where-an-answer-comes-from). After 20 s without an
   answer the turn ends as `failed`, because nobody knows whether the Hub has answered.

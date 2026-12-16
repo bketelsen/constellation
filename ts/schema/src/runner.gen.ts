@@ -739,9 +739,9 @@ export interface ChiefTool {
  */
 export interface ChiefToolCall {
   /**
-   * Names this call. The same one again means that the runner got no answer: it counts once, and only what the last answer had can be named by the chief.
+   * The number of this call in its run. The same one again means that the runner got no answer: it counts once, and only what the last answer had can be named by the chief.
    */
-  id: events.Ulid;
+  id: number;
   name: string;
   /**
    * As the model wrote them.

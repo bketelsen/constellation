@@ -1,6 +1,7 @@
 # Deliveries
 
-Living document. Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md)
+Living document. Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md),
+for merges by the Hub [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)
 and, for changes of a project, [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md).
 Contracts: [runner.schema.json](../../schema/runner.schema.json) (`Step` and
 `StepResult`), [events.schema.json](../../schema/events.schema.json) (`delivery.state`),
@@ -21,12 +22,12 @@ next. It is a program, so it forgets nothing and does not stop to wait for a rem
     │
     ├── stores: the next state, its one next step, the evidence, the event
     ├── makes:  the task of the next step ──────►  scheduler ──► runner ──► agent
-    └── changes: pull request, label ───────────►  GitHub
+    └── changes: pull request, label, merge ────►  GitHub
 ```
 
 **What is built:** the engine, its record in the store, the two contracts, and GitHub:
 the App, the label that starts a delivery, pull requests and CI. The
-[checks](#checks-of-a-change) are there too, and the [home page](#on-the-home-page). `hubd` starts them all with
+[checks](#checks-of-a-change) are there too, the [home page](#on-the-home-page), and [merging by a rule](#merging-by-a-rule). `hubd` starts them all with
 [`-deliveries`](#settings). Claude Code, Codex and pi do the steps, each in a
 [sandbox](task-sandbox.md#runtimes). The rest of
 [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request) is
@@ -42,7 +43,7 @@ the App, the label that starts a delivery, pull requests and CI. The
 | `planning` | A steward returns a plan | its task | `coding` |
 | `coding` | A coder commits, and the runner pushes | its task | `checking` |
 | `checking` | The Hub reads the diff: the risk level, and what is wrong | GitHub | `verifying`, or `coding` with findings |
-| `verifying` | A draft pull request opens. CI and the review run, for the same commit, and then the draft ends. For `L1` and `L2` a steward then checks the change against the issue | the task of the review, then CI | `ready`, or `coding` with all findings that ask for a change |
+| `verifying` | A draft pull request opens. CI and the review run, for the same commit, and then the draft ends. For `L1` and `L2` a steward then checks the change against the issue | the task of the review, then CI, then the merge if a [rule](#merging-by-a-rule) has it | `ready`, or `coding` with all findings that ask for a change, or `merged` |
 | `ready` | The pull request has `ready-for-human` | the owner | `merged`, `closed` or `coding` |
 | `needs_owner` | Nothing, and the reason says why | the owner | where it stopped |
 | `merged`, `closed`, `cancelled` | The end | nothing | |
@@ -58,7 +59,7 @@ the App, the label that starts a delivery, pull requests and CI. The
 - **A commit that nobody reported**, such as one that the owner pushed, leads back to
   `checking`, also from `ready` and `needs_owner`. No result of the old commit counts for
   it. While the coder works, only the runner is expected to push.
-- **The label.** When CI and the reviews have passed, the Hub stores that a label is
+- **The label.** When CI and the reviews have passed, and the Hub does not [merge by a rule](#merging-by-a-rule), it stores that a label is
   coming, sets `ready-for-human`, and then stores `ready`. When the owner takes the label
   away from a `ready` delivery, it stays away. When anybody else does, such as the
   triage workflow of frostyard/core
@@ -82,7 +83,7 @@ none or with two (the `CHECK` in
 | `waits_for` | Has | When nothing comes |
 | --- | --- | --- |
 | `task` | a task and a limit | `needs_owner` after 24 h, and the task is cancelled |
-| `event` | a limit | `needs_owner` after 15 min for what the Hub does at GitHub, such as the label, and after 1 h for CI |
+| `event` | a limit | `needs_owner` after 15 min for what the Hub does at GitHub, such as the label, and after 1 h for CI. For a merge by a rule see [there](#merging-by-a-rule) |
 | `owner` | a reason | it waits |
 
 The other ways to `needs_owner`:
@@ -134,10 +135,13 @@ The other ways to `needs_owner`:
 - **Retry** works for `ready` and `needs_owner`. It gives a full set of rounds and goes
   on where the delivery stopped. A note from the owner goes to the coder as a finding, or
   to the steward when there is no plan yet. A `ready` delivery needs a note.
-- **Cancel** ends the delivery and its task. The pull request stays open.
+- **A note with a client token** is not surely the owner's, so no [merge rule](#merging-by-a-rule) merges that
+  delivery after it, and none from before there were rules, because the Hub did not store this then.
+- **Cancel** ends the delivery and its task. The pull request stays open. While the Hub waits for the answer to a
+  [merge](#merging-by-a-rule), it asks GitHub first, and the delivery ends as merged if GitHub has done it by then.
 - **How.** [`hub delivery retry` and `hub delivery cancel`](cli.md#deliveries) do it, with a
   client token, and so does the page of a delivery in the [web app](web-app.md), with the session
-  of a paired browser. The Hub does not ask who the person is: who has such a token can already
+  of a paired browser. Both can do the same, except that a token can be an agent's, as said above. The Hub does not ask who the person is: who has such a token can already
   start any task, and a paired browser is the owner's. Its log has the name of the token or the
   browser.
 
@@ -173,7 +177,7 @@ round, before a pull request opens and before a reviewer spends anything.
   floor says. A file that is not valid makes each change `L1`: nobody knows how strict it was
   meant to be, and the change that repairs it must be possible. The level is the one at the time of
   the check: a list that becomes stricter on the base branch later counts from the next check on,
-  and not for a commit that was checked already. The vendored code of core,
+  and not for a commit that was checked already, except for a [merge by the Hub](#merging-by-a-rule). The vendored code of core,
   which sets the label in CI, and the Go code here are tested with
   [the same cases](../../internal/hub/checks/testdata/levels.json).
 - **The size.** More than 2000 new lines are a finding that names the largest files. It comes
@@ -184,7 +188,34 @@ round, before a pull request opens and before a reviewer spends anything.
   a squash merge, the title is what stays.
 - **The length.** The text can have 50,000 characters, because GitHub has a limit and the Hub adds
   some lines.
-- **Closing words.** The title and the text may not close another issue than the approved one.
+- **Closing words.** The title and the text may not close another issue than the approved one, also not
+  as `GH-9`, without a space or with an unusual one.
+
+### Merging by a rule
+
+Without a rule the Hub merges nothing, and there is none until the owner turns one on in the
+[web app](web-app.md#merge-rules). All conditions and the reasons are in
+[ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md). In short:
+
+- **A rule** is for one branch of one repository and goes up to `L4`, or up to `L3` for both. `L1` and `L2` are always the
+  owner's. It stays when its project moves away, and a project that comes to its branch
+  [needs an approval](hub-core.md#changes-that-need-an-approval). A delivery keeps the branch that it was started for.
+- **When.** At the point where the Hub would set the label, a rule that holds takes the commit up, once. This is
+  stored first. The delivery stays in `verifying` and waits for the merge, without the label. A delivery that is
+  `ready` already stays the owner's.
+- **The last look.** Each pass of the engine looks again at the pull request, its reviews and its CI, then at the rule, the
+  diff and its level. With the token for the merge in hand it looks once more at the pull request and its base, and at what GitHub says about a merge. Labels count there too: one on the issue or the pull
+  request that asks for a stricter level than the rule's leaves the commit to the owner. Then it asks for a squash of exactly this commit.
+- **The message** is the Hub's own: the checked title, the line that closes the issue, and the address of the pull request. A title
+  with square brackets or `***` is the owner's to merge, because commands such as `[skip ci]` stand there.
+- **Not now** for what can pass by itself, such as a base that has just changed: every 30 s for 15 minutes. After that, and at once for
+  what only a person can change, the commit is the owner's: the label is set, and the reason of `ready` goes on with `The Hub did not merge it: …`.
+- **CI that runs again** and does not end in that time, or a GitHub that does not answer, leads to `needs_owner` as for any
+  other step. A retry goes on with the merge, with an hour of time.
+- **A restart or a lost answer:** the next pass sees the pull request first, and whether it is merged.
+- **The record** is in the tables of [`merges.sql`](../../internal/hub/store/merges.sql): the rules that held once, with who turned
+  them on and off, and for each commit its rule, when GitHub was first asked (stored right before the request, so also when the Hub stopped in between) and why it is the owner's after all. The log of the Hub has
+  a line `the Hub merges` for each request.
 
 ### What each agent knows
 
@@ -225,8 +256,8 @@ review.
 [`internal/github`](../../internal/github/app.go) is the only part that talks to GitHub.
 
 - **Sign-in.** The App signs a proof with its private key and gets a token for one
-  repository that ends after an hour. This token can read code and cannot push any. A
-  runner gets tokens of its own, for one repository and one lease, see
+  repository that ends after an hour. This token can read code and cannot push any. For a [merge by a rule](#merging-by-a-rule) the Hub gets one that can, for
+  this one request. A runner gets tokens of its own, for one repository and one lease, see
   [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md).
 - **CI** counts the newest run of each workflow for each kind of event, the checks of other
   apps and the commit statuses, also those for what the merge would give. A workflow that
@@ -237,16 +268,22 @@ review.
   GitHub starts them one after the other. And each check that the rules of the base branch
   require has passed. If the rule names an app, the check must come from it; a commit
   status does not say its app, so it counts only when the rule names none. A check that
-  somebody started by hand does not count. The App cannot read an old branch protection:
+  somebody started by hand does not count for that. The App cannot read an old branch protection:
   there, a check that never starts is not missed. A rule that requires a workflow of
   another repository needs the owner, because the Hub cannot tell whether it passed.
+- **Was anything tested?** Only when a check of a `pull_request` or `push` run, a check of another app or a commit status ended
+  in success. A skipped or neutral one is no failure and no test. The Hub opens a draft, so a job that waits for its end is
+  skipped, and no new run starts then unless the workflow asks for one. Such a commit becomes `ready` with a reason that
+  says so, and no [rule](#merging-by-a-rule) merges it. The Hub cannot know what a check tests: the success of an app that tests nothing,
+  such as a bot that looks for a signed agreement, and of any commit status counts. Who uses a rule should let the rules of the branch at
+  GitHub require the checks that matter.
 - **One pull request for a branch.** With a second one for the same commit, nobody can tell
   whose CI it is, so the delivery waits and then needs the owner.
 - **Not CI:** the job `pr-triage` of frostyard/core, which judges CI.
 - **The draft ends** when the reviews have spoken and before the last look at CI, because
   some workflows start only then.
 - **A conflict with the base branch** goes to the coder, since GitHub then starts no CI.
-- **In `ready`** the Hub no longer reads CI. A check that fails later, for example because
+- **In `ready`** the Hub no longer reads CI and merges nothing. A check that fails later, for example because
   somebody ran it again, shows on the pull request only.
 - **The diff** must be complete, and all its parts are about one commit of the base. GitHub lists at most 300 files for a comparison, so a
   larger change needs the owner.
@@ -288,7 +325,7 @@ prints them in a part `Notes:` after the open findings, in the form of open find
 has the findings of the reviews and of the steward's check that passed the current commit of the
 delivery. Notes about an older commit stay in the evidence, and without any note the part is
 missing. The API has them as `Delivery.notes`, and the count as `DeliverySummary.notes` for a
-delivery that is `ready`. The Hub does not write them to GitHub, and they change no verdict.
+delivery that is `ready`. The Hub does not write them to GitHub, and they change no verdict, so a rule merges a commit that has some.
 
 ### On the home page
 
@@ -410,9 +447,12 @@ each step. Each ends the same, with one pull request.
   and the store of `ready`: the Hub sets it once more. It cannot tell this from a label
   that was never set.
 
+- **The Hub has not merged what a rule covers:** the card, the page of the delivery and `hub delivery show` say why. When
+  the App may not write contents in the repository, the reason says that.
+
 ## References
 
-- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (a start in the web app)
+- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (a start in the web app), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md) (merges by a rule)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json), [api.schema.json](../../schema/api.schema.json), [schema/README.md](../../schema/README.md)
 - Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Chief](chief.md), [Command-line client](cli.md)
-- Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)
+- Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request), and merging by a rule in [Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

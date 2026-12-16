@@ -16,6 +16,8 @@ EnvironmentFile=/etc/constellation/runner.env
 # CONSTELLATION_RUNNER_TOKEN. Only root can read it.
 EnvironmentFile=/etc/constellation/token.env
 ExecStart=/usr/local/bin/runner -hub ${CONSTELLATION_HUB} -work /home/runner/tasks -sandbox -programs /opt/constellation -signin /home/runner/signin -claude /opt/constellation/bin/claude -codex /opt/constellation/bin/codex $RUNNER_ARGS constellation-sidecar
+# The runner tells whether the Hub has it, which the updater reads (internal/systemd).
+NotifyAccess=main
 NoNewPrivileges=yes
 Restart=on-failure
 RestartSec=30

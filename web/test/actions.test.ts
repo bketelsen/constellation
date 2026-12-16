@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Actions, again, limit, perform, ulid, writing } from "../src/actions.ts";
+import { Actions, again, limit, perform, ulid, writing, unsure } from "../src/actions.ts";
 
 const settled = () => new Promise((done) => setImmediate(done));
 
@@ -159,6 +159,11 @@ test("the hour goes on while the page is loaded again", async () => {
   await pass(1);
   await settled();
   assert.deepEqual([sent.length, actions.get("d")!.state, actions.busy], [1, "unknown", false]);
+
+  // What the page shows is from before, until it has asked anew.
+  assert.equal(unsure(actions.get("d")), true);
+  actions.answered(actions.turn());
+  assert.deepEqual([unsure(actions.get("d")), actions.get("d")!.state], [false, "unknown"]);
 });
 
 test("a page that nobody writes on can load itself again", async () => {

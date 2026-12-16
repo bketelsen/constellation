@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A cancel while the answer to a merge is missing looks at GitHub first. Otherwise a change that is merged ends as cancelled.",
+  "evidence": "bketelsen/constellation#143, cross-review round 2",
+  "promoted_to": "internal/hub/delivery/merge_test.go"
+}

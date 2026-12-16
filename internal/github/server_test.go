@@ -51,7 +51,10 @@ type server struct {
 	tokens int    // made so far; the newest one is valid
 	dead   string // a token that was revoked
 	asked  []string
-	access []string // the rights of the tokens that were made for runners
+	access []string // the rights of the tokens that were made for runners and merges
+	valid  string   // the newest token, but for merges
+	merger string   // the newest one for a merge, which is good for nothing else
+	lacks  bool     // the App has no right to write contents
 	// answers has what a path answers, without the query. A handler can also be set.
 	answers map[string]any
 	// graph answers each GraphQL query.
@@ -114,15 +117,24 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if repos := fmt.Sprint(in["repositories"]); repos != "[web]" {
 			s.t.Errorf("a token for %s", repos)
 		}
+		if strings.Contains(fmt.Sprint(in["permissions"]), "contents:write") && s.lacks {
+			write(answer{422, nil, map[string]any{"message": "The permissions requested are not granted to this installation."}})
+			return
+		}
 		switch rights, _ := in["permissions"].(map[string]any); fmt.Sprint(rights) {
 		case "map[actions:read checks:read contents:read issues:write pull_requests:write statuses:read]": // the Hub's own
-		case "map[contents:read]", "map[contents:write workflows:write]":
+		case "map[contents:read]", "map[contents:write workflows:write]", "map[contents:write]":
 			s.access = append(s.access, fmt.Sprint(rights))
 		default:
 			s.t.Errorf("a token with the rights %v", rights)
 		}
 		s.tokens++
-		write(answer{201, nil, map[string]any{"token": fmt.Sprintf("token-%d", s.tokens), "expires_at": s.clock.Now().Add(time.Hour)}})
+		valid := &s.valid
+		if rights, _ := in["permissions"].(map[string]any); fmt.Sprint(rights) == "map[contents:write]" {
+			valid = &s.merger
+		}
+		*valid = fmt.Sprintf("token-%d", s.tokens)
+		write(answer{201, nil, map[string]any{"token": *valid, "expires_at": s.clock.Now().Add(time.Hour)}})
 		return
 	case name == "GET /app":
 		s.checkProof(secret)
@@ -132,7 +144,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if secret != "" {
 			s.t.Error("the storage gets a token")
 		}
-	case secret != fmt.Sprintf("token-%d", s.tokens) || secret == s.dead:
+	case strings.HasSuffix(name, "/merge") && secret != s.merger, !strings.HasSuffix(name, "/merge") && secret != s.valid, secret == s.dead:
 		write(answer{401, nil, map[string]any{"message": "Bad credentials"}})
 		return
 	}

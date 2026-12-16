@@ -5,6 +5,7 @@ import { useState } from "preact/hooks";
 import type { Actions } from "./actions.ts";
 import { Card, type Now, Time } from "./card.tsx";
 import { Decide } from "./decide.tsx";
+import { Merges } from "./rules.tsx";
 import { codings, costs, duration, rounds, type Step, tokens } from "./steps.ts";
 import { TaskTranscript } from "./task.tsx";
 import { clean } from "./words.ts";
@@ -19,6 +20,7 @@ export function DeliveryPage({ value: d, now, actions }: { value: Delivery; now:
       <Decide value={d} fresh={now !== undefined} actions={actions} />
       <Findings title="Open findings" list={d.findings} />
       <Findings title="Notes of the reviews that passed" list={d.notes} />
+      <Merges list={d.merges ?? []} status={d.summary.status} now={now} />
       {rounds(d).map(({ round, again, steps }) => (
         <section key={steps[0]!.key}>
           <h2>{round > 0 ? `Round ${round}${again ? ", after a retry" : ""}` : again ? "After a retry" : "Before the first round"}</h2>

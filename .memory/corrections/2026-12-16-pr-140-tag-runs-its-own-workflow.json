@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "release",
+  "correction": "A tag runs the workflow file of its own commit, so a check or an environment in that file stops nobody who can push a tag, and an attestation with its name proves no more. Only a ruleset for the tags keeps others from a release: say so, and let make bump refuse without it.",
+  "evidence": "bketelsen/constellation#140, independent review of head c97c687",
+  "promoted_to": "test/release.test.mjs"
+}

@@ -1,0 +1,4 @@
+# How `make bump` finds the next version (core ADR-0012 and ADR-0053, ADR-0027).
+tag.prefix: "v"
+always: true
+v0: true

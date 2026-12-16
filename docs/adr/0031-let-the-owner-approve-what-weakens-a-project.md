@@ -102,3 +102,4 @@ what a client has proposed.
 
 - Shapes: [Hub core](../design/hub-core.md#changes-that-need-an-approval), [Web app](../design/web-app.md#what-the-owner-sees), [Command-line client](../design/cli.md), [Deliveries](../design/deliveries.md#who-may-start-retry-and-cancel)
 - Builds on: [ADR-0016](0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0022](0022-pair-each-browser-and-let-events-only-signal.md)
+- Related: [ADR-0025](0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), merge rules for a repository and a branch

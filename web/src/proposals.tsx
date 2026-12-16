@@ -41,7 +41,7 @@ export function Proposals({ list, now }: { list: ProjectProposal[]; now: Now }) 
 const title = (p: ProjectProposal): string => (p.baseVersion === 0 ? `A new project: ${p.project}` : `A change of ${p.project}`);
 
 function Why({ p }: { p: ProjectProposal }) {
-  return <ul>{p.weakens.map((w) => <li key={w.field}><code>{clean(w.field)}</code>: {clean(w.why)}</li>)}</ul>;
+  return <ul>{p.weakens.map((w) => <li key={`${w.field} ${w.why}`}><code>{clean(w.field)}</code>: {clean(w.why)}</li>)}</ul>;
 }
 
 const changes: Record<string, string> = { "+": "added", "-": "removed" };

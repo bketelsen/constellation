@@ -257,3 +257,19 @@ func TestOfferOvertakesOtherMessages(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// systemd shows whether the Hub has the runner, and the updater goes by it.
+func TestConnectedIsTold(t *testing.T) {
+	f, fake, told := newFakeHub(t), clock.NewFake(epoch), make(chan bool, 8)
+	_, _, _ = client(t, hubclient.Config{URL: f.url, Token: "t", Hello: hello(string(newID()), 1), Clock: fake, Connected: func(on bool) { told <- on }})
+	p := f.welcome()
+	if !get(t, told, "the connection") {
+		t.Error("a new connection is told as none")
+	}
+	if err := p.ws.CloseNow(); err != nil {
+		t.Fatal(err)
+	}
+	if get(t, told, "the end of the connection") {
+		t.Error("the end of a connection is told as a new one")
+	}
+}

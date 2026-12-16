@@ -2,14 +2,16 @@
 
 Living document. Rationale:
 [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md) (runners in VMs),
-[ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md) (the Hub's address).
+[ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md) (the Hub's address),
+[ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md) (releases, Proposed).
 Contracts: none of its own; the flags are those of `hubd serve` and `runner`.
 
 ## Overview
 
 One machine has the Hub. Each machine for agents has a VM with a runner. The files are in
 [`deploy/`](../../deploy). The scripts put programs, units and folders in place, and start
-neither the Hub nor a runner.
+neither the Hub nor a runner. Which file goes where is in `deploy/hub/files` and
+`deploy/runner/files`.
 
 ```
 VM: runner ──TLS──► host, port 7717 ──tailnet──► Hub, port 443
@@ -27,6 +29,8 @@ service `constellation-hub` and these places:
 | --- | --- | --- |
 | `/usr/local/bin/hubd`, `hub` | the programs | everybody |
 | `/etc/constellation/hub.env` | `HUB_ARGS`, more flags for `hubd serve` | root |
+| `/usr/local/lib/constellation` | the [updater](updater.md), `gh`, which checks releases for it, and the installed `VERSION` | everybody |
+| `/etc/constellation/updater.env` | the updater's flags and its client token, empty at first | root |
 | `/etc/constellation/deliveries.json` | the [settings for deliveries](deliveries.md#settings) | the Hub's user |
 | `/etc/constellation/app.private-key.pem` | the key of the GitHub App | only the Hub's user, who owns it |
 | `/var/lib/constellation` | the database, and the node's key for the tailnet | only the Hub's user |
@@ -49,23 +53,35 @@ who may use Incus and `sudo` there:
   checked against sums in the script. The agent programs come from npm by their version.
 
 The VM has the settings in `/etc/constellation/runner.env`, the token in `token.env` beside it
-for root only, and the sign-ins in `/home/runner/signin`.
+for root only, and the sign-ins in `/home/runner/signin`. The updater and its settings are in the
+same places as on the Hub's machine.
 
 ## Operational notes
 
 ### The first start
 
-1. **The programs.** In the repository, with `DIR` as an empty folder that exists:
+1. **The programs.** There is no release yet. In the repository, on a machine of the same
+   architecture:
 
    ```
    mise install
    mise exec -- npm ci --ignore-scripts
-   mise exec -- make web sidecar
-   CGO_ENABLED=0 mise exec -- go build -o DIR ./cmd/hubd ./cmd/hub ./cmd/runner
-   cp sidecar/dist/constellation-sidecar DIR
+   mise exec -- make release-files
    ```
 
-   Copy `deploy/` and `DIR` to the machines.
+   Copy the archive in `dist/` to the machines and unpack it. Run the scripts in its folder, where
+   `DIR` is `.`. The updater leaves such programs alone.
+
+   With a release, download the archive, `SHA256SUMS` and the attestation instead, and check them
+   before anything else, with your own `gh`, the release's tag as `V`, and `amd64` or `arm64` as `ARCH`:
+
+   ```
+   sha256sum --check --ignore-missing SHA256SUMS
+   gh attestation verify constellation_${V}_linux_$ARCH.tar.gz --bundle constellation_$V.attestation.json \
+     --repo bketelsen/constellation --source-ref refs/tags/$V --deny-self-hosted-runners \
+     --cert-identity https://github.com/bketelsen/constellation/.github/workflows/release.yml@refs/tags/$V
+   ```
+
 2. **The Hub.** Run `sudo ./deploy/hub/install.sh DIR`. Write `deliveries.json`, with
    `/etc/constellation/app.private-key.pem` as the key and your users in `owner.tailnet`. Put the App's key there, for the Hub's
    user only, as in `sudo install -o constellation -g constellation -m 0400 KEY FILE`.
@@ -119,6 +135,9 @@ tailnet address elsewhere.
 
 ### A new version
 
+By hand, as below, or by the [updater](updater.md), which is installed and not turned on. A release that
+changes the setup of the VMs always needs the steps by hand.
+
 1. `hub drain start -for 12h "new version"`. Go on when `hub drain show` says `draining` and that
    no task runs. The length has to cover the tasks that run and the work below: when the drain
    ends early, new tasks start and the next step stops them.
@@ -127,8 +146,11 @@ tailnet address elsewhere.
 3. Run `install.sh` again and restart `constellation-hub`. Then start the runners, and end the
    drain.
 
-A step back to an older Hub needs the database from before: a Hub refuses one that a newer Hub has
-changed. So copy `/var/lib/constellation` while the Hub is stopped.
+Both scripts change none of the programs when a file of `deploy/` or a program is missing, or while the
+updater works. Only `updater`, `gh` and `VERSION` may be missing, in a folder that is no release.
+
+A step back to an older Hub needs the database from before: a Hub refuses one whose schema a newer Hub
+has changed. So copy `/var/lib/constellation` while the Hub is stopped.
 
 ### Moving the Hub
 
@@ -141,7 +163,8 @@ database.
 
 - **The runner does not start:** `journalctl -u constellation-runner` in the VM says why, for
   example which sign-in is missing. It tries again every 30 seconds.
-- **The runner does not reach the Hub:** on the VM's host, look at `constellation-hub-link.socket`,
+- **The runner does not reach the Hub:** `systemctl status constellation-runner` in the VM says whether it is
+  connected. If not, on the VM's host, look at `constellation-hub-link.socket`,
   at `getent hosts` for the Hub's name, and at `tailscale status`. An error about the certificate
   means that something else answered.
 - **The Hub runs, but its tailnet address does not answer:** it goes on without the address after
@@ -150,6 +173,6 @@ database.
 
 ## References
 
-- Rationale: [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md)
-- Related: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Deliveries](deliveries.md), [Chief](chief.md)
+- Rationale: [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md), [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
+- Related: [Updater](updater.md), [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Deliveries](deliveries.md), [Chief](chief.md)
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

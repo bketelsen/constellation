@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "updater",
+  "correction": "A step that puts old files and a database back can be cut off, and the machine can then run the old program for hours. Only what the program itself says decides whether the database may come back: it goes away before the database changes and returns last. Let each change fail once in a test, and kill the updater after it.",
+  "evidence": "bketelsen/constellation#140, Codex review of head b64f4c6",
+  "promoted_to": "internal/updater/updater_test.go"
+}

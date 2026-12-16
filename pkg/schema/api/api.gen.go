@@ -315,6 +315,10 @@ type Delivery struct {
 	// What the next coding round has to settle.
 	Findings []runner.Finding `json:"findings"`
 
+	// What merge rules did about the commits of the delivery, oldest first. Left out
+	// when no rule has taken one up.
+	Merges []MergeTry `json:"merges,omitzero"`
+
 	// What the reviews and the steward's check named while they passed the current
 	// commit. Notes about an older commit are only in the evidence.
 	Notes []runner.Finding `json:"notes"`
@@ -1145,6 +1149,214 @@ func (j *Issue) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+type MergeBranch struct {
+	// The branch that the changes go to.
+	Base string `json:"base"`
+
+	// How often the rule has been turned on or off until now.
+	Changes int `json:"changes"`
+
+	// Projects corresponds to the JSON schema field "projects".
+	Projects []project.Name `json:"projects"`
+
+	// owner/name on GitHub.
+	Repo string `json:"repo"`
+
+	// Left out when the Hub merges nothing there.
+	Rule *MergeRule `json:"rule,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MergeBranch) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["base"]; raw != nil && !ok {
+		return fmt.Errorf("field base in MergeBranch: required")
+	}
+	if _, ok := raw["changes"]; raw != nil && !ok {
+		return fmt.Errorf("field changes in MergeBranch: required")
+	}
+	if _, ok := raw["projects"]; raw != nil && !ok {
+		return fmt.Errorf("field projects in MergeBranch: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in MergeBranch: required")
+	}
+	type Plain MergeBranch
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Base)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
+	}
+	if 9007199254740991 < plain.Changes {
+		return fmt.Errorf("field %s: must be <= %v", "changes", 9007199254740991)
+	}
+	if 0 > plain.Changes {
+		return fmt.Errorf("field %s: must be >= %v", "changes", 0)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	*j = MergeBranch(plain)
+	return nil
+}
+
+type MergeLevel string
+
+const MergeLevelL3 MergeLevel = "L3"
+const MergeLevelL4 MergeLevel = "L4"
+
+var enumValues_MergeLevel = []interface{}{
+	"L3",
+	"L4",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MergeLevel) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_MergeLevel {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_MergeLevel, v)
+	}
+	*j = MergeLevel(v)
+	return nil
+}
+
+// Lets the Hub merge changes into one branch of a repository.
+type MergeRule struct {
+	// When it was turned on.
+	At time.Time `json:"at"`
+
+	// The paired browser that turned it on.
+	Browser string `json:"browser"`
+
+	// UpTo corresponds to the JSON schema field "upTo".
+	UpTo MergeLevel `json:"upTo"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MergeRule) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in MergeRule: required")
+	}
+	if _, ok := raw["browser"]; raw != nil && !ok {
+		return fmt.Errorf("field browser in MergeRule: required")
+	}
+	if _, ok := raw["upTo"]; raw != nil && !ok {
+		return fmt.Errorf("field upTo in MergeRule: required")
+	}
+	type Plain MergeRule
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Browser)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "browser", 1)
+	}
+	*j = MergeRule(plain)
+	return nil
+}
+
+// Hub -> browser, the answer of GET /v1/merge-rules and of POST /v1/merge-rules:
+// each branch that the Hub could merge into, with the rule for it.
+type MergeRules struct {
+	// As in Home.
+	App string `json:"app"`
+
+	// The time of the answer, by the Hub's clock.
+	At time.Time `json:"at"`
+
+	// Those of the projects at GitHub, and then those that only a rule has any more.
+	Branches []MergeBranch `json:"branches"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MergeRules) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in MergeRules: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in MergeRules: required")
+	}
+	if _, ok := raw["branches"]; raw != nil && !ok {
+		return fmt.Errorf("field branches in MergeRules: required")
+	}
+	type Plain MergeRules
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = MergeRules(plain)
+	return nil
+}
+
+// What a merge rule did about a commit that had passed everything.
+type MergeTry struct {
+	// When the Hub first asked GitHub to merge it, stored right before the request.
+	// Left out when it never came to that.
+	AskedAt *time.Time `json:"askedAt,omitzero"`
+
+	// When the rule took the commit up.
+	At time.Time `json:"at"`
+
+	// Head corresponds to the JSON schema field "head".
+	Head runner.Commit `json:"head"`
+
+	// Why it is the owner's to merge after all.
+	Refused *string `json:"refused,omitzero"`
+
+	// The rule as it was then.
+	Rule MergeRule `json:"rule"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MergeTry) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in MergeTry: required")
+	}
+	if _, ok := raw["head"]; raw != nil && !ok {
+		return fmt.Errorf("field head in MergeTry: required")
+	}
+	if _, ok := raw["rule"]; raw != nil && !ok {
+		return fmt.Errorf("field rule in MergeTry: required")
+	}
+	type Plain MergeTry
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Refused != nil && utf8.RuneCountInString(string(*plain.Refused)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "refused", 1)
+	}
+	*j = MergeTry(plain)
+	return nil
+}
+
 // Browser -> Hub, POST /v1/session: trade the code of hubd browser for a session.
 // The session itself comes as a cookie.
 type NewSession struct {
@@ -1908,6 +2120,68 @@ func (j *Session) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be >= %d", "name", 1)
 	}
 	*j = Session(plain)
+	return nil
+}
+
+// Browser -> Hub, the body of POST /v1/merge-rules: turn the rule for a branch on,
+// change it, or turn it off.
+type SetMergeRule struct {
+	// Base corresponds to the JSON schema field "base".
+	Base string `json:"base"`
+
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// Repo corresponds to the JSON schema field "repo".
+	Repo string `json:"repo"`
+
+	// Needed with upTo: the changes of the branch as the page showed it. The Hub
+	// refuses to turn a rule on when there was another change since.
+	Seen *int `json:"seen,omitzero"`
+
+	// Left out to turn the rule off.
+	UpTo *MergeLevel `json:"upTo,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SetMergeRule) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["base"]; raw != nil && !ok {
+		return fmt.Errorf("field base in SetMergeRule: required")
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in SetMergeRule: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in SetMergeRule: required")
+	}
+	type Plain SetMergeRule
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Base)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Base)) > 255 {
+		return fmt.Errorf("field %s length: must be <= %d", "base", 255)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) > 200 {
+		return fmt.Errorf("field %s length: must be <= %d", "repo", 200)
+	}
+	if plain.Seen != nil && 9007199254740991 < *plain.Seen {
+		return fmt.Errorf("field %s: must be <= %v", "seen", 9007199254740991)
+	}
+	if plain.Seen != nil && 0 > *plain.Seen {
+		return fmt.Errorf("field %s: must be >= %v", "seen", 0)
+	}
+	*j = SetMergeRule(plain)
 	return nil
 }
 

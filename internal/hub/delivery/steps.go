@@ -452,6 +452,9 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 
 	// Before the last look at CI, because some workflows start only now.
 	if pull.Draft {
+		if held, err := e.heldBack(ctx, d); held != nil || err != nil {
+			return held, err
+		}
 		return nil, e.GitHub.EndDraft(ctx, d.Approval.Repo, d.Pull)
 	}
 	ci, err := e.GitHub.CI(ctx, d.Approval.Repo, d.Pull, d.Head)
@@ -463,15 +466,23 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 			return nil, err
 		}
 	}
+	evidence := store.DeliveryResult{Kind: store.ResultCI, Head: d.Head, Pass: len(ci.Failed) == 0, Findings: ci.Failed}
 	var m *move
 	if len(findings) > 0 {
 		m = e.sendBack(d, findings)
 	} else {
+		byRule, why, err := e.byRule(ctx, d, results, evidence, ci.Tested)
+		if byRule != nil || err != nil {
+			return byRule, err
+		}
 		// Two moves: first that there will be a label, so it is found again whatever
 		// happens. Then ready, once the owner can see it.
 		if !d.Labelled || d.Reason != labelling {
 			d.Labelled = true
-			return e.await(d, d.State, e.Limits.GitHub, labelling), nil
+			m = e.await(d, d.State, e.Limits.GitHub, labelling)
+			// From now on it is the owner's, also when the delivery stops before it is ready.
+			m.results = []store.DeliveryResult{evidence}
+			return m, nil
 		}
 		if !pull.Ready {
 			if err := e.GitHub.ShowReady(ctx, d.Approval.Repo, d.Pull, d.Head); err != nil {
@@ -480,9 +491,18 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 		}
 		d.State, d.WaitsFor, d.TaskID, d.Until = events.DeliveryStateStateReady, events.DeliveryStateWaitsForOwner, "", time.Time{}
 		d.Resume, d.Reason = events.DeliveryStateStateCoding, fmt.Sprintf("a decision on pull request %d", d.Pull)
+		if why != "" {
+			d.Reason += ". The Hub did not merge it: " + why
+		}
+		if !ci.Tested && why != untested {
+			d.Reason += ". Look at CI: " + untested
+		}
 		m = &move{Delivery: d}
+		if last := said(results, d.Head, store.ResultCI); last != nil && last.Pass {
+			return m, nil // it is there already
+		}
 	}
-	m.results = []store.DeliveryResult{{Kind: store.ResultCI, Head: d.Head, Pass: len(ci.Failed) == 0, Findings: ci.Failed}}
+	m.results = []store.DeliveryResult{evidence}
 	return m, nil
 }
 

@@ -51,6 +51,14 @@ type Config struct {
 	// to push to it. It is nil for a Hub without deliveries. It can be set until Handler
 	// is served.
 	GitAccess func(ctx context.Context, repo string, push bool) (runner.GitAccess, error)
+	// Deliveries moves the deliveries, nil and settable like GitAccess.
+	Deliveries Deliveries
+}
+
+// Deliveries is what a client can ask of the engine, see delivery.Engine.
+type Deliveries interface {
+	Retry(ctx context.Context, id, note string) (store.Delivery, error)
+	Cancel(ctx context.Context, id string) (store.Delivery, error)
 }
 
 // Hub runs tasks on runners. Create it with New, serve Handler and call Run.
@@ -99,7 +107,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 }
 
 // Handler serves to runners their connection and the access to repositories, and to clients the event stream, the
-// snapshot, the projects and the creation of tasks.
+// snapshot, the projects, the creation of tasks and the deliveries. A browser gets the status page.
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+runnerproto.Path, h.guard(auth.Runner, h.serveRunner))
@@ -109,6 +117,11 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/tasks", h.guard(auth.Client, h.serveNewTask))
 	mux.HandleFunc("POST /v1/projects", h.guard(auth.Client, h.serveApplyProject))
 	mux.HandleFunc("GET /v1/projects/{project}", h.guard(auth.Client, h.serveProject))
+	mux.HandleFunc("GET /v1/deliveries", h.guard(auth.Client, h.serveDeliveries))
+	mux.HandleFunc("GET /v1/deliveries/{delivery}", h.guard(auth.Client, h.serveDelivery))
+	mux.HandleFunc("POST /v1/deliveries/{delivery}/retry", h.guard(auth.Client, h.serveRetry))
+	mux.HandleFunc("POST /v1/deliveries/{delivery}/cancel", h.guard(auth.Client, h.serveCancel))
+	mux.HandleFunc("GET /{$}", h.guardPage(h.servePage))
 	return mux
 }
 

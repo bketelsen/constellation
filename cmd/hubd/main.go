@@ -151,7 +151,7 @@ func serve(ctx context.Context, db *store.Store, listen, limitsFile, deliveriesF
 		if work, err = newDeliveries(db, deliveriesFile, "", h.Wake, logger); err != nil {
 			return err
 		}
-		h.GitAccess = work.app.Access
+		h.GitAccess, h.Deliveries = work.app.Access, work.engine
 	}
 	// Only now: hub.New makes sure that no other Hub runs the same plugins.
 	registry, err := extension.New(ctx, db, logger)

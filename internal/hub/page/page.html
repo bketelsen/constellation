@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{with len .Owner}}({{.}}) {{end}}Constellation</title>
+<link rel="icon" href="data:,">
+<style>{{.Style}}</style>
+</head>
+<body>
+<header>
+<h1>Constellation</h1>
+<p id="stale" role="status" hidden></p>
+</header>
+<main>
+{{- if not .Runs}}
+<p class="notice">This Hub moves no deliveries: it was started without <code>-deliveries</code>.</p>
+{{- end}}
+{{- if and (not .Owner) (not .Moving)}}
+<p class="empty">No delivery is open. The owner starts one with a label on an issue.</p>
+{{- end}}
+{{- with .Owner}}
+<h2>Needs you <span class="count">{{len .}}</span></h2>
+{{range .}}{{template "delivery" .}}{{end}}
+{{- end}}
+{{- with .Moving}}
+<h2>In progress <span class="count">{{len .}}</span></h2>
+{{range .}}{{template "delivery" .}}{{end}}
+{{- end}}
+{{- with .Ended}}
+<h2>Ended</h2>
+{{range .}}{{template "delivery" .}}{{end}}
+{{- end}}
+</main>
+<script>{{.Script}}</script>
+</body>
+</html>
+{{define "delivery"}}<article class="{{.Status.State}}" id="{{.ID}}">
+<p class="top"><span class="state">{{words .Status.State}}</span>
+<a href="https://github.com/{{.Repo}}/issues/{{.Issue}}">{{.Repo}}#{{.Issue}}</a>
+{{- with .Status.Pull}} <a href="https://github.com/{{$.Repo}}/pull/{{.}}">Pull request {{.}}</a>{{end}}
+{{- with .Status.Level}} <span class="level">{{.}}</span>{{end}}</p>
+<h3>{{clean .Title}}</h3>
+{{- with .Status.Reason}}
+<p class="reason"><b>{{if eq $.Status.State "needs_owner"}}Why:{{else}}Next:{{end}}</b> {{clean .}}</p>
+{{- end}}
+{{- with .Task}}
+<p class="task">Task {{.State}}{{with .Model}} with {{clean .}}{{end}}{{with .Reason}}: {{clean .}}{{end}}</p>
+{{- end}}
+{{- if eq .Status.State "needs_owner"}}
+<p class="task">To go on: <code>hub delivery retry -note "your answer" {{.Project}}#{{.Issue}}</code></p>
+{{- end}}
+<p class="times">{{with .Status.Round}}Coding round {{.}}. {{end}}Changed <time datetime="{{stamp .UpdatedAt}}">{{.From .UpdatedAt}}</time>.{{with .Status.Until}} Needs you if nothing comes: <time datetime="{{stamp .}}">{{$.From .}}</time>.{{end}}</p>
+</article>
+{{end}}

@@ -22,8 +22,11 @@ import (
 
 const (
 	requestTimeout = 30 * time.Second
-	// An answer of the API is a project version or an error.
-	maxAnswer = 1 << 20
+	// changeTimeout is for a change of a delivery: the Hub first ends what it does with it at
+	// GitHub, and then may have to ask there too.
+	changeTimeout = 3 * time.Minute
+	// The largest answer is a delivery with all that was said about it.
+	maxAnswer = 64 << 20
 )
 
 // Client calls one Hub with one client token.
@@ -88,10 +91,54 @@ func (c *Client) NewTask(ctx context.Context, n api.NewTask) (string, error) {
 	return string(task.ID), err
 }
 
-// call sends one request and returns the body of a successful answer.
-func (c *Client) call(ctx context.Context, method string, u *url.URL, body any) (int, []byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+// Deliveries returns the open deliveries and the last ones that have ended.
+func (c *Client) Deliveries(ctx context.Context) ([]api.DeliverySummary, error) {
+	_, raw, err := c.call(ctx, http.MethodGet, c.url.JoinPath("v1/deliveries"), nil)
+	if err != nil {
+		return nil, err
+	}
+	var list api.DeliveryList
+	err = wire.API.Decode(raw, &list)
+	return list.Deliveries, err
+}
+
+// Delivery returns all that the Hub keeps about a delivery.
+func (c *Client) Delivery(ctx context.Context, id string) (d api.Delivery, err error) {
+	_, raw, err := c.call(ctx, http.MethodGet, c.url.JoinPath("v1/deliveries", url.PathEscape(id)), nil)
+	if err != nil {
+		return d, err
+	}
+	return d, wire.API.Decode(raw, &d)
+}
+
+// RetryDelivery lets a delivery go on that waits for the owner.
+func (c *Client) RetryDelivery(ctx context.Context, id, note string) (api.DeliverySummary, error) {
+	return c.changeDelivery(ctx, id, "retry", api.RetryDelivery{Note: note})
+}
+
+// CancelDelivery ends a delivery.
+func (c *Client) CancelDelivery(ctx context.Context, id string) (api.DeliverySummary, error) {
+	return c.changeDelivery(ctx, id, "cancel", nil)
+}
+
+func (c *Client) changeDelivery(ctx context.Context, id, what string, body any) (d api.DeliverySummary, err error) {
+	ctx, cancel := context.WithTimeout(ctx, changeTimeout)
 	defer cancel()
+	_, raw, err := c.call(ctx, http.MethodPost, c.url.JoinPath("v1/deliveries", url.PathEscape(id), what), body)
+	if err != nil {
+		return d, err
+	}
+	return d, wire.API.Decode(raw, &d)
+}
+
+// call sends one request and returns the body of a successful answer. Its time is limited,
+// unless ctx has a limit already.
+func (c *Client) call(ctx context.Context, method string, u *url.URL, body any) (int, []byte, error) {
+	if _, limited := ctx.Deadline(); !limited {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, requestTimeout)
+		defer cancel()
+	}
 	var content io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)

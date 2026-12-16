@@ -108,6 +108,16 @@
       "why": "auth: the guarded endpoint that starts a task for a client token"
     },
     {
+      "glob": "internal/hub/{deliveries,page}.go",
+      "level": "L1",
+      "why": "auth: the guarded endpoints that show, retry and cancel deliveries for a client token, and the page that a browser opens with it"
+    },
+    {
+      "glob": "internal/hub/page/**",
+      "level": "L1",
+      "why": "permissions: the page that shows text of issues and agents in a browser that has the client's token"
+    },
+    {
       "glob": "cmd/runner/main.go",
       "level": "L1",
       "why": "secrets and credentials: takes the runner's token and hides it from the agent's commands"

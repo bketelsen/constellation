@@ -6,14 +6,15 @@ Contracts: [api.schema.json](../../schema/api.schema.json), [project.schema.json
 
 ## Overview
 
-`hub` saves projects on the Hub, starts tasks and follows them. It uses only the
-Hub's HTTP API with a client token, so it runs on any machine that can reach the
-Hub.
+`hub` saves projects on the Hub, starts tasks and follows them, and shows, retries and cancels
+deliveries. It uses only the Hub's HTTP API with a client token, so it runs on any machine that
+can reach the Hub.
 
 ```
 project.yaml ──► hub project apply ──► Hub: registry
 prompt ────────► hub task new ───────► Hub: queue ──► runner
 terminal ◄────── hub tail ◄─────────── Hub: event stream
+terminal ◄─────► hub delivery … ◄────► Hub: deliveries
 ```
 
 ```sh
@@ -53,8 +54,12 @@ loopback address and not through a proxy, and no redirect is followed.
 | `hub project get NAME` | Prints the current version as YAML, or the one that `-version N` names. The output can be applied again |
 | `hub task new -project NAME -model PROVIDER/ID PROMPT` | Queues a task and prints its id. `-model-file FILE` takes a whole `Model` of the sidecar contract instead of `-model`; `-agent ID` names another agent than `coder` |
 | `hub tail TASK` | Prints the task from its first event until it ends |
+| `hub delivery list` | Prints the open [deliveries](deliveries.md) and the last 50 that have ended, what needs you first |
+| `hub delivery show DELIVERY` | Prints all about one: its state, the plan, the open findings and what each step and check said |
+| `hub delivery retry DELIVERY` | Lets one go on that waits for you. `-note TEXT` tells the coder what to do, or the steward when there is no plan yet |
+| `hub delivery cancel DELIVERY` | Ends one and its task. The pull request stays open |
 
-`-` as a file or prompt reads the standard input. The file of `project apply` is
+`-` as a file, prompt or note reads the standard input. The file of `project apply` is
 one YAML or JSON document. A repeated key is an error, and a date stays text. JSON
 goes to the Hub as it is, with every `\u` escape that JSON allows, also the pairs
 that stand for one character. The Hub, not the client, checks the spec against the
@@ -93,6 +98,20 @@ cannot move the cursor, change the window or the clipboard, or write a line in t
 Hub's name. A long line wraps in the terminal, and its second row has no mark. So a
 script and a careful reader use the exit code.
 
+### Deliveries
+
+`DELIVERY` is an id, `PROJECT#ISSUE` or `OWNER/REPO#ISSUE`, such as `web#57`. An issue stands for
+its open delivery, or else for the last one that has ended. The command finds it in the same list
+as `hub delivery list`, so an older one needs its id.
+
+- [What a retry and a cancel do](deliveries.md#who-may-start-retry-and-cancel) is decided by the
+  Hub. It refuses a retry of a delivery that does not wait for you, and one of a ready delivery
+  without a note.
+- They wait up to 3 minutes for the answer. When none comes, the Hub may have done it:
+  `hub delivery show` says so.
+- In the output of `show`, each line of a text that a person or an agent wrote starts with
+  <code>&#124; </code>, or is the one-line title of a finding after `- `.
+
 ### Exit codes
 
 | Code | Meaning |
@@ -112,7 +131,7 @@ script and a careful reader use the exit code.
 - A task that waits shows why in its `[queued]` line, such as
   `no runner with labels tool:podman`.
 - There is no command to list or cancel tasks yet.
-- A request other than the event stream ends after 30 seconds. When `hub task new`
+- A request other than the event stream and a change of a delivery ends after 30 seconds. When `hub task new`
   ends that way, the task may have been created.
 
 ## References
@@ -120,4 +139,5 @@ script and a careful reader use the exit code.
 - Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
-- The Hub's side: [Hub core](hub-core.md)
+- The commands for deliveries: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)
+- The Hub's side: [Hub core](hub-core.md), [Deliveries](deliveries.md)

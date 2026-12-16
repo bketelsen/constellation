@@ -18,6 +18,7 @@ and keeps what the runner reports in an event log that clients can follow.
 ```
 client ─── /v1/projects ─────► Hub
 client ─── POST /v1/tasks ───► Hub
+client ─── /v1/deliveries ───► Hub
 client ◄── SSE /v1/events ──── Hub ◄──── WebSocket /v1/runner ──── runner
                                 │          leases, events          hubclient ──► Executor
                                 ▼
@@ -164,6 +165,25 @@ is 201 with a `TaskCreated`, the task's id. The events of the task are in the st
 - Each client token can change each project and start a task for it, with each
   repository. So a client token is worth as much as access to the runners.
 
+### Deliveries in the API
+
+The bodies are types of [`api.schema.json`](../../schema/api.schema.json). What a delivery is and
+what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cancel).
+
+| Request | Answer |
+| --- | --- |
+| `GET /v1/deliveries` | 200 with a `DeliveryList`: what waits for the owner, then the other open ones, each oldest first, then the last 50 that have ended |
+| `GET /v1/deliveries/{delivery}` | 200 with a `Delivery`: also the text of the issue, the plan, the open findings and all evidence. 404: there is none |
+| `POST /v1/deliveries/{delivery}/retry` with a `RetryDelivery` | 200 with the `DeliverySummary` after it. 404: there is none, or the Hub was started without `-deliveries`. 409: it does not wait for the owner, it is ready and the request has no note, or it has ended. 502: the Hub could not do it, for example because GitHub did not answer |
+| `POST /v1/deliveries/{delivery}/cancel` | The same, without a body |
+
+- The state of a delivery is its newest `delivery.state` event, which is stored together with
+  each change.
+- A retry or a cancel can take some minutes, because the Hub first ends what it does with the
+  delivery at that moment. When the connection ends before the answer, the change may have been
+  made.
+- `GET /` is the [status page](deliveries.md#the-status-page) for a browser.
+
 ### Leases
 
 The lease time is 3 heartbeats, 15 seconds by default. A heartbeat extends the
@@ -244,7 +264,9 @@ repository of a delivery, for a step that it holds the lease of
 
 ### Tokens
 
-`Authorization: Bearer`, never in the URL. A token is for clients or for one
+`Authorization: Bearer`, never in the URL. Only the
+[status page](deliveries.md#the-status-page) takes a client token as the password of a browser
+(`Authorization: Basic`), and nothing else does. A token is for clients or for one
 runner, and each endpoint takes one kind: 401 for a missing, wrong or revoked
 token, 403 for the wrong kind. The Hub stores a SHA-256 hash and compares it in
 constant time. A runner connection checks for a revoked token at each message.
@@ -290,4 +312,4 @@ with the caller's own `HTTPClient`, logs it and tries the same URL again later.
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Plugin host](plugin-host.md)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
-- Built on it: [Deliveries](deliveries.md), from [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), in [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request). `hubd` does not start them yet
+- Built on it: [Deliveries](deliveries.md), from [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), in [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

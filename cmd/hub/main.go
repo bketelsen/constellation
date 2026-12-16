@@ -1,5 +1,5 @@
 // Command hub is the command-line client for the Hub: it starts tasks, follows
-// them and keeps the projects in the registry.
+// them, keeps the projects in the registry, and shows and changes deliveries.
 package main
 
 import (
@@ -35,11 +35,19 @@ const (
   hub tail [-hub URL] TASK
   hub project apply [-hub URL] -f FILE [-reason TEXT]
   hub project get [-hub URL] [-version N] NAME
+  hub delivery list [-hub URL]
+  hub delivery show [-hub URL] DELIVERY
+  hub delivery retry [-hub URL] [-note TEXT] DELIVERY
+  hub delivery cancel [-hub URL] DELIVERY
+
+DELIVERY is an id, PROJECT#ISSUE or OWNER/REPO#ISSUE, such as web#57. A retry lets a
+delivery go on that waits for you. TEXT tells the coder what to do; a delivery that is
+ready needs one. A cancelled delivery is over, and its pull request stays open.
 
 PROVIDER is a model provider of pi, or claude or codex for a model of Claude Code or
 Codex.
 
-- as PROMPT or FILE reads the standard input. The client's token, from hubd token
+- as PROMPT, TEXT or FILE reads the standard input. The client's token, from hubd token
 client, comes in the environment variable ` + tokenVariable + `. The
 Hub's URL comes from -hub or ` + hubVariable + `, else it is
 ` + defaultHub + `.
@@ -116,7 +124,7 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 	flags := flag.NewFlagSet("hub", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // run prints the error and the usage
 	hub := flags.String("hub", env(hubVariable), "")
-	var projectName, model, modelFile, agent, file, reason string
+	var projectName, model, modelFile, agent, file, reason, note string
 	var version int
 	arguments := 1
 	switch name {
@@ -131,7 +139,11 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 		arguments = 0
 	case "project get":
 		flags.IntVar(&version, "version", 0, "")
-	case "tail":
+	case "delivery list":
+		arguments = 0
+	case "delivery retry":
+		flags.StringVar(&note, "note", "", "")
+	case "tail", "delivery show", "delivery cancel":
 	case "-h", "-help", "--help", "help":
 		return flag.ErrHelp
 	default:
@@ -237,6 +249,16 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 		}
 		_, err = fmt.Fprintf(stdout, "%s: %s %d\n", v.Spec.Project, result, v.Version)
 		return err
+
+	case "delivery list", "delivery show", "delivery retry", "delivery cancel":
+		if note == "-" {
+			raw, err := read("-")
+			if err != nil {
+				return err
+			}
+			note = string(raw)
+		}
+		return delivery(ctx, c, args[1], flags.Arg(0), note, stdout)
 
 	default: // project get
 		v, err := c.Project(ctx, flags.Arg(0), version)

@@ -13,6 +13,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
 
@@ -181,7 +182,8 @@ func TestConnectedRunners(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	f.ok(f.db.Revoke(t.Context(), auth.Runner, "b"))
-	b.expectClosed("")
+	b.send(runner.Heartbeat{Leases: []events.Ulid{}}) // the Hub looks at the token with each message
+	b.expectClosed("revoked token")
 	if got := list(); len(got) != 1 || got[0].Name != "a" {
 		t.Errorf("after the end of a connection: %+v", got)
 	}

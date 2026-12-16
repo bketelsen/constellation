@@ -235,5 +235,15 @@ func TestPruneCountsDays(t *testing.T) {
 	boot()
 	next(day)
 	left(young, 1)
+	// Without the flag the days are forgotten, so nothing goes at once when it is there again.
+	cancel()
+	last := f.transcript(3)
+	for range hub.MinKeepDays {
+		f.ok(f.db.BeginDay(context.Background()))
+	}
+	f.hub.Prune(context.Background(), 0)
+	boot()
+	next(day)
+	left(last, 3)
 	cancel()
 }

@@ -179,11 +179,25 @@ func TestRunnerTokenWorksWithClosedStderr(t *testing.T) {
 	}
 }
 
+// A wrong number would remove for good what the owner wants to keep.
+func TestKeepDays(t *testing.T) {
+	for text, want := range map[string]int{"0": 0, "7": 7, "90": 90, "030": 30} {
+		if got, err := keepDays(text); err != nil || got != want {
+			t.Errorf("%q: %d, %v, want %d", text, got, err, want)
+		}
+	}
+	for _, text := range []string{"", "6", "1", "-30", "0x20", "90d", "1e3", "99999999999999999999"} {
+		if got, err := keepDays(text); err == nil {
+			t.Errorf("%q: %d, want an error", text, got)
+		}
+	}
+}
+
 func TestWrongCommands(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "hub.db")
 	for _, args := range [][]string{nil, {"token"}, {"run"}, {"token", "client", "-db", db}, {"serve", "-db", db, "x"},
 		{"token", "runner", "-db", db, "box"}, {"token", "runner", "-db", db, "-isolation", "vm", "box"}, {"token", "revoke", "-db", db, "client", "nobody"},
-		{"serve", "-db", db, "-keep-transcripts", "6"}, {"serve", "-db", db, "-keep-transcripts", "-30"}} {
+		{"serve", "-db", db, "-keep-transcripts", "6"}} {
 		if err := run(context.Background(), args, nil, &strings.Builder{}); err == nil {
 			t.Errorf("%q: no error", args)
 		}

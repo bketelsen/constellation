@@ -20,7 +20,16 @@ const (
 // It counts days and does not compare times. A day begins 24 hours after the last one by the steady clock
 // of this process, which no change of the time of day moves. Only a Hub that starts has to take the time of the last
 // day from the database, so a wrong time then makes at most one day too early.
+//
+// With 0 days it removes nothing and forgets the days that were counted, so that nothing goes at once when
+// the owner turns it on again.
 func (h *Hub) Prune(ctx context.Context, days int) {
+	if days == 0 {
+		if err := h.Store.ForgetDays(ctx); err != nil && ctx.Err() == nil {
+			h.Logger.Error("the days for the removal of transcripts are still counted", "error", err)
+		}
+		return
+	}
 	days = max(days, MinKeepDays)
 	now, wait := h.Clock.Now(), store.Day
 	due, err := h.Store.NextDay(ctx)

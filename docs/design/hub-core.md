@@ -466,8 +466,8 @@ without the flag,** and what is removed cannot come back. It takes 7 days or mor
   [`removals.sql`](../../internal/hub/store/removals.sql) is this rule.
 - **Days are counted.** Once a day, the Hub writes the end of the log into the table `days`. Old is what had
   ended at the row from so many days before ([`OldTranscripts`](../../internal/hub/store/removals.go)). The time in an
-  event says nothing. A day begins 24 hours after the last one, also over a restart, and a change of the time of day while the Hub runs does not move it. So nothing goes in the first DAYS days after the
-  flag is there, and days without the Hub or without the flag do not count.
+  event says nothing. A day begins at least 24 hours after the last one, also over a restart, and a change of the time of day while the Hub runs makes none shorter. So nothing goes in the first DAYS days after the
+  flag is there, and days without the Hub do not count. A start without the flag forgets the count.
 - **How:** at the begin of each day, the oldest first, in transactions of at most 500
   events. The Hub's log says how many went. What fails is tried again the next day.
 - **The table `removals`** has one row for each stream, written in the same transaction. Triggers refuse the

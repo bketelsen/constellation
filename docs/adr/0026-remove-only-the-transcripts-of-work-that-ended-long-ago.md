@@ -35,7 +35,7 @@
   its delivery, if that is later. A delivery that has not ended keeps the transcripts of all its tasks,
   however old they are.
 - **The Hub counts days, and the place in the log decides what is old.** While the removal is on, the Hub
-  notes the end of the log once a day, 24 hours after the last time by a clock that no change of the time of day moves. Work is old when it
+  notes the end of the log once a day, at least 24 hours after the last time. A change of the time of day while it runs makes no day shorter. Work is old when it
   had ended before the note from DAYS days ago. The time in an event is never read, neither that of a
   runner nor that of the Hub.
 - **Each removal leaves a row** in the table `removals`: the stream and the last place where something
@@ -50,9 +50,10 @@
 
 ## Consequences
 
-- Nothing goes in the first DAYS days after it is turned on, also when there is older work. Days on which the Hub does not
-  run, or runs without the flag, do not count. So a transcript can stay longer than the number says, and the owner has that long to change the
-  mind.
+- Nothing goes in the first DAYS days after it is turned on, also when there is older work. A start without the
+  flag forgets the count, so the same holds when it is turned on again. The owner has that long to change the mind. A smaller
+  number than before counts at the next day.
+- Days on which the Hub does not run do not count, so a transcript can stay longer than the number says.
 - A wrong time of day can make one day begin too early at a start of the Hub, because only then the Hub has to compare the time with that of
   the last day. It cannot make more than one at each start. Time in which the machine sleeps does not count.
 - The page of an old delivery still has its steps, evidence, times and tokens, and says

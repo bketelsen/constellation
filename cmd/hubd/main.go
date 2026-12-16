@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -80,7 +81,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		limits := flags.String("limits", "", "JSON `file` with the slot limits")
 		heartbeat := flags.Duration("heartbeat", 5*time.Second, "`time` between a runner's heartbeats; a lease ends three of them after the last one")
 		deliveries := flags.String("deliveries", "", "JSON `file` with the GitHub App, the owner and the models for deliveries; without it, labels on GitHub start nothing")
-		keep := flags.Int("keep-transcripts", 0, "`days` to keep the transcript of a task after its work has ended, at least 7, counted while the Hub runs with this flag; older ones are removed for good. 0 keeps all")
+		var keep int
+		flags.Func("keep-transcripts", "`days` to keep the transcript of a task after its work has ended, at least 7, counted while the Hub runs with this flag; older ones are removed for good. 0, or no flag, keeps all", func(text string) (err error) {
+			keep, err = keepDays(text)
+			return err
+		})
 		var node tailnet.Config
 		flags.StringVar(&node.Name, "tailnet", "", "`name` of the Hub's own node on the tailnet, such as constellation; its private key is in the folder tailnet beside the database")
 		key := flags.String("tailnet-key", "", "`file` with an auth key of the tailnet, with a tag; needed only until the node has joined")
@@ -90,9 +95,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			}
 			if node.Name != "" && !tailnet.Local(*listen) {
 				return fmt.Errorf("with -tailnet, -listen takes only an address of this machine such as 127.0.0.1:8484, not %s", *listen)
-			}
-			if *keep != 0 && *keep < hub.MinKeepDays {
-				return fmt.Errorf("-keep-transcripts takes 0 to keep all, or at least %d days, not %d", hub.MinKeepDays, *keep)
 			}
 			if *key != "" {
 				if node.Key, err = secret(*key); err != nil {
@@ -104,7 +106,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				return err
 			}
 			node.Dir = filepath.Join(filepath.Dir(file), "tailnet")
-			return serve(ctx, db, *listen, node, *limits, *deliveries, *heartbeat, *keep, stderr)
+			return serve(ctx, db, *listen, node, *limits, *deliveries, *heartbeat, keep, stderr)
 		})
 	case "token client":
 		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error {
@@ -161,6 +163,16 @@ func open(ctx context.Context, flags *flag.FlagSet, args []string, path *string,
 		return err
 	}
 	return errors.Join(f(db), db.Close())
+}
+
+// keepDays reads the number of -keep-transcripts. It is always decimal: what the package flag takes for
+// a number makes 24 of 030.
+func keepDays(text string) (int, error) {
+	days, err := strconv.Atoi(text)
+	if err != nil || days != 0 && days < hub.MinKeepDays {
+		return 0, fmt.Errorf("want 0 to keep all, or at least %d days", hub.MinKeepDays)
+	}
+	return days, nil
 }
 
 // secret reads a file that only this user may read.
@@ -284,9 +296,7 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 		})
 	}
 	plugins.Go(func() { host.Run(ctx) })
-	if keep > 0 {
-		plugins.Go(func() { h.Prune(ctx, keep) })
-	}
+	plugins.Go(func() { h.Prune(ctx, keep) })
 	if work != nil {
 		work.run(ctx, &plugins)
 		plugins.Go(func() { h.Push.Run(ctx) })

@@ -32,6 +32,14 @@ func (s *Store) BeginDay(ctx context.Context) error {
 	})
 }
 
+// ForgetDays begins the count of the days anew.
+func (s *Store) ForgetDays(ctx context.Context) error {
+	return s.tx(ctx, func(tx *tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM days")
+		return err
+	})
+}
+
 // OldTranscripts returns the tasks that still have a transcript and whose work had ended when
 // the day before the last so many days began, oldest first. The work of a step ends with its delivery. It reads
 // the time of no event: only the order of the log decides.

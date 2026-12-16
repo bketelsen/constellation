@@ -104,10 +104,13 @@ func (h *Hub) serveEvents(w http.ResponseWriter, r *http.Request, token store.To
 		if entries, err = h.Store.EventsAfter(ctx, pos, streams, batch); err != nil {
 			break
 		}
-		// After the read: if something was missing in it, this says so.
-		var gone bool
-		if gone, err = h.Store.RemovedAfter(ctx, pos, streams, known); err != nil {
-			break
+		// After the read: if something was missing in it, this says so. A client that has nothing yet
+		// has nothing to forget.
+		gone := false
+		if pos > 0 {
+			if gone, err = h.Store.RemovedAfter(ctx, pos, streams, known); err != nil {
+				break
+			}
 		}
 		if gone {
 			pos, first = 0, len(streams) > 0

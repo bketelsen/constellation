@@ -43,6 +43,18 @@ test("a task can have more than one result, and a check can end when the next ro
     [1, true, ["Code: done", "Checks: passed", "Review: queued"]],
   ]);
   assert.equal(codings(d), 3);
+  // After a retry the first round has the same number, and a round can keep the commit of another.
+  const retried = delivery(
+    [task("c1", "code", 1, 0, 10), task("r1", "review", 1, 11, 12), task("c2", "code", 1, 20, 21, { state: "failed" }), task("c3", "code", 1, 22, 30), task("c4", "code", 2, 40, 41)],
+    [commit(result("code", 10, true, "c1"), "a"), commit(result("checks", 11, true), "a"), commit(result("review", 12, true, "r1"), "a"),
+      commit(result("code", 30, true, "c3"), "b"), commit(result("checks", 40, false), "b"), commit(result("code", 41, true, "c4"), "b"), commit(result("checks", 42, true), "b")],
+  );
+  assert.deepEqual(rounds(retried).map((r) => [r.round, r.again, r.steps.map((s) => `${s.name}: ${s.outcome}`)]), [
+    [1, false, ["Code: done", "Checks: passed", "Review: passed"]],
+    [1, true, ["Code: failed", "Code: done", "Checks: failed"]],
+    [2, true, ["Code: done", "Checks: passed"]],
+  ]);
+  assert.equal(codings(retried), 3);
   // Every result is there without any task too.
   assert.deepEqual(rounds(delivery([], [result("pushed", 1, true), result("ci", 2, false)])).map((r) => r.steps.length), [2]);
 });

@@ -83,12 +83,14 @@ test("a browser is paired with a link", async () => {
   });
   await page.goto(`${url}/#pair=older`); // in the same tab, which stays loaded
   await shows("Pairing this browser.");
+  // A page that is opened meanwhile says nothing about it.
+  await page.goto(`${url}/#delivery/01M9Z5WDFDYFVJEA317RDF5AG3`);
+  await page.getByText("Pairing this browser.").waitFor({ state: "detached", timeout: 5_000 });
   await page.goto(`${url}/#pair=${code}`);
-  await shows("This browser is paired, as test.");
+  await shows("Pairing this browser.");
   const late = page.waitForResponse((r) => r.status() === 403);
   release();
   await (await late).finished();
-  await page.evaluate(() => new Promise(requestAnimationFrame));
   await shows("This browser is paired, as test.");
   await shows("Nothing needs you, nothing is moving");
   assert.equal(page.url(), `${url}/`);

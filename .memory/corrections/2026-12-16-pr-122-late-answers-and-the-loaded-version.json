@@ -2,6 +2,6 @@
   "date": "2026-12-16",
   "scope": "web",
   "correction": "An answer that comes after the page has moved on changes nothing. The version of a loaded page comes from the page itself and not from the first answer of the Hub, which can be newer.",
-  "evidence": "bketelsen/constellation#122, Codex review of aeec753, rule 5",
+  "evidence": "bketelsen/constellation#122, Codex reviews of aeec753 (rule 5) and c90cc8c (rules 3 and 4)",
   "promoted_to": "web/test/browser/home.test.ts"
 }

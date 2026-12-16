@@ -18,7 +18,7 @@ export function DeliveryPage({ value: d, now }: { value: Delivery; now: Now }) {
       <Findings title="Notes of the reviews that passed" list={d.notes} />
       {rounds(d).map(({ round, again, steps }) => (
         <section key={steps[0]!.key}>
-          <h2>{round === 0 ? "Before the first round" : `Round ${round}`}{again && ", after a retry"}</h2>
+          <h2>{round > 0 ? `Round ${round}${again ? ", after a retry" : ""}` : again ? "After a retry" : "Before the first round"}</h2>
           <ol class="steps">{steps.map((s) => <StepLine key={s.key} step={s} at={d.at} now={now} />)}</ol>
         </section>
       ))}

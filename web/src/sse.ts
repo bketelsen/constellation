@@ -70,8 +70,8 @@ export async function follow(path: string, reader: Reader, signal: AbortSignal, 
           for (const message of parser.feed(decoder.decode(value, { stream: true }))) {
             if (signal.aborted) return;
             if (message.event === "reset") {
-              reader.last = "";
               reader.reset();
+              reader.last = "";
             } else if (message.data) {
               reader.event(message.data, message.id);
               reader.last = message.id;

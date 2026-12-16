@@ -147,6 +147,22 @@ test("an event that the reader could not take comes again, and none comes after 
   assert.deepEqual(got, ["1", "2", "3"]);
 });
 
+test("a reset that failed comes again", async () => {
+  const { connections, deps, reader, pass } = hub();
+  const stop = new AbortController();
+  reader.last = "x";
+  reader.reset = () => {
+    throw new Error("not now");
+  };
+  const ended = follow("/x", reader, stop.signal, deps);
+  await settled();
+  await connections[0]!.send("id:\nevent: reset\ndata: {}\n\n");
+  await pass(pause);
+  assert.equal(connections[1]!.last, "x");
+  stop.abort();
+  await ended;
+});
+
 test("a character is whole when its bytes come in two parts", async () => {
   const { connections, deps, reader, got } = hub();
   const stop = new AbortController();

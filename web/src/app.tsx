@@ -27,8 +27,8 @@ function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<A
   const mine = new View<T>(ask, env, (next) => {
     if (view !== mine) return; // another page is open
     shown = next;
-    // The Hub has another version of the app: this page is old.
-    if (next.value && next.value.app !== version) location.reload();
+    // The Hub has another version of the app: this page is old. A Hub without the app has none.
+    if (next.value?.app && next.value.app !== version) location.reload();
     if (next.refused && next.refused.code !== 404) signals.close();
     else if (next.fresh && !document.hidden) signals.open(); // also after a browser gave up on the stream
     draw();
@@ -76,19 +76,26 @@ function front(): void {
 
 // A link from hubd browser: trade its code for a session, and take the code out of the address.
 let starts = 0;
+/** The last pairing. The next one waits for it, so that the browser keeps the session of the newer link. */
+let pairing: Promise<unknown> = Promise.resolve();
 
 async function start(): Promise<void> {
   const mine = ++starts;
   const code = pairingCode(location.hash);
   if (code) history.replaceState(null, "", "/");
+  notice = undefined;
   open();
   if (code) {
     signals.close();
     notice = "Pairing this browser.";
     draw();
     try {
-      const answer = await pair(code);
+      await pairing;
       if (mine !== starts) return; // another link, or another page, was opened since
+      const asked = pair(code);
+      pairing = asked.catch(() => {});
+      const answer = await asked;
+      if (mine !== starts) return view?.ask();
       notice = answer.status === "ok" ? `This browser is paired, as ${answer.value.name}.` : `Not paired: ${answer.text}`;
       if (answer.status === "ok") {
         const said = notice;

@@ -86,5 +86,5 @@
 
 ## References
 
-- Shapes: [Web app](../design/web-app.md), [Hub core](../design/hub-core.md), [Deliveries](../design/deliveries.md), [Roadmap](../plans/roadmap.md)
+- Shapes: [Web app](../design/web-app.md), [Hub core](../design/hub-core.md), [Deliveries](../design/deliveries.md), [Chief](../design/chief.md), [Roadmap](../plans/roadmap.md)
 - Builds on: [ADR-0010](0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0018](0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](0021-serve-the-hub-on-a-tailnet-address-of-its-own.md)

@@ -255,7 +255,7 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
     `turn.started` without its `turn.finished`, or an attempt that ended without a report (the
     Hub took its lease back, `lease N of M lost`). A page says `at least` then.
   - `lastEvent`: the id of the newest event of `task/<id>`, left out when it has none. A page
-    knows by it that it has the whole transcript.
+    knows by it that it has the whole transcript, unless that was removed.
   - `transcriptRemoved`: true when the Hub has removed the [old transcript](#old-transcripts), else
     left out. All else in the answer stays as it was.
   Each sum is one read of the stream by the index of `(stream, seq)`, so the cost is that of the
@@ -424,13 +424,14 @@ The SSE `id` is the event's id. With `Last-Event-ID` the stream goes on after th
 event. Without it, it starts at the first event, or, with `?from=end`, after the
 newest event that the log has when the request arrives; each later event is sent.
 Other values of `from` get 400. `Last-Event-ID` wins when both are given, so a
-reconnect loses nothing. For an id that the log does not have, the Hub sends an
+reconnect goes on where it was. For an id that the log does not have, the Hub sends an
 SSE event `reset` and starts at the first event.
 
 It does the same for a client that has missed something that was [removed](#old-transcripts) from one of
 the streams that it asked for, also in the middle of a connection, and before it sends anything from after the gap. Its
 `Last-Event-ID` can be in the log still. A client that asks for other streams gets no `reset`, and neither does
-one that began after the removal, as long as it stays connected.
+one that began after the removal, as long as it stays connected. One that has got no event yet has nothing to forget, and gets
+what is left.
 
 A client that has no event to wait for learns at once that it is connected: with
 `from=end`, or with a filter that matches nothing yet, the Hub sends the headers
@@ -465,7 +466,7 @@ without the flag,** and what is removed cannot come back. It takes 7 days or mor
   [`removals.sql`](../../internal/hub/store/removals.sql) is this rule.
 - **Days are counted.** Once a day, the Hub writes the end of the log into the table `days`. Old is what had
   ended at the row from so many days before ([`OldTranscripts`](../../internal/hub/store/removals.go)). The time in an
-  event says nothing. A day begins 24 hours after the last one, also over a restart. So nothing goes in the first DAYS days after the
+  event says nothing. A day begins 24 hours after the last one, also over a restart, and a change of the time of day while the Hub runs does not move it. So nothing goes in the first DAYS days after the
   flag is there, and days without the Hub or without the flag do not count.
 - **How:** at the begin of each day, the oldest first, in transactions of at most 500
   events. The Hub's log says how many went. What fails is tried again the next day.

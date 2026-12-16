@@ -115,7 +115,7 @@ func TestRemovalPlan(t *testing.T) {
 	ctx := context.Background()
 	s, _ := manyTasks(t, 1, 10)
 	for _, q := range []string{nextRemoval, removeUntil} {
-		rows, err := s.write.QueryContext(ctx, "EXPLAIN QUERY PLAN "+q, "x", 1)
+		rows, err := s.write.QueryContext(ctx, "EXPLAIN QUERY PLAN "+q, "x", 1, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,7 +129,7 @@ func TestRemovalPlan(t *testing.T) {
 			plan = append(plan, detail)
 		}
 		_ = rows.Close()
-		if all := strings.Join(plan, " | "); !strings.Contains(all, "(stream=? AND seq<?)") || strings.Contains(all, "TEMP B-TREE") || strings.Contains(all, "SCAN events") {
+		if all := strings.Join(plan, " | "); !strings.Contains(all, "(stream=? AND pos>? AND pos<?)") || strings.Contains(all, "TEMP B-TREE") || strings.Contains(all, "SCAN events") {
 			t.Errorf("%s: %s", q, all)
 		}
 	}

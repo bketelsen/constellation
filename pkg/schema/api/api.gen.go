@@ -342,7 +342,8 @@ type DeliveryTaskRun struct {
 	ID events.Ulid `json:"id"`
 
 	// The id of the newest event of the stream task/<id>. Only when it has one. A
-	// page knows by it that it has the whole transcript.
+	// page knows by it that it has the whole transcript, unless transcriptRemoved is
+	// set.
 	LastEvent *events.Ulid `json:"lastEvent,omitzero"`
 
 	// provider/id of the model; empty when the Hub cannot read it.

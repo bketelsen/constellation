@@ -12,8 +12,8 @@ SELECT t.id, CASE
         WHERE d.id = t.spec ->> '$.step.deliveryId' AND d.waits_for = 'nothing')) END
 FROM tasks t WHERE t.state IN ('done', 'failed', 'cancelled');
 
--- The days of the log, while the Hub removes old transcripts. The Hub's timer makes them, one after 24
--- hours, so no wrong time of a clock or of an event can make something old.
+-- The days of the log, while the Hub removes old transcripts. It begins one 24 hours after the last, and
+-- counts them, so the time in an event says nothing about what is old.
 CREATE TABLE days (
   n   INTEGER PRIMARY KEY AUTOINCREMENT,
   at  INTEGER NOT NULL, -- only so that a Hub that starts again knows when the next day is

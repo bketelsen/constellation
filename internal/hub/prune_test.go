@@ -133,28 +133,38 @@ func TestALiveClientBehindARemovalStartsAnew(t *testing.T) {
 	}
 }
 
-// stepped says when something waits for the clock.
+// stepped says when something waits for the clock, and can wake it early.
 type stepped struct {
 	*clock.Fake
 	waits chan time.Time
+	early chan time.Time
 }
 
 func (s stepped) At(t time.Time) <-chan time.Time {
 	ch := s.Fake.At(t)
 	s.waits <- t
-	return ch
+	out := make(chan time.Time, 1)
+	go func() {
+		select {
+		case now := <-ch:
+			out <- now
+		case now := <-s.early:
+			out <- now
+		}
+	}()
+	return out
 }
 
 // The Hub counts days that its timer makes, over its restarts and whatever its clock says then, and
 // never fewer than the least.
 func TestPruneCountsDays(t *testing.T) {
 	const day = 24 * time.Hour
-	waits := make(chan time.Time)
+	waits, early := make(chan time.Time), make(chan time.Time)
 	f := start(t, hub.Limits{})
 	var cancel func()
 	boot := func() {
 		f.stop()
-		f.cfg.Clock = stepped{f.clock, waits}
+		f.cfg.Clock = stepped{f.clock, waits, early}
 		f.open() // no scheduler, so that only Prune waits for the clock
 		ctx, stop := context.WithCancel(context.Background())
 		ended := make(chan struct{})
@@ -185,10 +195,16 @@ func TestPruneCountsDays(t *testing.T) {
 	boot()
 	next(day) // the first one began at once
 	young := f.transcript(3)
-	for range 3 {
+	for range 2 {
 		f.clock.Advance(day)
 		next(day)
 	}
+	// Somebody sets the time of day, and the timer wakes early: the rest of the day is still to come.
+	f.clock.Advance(time.Hour)
+	early <- time.Time{}
+	next(23 * time.Hour)
+	f.clock.Advance(23 * time.Hour)
+	next(day)
 	// A restart does not begin a day.
 	f.clock.Advance(10 * time.Hour)
 	cancel()

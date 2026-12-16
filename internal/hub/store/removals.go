@@ -39,7 +39,8 @@ func (s *Store) OldTranscripts(ctx context.Context, days int) (taskIDs []string,
 	rows, err := s.read.QueryContext(ctx, `SELECT task_id FROM ended_work
 		WHERE end_pos <= (SELECT pos FROM days ORDER BY n DESC LIMIT 1 OFFSET ?1)
 			AND EXISTS (SELECT 1 FROM events e WHERE e.stream = 'task/' || task_id AND e.type NOT IN ('turn.started', 'turn.finished')
-				AND e.seq < (SELECT max(seq) FROM events WHERE stream = 'task/' || task_id))
+				AND e.pos > coalesce((SELECT pos FROM removals WHERE stream = 'task/' || task_id), 0)
+				AND e.pos < (SELECT max(pos) FROM events WHERE stream = 'task/' || task_id))
 		ORDER BY end_pos`, days)
 	if err != nil {
 		return nil, err
@@ -56,12 +57,12 @@ func (s *Store) OldTranscripts(ctx context.Context, days int) (taskIDs []string,
 }
 
 // What goes is all of a transcript but the events with the tokens, and but the last event, so that the
-// stream ends where it did. Both statements go along the index of (stream, seq), in which the order
-// is that of the log too, so that a long transcript takes no longer for each batch. A test checks it.
+// stream ends where it did. Each batch begins after the last one and goes along the index of
+// (stream, pos), so that a long transcript takes no longer for each. A test checks it.
 const (
-	nextRemoval = `SELECT max(seq), max(pos) FROM (SELECT seq, pos FROM events
-		WHERE stream = ?1 AND type NOT IN ('turn.started', 'turn.finished') AND seq < (SELECT max(seq) FROM events WHERE stream = ?1) ORDER BY seq LIMIT ?2)`
-	removeUntil = "DELETE FROM events WHERE stream = ?1 AND type NOT IN ('turn.started', 'turn.finished') AND seq <= ?2"
+	nextRemoval = `SELECT max(pos) FROM (SELECT pos FROM events WHERE stream = ?1 AND pos > ?2 AND pos < (SELECT max(pos) FROM events WHERE stream = ?1)
+		AND type NOT IN ('turn.started', 'turn.finished') ORDER BY pos LIMIT ?3)`
+	removeUntil = "DELETE FROM events WHERE stream = ?1 AND pos > ?2 AND pos <= ?3 AND type NOT IN ('turn.started', 'turn.finished')"
 )
 
 // RemoveTranscript removes up to limit events of the transcript of a task, the oldest first, and
@@ -70,14 +71,18 @@ const (
 func (s *Store) RemoveTranscript(ctx context.Context, taskID string, limit int) (n int64, err error) {
 	stream := taskStream + taskID
 	err = s.tx(ctx, func(tx *tx) error {
-		var seq, pos sql.NullInt64
-		if err := tx.QueryRowContext(ctx, nextRemoval, stream, limit).Scan(&seq, &pos); err != nil || !seq.Valid {
+		var from int64
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(pos), 0) FROM removals WHERE stream = ?", stream).Scan(&from); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO removals (stream, pos) VALUES (?, ?)", stream, pos.Int64); err != nil {
+		var until sql.NullInt64
+		if err := tx.QueryRowContext(ctx, nextRemoval, stream, from, limit).Scan(&until); err != nil || !until.Valid {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, removeUntil, stream, seq.Int64)
+		if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO removals (stream, pos) VALUES (?, ?)", stream, until.Int64); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, removeUntil, stream, from, until.Int64)
 		if err != nil {
 			return err
 		}

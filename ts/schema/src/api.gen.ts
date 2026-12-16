@@ -333,7 +333,7 @@ export interface DeliveryTaskRun {
    */
   tokensComplete: boolean;
   /**
-   * The id of the newest event of the stream task/<id>. Only when it has one. A page knows by it that it has the whole transcript.
+   * The id of the newest event of the stream task/<id>. Only when it has one. A page knows by it that it has the whole transcript, unless transcriptRemoved is set.
    */
   lastEvent?: events.Ulid;
   /**

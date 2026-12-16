@@ -668,6 +668,9 @@ func TestNoRoomToRefuse(t *testing.T) {
 				t.Errorf("runs %v, drains %v, %q", w.active, w.drains(), w.get(w.list()[0].Target))
 			}
 		}
+		if n := strings.Count(strings.Join(w.log, "\n"), " download\n"); n != 1 {
+			t.Errorf("the release is installed %d times", n)
+		}
 		w.disk.before = w.does
 		if err, _ := w.run(0); err == nil || !strings.HasPrefix(w.get(refusedFile), newVersion) {
 			t.Errorf("the release is not refused: %v", err)

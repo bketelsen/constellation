@@ -5,7 +5,7 @@ import type * as runner from "./runner.gen.ts";
 import type * as sidecar from "./sidecar.gen.ts";
 
 /**
- * SHA-256 in hex of the repository, the title and the text of an issue, with a newline between them. A page only sends back the one that it got.
+ * Stands for the repository, the title and the text of an issue: a SHA-256 in hex. Only the Hub makes one, and a page sends back the one that it got.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "IssueDigest".
@@ -684,7 +684,7 @@ export interface DeliverySummary2 {
  */
 export interface StartIssue {
   /**
-   * SHA-256 in hex of the repository, the title and the text of an issue, with a newline between them. A page only sends back the one that it got.
+   * Stands for the repository, the title and the text of an issue: a SHA-256 in hex. Only the Hub makes one, and a page sends back the one that it got.
    */
   digest: string;
   /**

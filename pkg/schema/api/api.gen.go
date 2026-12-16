@@ -709,8 +709,8 @@ type Issue struct {
 	Title string `json:"title"`
 }
 
-// SHA-256 in hex of the repository, the title and the text of an issue, with a
-// newline between them. A page only sends back the one that it got.
+// Stands for the repository, the title and the text of an issue: a SHA-256 in hex.
+// Only the Hub makes one, and a page sends back the one that it got.
 type IssueDigest string
 
 // UnmarshalJSON implements json.Unmarshaler.

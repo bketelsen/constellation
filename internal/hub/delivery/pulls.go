@@ -194,7 +194,8 @@ func (w *PullWatch) read(ctx context.Context) (began time.Time) {
 		})
 	}
 	wg.Wait()
-	if readable == 0 && ctx.Err() == nil && (err == nil || len(all) > 0) {
+	// Nobody was asked. An empty list is right too, but not when nobody knows the projects.
+	if readable == 0 && ctx.Err() == nil && (err == nil || len(unreadable) > 0 || len(all) > 0) {
 		w.mu.Lock()
 		w.last = all
 		w.mu.Unlock()

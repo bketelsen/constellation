@@ -168,6 +168,30 @@ func TestPullRequestsBesideASlowRepository(t *testing.T) {
 	})
 }
 
+// The last repository at GitHub goes away while another project cannot be read.
+func TestPullRequestsOfAProjectThatLeavesGitHub(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t)
+		w.project("local", "file:///srv/repo")
+		w.broken("local", fromNewerHub)
+		watch := delivery.NewPullWatch(w.db, crowd{}, w.clock, slog.New(slog.DiscardHandler))
+		run, stop := context.WithCancel(ctx)
+		defer stop()
+		go watch.Run(run)
+		synctest.Wait()
+		if all := watch.Latest(); len(all) != 1 || all[0].Repo != "acme/web" {
+			t.Fatalf("%+v", all)
+		}
+		w.project("web", "file:///srv/web")
+		synctest.Wait()
+		w.clock.Advance(time.Minute)
+		synctest.Wait()
+		if all := watch.Latest(); all == nil || len(all) != 0 {
+			t.Errorf("%+v", all)
+		}
+	})
+}
+
 // When nobody asks, the list is still read now and then, so that a page that opens has no old one.
 func TestPullRequestsThatNobodyAsksFor(t *testing.T) {
 	w := newWorld(t)

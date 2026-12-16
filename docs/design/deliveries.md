@@ -190,12 +190,13 @@ finding, beside the fix, and to say what it added. It gets the title of each suc
 until then, with the commit.
 
 The text of the pull request ends with the line that closes the issue, the level, and at most
-the first 50 paths that are `L1` or `L2`, each with the reason that the repository gives. The
-coder, the reviewer and the steward are told so, because the text that they see does not have
-that part yet. The title and the text belong to a commit: each result is stored with those of
-its time. When somebody sets the branch back to an older commit, the ones that were checked
-with it come back too. A review that passed a commit counts only together with the title and
-the text that it has read, so after a new text there is a new review.
+the first 50 paths that are `L1` or `L2`, or as many as fit in 10,000 bytes, each with the
+reason that the repository gives. The coder, the reviewer and the steward are told so, because
+the text that they see does not have that part yet. The title and the text belong to a commit:
+each result is stored with those of its time. When somebody sets the branch back to an older
+commit, the ones that were checked with it come back too. A review that passed a commit counts
+only together with the title and the text that it has read, so after a new text there is a new
+review.
 
 ### GitHub
 

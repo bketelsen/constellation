@@ -102,9 +102,9 @@ func TestReviewedNeedsWhatWasAsked(t *testing.T) {
 func TestAgentsKnowWhatTheHubAdds(t *testing.T) {
 	d := store.Delivery{Head: "a", Level: "L1", PullTitle: "fix: x", PullBody: "It is fast."}
 	for kind, want := range map[runner.StepKind]string{
-		runner.StepKindCode:   "The Hub adds\nthe line that closes the issue, the risk level,",
-		runner.StepKindReview: "the Hub adds the line that closes the issue, the risk level, which is L1,",
-		runner.StepKindAccept: "the Hub adds the line that closes the issue, the risk level, which is L1,",
+		runner.StepKindCode:   "The Hub adds\nthe line that closes the issue, the risk level, and the first paths that set it",
+		runner.StepKindReview: "the Hub adds the line that closes the issue, the risk level, which is L1, and the first paths that set it.",
+		runner.StepKindAccept: "the Hub adds the line that closes the issue, the risk level, which is L1, and the first paths that set it.",
 	} {
 		if got := prompt(d, kind, nil, ""); !strings.Contains(got, want) {
 			t.Errorf("%s does not say %q:\n%s", kind, want, got)

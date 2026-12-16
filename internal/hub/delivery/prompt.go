@@ -24,8 +24,8 @@ repository's instructions. Run its checks and commit all of your work, with mess
 Commits. Add commits, and never change one that is already there. Do not push: that happens when you are done.
 Return a title and a text for the pull request. The title is a Conventional Commit too, such as
 "fix(api): keep the order of the results". The text says what changed, why, and how you checked it. The Hub adds
-the line that closes the issue, the risk level, and the paths that set it, each with the reason from the repository's
-list. When the repository asks for more about them, such as why each is safe, write that.`,
+the line that closes the issue, the risk level, and the first paths that set it, each with the repository's reason
+(50 at most). When the repository asks for more about them, such as why each is safe, write that.`,
 	runner.StepKindReview: `You are the reviewer. Another model wrote the commits on this branch for the issue below. Read the
 whole difference to the base branch and the code around it, and look for what is wrong. Change nothing. CI runs the
 repository's checks at the same time, so look for what they cannot see. Return a verdict, and a finding for each
@@ -59,7 +59,7 @@ func prompt(d store.Delivery, kind runner.StepKind, results []store.DeliveryResu
 		fmt.Fprintf(&b, "\n# The steward's plan\n\n%s\n", d.Plan)
 	}
 	if reads {
-		fmt.Fprintf(&b, "\n# What the coder says about it\n\nThis is a claim and no proof. Findings are about the commits, not about this text. In the pull request\nthe Hub adds the line that closes the issue, the risk level, which is %s, and the paths that set it.\n\n%s\n\n%s\n", d.Level, d.PullTitle, cut(d.PullBody))
+		fmt.Fprintf(&b, "\n# What the coder says about it\n\nThis is a claim and no proof. Findings are about the commits, not about this text. In the pull request\nthe Hub adds the line that closes the issue, the risk level, which is %s, and the first paths that set it.\n\n%s\n\n%s\n", d.Level, d.PullTitle, cut(d.PullBody))
 		if strict := strictPaths(d, results); len(strict) > 0 {
 			fmt.Fprintf(&b, "\n# Read these line by line\n\nThe repository says that a mistake here costs the most. The risk level of the change is %s.\n\n", d.Level)
 			for _, f := range strict {

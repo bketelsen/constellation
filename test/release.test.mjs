@@ -14,7 +14,7 @@ const jobs = Object.fromEntries(workflow.split(/^jobs:\n/m)[1].split(/^(?=  [a-z
 
 test('only a tag of the owner starts a release', () => {
   assert.equal(/^on:\n((?: .*\n)+)/m.exec(workflow)[1], '  push:\n    tags:\n      - "v[0-9]+.[0-9]+.[0-9]+"\n');
-  assert.match(jobs.allowed, /^    if: github\.actor == github\.repository_owner && github\.triggering_actor == github\.repository_owner$/m);
+  assert.match(jobs.allowed, /^    if: github\.event\.deleted == false && github\.actor == github\.repository_owner && github\.triggering_actor == github\.repository_owner$/m);
   assert.match(jobs.build, /^    needs: allowed$/m);
   assert.match(jobs.publish, /^    needs: build$/m);
   assert.match(jobs.publish, /^    environment: release$/m);
@@ -29,6 +29,8 @@ test('only the job that publishes may write, and it runs no code of the reposito
   assert.deepEqual(rights(jobs.publish), ['contents: write', 'id-token: write', 'attestations: write']);
   assert.doesNotMatch(jobs.publish, /checkout|make |scripts\//);
   assert.doesNotMatch(workflow, /run:.*\$\{\{/);
+  // Without pipefail, which is the default, the failure of a command before a pipe is not seen.
+  assert.doesNotMatch(jobs.publish, / \| /);
 });
 
 // The install scripts and the updater put in place what these lists name.

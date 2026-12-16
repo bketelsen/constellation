@@ -6,7 +6,6 @@ Description=Time of the Constellation updater
 [Timer]
 OnBootSec=2min
 OnCalendar=*-*-* 04:00
-RandomizedDelaySec=15min
 
 [Install]
 WantedBy=timers.target

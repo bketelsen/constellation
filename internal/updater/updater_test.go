@@ -20,6 +20,9 @@ const (
 	newVersion = "v1.1.0"
 )
 
+// added is a file that the old version did not have.
+const added = "deploy/updater/constellation-updater.timer"
+
 var start = time.Date(2026, 12, 16, 4, 0, 0, 0, time.UTC)
 
 // world is a machine with systemd, a Hub, GitHub and a clock, all of them made up. Only the
@@ -32,10 +35,12 @@ type world struct {
 
 	now  time.Time
 	step int
-	// The steps before which the updater is killed, or gets a signal to stop.
-	killAt, stopAt int
-	stop           context.CancelFunc
-	log            []string
+	// The steps before which the updater is killed or gets a signal to stop, and the one that fails.
+	killAt, stopAt, failAt int
+	// meanwhile is what somebody else does at each step.
+	meanwhile func(what string)
+	stop      context.CancelFunc
+	log       []string
 
 	active    bool
 	startedAt time.Time
@@ -60,7 +65,9 @@ func newWorld(t *testing.T, role Role) *world {
 	w := &world{t: t, role: role, now: start, release: Release{newVersion, start.Add(-48 * time.Hour)}}
 	w.disk = &Disk{Root: t.TempDir(), before: w.does, noSync: true}
 	for _, f := range w.list() {
-		w.put(f.Target, oldVersion+" "+f.Source)
+		if f.Source != added {
+			w.put(f.Target, oldVersion+" "+f.Source)
+		}
 	}
 	w.put(versionFile, oldVersion+"\n")
 	if role == HubRole {
@@ -104,7 +111,10 @@ func (w *world) get(name string) string {
 
 type killed struct{}
 
-func (w *world) does(what string) {
+func (w *world) does(what string) error {
+	if w.meanwhile != nil {
+		w.meanwhile(what)
+	}
 	w.step++
 	w.log = append(w.log, fmt.Sprintf("%d %s", w.step, what))
 	if w.step == w.killAt {
@@ -114,6 +124,10 @@ func (w *world) does(what string) {
 		w.stop()
 		w.cannotStart = w.goesDown
 	}
+	if w.step == w.failAt {
+		return errors.New("it fails once")
+	}
+	return nil
 }
 
 func (w *world) updater() *Updater {
@@ -129,7 +143,7 @@ func (w *world) run(killAt int) (err error, dead bool) { //nolint:revive // the 
 	defer stop()
 	w.stop = stop
 	defer func() {
-		w.killAt, w.stopAt = 0, 0
+		w.killAt, w.stopAt, w.failAt = 0, 0, 0
 		if r := recover(); r != nil {
 			if _, dead = r.(killed); !dead {
 				panic(r)
@@ -143,7 +157,7 @@ func (w *world) run(killAt int) (err error, dead bool) { //nolint:revive // the 
 func (w *world) boot() {
 	program := w.get(w.list()[0].Target)
 	version, _, _ := strings.Cut(program, " ")
-	if w.cannotStart {
+	if w.cannotStart || program == "" {
 		w.active = false
 		return
 	}
@@ -206,7 +220,9 @@ type services world
 
 func (s *services) Stop(_ context.Context, unit string) error {
 	w := (*world)(s)
-	w.does("stop " + unit)
+	if err := w.does("stop " + unit); err != nil {
+		return err
+	}
 	if w.active && w.running() > 0 {
 		w.t.Error("the service stops while tasks run")
 	}
@@ -216,7 +232,9 @@ func (s *services) Stop(_ context.Context, unit string) error {
 
 func (s *services) Start(ctx context.Context, unit string) error {
 	w := (*world)(s)
-	w.does("start " + unit)
+	if err := w.does("start " + unit); err != nil {
+		return err
+	}
 	if ctx.Err() != nil {
 		w.t.Error("the start got the signal to stop")
 	}
@@ -232,8 +250,7 @@ func (s *services) Start(ctx context.Context, unit string) error {
 func (s *services) Active(context.Context, string) (bool, error) { return (*world)(s).up(), nil }
 
 func (s *services) Reload(context.Context) error {
-	(*world)(s).does("reload")
-	return nil
+	return (*world)(s).does("reload")
 }
 
 type hubFake world
@@ -263,8 +280,7 @@ func (h *hubFake) Drain(context.Context) (Drain, error) {
 
 func (h *hubFake) StartDrain(_ context.Context, reason string, length time.Duration) error {
 	w := (*world)(h)
-	w.does("start the drain")
-	if err := h.up(); err != nil {
+	if err := errors.Join(w.does("start the drain"), h.up()); err != nil {
 		return err
 	}
 	w.drainReason, w.drainUntil = reason, w.now.Add(length)
@@ -273,8 +289,7 @@ func (h *hubFake) StartDrain(_ context.Context, reason string, length time.Durat
 
 func (h *hubFake) EndDrain(context.Context) error {
 	w := (*world)(h)
-	w.does("end the drain")
-	if err := h.up(); err != nil {
+	if err := errors.Join(w.does("end the drain"), h.up()); err != nil {
 		return err
 	}
 	w.drainUntil = time.Time{}
@@ -287,8 +302,7 @@ func (r *releases) Latest(context.Context) (Release, error) { return r.release, 
 
 func (r *releases) Fetch(_ context.Context, release Release, dir string) error {
 	w := (*world)(r)
-	w.does("download")
-	if err := os.Mkdir(dir, 0o700); err != nil {
+	if err := errors.Join(w.does("download"), os.Mkdir(dir, 0o700)); err != nil {
 		return err
 	}
 	if w.refuse != nil {
@@ -311,7 +325,9 @@ func (r *releases) Fetch(_ context.Context, release Release, dir string) error {
 		}
 		w.put(filepath.Join(staging, f.Source), content)
 		if i == 2 {
-			w.does("download the rest")
+			if err := w.does("download the rest"); err != nil {
+				return err
+			}
 		}
 	}
 	w.put(filepath.Join(staging, "deploy", string(w.role), "files"), string(list))
@@ -347,6 +363,12 @@ func (w *world) works(version string) {
 		want := version
 		if f.Hand {
 			want = oldVersion
+		}
+		if f.Source == added && version == oldVersion {
+			if _, err := os.Stat(w.disk.path(f.Target)); !os.IsNotExist(err) {
+				w.t.Errorf("%s is left over: %v", f.Target, err)
+			}
+			continue
 		}
 		if got := w.get(f.Target); !strings.HasPrefix(got, want) {
 			w.t.Errorf("%s is %q, want %s", f.Target, got, want)
@@ -413,25 +435,27 @@ func TestUpdateOfABrokenVersion(t *testing.T) {
 	}
 }
 
+// What can happen after an updater was killed: nothing, the machine starts again, or it was off for
+// so long that the drain is over and tasks run.
+var pauses = map[string]func(*world){
+	"restart": func(*world) {},
+	"reboot":  func(w *world) { w.active = false; w.boot() },
+	"long off": func(w *world) {
+		w.active = false
+		w.now = w.now.Add(10 * time.Hour)
+		w.boot()
+		if w.active && !w.drains() {
+			w.busyUntil = w.now.Add(time.Hour)
+		}
+	},
+}
+
 // Whenever the updater is killed, its next starts leave a machine that works, with the new
-// version or, when that one is broken, with the old one. Between them, nothing happens, or the
-// machine starts again, or it was off for so long that the drain is over and tasks run.
+// version or, when that one is broken, with the old one.
 func TestKilledAtEachStep(t *testing.T) {
-	between := map[string]func(*world){
-		"restart": func(*world) {},
-		"reboot":  func(w *world) { w.active = false; w.boot() },
-		"long off": func(w *world) {
-			w.active = false
-			w.now = w.now.Add(10 * time.Hour)
-			w.boot()
-			if w.active && !w.drains() {
-				w.busyUntil = w.now.Add(time.Hour)
-			}
-		},
-	}
 	for _, role := range []Role{HubRole, RunnerRole} {
 		for _, broken := range []string{"", ends} {
-			for name, pause := range between {
+			for name, pause := range pauses {
 				t.Run(fmt.Sprintf("%s, %s, %s", role, name, broken), func(t *testing.T) {
 					t.Parallel()
 					version := newVersion
@@ -507,6 +531,70 @@ func TestStoppedAtEachStep(t *testing.T) {
 	}
 }
 
+// When something fails once, such as a write to a full disk, and the updater is then killed
+// too, the next starts make the update or leave the old version. Nothing is lost.
+func TestFailureAtEachStep(t *testing.T) {
+	for _, role := range []Role{HubRole, RunnerRole} {
+		for name, pause := range pauses {
+			t.Run(string(role)+", "+name, func(t *testing.T) {
+				t.Parallel()
+				for fail := 1; failsThenKilled(t, role, pause, fail); fail++ {
+				}
+			})
+		}
+	}
+}
+
+// failsThenKilled kills the updater at every second step after the one that fails, and at
+// last not at all. It returns false when an update has fewer steps.
+func failsThenKilled(t *testing.T, role Role, pause func(*world), fail int) bool {
+	for kill := fail + 1; ; kill += 2 {
+		w := newWorld(t, role)
+		w.failAt = fail
+		_, dead := w.run(kill)
+		if w.step < fail {
+			return false
+		}
+		w.log = append(w.log, fmt.Sprintf("--- %d failed, killed: %v", fail, dead))
+		pause(w)
+		for range 3 {
+			_, _ = w.run(0)
+		}
+		if strings.HasPrefix(w.get(refusedFile), newVersion) {
+			w.works(oldVersion)
+		} else {
+			w.works(newVersion)
+		}
+		if !dead {
+			return true
+		}
+	}
+}
+
+// Somebody makes a token while the updater copies the database, and SQLite moves the changes
+// into it. The copy must have them.
+func TestCopyOfABusyDatabase(t *testing.T) {
+	w := newWorld(t, HubRole)
+	w.broken = ends
+	once := false
+	w.meanwhile = func(what string) {
+		if !once && strings.HasPrefix(what, "write ") && strings.HasSuffix(what, "hub.db-wal") && strings.Contains(what, copies) {
+			once = true
+			_, changes, _ := strings.Cut(w.get(database+"-wal"), "\n")
+			w.events = append(w.events, "a token")
+			w.put(database, w.get(database)+changes+"a token\n")
+			if err := os.Remove(w.disk.path(database + "-wal")); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	_, _ = w.run(0)
+	if !once {
+		t.Fatal("nothing wrote to the database")
+	}
+	w.works(oldVersion)
+}
+
 func TestNoUpdate(t *testing.T) {
 	for name, tc := range map[string]struct {
 		world func(*world)
@@ -561,28 +649,41 @@ func TestDrainOfAnotherUpdater(t *testing.T) {
 
 // Who ends the drain by hand wants work to go on.
 func TestDrainEndedByTheOwner(t *testing.T) {
-	w := newWorld(t, RunnerRole)
-	w.busyUntil = start.Add(2 * time.Hour)
-	u := w.updater()
-	u.Clock = byHand{(*jumps)(w), w}
-	if err := u.Run(context.Background()); err != nil {
-		t.Fatal(err)
+	for _, after := range []time.Duration{0, time.Hour} {
+		w := newWorld(t, RunnerRole)
+		w.busyUntil = start.Add(2 * time.Hour)
+		u := w.updater()
+		u.Clock = byHand{(*jumps)(w), w, start.Add(after)}
+		if err := u.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if w.drains() {
+			t.Error("the Hub drains again")
+		}
+		w.works(oldVersion)
 	}
-	if w.drains() {
-		t.Error("the Hub drains again")
-	}
-	w.works(oldVersion)
 }
 
-// byHand is a clock with an owner who ends the drain after an hour.
+// byHand is a clock with an owner who ends the drain in the first wait after a time.
 type byHand struct {
 	clock.Clock
-	w *world
+	w    *world
+	from time.Time
 }
 
-func (e byHand) At(t time.Time) <-chan time.Time {
-	if t.After(start.Add(time.Hour)) && t.Before(start.Add(time.Hour+time.Minute)) {
-		e.w.drainUntil = time.Time{}
+func (b byHand) At(t time.Time) <-chan time.Time {
+	if t.After(b.from) && t.Before(b.from.Add(2*pollTime)) {
+		b.w.drainUntil = time.Time{}
 	}
-	return e.Clock.At(t)
+	return b.Clock.At(t)
+}
+
+// A drain of the owner stays, also when its reason looks like one of an updater.
+func TestDrainOfTheOwnerStays(t *testing.T) {
+	w := newWorld(t, RunnerRole)
+	w.release.Version = oldVersion
+	w.drainReason, w.drainUntil = "updater here: update to the new disk", start.Add(time.Hour)
+	if err, _ := w.run(0); err != nil || !w.drains() {
+		t.Errorf("the drain is over: %v", err)
+	}
 }

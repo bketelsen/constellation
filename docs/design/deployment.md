@@ -73,11 +73,11 @@ same places as on the Hub's machine.
    `DIR` is `.`. The updater leaves such programs alone.
 
    With a release, download the archive, `SHA256SUMS` and the attestation instead, and check them
-   before anything else, with your own `gh` and the release's tag as `V`:
+   before anything else, with your own `gh`, the release's tag as `V`, and `amd64` or `arm64` as `ARCH`:
 
    ```
    sha256sum --check --ignore-missing SHA256SUMS
-   gh attestation verify constellation_${V}_linux_amd64.tar.gz --bundle constellation_$V.attestation.json \
+   gh attestation verify constellation_${V}_linux_$ARCH.tar.gz --bundle constellation_$V.attestation.json \
      --repo bketelsen/constellation --source-ref refs/tags/$V --deny-self-hosted-runners \
      --cert-identity https://github.com/bketelsen/constellation/.github/workflows/release.yml@refs/tags/$V
    ```

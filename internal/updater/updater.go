@@ -147,27 +147,32 @@ func (u *Updater) recover(ctx context.Context, s state) (done bool, err error) {
 		return false, u.Disk.remove(stateFile)
 	case saving:
 		return true, u.goOn(steps, s)
-	case installing:
-		old, err := u.isOld(s.Files[:1])
+	case installing, returning:
+		old, err := u.hasOldProgram(s)
 		if err != nil {
 			return true, err
 		}
-		if old { // The new program never ran, so the database is as the old one left it.
-			if err := u.Disk.putBack(programs(s.Files)); err != nil {
+		if gone, err := u.Disk.missing(s.Files[0].Target); err != nil {
+			return true, err
+		} else if gone { // Nothing can have run since goBack began.
+			return true, u.goBack(steps, s)
+		}
+		if !old {
+			// It may do well by now, and have new work: what failed may have been the machine.
+			if err := u.place(steps); err != nil {
 				return true, err
 			}
-			return true, u.goOn(steps, s)
+			return true, u.start(ctx, s)
 		}
-		return true, u.start(ctx, s, u.Disk.copy(filepath.Join(staging, "VERSION"), versionFile, 0o644))
-	case returning:
-		old, err := u.isOld(programs(s.Files))
-		if err != nil {
+		// The database is as the old program left it: the new one never ran, or the copy came
+		// back before the program.
+		if s.Phase == installing {
+			return true, u.undo(steps, s)
+		}
+		if err := u.Disk.putBack(programs(s.Files)); err != nil {
 			return true, err
 		}
-		if old { // The database came back before them, and may have new work since then.
-			return true, u.refuse(steps, s)
-		}
-		return true, u.goBack(ctx, s)
+		return true, u.refuse(steps, s)
 	}
 	return true, fmt.Errorf("%s has the phase %q, which this version does not know", stateFile, s.Phase)
 }
@@ -177,14 +182,22 @@ func programs(files []Saved) []Saved {
 	return slices.DeleteFunc(slices.Clone(files), func(f Saved) bool { return strings.HasPrefix(f.Target, database) })
 }
 
-// isOld says whether all these files are what they were before the update.
-func (u *Updater) isOld(files []Saved) (bool, error) {
-	for _, f := range files {
-		if same, err := u.Disk.same(f.Copy, f.Target); err != nil || !same {
-			return false, err
-		}
+// hasOldProgram says whether the service's program is what it was before the update. It is the
+// last file to change but for VERSION, and the last one that comes back.
+func (u *Updater) hasOldProgram(s state) (bool, error) {
+	if len(s.Files) == 0 {
+		return false, fmt.Errorf("%s names no files", stateFile)
 	}
-	return true, nil
+	return u.Disk.same(s.Files[0].Copy, s.Files[0].Target)
+}
+
+// undo puts the old files back when the new program never ran, so the database is as the old
+// one left it. It does not need to stop the service.
+func (u *Updater) undo(ctx context.Context, s state) error {
+	if err := u.Disk.putBack(programs(s.Files)); err != nil {
+		return err
+	}
+	return u.goOn(ctx, s)
 }
 
 // update installs the newest release, if there is one to install and the work allows it.
@@ -259,10 +272,16 @@ func (u *Updater) files() ([]File, error) {
 	return parseFiles(raw)
 }
 
-func (u *Updater) reason(s state) string { return u.prefix() + "update to " + s.To }
+func (u *Updater) reason(s state) string { return u.prefix() + s.To }
+
+// mine says whether this updater started the drain with the reason, for any version.
+func (u *Updater) mine(reason string) bool {
+	version, ok := strings.CutPrefix(reason, u.prefix())
+	return ok && IsVersion(version)
+}
 
 // prefix is the owner of a drain. Each updater's begins with the same word.
-func (u *Updater) prefix() string { return drainOwner + u.Name + ": " }
+func (u *Updater) prefix() string { return drainOwner + u.Name + ": update to " }
 
 const drainOwner = "updater "
 
@@ -295,6 +314,7 @@ func (u *Updater) drain(ctx context.Context, s *state) (ready bool, err error) {
 			if err = u.Hub.StartDrain(ctx, u.reason(*s), u.Wait+installTime); err != nil {
 				u.Log.Warn("the Hub takes no drain", "error", err)
 			} else {
+				mine = true
 				u.Log.Info("the Hub drains", "running", *d.Running, "until", end.UTC())
 			}
 		case mine && *d.Running == 0:
@@ -318,7 +338,7 @@ func (u *Updater) drain(ctx context.Context, s *state) (ready bool, err error) {
 // endDrain ends the drain of this updater and no other. When that fails, its time ends it.
 func (u *Updater) endDrain(ctx context.Context) {
 	d, err := u.Hub.Drain(ctx)
-	if err == nil && d.On && strings.HasPrefix(d.Reason, u.prefix()) {
+	if err == nil && d.On && u.mine(d.Reason) {
 		err = u.Hub.EndDrain(ctx)
 	}
 	if err != nil {
@@ -339,7 +359,7 @@ func (u *Updater) replace(ctx context.Context, s state) error {
 	steps := context.WithoutCancel(ctx)
 	s.Phase = saving
 	if err := u.Disk.writeJSON(stateFile, s); err != nil {
-		return err
+		return errors.Join(err, u.end(steps))
 	}
 	err := u.save(steps, &s)
 	if err == nil {
@@ -364,14 +384,18 @@ func (u *Updater) save(ctx context.Context, s *state) error {
 	if err := u.Disk.removeAll(copies); err != nil {
 		return err
 	}
+	if err := u.Disk.makeDir(copies); err != nil {
+		return err
+	}
 	targets := []string{}
 	for _, f := range files {
 		targets = append(targets, f.Target)
 	}
-	if u.Role == HubRole {
-		targets = append(targets, database, database+"-wal", database+"-shm")
+	if s.Files, err = u.Disk.save(targets, copies); err != nil || u.Role != HubRole {
+		return err
 	}
-	s.Files, err = u.Disk.save(targets, copies)
+	data, err := u.Disk.saveDatabase(copies)
+	s.Files = append(s.Files, data...)
 	return err
 }
 
@@ -408,16 +432,22 @@ func (u *Updater) end(ctx context.Context) error {
 
 // install puts the files of the release in place and starts it.
 func (u *Updater) install(ctx context.Context, s state) error {
-	return u.start(ctx, s, u.place(context.WithoutCancel(ctx)))
+	steps := context.WithoutCancel(ctx)
+	if err := u.place(steps); err != nil {
+		err = fmt.Errorf("release %s is not installed: %w", s.To, err)
+		if old, oldErr := u.hasOldProgram(s); oldErr != nil || !old {
+			s.Why = strings.ReplaceAll(err.Error(), "\n", " ")
+			return errors.Join(oldErr, u.goBack(steps, s))
+		}
+		return errors.Join(err, u.undo(steps, s))
+	}
+	return u.start(ctx, s)
 }
 
-// start starts the new version, unless its files are not in place because of err. When it
-// does not work, the old one comes back.
-func (u *Updater) start(ctx context.Context, s state, err error) error {
+// start starts the new version. When it does not work, the old one comes back.
+func (u *Updater) start(ctx context.Context, s state) error {
 	steps := context.WithoutCancel(ctx)
-	if err == nil {
-		err = u.Services.Reload(steps)
-	}
+	err := u.Services.Reload(steps)
 	if err == nil {
 		err = u.Services.Start(steps, u.Role.unit())
 	}
@@ -432,12 +462,9 @@ func (u *Updater) start(ctx context.Context, s state, err error) error {
 		// The machine may be going down, where no service starts. The next start decides.
 		return fmt.Errorf("interrupted: %w", err)
 	}
-	s.Phase, s.Why = returning, strings.ReplaceAll(err.Error(), "\n", " ")
+	s.Why = strings.ReplaceAll(err.Error(), "\n", " ")
 	u.Log.Error("the new version does not work, the old one comes back", "version", s.To, "error", err)
-	if err := u.Disk.writeJSON(stateFile, s); err != nil {
-		return err
-	}
-	return u.goBack(ctx, s)
+	return u.goBack(steps, s)
 }
 
 // place replaces the files: the service's program after all others, so that it says whether the
@@ -458,14 +485,21 @@ func (u *Updater) place(ctx context.Context) error {
 
 // goBack puts the copy of the database and the old files back. It can be repeated.
 func (u *Updater) goBack(ctx context.Context, s state) error {
-	steps := context.WithoutCancel(ctx)
-	if err := u.Services.Stop(steps, u.Role.unit()); err != nil {
+	s.Phase = returning
+	if err := u.Disk.writeJSON(stateFile, s); err != nil {
+		return err
+	}
+	if err := u.Services.Stop(ctx, u.Role.unit()); err != nil {
+		return err
+	}
+	// Without its program, the service cannot start with a database that is only half back.
+	if err := u.Disk.remove(s.Files[0].Target); err != nil {
 		return err
 	}
 	if err := u.Disk.putBack(s.Files); err != nil {
 		return err
 	}
-	return u.refuse(steps, s)
+	return u.refuse(ctx, s)
 }
 
 // refuse starts the old version and remembers that the new one does not work here.

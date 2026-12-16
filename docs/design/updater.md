@@ -30,7 +30,8 @@ The program is [`cmd/updater`](../../cmd/updater/main.go), and its work is in
    until no task runs.
    - After `-wait` it gives up until the next time. It stops no task.
    - It waits for the drain of another updater to end. A drain of somebody else, or its own one that
-     somebody ends by hand, makes it give up until the next time.
+     somebody ends by hand, makes it give up until the next time. Another drain that starts in the same
+     moment as its own is replaced, or replaces it.
    - The drain is 30 minutes longer than the wait, so an updater that is gone holds up no work for long.
 4. **Copy.** It stops the service, and copies the files that the release replaces, and on the
    Hub's machine the database.
@@ -57,31 +58,37 @@ the machine. It then goes by the state:
 | none, or `drain` | nothing is changed | ends its drain, and begins from the start |
 | `save` | the service may be stopped | starts the old version |
 | `install`, with the old program | some files are new, and the new program never ran | puts the old files back, not the database |
-| `install`, with the new program | the new version may have run | goes on, and looks whether it is well |
-| `return`, with some new files | the database may be the new one | puts the copy and the old files back, the service's program last |
-| `return`, with all old files | the old version may have done new work | starts it, and leaves the database alone |
+| `return`, with the old program | the old version may have done new work | the same |
+| both, with the new program | the new version may have run, and may have new work | puts its files in place again, and looks whether it is well |
+| `return`, without the program | the database is half back | puts the copy and the old files back |
 
-In this it stops the service only to go back from a version that is not well, because the machine may
-have been off for longer than the drain, and its service may have work.
+On the way back, the service's program goes away first and comes back last. So the service cannot start
+with a database that is half back. If the machine loses its power in these moments, the service
+starts only when the updater has run again.
+
+After a kill, the updater stops the service only to go back from a version that is not well: the machine
+may have been off for longer than the drain, and its service may have work.
 
 A signal to stop ends the wait. From the stop of the service on, it changes nothing, and what
 fails after it is not held against the new version.
 
-`TestKilledAtEachStep` kills the updater before each change, and the next one again before each of
-its changes, with a made-up systemd, Hub, GitHub and clock.
+With a made-up systemd, Hub, GitHub and clock, `TestKilledAtEachStep` kills the updater before each
+change, and then the next one too, at every fifth of its changes. `TestFailureAtEachStep` lets each change fail once, and
+kills the updater after it.
 
 ## Operational notes
 
-- **Turn it on,** on the Hub's machine and in each VM. It needs a client token, which is for root only:
+- **Turn it on,** for each machine by itself. It needs a client token of its own, which the Hub's machine makes:
+  `sudo -u constellation hubd token client -db /var/lib/constellation/hub.db NAME`. Put it into
+  `/etc/constellation/updater.env` as `CONSTELLATION_CLIENT_TOKEN`, as root, on the Hub's machine or in the VM
+  (`incus exec constellation-runner -- bash`). There, as root:
 
   ```
-  sudo -u constellation hubd token client -db /var/lib/constellation/hub.db updater-hub
-  sudoedit /etc/constellation/updater.env        # CONSTELLATION_CLIENT_TOKEN=...
-  sudo systemctl start constellation-updater     # once, to see what it says
-  sudo systemctl enable --now constellation-updater.timer
+  systemctl start constellation-updater     # once, to see what it says
+  systemctl enable --now constellation-updater.timer
   ```
 
-- **Once a day** the timer starts it, at about 04:00, and 2 minutes after the machine starts.
+- **Once a day** the timer starts it, at 04:00, and 2 minutes after the machine starts.
 - **The flags** are in `UPDATER_ARGS` in that file: `-role`, `-name` for the reason of the drain, `-wait`
   (3 hours), and `-age`, how old a release has to be. It is 36 hours for a Hub, so that the runners come first.
 - **What it did** is in `journalctl -u constellation-updater`. Something wrong, such as a release that is
@@ -95,6 +102,7 @@ its changes, with a made-up systemd, Hub, GitHub and clock.
   address on the tailnet, or that a delivery goes wrong.
 - **An update that is cut off while the machine is off** goes on when it is on again. If the new version
   then turns out not to work, the database is from before the update.
+- **A token or a browser's link** that somebody makes while the new version is tried is lost when the old one comes back.
 
 ## References
 

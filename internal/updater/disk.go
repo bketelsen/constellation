@@ -54,18 +54,19 @@ type Saved struct {
 // disk before the next one changes.
 type Disk struct {
 	Root string
-	// before is called before each change, so that a test can stop there.
-	before func(what string)
+	// before is called before each change, so that a test can stop there, or let the change fail.
+	before func(what string) error
 	// noSync is for tests that start very many updates: they do not wait for the disk.
 	noSync bool
 }
 
 func (d *Disk) path(name string) string { return filepath.Join(d.Root, name) }
 
-func (d *Disk) change(what, name string) {
+func (d *Disk) change(what, name string) error {
 	if d.before != nil {
-		d.before(what + " " + name)
+		return d.before(what + " " + name)
 	}
+	return nil
 }
 
 // lock makes this the only updater.
@@ -145,7 +146,9 @@ func (d *Disk) copy(from, to string, mode fs.FileMode) error {
 
 // replace writes a new file beside name and gives it the name.
 func (d *Disk) replace(name string, fill func(*os.File) error) error {
-	d.change("write", name)
+	if err := d.change("write", name); err != nil {
+		return err
+	}
 	path := d.path(name)
 	if err := os.Remove(path + ".new"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -157,7 +160,9 @@ func (d *Disk) replace(name string, fill func(*os.File) error) error {
 	if err := errors.Join(fill(f), d.sync(f), f.Close()); err != nil {
 		return errors.Join(err, os.Remove(path+".new"))
 	}
-	d.change("rename", name)
+	if err := d.change("rename", name); err != nil {
+		return err
+	}
 	if err := os.Rename(path+".new", path); err != nil {
 		return err
 	}
@@ -165,7 +170,9 @@ func (d *Disk) replace(name string, fill func(*os.File) error) error {
 }
 
 func (d *Disk) remove(name string) error {
-	d.change("remove", name)
+	if err := d.change("remove", name); err != nil {
+		return err
+	}
 	if err := os.Remove(d.path(name)); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
@@ -174,8 +181,12 @@ func (d *Disk) remove(name string) error {
 	return d.syncDir(filepath.Dir(d.path(name)))
 }
 
+func (d *Disk) makeDir(name string) error { return os.Mkdir(d.path(name), 0o700) }
+
 func (d *Disk) removeAll(name string) error {
-	d.change("remove all of", name)
+	if err := d.change("remove all of", name); err != nil {
+		return err
+	}
 	return os.RemoveAll(d.path(name))
 }
 
@@ -194,6 +205,14 @@ func (d *Disk) syncDir(name string) error {
 	return errors.Join(d.sync(dir), dir.Close())
 }
 
+func (d *Disk) missing(name string) (bool, error) {
+	_, err := os.Lstat(d.path(name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	return false, err
+}
+
 // same says whether two files have the same content. One that is missing is different.
 func (d *Disk) same(a, b string) (bool, error) {
 	one, errOne := d.read(a)
@@ -206,9 +225,6 @@ func (d *Disk) same(a, b string) (bool, error) {
 
 // save copies the files into the folder dir.
 func (d *Disk) save(targets []string, dir string) (all []Saved, err error) {
-	if err := os.Mkdir(d.path(dir), 0o700); err != nil {
-		return nil, err
-	}
 	for i, target := range targets {
 		file := Saved{Target: target, Copy: filepath.Join(dir, fmt.Sprintf("%d-%s", i, filepath.Base(target)))}
 		if err := d.copy(target, file.Copy, 0); errors.Is(err, fs.ErrNotExist) {
@@ -219,6 +235,45 @@ func (d *Disk) save(targets []string, dir string) (all []Saved, err error) {
 		all = append(all, file)
 	}
 	return all, nil
+}
+
+// saveDatabase copies the database, which the Hub has closed, with the changes that are not in
+// it yet. A command such as hubd token may still write to it, and then the copies do not belong
+// together, so it tries again.
+func (d *Disk) saveDatabase(dir string) ([]Saved, error) {
+	names := []string{database, database + "-wal"}
+	for range 5 {
+		before, err := d.marks(names)
+		if err != nil {
+			return nil, err
+		}
+		files, err := d.save(names, dir)
+		if err != nil {
+			return nil, err
+		}
+		if after, err := d.marks(names); err != nil {
+			return nil, err
+		} else if after == before {
+			// SQLite makes the -shm again from the changes. One of a newer Hub must not stay.
+			return append(files, Saved{Target: database + "-shm"}), nil
+		}
+	}
+	return nil, errors.New("another program keeps writing to the database")
+}
+
+// marks is another text when one of the files has changed.
+func (d *Disk) marks(names []string) (marks string, err error) {
+	for _, name := range names {
+		info, err := os.Lstat(d.path(name))
+		if errors.Is(err, fs.ErrNotExist) {
+			marks += "none "
+			continue
+		} else if err != nil {
+			return "", err
+		}
+		marks += fmt.Sprint(info.Sys().(*syscall.Stat_t).Ino, info.Size(), info.ModTime().UnixNano(), " ")
+	}
+	return marks, nil
 }
 
 // putBack makes each file what it was, with the database first and the service's program, which

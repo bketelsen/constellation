@@ -260,7 +260,8 @@ func TestTargets(t *testing.T) {
 }
 
 // TestOnlyDecoder fails when a Go file that imports the generated types also
-// decodes by itself instead of through this package.
+// decodes by itself instead of through this package. A checkout can have others, with all these files,
+// in .claude/worktrees: they are tested where they are.
 func TestOnlyDecoder(t *testing.T) {
 	if got := decodes(t, "x.go", `package x; import s "github.com/bketelsen/constellation/pkg/schema/sidecar"; func f() { j.Unmarshal(b, new(s.Message)) }`); got == "" {
 		t.Error("the check misses a direct decode")
@@ -270,7 +271,7 @@ func TestOnlyDecoder(t *testing.T) {
 			return err
 		}
 		switch rel := filepath.ToSlash(strings.TrimPrefix(path, filepath.FromSlash("../../"))); {
-		case d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git" || rel == "pkg/schema" || rel == "pkg/wire"):
+		case d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git" || rel == ".claude/worktrees" || rel == "pkg/schema" || rel == "pkg/wire"):
 			return filepath.SkipDir
 		case !d.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go"):
 			if call := decodes(t, path, nil); call != "" {

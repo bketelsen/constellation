@@ -127,6 +127,9 @@ repository, its title and its text, and the owner starts exactly that:
   from before an update of the Hub can have a digest of another form: its start is refused, and the
   page loads itself again with the issue as it is now.
 
+**Planned:** a button "Refine" beside the start, for an issue that says too little
+([Chief](chief.md#refining-an-issue)).
+
 **Other actions:**
 
 - **Retry,** with a note or without; one that is ready needs a note. Answering an agent that

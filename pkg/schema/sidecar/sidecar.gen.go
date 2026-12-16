@@ -162,6 +162,12 @@ type InitializeParams struct {
 	// ProtocolVersion corresponds to the JSON schema field "protocolVersion".
 	ProtocolVersion ProtocolVersion `json:"protocolVersion"`
 
+	// JSON Schema of an object: the result that each prompt must end with. The
+	// sidecar then offers the tool submit_result beside tools, with this schema as
+	// its parameters, and asks the model again until a call is valid. After some
+	// reminders the prompt fails.
+	ResultSchema InitializeParamsResultSchema `json:"resultSchema,omitzero"`
+
 	// ULID of the task, used in turn.started.
 	TaskID string `json:"taskId"`
 
@@ -171,6 +177,12 @@ type InitializeParams struct {
 	// TraceRaw corresponds to the JSON schema field "traceRaw".
 	TraceRaw bool `json:"traceRaw,omitzero"`
 }
+
+// JSON Schema of an object: the result that each prompt must end with. The sidecar
+// then offers the tool submit_result beside tools, with this schema as its
+// parameters, and asks the model again until a call is valid. After some reminders
+// the prompt fails.
+type InitializeParamsResultSchema map[string]interface{}
 
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *InitializeParams) UnmarshalJSON(value []byte) error {
@@ -572,9 +584,17 @@ func (j *PromptParams) UnmarshalJSON(value []byte) error {
 }
 
 type PromptResult struct {
+	// The arguments of the last submit_result call, valid for resultSchema. Present
+	// only, and always, when initialize had a resultSchema.
+	Result PromptResultResult `json:"result,omitzero"`
+
 	// Final assistant text.
 	Text string `json:"text"`
 }
+
+// The arguments of the last submit_result call, valid for resultSchema. Present
+// only, and always, when initialize had a resultSchema.
+type PromptResultResult map[string]interface{}
 
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *PromptResult) UnmarshalJSON(value []byte) error {

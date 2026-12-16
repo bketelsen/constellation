@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A rule about how many projects have something, such as one repository, must count the projects that cannot be read too. A list of only the readable ones turns a shared repository into one of a single project, and a label then starts work there.",
+  "evidence": "bketelsen/constellation#144, cross-review of the first commit",
+  "promoted_to": "internal/hub/delivery/intake_test.go"
+}

@@ -95,7 +95,10 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
       noPromptTemplates: true,
       noThemes: true,
       noContextFiles: true,
-      systemPrompt: ["You are a coding agent. A Constellation runner checks each of your tool calls before it runs.", ...(result ? [resultPrompt] : [])].join("\n\n"),
+      // Without this, pi adds .pi/APPEND_SYSTEM.md of the checkout.
+      appendSystemPromptOverride: () => [],
+      // Not systemPrompt: pi reads that from a file when the checkout has one with this name.
+      systemPromptOverride: () => ["You are a coding agent. A Constellation runner checks each of your tool calls before it runs.", ...(result ? [resultPrompt] : [])].join("\n\n"),
       extensionFactories: [
         {
           name: "constellation-gate",

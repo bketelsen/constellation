@@ -268,8 +268,25 @@ func TestSession(t *testing.T) {
 	}
 }
 
-// pi's image library is part of the sidecar. The executable once took it from the checkout,
-// where an agent can put another one, which then runs beside the model keys.
+// The checkout has no part in the system prompt, whatever its files are named.
+func TestSystemPromptIsNotFromTheCheckout(t *testing.T) {
+	const prompt = "You are a coding agent. A Constellation runner checks each of your tool calls before it runs."
+	dir := checkout(t)
+	if err := os.Mkdir(filepath.Join(dir, ".pi"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".pi/SYSTEM.md", ".pi/APPEND_SYSTEM.md", prompt} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("PLANTED"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, _ := start(t, Config{Dir: dir, Model: scripted(step{"system": true})})
+	if got, err := s.Prompt("go"); err != nil || !strings.Contains(got, prompt) || strings.Contains(got, "PLANTED") {
+		t.Errorf("%q, %v", got, err)
+	}
+}
+
+// pi's image library is part of the sidecar, and no file of the checkout takes its place.
 func TestImageLibraryIsNotFromTheCheckout(t *testing.T) {
 	dir := checkout(t)
 	pixel, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")

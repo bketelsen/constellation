@@ -1,12 +1,13 @@
 // The result of a task in a fixed form: a tool whose parameters are the JSON Schema of the
 // result, and a hook that does not let the session end before a valid call of it.
 import type { AgentToolResult, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { checker } from "@constellation/schema/wire";
 import { clip, textOf } from "./text.ts";
 
 /** The runner knows this name too: session.ResultTool. */
 export const resultTool = "submit_result";
 
-/** How often a prompt asks the model again, after a turn without the call or a refused call. */
+/** How often a prompt asks the model again, after a message with a refused call or a turn without one. */
 const maxReminders = 5;
 const maxProblemChars = 1_000;
 
@@ -14,12 +15,14 @@ export const resultPrompt = `End your work with a call of the tool ${resultTool}
 
 export class ResultCollector {
   readonly #schema: object;
+  readonly #mismatch: ReturnType<typeof checker>;
   #result: Record<string, unknown> | undefined;
   #misses = 0;
   #problem = "";
 
   constructor(schema: object) {
     this.#schema = schema;
+    this.#mismatch = checker(schema);
   }
 
   /** Forgets the result of the prompt before. */
@@ -47,6 +50,13 @@ export class ResultCollector {
         label: "Submit result",
         description: "Hands over the result of your work and ends the session. Call it once, when all of the work is done, and with no other tool call beside it.",
         parameters: this.#schema,
+        // pi fits arguments to the schema before it checks them: false becomes the text
+        // "false", which as "blocked" would end a step with a question that nobody asked.
+        prepareArguments: (args) => {
+          const problem = this.#mismatch(args);
+          if (problem !== undefined) throw new Error(`These arguments do not have the form that is asked for: ${problem}`);
+          return args as object;
+        },
         // The calls before it in the same message have ended when it runs.
         executionMode: "sequential",
         execute: async (_callId, args): Promise<AgentToolResult<unknown>> => ({ content: [{ type: "text", text: "The result is handed over." }], details: args, terminate: true }),
@@ -54,12 +64,11 @@ export class ResultCollector {
 
       // Here and not in execute, because pi and the gate can refuse a call before it runs.
       pi.on("turn_end", (event, ctx) => {
-        for (const call of event.toolResults) {
-          if (call.toolName !== resultTool) continue;
-          // After a refused correction, the result before it is not what the model means.
-          this.#result = call.isError ? undefined : (call.details as Record<string, unknown>);
-          if (call.isError) this.#miss(`it called ${resultTool} wrongly: ${clip(textOf(call.content), maxProblemChars)}`);
-        }
+        const call = event.toolResults.findLast((result) => result.toolName === resultTool);
+        if (!call) return;
+        // After a refused correction, the result before it is not what the model means.
+        this.#result = call.isError ? undefined : (call.details as Record<string, unknown>);
+        if (call.isError) this.#miss(`it called ${resultTool} wrongly: ${clip(textOf(call.content), maxProblemChars)}`);
         if (this.#misses > maxReminders) ctx.abort();
       });
 

@@ -22,10 +22,8 @@ if (process.platform !== "linux") throw new Error(`no single executable for ${pr
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
-// The library that shrinks the images of the read tool loads a WebAssembly file from beside
-// its script. When that is not there, pi takes one from the current directory: the checkout,
-// where the agent can write, so its code would run beside the model keys. So the bundle
-// itself has the file, and nothing looks for it.
+// The library that shrinks the images of the read tool loads a WebAssembly file. The bundle
+// has it, so that nothing is read from the checkout.
 const imageLibrary = {
   name: "image-library",
   setup(bundler) {

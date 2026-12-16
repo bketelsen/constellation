@@ -47,7 +47,8 @@ a session are socket pairs, which `/proc` does not open (ADR-0015).
   containers: the executor gives it a checkout, a `Gate` and an event callback.
   `Run` runs one other program, `git clone`, with the same supervisor.
 - **[`sidecar/`](../../sidecar/src/main.ts)** is the other side. pi reads no
-  settings, extensions, skills or context files of the host.
+  settings, extensions, skills or context files of the host, and takes no part of its system
+  prompt from the checkout.
 - **Gate.** The sidecar holds each tool call until the runner answers `allow`,
   `deny` or `modify`. It validates modified arguments as pi validates the
   model's. An error, an invalid verdict, invalid arguments, no answer within
@@ -123,9 +124,9 @@ a session are socket pairs, which `/proc` does not open (ADR-0015).
 pi has no option for the form of an answer. With `Config.ResultSchema`, a JSON Schema, the
 sidecar makes one ([`result.ts`](../../sidecar/src/result.ts)), and only then:
 
-- **A tool,** `submit_result`, has the schema as its parameters. pi checks the arguments as
-  for every tool, so a wrong shape goes back to the model as an error. Like pi's other tools, it
-  accepts `"5"` for a number. A valid call ends the session, unless the model called another tool
+- **A tool,** `submit_result`, has the schema as its parameters. The sidecar checks the arguments
+  as the model wrote them, and a wrong shape goes back to the model as an error. Unlike for pi's
+  other tools, nothing is converted first: `"5"` is no number, and `false` is no text. A valid call ends the session, unless the model called another tool
   in the same message. Then the model goes on, and its last call counts: when that one is refused,
   there is no result.
 - **The gate** gets the call like every other one. For a step of a delivery, the runner refuses a
@@ -133,8 +134,10 @@ sidecar makes one ([`result.ts`](../../sidecar/src/result.ts)), and only then:
   changes and names none. The model sees the reason.
 - **A hook** asks the model again when it ends its turn without a valid call. A result in text
   never counts: `Prompt` returns the arguments of the call, or fails.
-- **A limit:** after 5 reminders in a prompt, the prompt fails and says what was wrong last. Each
-  refused call and each turn without the call uses one. A model that fails, for example because
+- **A limit:** after 5 reminders in a prompt, the prompt fails and says what was wrong last. A
+  message whose last call of the tool is refused uses one, and so does a turn that ends without the
+  call. Other tool calls use none, also beside a valid call: only the time limit of the task ends a
+  model that goes on with them. A model that fails, for example because
   its provider does not answer, is not asked again.
 
 The steps of a delivery use it with the same schema that Claude Code and Codex get
@@ -256,9 +259,8 @@ stops on macOS and Windows, and nothing tests it on musl. The runner program nee
 the supervisor and the sandbox.
 
 **Files beside it.** The executable needs none. pi's image library, a WebAssembly file, is in
-the bundle. pi would otherwise look for it in the checkout, where the agent can write, and run it
-in the process that has the model keys. Code mode, pi's other WebAssembly file, is not in it
-and stays off.
+the bundle, so that nothing is read from the checkout. The WebAssembly file of pi's code mode is
+not in it, and code mode stays off.
 
 Sessions with model keys need a runner that is not root, also in a container,
 and an executable that its user can run, but neither read nor change:

@@ -193,6 +193,26 @@ func TestSteps(t *testing.T) {
 	s.clean()
 }
 
+// A model that writes false for "nothing blocks me" asks the owner nothing: pi alone would make
+// the text "false" of it, and the step would end without its commit, or without its verdict.
+func TestFalseDoesNotBlock(t *testing.T) {
+	s := newSteps(t)
+	result, err := s.e.Execute(t.Context(), s.task(runner.StepKindCode, "", sidecartest.Bash(commit),
+		sidecartest.Submit(`{"blocked":false,"title":"feat: more","body":"It is more."}`), sidecartest.Submit(codeAnswer)), ignore)
+	head := s.tip(branch)
+	if err != nil || head == "" || result.Step == nil || result.Step.Blocked != nil || result.Step.Head == nil || string(*result.Step.Head) != head {
+		t.Fatalf("%+v, %v; the branch is at %q", result.Step, err, head)
+	}
+	for _, kind := range []runner.StepKind{runner.StepKindReview, runner.StepKindAccept} {
+		result, err := s.e.Execute(t.Context(), s.task(kind, head,
+			sidecartest.Submit(`{"blocked":false,"verdict":"pass","findings":[]}`), sidecartest.Submit(`{"blocked":null,"verdict":"pass","findings":[]}`)), ignore)
+		if err != nil || result.Step == nil || result.Step.Blocked != nil || result.Step.Verdict == nil || *result.Step.Verdict != runner.StepResultVerdictPass {
+			t.Errorf("%s: %+v, %v", kind, result.Step, err)
+		}
+	}
+	s.clean()
+}
+
 // Neither the token for GitHub nor the runner's own files are in reach of an agent.
 func TestNoSecretInTheSandbox(t *testing.T) {
 	s := newSteps(t)

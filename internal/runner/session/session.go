@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/bketelsen/constellation/internal/clock"
-	"github.com/bketelsen/constellation/pkg/jsonint"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
@@ -36,9 +35,6 @@ const (
 // an error, a verdict that breaks the contract (such as deny without a
 // reason), or nothing before ctx ends. Calls can arrive at the same time.
 type Gate func(ctx context.Context, call sidecar.ToolBeforeParams) (sidecar.Verdict, error)
-
-// ResultTool is the tool that hands over the result of a session with a ResultSchema.
-const ResultTool = "submit_result"
 
 // Config describes a session.
 type Config struct {
@@ -148,13 +144,10 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		cfg.grace = stopGrace
 	}
 
-	var schema sidecar.InitializeParamsResultSchema
-	if cfg.ResultSchema != "" {
-		if err := jsonint.Unmarshal([]byte(cfg.ResultSchema), &schema); err != nil {
-			return nil, fmt.Errorf("session: result schema: %w", err)
-		}
+	resultSchema, err := parseResultSchema(cfg.ResultSchema)
+	if err != nil {
+		return nil, fmt.Errorf("session: %w", err)
 	}
-
 	env, err := environment(cfg.Env, len(cfg.ModelAuth) > 0)
 	if err != nil {
 		return nil, fmt.Errorf("session: %w", err)
@@ -211,7 +204,7 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		}
 	}()
 	err = s.peer.callContext(handshake, sidecar.MethodInitialize, sidecar.InitializeParams{
-		ProtocolVersion: protocolVersion, Cwd: cmp.Or(cfg.Cwd, dir), TaskID: cfg.TaskID, AgentID: cfg.AgentID, Model: cfg.Model, Tools: cfg.Tools, ResultSchema: schema,
+		ProtocolVersion: protocolVersion, Cwd: cmp.Or(cfg.Cwd, dir), TaskID: cfg.TaskID, AgentID: cfg.AgentID, Model: cfg.Model, Tools: cfg.Tools, ResultSchema: resultSchema,
 		// Rounded up, so that a short timeout does not become 0, the default.
 		GateTimeoutMs: int((cfg.GateTimeout + time.Millisecond - 1) / time.Millisecond),
 	}, &s.info)

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "web",
+  "correction": "A loop that follows a stream ends only when its caller ends it: a refusal can be for a moment. It moves its cursor only after the reader has taken the event, and leaves no listener or timer behind.",
+  "evidence": "bketelsen/constellation#122, Codex review of aeec753, rules 3 and 4",
+  "promoted_to": "web/test/sse.test.ts"
+}

@@ -73,7 +73,24 @@ after(async () => {
 test("a browser is paired with a link", async () => {
   await page.goto(url);
   await shows("This browser is not paired");
-  await page.goto(`${url}/#pair=${code}`); // in the same tab, which stays loaded
+  // An older link, whose answer comes last, changes nothing.
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route("**/v1/session", async (route) => {
+    if (!route.request().postData()!.includes("older")) return route.continue();
+    await held;
+    await route.fulfill({ status: 403, body: "too late" });
+  });
+  await page.goto(`${url}/#pair=older`); // in the same tab, which stays loaded
+  await shows("Pairing this browser.");
+  // A page that is opened meanwhile says nothing about it.
+  await page.goto(`${url}/#delivery/01M9Z5WDFDYFVJEA317RDF5AG3`);
+  await page.getByText("Pairing this browser.").waitFor({ state: "detached", timeout: 5_000 });
+  await page.goto(`${url}/#pair=${code}`);
+  await shows("Pairing this browser.");
+  const late = page.waitForResponse((r) => r.status() === 403);
+  release();
+  await (await late).finished();
   await shows("This browser is paired, as test.");
   await shows("Nothing needs you, nothing is moving");
   assert.equal(page.url(), `${url}/`);
@@ -118,6 +135,65 @@ test("a Hub that was away has changes", async () => {
   await same();
   // The event stream is there again too.
   await deliver(9, "Third", "verifying");
+  await shows("1 needs you, 1 is moving");
+  await same();
+});
+
+test("a delivery's page has the transcript, also after the Hub was away", async () => {
+  const event = (type: string, data: object) => ({ type, data });
+  const transcript = async (want: string[]) => {
+    await page.waitForFunction((n) => document.querySelectorAll(".transcript > *").length >= n, want.length);
+    const got = await page.locator(".transcript > *").evaluateAll((lines) => lines.map((l) => (l.querySelector("code") ?? l).textContent!.trim()));
+    assert.deepEqual(got, want);
+  };
+  // The streams of the transcript that are open now.
+  const streams = new Set<object>();
+  page.on("request", (r) => r.url().includes("stream=task/") && streams.add(r));
+  for (const end of ["requestfailed", "requestfinished"] as const) page.on(end as "requestfailed", (r) => streams.delete(r));
+  const open = async (n: number) => {
+    for (const limit = Date.now() + 5_000; streams.size !== n; await page.waitForTimeout(20)) assert.ok(Date.now() < limit, `${streams.size} streams are open, want ${n}`);
+  };
+  await tell({ task: { issue: 9, events: [event("turn.started", { agentId: "coder", taskId: "01M9Z5WDFDYFVJEA317RDF5AG3" }), event("text.delta", { messageId: "m1", delta: "I look <b>" })] } });
+  await page.getByRole("link", { name: "Third" }).click();
+  await shows("All deliveries");
+  // The Hub refuses the transcript for a while, and then no more.
+  await page.route(/stream=task\//, (route) => route.fulfill({ status: 403, body: "not now" }));
+  const step = page.locator(".steps summary", { hasText: "Code" }).first();
+  await step.click();
+  await shows("The transcript is not complete yet.");
+  await page.unroute(/stream=task\//);
+  await page.clock.runFor(31_000);
+  await transcript(["The agent starts", "I look <b>"]);
+  await open(1);
+  // Only a transcript that somebody can see has a stream.
+  await step.click();
+  await open(0);
+  await step.click();
+  await transcript(["The agent starts", "I look <b>"]);
+  await open(1);
+  const hide = (hidden: boolean) => page.evaluate((h) => {
+    Object.defineProperty(document, "hidden", { value: h, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  await hide(true);
+  await open(0);
+  await hide(false);
+  await open(1);
+  // It follows the task.
+  await tell({ task: { issue: 9, events: [event("text.delta", { messageId: "m1", delta: "first</b>." }), event("tool.started", { callId: "c1", name: "Bash", args: { command: "ls -l" } })] } });
+  await transcript(["The agent starts", "I look <b>first</b>.", "Bash ls -l"]);
+  // It goes on after the last event that it has, and has none twice.
+  await tell({ stop: true });
+  await tell({ start: true });
+  await tell({ task: { issue: 9, events: [event("tool.finished", { callId: "c1", status: "error", summary: "no such file", durationMs: 5 }), event("message.completed", { messageId: "m2", text: "Done." }),
+    event("turn.finished", { usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, totalTokens: 1234, cost: 0 }, durationMs: 10, aborted: false })], end: true } });
+  await page.clock.runFor(8_000);
+  await transcript(["The agent starts", "I look <b>first</b>.", "Bash ls -l", "Done."]);
+  await page.locator(".steps li", { hasText: "Code done" }).getByText("1 k tokens").waitFor({ timeout: 5_000 });
+  assert.equal(await page.getByText("The transcript is not complete yet.").count(), 0);
+  await open(0);
+  assert.equal(await page.locator(".transcript b").count(), 0);
+  await page.goBack();
   await shows("1 needs you, 1 is moving");
   await same();
 });

@@ -230,7 +230,9 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
 | `POST /v1/deliveries/{delivery}/retry` with a `RetryDelivery` | 200 with the `DeliverySummary` after it. 404: there is none, or the Hub was started without `-deliveries`. 409: it does not wait for the owner, it is ready and the request has no note, or it has ended. 502: the Hub could not do it, for example because GitHub did not answer |
 | `POST /v1/deliveries/{delivery}/cancel` without a body | 200 with the `DeliverySummary` after it. 404: as for a retry. 409: it has already ended. 502: as for a retry |
 
-- Each answer is from one moment. A delivery that the engine cannot read is still in the list.
+- Each answer is from one moment. A `Delivery` has the time of it, and the version of the web
+  app's files as in a [`Home`](#the-home-page). A delivery that the engine cannot read is still
+  in the list.
   `GET /v1/deliveries/{delivery}` reads in one read transaction, its `tasks` too.
 - `tasks` of a `Delivery` has all tasks that the delivery has made, oldest first, also those that
   failed, were cancelled or were tried again; it is empty when there is none. Which they are, is in
@@ -457,7 +459,8 @@ an address of this machine.
   each one is [paired](#browsers) first.
 - **A node without a tag** belongs to a user, and its key expires. The log warns about that.
 - **No logs go to Tailscale.** A test compares the Hub's node with one that sends them.
-- The first request after a start can take some seconds, while Tailscale gets the certificate.
+- The very first request to a new address can take more than 30 seconds, while Tailscale gets the
+  certificate, so a browser may have to try twice.
 
 ## References
 

@@ -49,8 +49,14 @@ func (j *ApplyProject) UnmarshalJSON(value []byte) error {
 // Hub -> client, the answer of GET /v1/deliveries/{delivery}: all that the Hub
 // keeps about one delivery.
 type Delivery struct {
+	// As in Home.
+	App string `json:"app"`
+
 	// ApprovedBy corresponds to the JSON schema field "approvedBy".
 	ApprovedBy string `json:"approvedBy"`
+
+	// The time of the answer, by the Hub's clock.
+	At time.Time `json:"at"`
 
 	// The branch that the change goes to.
 	Base string `json:"base"`
@@ -437,8 +443,14 @@ func (j *Delivery) UnmarshalJSON(value []byte) error {
 	if err := jsonint.Unmarshal(value, &raw); err != nil {
 		return err
 	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in Delivery: required")
+	}
 	if _, ok := raw["approvedBy"]; raw != nil && !ok {
 		return fmt.Errorf("field approvedBy in Delivery: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in Delivery: required")
 	}
 	if _, ok := raw["base"]; raw != nil && !ok {
 		return fmt.Errorf("field base in Delivery: required")

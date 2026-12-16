@@ -1,9 +1,11 @@
-import { render } from "preact";
-import type { Home } from "@constellation/schema/api";
+import { type ComponentChild, render } from "preact";
+import type { Delivery, Home } from "@constellation/schema/api";
+import { DeliveryPage } from "./delivery.tsx";
+import { Frame } from "./frame.tsx";
 import { HomePage } from "./home.tsx";
-import { Signals, home, pair } from "./hub.ts";
-import { type Env, type Shown, View } from "./view.ts";
-import { groups, pairingCode } from "./words.ts";
+import { type Answer, type Env, type Shown, View } from "./view.ts";
+import { Signals, delivery, home, pair } from "./hub.ts";
+import { clean, deliveryIn, groups, pairingCode } from "./words.ts";
 
 const root = document.getElementById("app")!;
 const env: Env = {
@@ -12,64 +14,106 @@ const env: Env = {
   clearTimer: (timer) => clearTimeout(timer as number | undefined),
 };
 
-let shown: Shown<Home> = { fresh: false };
 let notice: string | undefined;
-let version: string | undefined;
+/** The version of the app that this page has loaded. */
+const version = document.querySelector<HTMLMetaElement>("meta[name=version]")!.content;
+let view: Pick<View<unknown>, "open" | "close" | "signal" | "ask"> | undefined;
+let draw = () => {};
 
-function draw(): void {
-  const needs = shown.value ? groups(shown.value).needsYou.length : 0;
-  document.title = needs > 0 ? `(${needs}) Constellation` : "Constellation";
-  render(<HomePage shown={shown} notice={notice} />, root);
+/** Makes the view of a page, which then gets the answers and the signals. */
+function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<Answer<T>>, page: (shown: Shown<T>) => ComponentChild, title: (value: T) => string): void {
+  view?.close();
+  let shown: Shown<T> = { fresh: false };
+  const mine = new View<T>(ask, env, (next) => {
+    if (view !== mine) return; // another page is open
+    shown = next;
+    // The Hub has another version of the app: this page is old. A Hub without the app has none.
+    if (next.value?.app && next.value.app !== version) location.reload();
+    if (next.refused && next.refused.code !== 404) signals.close();
+    else if (next.fresh && !document.hidden) signals.open(); // also after a browser gave up on the stream
+    draw();
+  });
+  view = mine;
+  draw = () => {
+    document.title = shown.value ? title(shown.value) : "Constellation";
+    render(page(shown), root);
+  };
 }
 
-const view = new View<Home>(home, env, (next) => {
-  shown = next;
-  if (next.value) {
-    // The Hub has another version of the app: this page is old.
-    if (version !== undefined && version !== next.value.app) return location.reload();
-    version = next.value.app;
+function open(): void {
+  const id = deliveryIn(location.hash);
+  if (id) {
+    show<Delivery>(
+      (signal) => delivery(id, signal),
+      (shown) => <Frame key={id} shown={shown} notice={notice} inner>{(value, now) => <DeliveryPage value={value} now={now} />}</Frame>,
+      ({ summary }) => `#${summary.issue} ${clean(summary.title)}`,
+    );
+  } else {
+    show<Home>(
+      home,
+      (shown) => <Frame key="home" shown={shown} notice={notice} inner={false}>{(value, now) => <HomePage value={value} now={now} />}</Frame>,
+      (value) => {
+        const needs = groups(value).needsYou.length;
+        return needs > 0 ? `(${needs}) Constellation` : "Constellation";
+      },
+    );
   }
-  if (next.refused) signals.close();
-  else if (next.fresh && !document.hidden) signals.open(); // also after a browser gave up on the stream
+  scrollTo(0, 0);
   draw();
-});
-const signals = new Signals(() => view.signal(), () => view.ask());
+}
+
+const signals = new Signals(() => view?.signal(), () => view?.ask());
 
 function front(): void {
   if (document.hidden) {
     signals.close();
-    view.close();
+    view?.close();
   } else {
     signals.open(); // before the first request, so that nothing falls between the two
-    view.open();
+    view?.open();
   }
 }
 
 // A link from hubd browser: trade its code for a session, and take the code out of the address.
+let starts = 0;
+/** The last pairing. The next one waits for it, so that the browser keeps the session of the newer link. */
+let pairing: Promise<unknown> = Promise.resolve();
+
 async function start(): Promise<void> {
+  const mine = ++starts;
   const code = pairingCode(location.hash);
+  if (code) history.replaceState(null, "", "/");
+  notice = undefined;
+  open();
   if (code) {
-    history.replaceState(null, "", "/");
+    signals.close();
     notice = "Pairing this browser.";
     draw();
     try {
-      const answer = await pair(code);
+      await pairing;
+      if (mine !== starts) return; // another link, or another page, was opened since
+      const asked = pair(code);
+      pairing = asked.catch(() => {});
+      const answer = await asked;
+      if (mine !== starts) return view?.ask();
       notice = answer.status === "ok" ? `This browser is paired, as ${answer.value.name}.` : `Not paired: ${answer.text}`;
       if (answer.status === "ok") {
+        const said = notice;
         setTimeout(() => {
+          if (notice !== said) return;
           notice = undefined;
           draw();
         }, 10_000);
       }
     } catch {
+      if (mine !== starts) return;
       notice = "The Hub did not answer, so this browser may not be paired. If it is not, make a new link with hubd browser.";
     }
   }
-  signals.close();
   front();
 }
 
 document.addEventListener("visibilitychange", front);
-window.addEventListener("online", () => view.ask());
+window.addEventListener("online", () => view?.ask());
 window.addEventListener("hashchange", () => void start());
 void start();

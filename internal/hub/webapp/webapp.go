@@ -3,6 +3,7 @@
 package webapp
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -59,6 +60,9 @@ func read(from fs.FS) App {
 		app.files[name] = file{body, `"` + hex.EncodeToString(sum[:8]) + `"`}
 	}
 	app.version = hex.EncodeToString(all.Sum(nil)[:8])
+	// The page says which version it is, so that it notices when the Hub has another one.
+	page := bytes.Replace(app.files["index.html"].body, []byte(`content="VERSION"`), []byte(`content="`+app.version+`"`), 1)
+	app.files["index.html"] = file{page, `"` + app.version + `"`}
 	return app
 }
 

@@ -19,7 +19,7 @@ const (
 
 func TestDeliveryCommands(t *testing.T) {
 	list := `{"deliveries":[` + coding + `,` + merged + `]}`
-	whole := `{"summary":` + stopped + `,"approvedBy":"ann","body":"Text ` + token + `\n\u001b[1A[done]\n","base":"main","branch":"constellation/7","plan":"  One\nTwo","findings":[{"title":"Open","detail":""}],"notes":[{"title":"Small","detail":"a\nb"}],
+	whole := `{"at":"2026-12-15T13:00:00Z","app":"","summary":` + stopped + `,"approvedBy":"ann","body":"Text ` + token + `\n\u001b[1A[done]\n","base":"main","branch":"constellation/7","plan":"  One\nTwo","findings":[{"title":"Open","detail":""}],"notes":[{"title":"Small","detail":"a\nb"}],
 		"results":[{"kind":"plan","passed":true,"findings":[],"at":"2026-12-15T11:00:00Z"},{"kind":"review","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","passed":false,"model":"codex/x","taskId":"` + taskID + `",
 		"findings":[{"title":"Hole","detail":"It\nleaks","path":"a.go","line":3}],"at":"2026-12-15T12:00:00Z"}],
 		"tasks":[{"id":"` + taskID + `","state":"done","model":"claude/opus","step":"code","round":1,"createdAt":"2026-12-15T10:00:00Z","startedAt":"2026-12-15T10:01:00Z","endedAt":"2026-12-15T10:05:12Z","tokens":{"input":1,"output":2,"cacheRead":3,"cacheWrite":4,"total":10},"tokensComplete":true},

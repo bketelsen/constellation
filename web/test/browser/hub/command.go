@@ -8,6 +8,14 @@ type command struct {
 		Issue                int
 		Title, State, Reason string
 	}
+	Task *struct { // a task of the delivery: make it, or go on with the one that runs
+		Issue  int
+		Events []struct {
+			Type string
+			Data json.RawMessage
+		}
+		End bool
+	}
 	Stop   bool // end all connections and answer none
 	Start  bool // at the same address, with what is stored
 	Revoke bool // the session of the browser

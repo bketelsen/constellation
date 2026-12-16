@@ -216,6 +216,14 @@ export interface DeliveryTask1 {
  * via the `definition` "Delivery".
  */
 export interface Delivery {
+  /**
+   * The time of the answer, by the Hub's clock.
+   */
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
   summary: DeliverySummary;
   approvedBy: string;
   /**

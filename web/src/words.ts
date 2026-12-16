@@ -53,6 +53,11 @@ export function pairingCode(hash: string): string | undefined {
   return /^#pair=([\w-]+)$/.exec(hash)?.[1];
 }
 
+/** The delivery that an address names after its #. */
+export function deliveryIn(hash: string): string | undefined {
+  return /^#delivery\/([0-9A-Z]{26})$/.exec(hash)?.[1];
+}
+
 /** Why work stands still for a reason that no card explains. */
 export function standstill(home: Home): string[] {
   const reasons: string[] = [];

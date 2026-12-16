@@ -33,24 +33,34 @@ func (s *Store) DeliverySummary(ctx context.Context, id string) (api.DeliverySum
 	return summary(ctx, s.read, id)
 }
 
-// WholeDelivery returns a delivery with its summary, its evidence and its tasks, all from one moment.
-func (s *Store) WholeDelivery(ctx context.Context, id string) (sum api.DeliverySummary, d Delivery, results []DeliveryResult, tasks []api.DeliveryTaskRun, err error) {
+// Whole is all that the Hub keeps about a delivery, from one moment.
+type Whole struct {
+	At       time.Time
+	Summary  api.DeliverySummary
+	Delivery Delivery
+	Results  []DeliveryResult
+	Tasks    []api.DeliveryTaskRun
+}
+
+// WholeDelivery returns a delivery with its summary, its evidence and its tasks.
+func (s *Store) WholeDelivery(ctx context.Context, id string) (w Whole, err error) {
 	tx, err := s.read.BeginTx(ctx, nil)
 	if err != nil {
-		return
+		return w, err
 	}
 	defer tx.Rollback() //nolint:errcheck // a read has nothing to undo
-	if sum, err = summary(ctx, tx, id); err != nil {
-		return
+	w.At = s.clock.Now().UTC()
+	if w.Summary, err = summary(ctx, tx, id); err != nil {
+		return w, err
 	}
-	if d, err = delivery(ctx, tx, id); err != nil {
-		return
+	if w.Delivery, err = delivery(ctx, tx, id); err != nil {
+		return w, err
 	}
-	if results, err = deliveryResults(ctx, tx, id); err != nil {
-		return
+	if w.Results, err = deliveryResults(ctx, tx, id); err != nil {
+		return w, err
 	}
-	tasks, err = deliveryTasks(ctx, tx, id)
-	return
+	w.Tasks, err = deliveryTasks(ctx, tx, id)
+	return w, err
 }
 
 func summary(ctx context.Context, db querier, id string) (api.DeliverySummary, error) {

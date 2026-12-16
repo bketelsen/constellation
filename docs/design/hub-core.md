@@ -584,7 +584,8 @@ repository of a delivery, for a step that it holds the lease of
 `Authorization: Bearer`, never in the URL. A paired [browser](#browsers) has a cookie instead. A token is for clients or for one
 runner, and each endpoint takes one kind: 401 for a missing, wrong or revoked
 token, 403 for the wrong kind. The Hub stores a SHA-256 hash and compares it in
-constant time. A runner connection checks for a revoked token at each message.
+constant time. A runner connection checks for a revoked token at each message, and a runner's request for a
+question of the [chief](chief.md#a-turn) again before it gets one.
 An event stream checks before each event, so after a revocation at most the
 event that is being written still goes out, and the stream ends.
 

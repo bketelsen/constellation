@@ -25,7 +25,13 @@ type chiefs struct {
 func newChiefs(t *testing.T) chiefs {
 	now := clock.NewFake(time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC))
 	path := filepath.Join(t.TempDir(), "hub.db")
-	return chiefs{t, openAt(t, path, now), now, path}
+	c := chiefs{t, openAt(t, path, now), now, path}
+	for _, name := range []string{"a", "b"} {
+		if err := c.AddToken(ctx, store.Token{ID: name, Kind: "runner", Name: name, Hash: []byte(name)}, &store.Trust{Isolation: "sandbox", Chief: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return c
 }
 
 func (c chiefs) id() string {
@@ -133,6 +139,9 @@ func TestALateWordChangesNothing(t *testing.T) {
 		}
 	}
 	late("while another one runs")
+	if _, ok, err := c.EndChief(ctx, "a", two.RunID, store.ChiefEnd{Text: "No"}); ok || err != nil {
+		t.Errorf("a runner ends the run of another one: %v", err)
+	}
 	c.is("running", "", "")
 	if _, ok, err := c.EndChief(ctx, "b", two.RunID, store.ChiefEnd{Text: "Two need you", Usage: events.Usage{Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4}}); !ok || err != nil {
 		t.Fatal(err)
@@ -175,6 +184,11 @@ func TestAQuestionEnds(t *testing.T) {
 	c.now.Advance(store.ChiefPatience)
 	c.is("failed", "So", "lost twice")
 
+	// One runner had it, and then nobody looked for a while, or the clock was wrong.
+	c.take(c.ask("Who comes after it?").ID, "a")
+	c.now.Advance(26 * time.Hour)
+	c.is("failed", "", "The runner was lost, and no other")
+
 	// A runner that starts again asks for what it had.
 	id = c.ask("Who starts again?").ID
 	one := c.take(id, "a")
@@ -193,6 +207,33 @@ func TestAQuestionEnds(t *testing.T) {
 	if got := c.is("failed", "On", "longer than 3 minutes"); got.Ended.Sub(got.At) != store.ChiefRunTime {
 		t.Errorf("it ended after %s", got.Ended.Sub(got.At))
 	}
+}
+
+// A runner whose token was revoked gets no question and changes no answer, also with a request that was
+// open before.
+func TestARevokedRunner(t *testing.T) {
+	c := newChiefs(t)
+	turn := c.take(c.ask("What needs me?").ID, "a")
+	c.say("a", turn.RunID, "Two")
+	if err := c.Revoke(ctx, "runner", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if c.say("a", turn.RunID, "No") {
+		t.Error("its run goes on")
+	}
+	if _, ok, err := c.EndChief(ctx, "a", turn.RunID, store.ChiefEnd{Text: "No"}); ok || err != nil {
+		t.Errorf("it ends the turn: %v", err)
+	}
+	if _, ok, err := c.TakeChief(ctx, turn.ID, "a", "sonnet"); ok || !errors.Is(err, store.ErrNoToken) {
+		t.Errorf("it gets its turn again: %t, %v", ok, err)
+	}
+	c.is("running", "Two", "")
+	c.now.Advance(store.ChiefPatience)
+	c.is("waiting", "", "")
+	if _, ok, err := c.TakeChief(ctx, turn.ID, "a", "sonnet"); ok || !errors.Is(err, store.ErrNoToken) {
+		t.Errorf("it gets a turn that waits: %t, %v", ok, err)
+	}
+	c.take(turn.ID, "b")
 }
 
 // A Hub that was down gives a run the time to come back.

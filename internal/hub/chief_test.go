@@ -242,8 +242,10 @@ func TestNoAnswerOfTheChief(t *testing.T) {
 	if c := fail(`"status":"failed","text":""`); *c.Reason != "The program failed." {
 		t.Errorf("%+v", c)
 	}
-	if c := fail(`"status":"done","text":""`); c.State != "failed" || *c.Reason != "The model gave no answer." {
-		t.Errorf("%+v", c)
+	for _, blank := range []string{"", ` \n\t\u00a0`} {
+		if c := fail(`"status":"done","text":"` + blank + `"`); c.State != "failed" || c.Text != "" || *c.Reason != "The model gave no answer." {
+			t.Errorf("%q: %+v", blank, c)
+		}
 	}
 	until := a.clock.Now().Add(time.Hour)
 	if c := fail(`"status":"failed","text":"","reason":"429","limitedForMs":3600000`); !c.RetryAt.Equal(until) || !strings.Contains(*c.Reason, "limit") {
@@ -376,6 +378,39 @@ func TestARunnerWaitsForQuestions(t *testing.T) {
 	}
 	a.ask("What needs me?", "")
 	wait(newer, http.StatusOK, 0)
+}
+
+// The records of all projects must not go to a runner whose token is revoked while its request for the
+// next question is open.
+func TestARunnerThatIsRevokedWhileItWaits(t *testing.T) {
+	a := startChief(t)
+	type answer struct {
+		status int
+		body   string
+	}
+	ended := make(chan answer, 1)
+	go func() {
+		status, body := a.request(http.MethodPost, "/v1/runner/chief/next", a.runner, `{}`)
+		ended <- answer{status, body}
+	}()
+	for end := time.Now().Add(patience); !a.chief().Runner; {
+		if time.Now().After(end) {
+			t.Fatal("the Hub does not see the runner")
+		}
+	}
+	a.ok(a.db.Revoke(t.Context(), "runner", "box"))
+	a.ask("What needs me?", "")
+	select {
+	case got := <-ended:
+		if got.status != http.StatusUnauthorized || strings.Contains(got.body, "records") {
+			t.Errorf("status %d: %s", got.status, got.body)
+		}
+	case <-time.After(patience):
+		t.Fatal("the request does not end")
+	}
+	if c := a.chief(); c.Turns[0].State != "waiting" {
+		t.Errorf("%+v", c.Turns[0])
+	}
 }
 
 // What was said goes after 90 days that the Hub has counted, whatever its clock says, also when the

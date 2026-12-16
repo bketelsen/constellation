@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	_ "embed"
@@ -91,7 +92,7 @@ func (s *Store) chief(ctx context.Context, f func(tx *tx, now int64) error) erro
 				WHERE state = 'running' AND until <= ?1 AND runs >= ?2`,
 			`UPDATE chief_turns SET state = 'waiting', runner_id = '', run_id = '', answer = '', first_at = 0, until = until + ?3
 				WHERE state = 'running' AND until <= ?1`,
-			`UPDATE chief_turns SET state = 'failed', reason = 'No runner for the chief took the question.', ended_at = until
+			`UPDATE chief_turns SET state = 'failed', reason = CASE runs WHEN 0 THEN 'No runner for the chief took the question.' ELSE 'The runner was lost, and no other one took the question.' END, ended_at = until
 				WHERE state = 'waiting' AND until <= ?1`,
 		} {
 			if _, err := tx.ExecContext(ctx, q, now, chiefRuns, ChiefPatience.Milliseconds()); err != nil {
@@ -164,9 +165,13 @@ func (s *Store) ChiefTurns(ctx context.Context, n int) (all []ChiefTurn, err err
 
 // TakeChief gives a turn to a runner, as a new run of it. That is one that waits, or one that this
 // runner has: it asks for the next one only when it does not know of it any more. It returns
-// false when there is none such.
+// false when there is none such, and ErrNoToken when the runner's token was revoked, which can be
+// while its request waited for the question.
 func (s *Store) TakeChief(ctx context.Context, id, runnerID, model string) (t ChiefTurn, ok bool, err error) {
 	err = s.chief(ctx, func(tx *tx, now int64) error {
+		if valid, err := validToken(ctx, tx, runnerID); err != nil || !valid {
+			return cmp.Or(err, ErrNoToken)
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE chief_turns SET state = 'failed', reason = 'The runner was lost twice.', ended_at = ?
 			WHERE id = ? AND state = 'running' AND runner_id = ? AND runs >= ?`, now, id, runnerID, chiefRuns); err != nil {
 			return err
@@ -182,9 +187,20 @@ func (s *Store) TakeChief(ctx context.Context, id, runnerID, model string) (t Ch
 	return t, ok, err
 }
 
-// SayChief stores what a run has written so far, and says whether the run goes on.
+// validToken says whether a token is there and was not revoked. The requests of a runner look at their
+// token when they begin, and one can be open for long.
+func validToken(ctx context.Context, tx *tx, id string) (valid bool, err error) {
+	err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM tokens WHERE id = ? AND revoked_at IS NULL)", id).Scan(&valid)
+	return valid, err
+}
+
+// SayChief stores what a run has written so far, and says whether the run goes on. It does
+// not when the runner's token was revoked.
 func (s *Store) SayChief(ctx context.Context, runnerID, runID, text string) (goOn bool, err error) {
 	err = s.chief(ctx, func(tx *tx, now int64) error {
+		if valid, err := validToken(ctx, tx, runnerID); err != nil || !valid {
+			return err
+		}
 		goOn, err = update(ctx, tx, `UPDATE chief_turns SET answer = ?1, until = ?2, first_at = CASE WHEN first_at = 0 AND ?1 <> '' THEN ?3 ELSE first_at END
 			WHERE state = 'running' AND runner_id = ?4 AND run_id = ?5`, text, now+ChiefPatience.Milliseconds(), now, runnerID, runID)
 		return err
@@ -202,10 +218,14 @@ type ChiefEnd struct {
 	Usage   events.Usage
 }
 
-// EndChief ends a turn with the result of its run. It returns false when the run was over before.
+// EndChief ends a turn with the result of its run. It returns false when the run was over before,
+// or the runner's token was revoked.
 // At a limit no task of Claude Code starts for a while either.
 func (s *Store) EndChief(ctx context.Context, runnerID, runID string, e ChiefEnd) (t ChiefTurn, ok bool, err error) {
 	err = s.chief(ctx, func(tx *tx, now int64) error {
+		if valid, err := validToken(ctx, tx, runnerID); err != nil || !valid {
+			return err
+		}
 		var id string
 		err := tx.QueryRowContext(ctx, "SELECT id FROM chief_turns WHERE state = 'running' AND runner_id = ? AND run_id = ?", runnerID, runID).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {

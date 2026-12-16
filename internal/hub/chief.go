@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -222,6 +223,10 @@ func (h *Hub) serveChiefNext(w http.ResponseWriter, r *http.Request, token store
 			// One that this runner has is one that it does not know of: it asks only when it is idle.
 			if turns[0].State == api.ChiefTurnStateWaiting || turns[0].RunnerID == token.ID {
 				given, ok, err := h.giveChief(ctx, token, turns)
+				if errors.Is(err, store.ErrNoToken) { // it was revoked while this request was open
+					http.Error(w, auth.ErrUnauthenticated.Error(), http.StatusUnauthorized)
+					return
+				}
 				if err != nil && ctx.Err() == nil {
 					h.failed(w, token, "chief", err)
 					return
@@ -316,7 +321,8 @@ func (h *Hub) serveChiefDone(w http.ResponseWriter, r *http.Request, token store
 		if done.LimitedForMs != nil {
 			end.Limited = time.Duration(min(*done.LimitedForMs, int(24*time.Hour/time.Millisecond))) * time.Millisecond
 		}
-	case done.Text == "":
+	case strings.TrimSpace(done.Text) == "":
+		end.Text = ""
 		end.Reason = "The model gave no answer."
 	}
 	t, ok, err := h.Store.EndChief(r.Context(), token.ID, r.PathValue("run"), end)

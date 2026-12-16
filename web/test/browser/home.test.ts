@@ -353,10 +353,12 @@ test("notifications", async () => {
     const keys = { p256dh: text(await crypto.subtle.exportKey("raw", publicKey)), auth: text(new ArrayBuffer(16)) };
     let made: object | null = null;
     let last: object | null = null;
-    Object.assign(window, { subscribedAgain: () => (made = last) });
+    let free = Promise.resolve();
+    Object.assign(window, { subscribedAgain: () => (made = last), hold: () => void (free = new Promise((done) => Object.assign(window, { release: done }))) });
     PushManager.prototype.getSubscription = async () => made as PushSubscription | null;
     PushManager.prototype.subscribe = async (options) => {
       if (new Uint8Array(options!.applicationServerKey as ArrayBuffer).length !== 65) throw new Error("no key of the Hub");
+      await free;
       last = made = { endpoint: "https://web.push.apple.com/x", toJSON: () => ({ keys }), unsubscribe: async () => ((made = null), true) };
       return made as PushSubscription;
     };
@@ -462,7 +464,19 @@ test("notifications", async () => {
   await page.waitForURL(`${url}/${link}`, { timeout: 5_000 });
   await page.goBack();
   await page.getByRole("button", { name: "Turn off" }).click();
-  await page.getByRole("button", { name: "Tell me when a delivery needs me" }).waitFor({ timeout: 5_000 });
+  await start.waitFor({ timeout: 5_000 });
+
+  // The owner looks at a delivery while they are being turned on.
+  await page.evaluate(() => (window as unknown as { hold(): void }).hold());
+  await start.click();
+  await page.locator(`h3 a[href="${link}"]`).click();
+  await page.waitForURL(`${url}/${link}`, { timeout: 5_000 });
+  await page.goBack();
+  await shows("Asking.");
+  await page.evaluate(() => (window as unknown as { release(): void }).release());
+  await shows("This browser tells you when a delivery is ready or has stopped.");
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await start.waitFor({ timeout: 5_000 });
   await same();
 });
 

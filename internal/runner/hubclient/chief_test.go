@@ -41,6 +41,8 @@ type chiefHub struct {
 	ids      map[int]bool // of the calls of tools
 
 	hangs bool // a call of a tool, until the runner gives up
+	still bool // the clock stands still until the next call of a tool is here
+	stop  func()
 }
 
 func newChiefHub(t *testing.T) *chiefHub {
@@ -68,6 +70,10 @@ func (h *chiefHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.t.Error(err)
 		}
 		h.mu.Lock()
+		h.ids[call.ID] = true // now: when a request that hangs is over, the test can have looked already
+		if h.still {
+			h.still, h.stop = false, move(h.fake, 100*time.Millisecond)
+		}
 		hangs := h.hangs
 		h.mu.Unlock()
 		if hangs {
@@ -76,9 +82,6 @@ func (h *chiefHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if path == "tool" {
-		h.ids[call.ID] = true
-	}
 	h.asked[path]++
 	status, body := h.answer(path, h.asked[path])
 	if status != http.StatusOK {
@@ -125,7 +128,7 @@ func (l logged) Write(p []byte) (int, error) {
 // serve starts a runner with this program. The clock moves by itself.
 func (h *chiefHub) serve(answer func(ctx context.Context, turn runner.ChiefTurn, say func(string), call mcp.Call) (hubclient.ChiefAnswer, error)) {
 	srv := httptest.NewServer(h)
-	stop := move(h.fake, 100*time.Millisecond)
+	h.stop = move(h.fake, 100*time.Millisecond)
 	ctx, cancel := context.WithCancel(context.Background())
 	over := make(chan error, 1)
 	go func() {
@@ -136,9 +139,19 @@ func (h *chiefHub) serve(answer func(ctx context.Context, turn runner.ChiefTurn,
 		if err := <-over; err != nil {
 			h.t.Error(err)
 		}
-		stop()
-		srv.Close()
+		srv.Close() // before the clock stops: from here on no call sets it going
+		if !h.still {
+			h.stop()
+		}
 	})
+}
+
+// holdClock stops the clock until the next call of a tool is here, however long a busy machine needs for that.
+func (h *chiefHub) holdClock() {
+	h.stop()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.still = true
 }
 
 func (h *chiefHub) lastProgress() string {
@@ -329,6 +342,7 @@ func TestACallWithoutAnAnswer(t *testing.T) {
 				h.mu.Lock()
 				h.hangs = hangs
 				h.mu.Unlock()
+				h.holdClock()
 				second, _ := call(ctx, "pulls", nil)
 				return hubclient.ChiefAnswer{Text: first + ", then " + second}, nil
 			})

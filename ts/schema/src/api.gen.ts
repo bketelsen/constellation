@@ -251,6 +251,10 @@ export interface Delivery {
    * The evidence, oldest first.
    */
   results: DeliveryResult[];
+  /**
+   * All tasks that the delivery has made, oldest first, also those that failed, were cancelled or were tried again. The delivery's own events say which they are.
+   */
+  tasks: DeliveryTaskRun[];
 }
 /**
  * What a step, a check or CI said about a commit. It never changes.
@@ -269,6 +273,66 @@ export interface DeliveryResult {
   taskId?: events.Ulid;
   model?: string;
   at: string;
+}
+/**
+ * One task of a delivery, with its time and its tokens.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "DeliveryTaskRun".
+ */
+export interface DeliveryTaskRun {
+  id: events.Ulid;
+  state: events.TaskState;
+  /**
+   * Why it is in this state, such as what a queued task waits for.
+   */
+  reason?: string;
+  /**
+   * provider/id of the model; empty when the Hub cannot read it.
+   */
+  model: string;
+  /**
+   * The kind of the step, from the task's spec.
+   */
+  step: runner.StepKind;
+  /**
+   * The coding round that the delivery was in when it made the task.
+   */
+  round: number;
+  /**
+   * When the task was queued, by its first event in task-state/<id>.
+   */
+  createdAt: string;
+  /**
+   * When it first ran. Only when it has.
+   */
+  startedAt?: string;
+  /**
+   * When it ended. Only when it has, and not while a task that was tried again waits.
+   */
+  endedAt?: string;
+  tokens: TaskTokens;
+  /**
+   * False when something is missing in tokens: no turn.finished at all, a turn.started without its turn.finished, or an attempt that ended without a report. A page then says at least.
+   */
+  tokensComplete: boolean;
+  /**
+   * The id of the newest event of the stream task/<id>. Only when it has one. A page knows by it that it has the whole transcript.
+   */
+  lastEvent?: events.Ulid;
+}
+/**
+ * The sums of Usage over the turn.finished events of a task, all attempts together.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "TaskTokens".
+ */
+export interface TaskTokens {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total: number;
 }
 /**
  * Client -> Hub, POST /v1/deliveries/{delivery}/retry: let a delivery go on that waits for the owner.

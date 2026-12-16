@@ -26,9 +26,9 @@ The program is [`cmd/updater`](../../cmd/updater/main.go), and its work is in
 2. **Where does it come from?** It downloads the archive into its own folder, and checks the sum
    and the attestation. Only then does it unpack it.
 3. **Drain.** It starts a [drain](hub-core.md#draining-the-hub) with the reason
-   `updater NAME: update to VERSION`, which the Hub's page and `hub drain show` have, and waits
+   `updater NAME: update to VERSION`, where NAME ends with a part of the id of its token, which the Hub's page and `hub drain show` have, and waits
    until no task runs.
-   - After `-wait` it gives up until the next time. It stops no task.
+   - When tasks still run after `-wait`, it gives up until the next time. It stops no task.
    - It waits for the drain of another updater to end. A drain of somebody else, or its own one that
      somebody ends by hand, makes it give up until the next time.
    - The Hub keeps one drain and no owner of it. So one that starts in the moment in which the updater starts
@@ -38,8 +38,8 @@ The program is [`cmd/updater`](../../cmd/updater/main.go), and its work is in
    Hub's machine the database.
 5. **Install.** It puts the files in place, the service's program after the others and then
    `VERSION`, and starts the service.
-6. **Is it well?** The service has to run and the Hub has to answer for 45 seconds without a break, within 5
-   minutes. On a runner's machine, at least as many runners as before have to be connected.
+6. **Is it well?** The service has to run and the Hub has to answer for 45 seconds without a break. What
+   is still or again wrong after 5 minutes ends the try. On a runner's machine, at least as many runners as before have to be connected.
 7. **If not,** the old files and the copy of the database come back, and the old version starts. The
    version is noted in `refused`, and is not tried again on this machine.
 8. The drain ends last.
@@ -104,7 +104,7 @@ kills the updater after it.
 - **An update that is cut off while the machine is off** goes on when it is on again. If the new version
   then turns out not to work, the database is from before the update.
 - **What the Hub takes in while the new version is tried,** such as a new task, a token or a browser's link, is
-  lost when the old one comes back. No task starts in that time, and an issue that got its label then is found again.
+  lost when the old one comes back. So run no `hubd` command while the Hub drains for an update. No task starts in that time, and an issue that got its label then is found again.
 
 ## References
 

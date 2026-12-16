@@ -311,7 +311,9 @@ func (d *Disk) putBack(files []Saved) error {
 		var err error
 		if f.Copy == "" {
 			err = d.remove(f.Target)
-		} else {
+		} else if same, sameErr := d.same(f.Copy, f.Target); sameErr != nil {
+			err = sameErr
+		} else if !same { // a full disk must not stop what needs no change
 			err = d.copy(f.Copy, f.Target, 0)
 		}
 		if err != nil {

@@ -42,6 +42,13 @@ func NewHubAPI(address, token string, caller *http.Client) (*HubAPI, error) {
 	return &HubAPI{url: u, token: token, http: huburl.Client(u, caller)}, nil
 }
 
+// Name is the name of the machine with the end of the token's id, which is no secret. Two
+// runners' VMs can have the same name, and each updater has a token of its own.
+func (h *HubAPI) Name(machine string) string {
+	id, _ := huburl.TokenID(h.token, "client")
+	return machine + " " + id[max(0, len(id)-6):]
+}
+
 // Runners returns how many runners are connected.
 func (h *HubAPI) Runners(ctx context.Context) (int, error) {
 	var home struct {

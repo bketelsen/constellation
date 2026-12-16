@@ -48,7 +48,7 @@ func run(ctx context.Context, args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	u := updater.Updater{Role: updater.Role(*role), Name: *name, Wait: *wait, Age: *age, Clock: clock.Real{},
+	u := updater.Updater{Role: updater.Role(*role), Wait: *wait, Age: *age, Clock: clock.Real{},
 		Disk: &updater.Disk{Root: "/"}, Services: updater.Systemd{}, Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
 	if flags.NArg() != 0 || u.Role != updater.HubRole && u.Role != updater.RunnerRole {
 		return errors.New("usage: updater -role hub|runner [-name NAME] [-wait TIME] [-age TIME]")
@@ -61,10 +61,11 @@ func run(ctx context.Context, args []string) error {
 	if !given && u.Role == updater.HubRole {
 		u.Age = 36 * time.Hour
 	}
-	u.Hub, err = updater.NewHubAPI(os.Getenv(hubVariable), os.Getenv(tokenVariable), nil)
+	hub, err := updater.NewHubAPI(os.Getenv(hubVariable), os.Getenv(tokenVariable), nil)
 	if err != nil {
 		return fmt.Errorf("%s and %s: %w", hubVariable, tokenVariable, err)
 	}
+	u.Hub, u.Name = hub, hub.Name(*name)
 	u.Releases = updater.GitHub{
 		HTTP: &http.Client{Timeout: 30 * time.Minute}, Arch: runtime.GOARCH,
 		Attested: updater.AttestedBy("/usr/local/lib/constellation/gh", filepath.Join(updater.Dir, "gh")),

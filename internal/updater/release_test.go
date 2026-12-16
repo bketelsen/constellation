@@ -228,6 +228,17 @@ func TestHubAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	second, err := auth.NewClient(ctx, db, "another updater")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := NewHubAPI(server.URL, second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one, two := api.Name("runner"), other.Name("runner"); one == two || len(one) != len("runner")+7 || strings.Contains(one, token) {
+		t.Errorf("the names are %q and %q", one, two)
+	}
 	if n, err := api.Runners(ctx); n != 0 || err != nil {
 		t.Errorf("%d runners, %v", n, err)
 	}

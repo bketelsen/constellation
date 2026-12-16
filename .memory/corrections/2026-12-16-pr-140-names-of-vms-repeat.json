@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "updater",
+  "correction": "Names that the install scripts give to machines repeat: two hosts each have a VM constellation-runner. Who holds a drain needs a name with something of its own, such as the id of its token. And what puts files back must not write those that did not change, because the disk may be full.",
+  "evidence": "bketelsen/constellation#140, Codex review of head 353c67c",
+  "promoted_to": "internal/updater/release_test.go"
+}

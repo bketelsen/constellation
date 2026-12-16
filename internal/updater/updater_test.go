@@ -547,6 +547,29 @@ func TestFailureAtEachStep(t *testing.T) {
 	}
 }
 
+// On a disk that is full for the new files, the old version goes on.
+func TestFullDisk(t *testing.T) {
+	for _, full := range []string{"/usr/local/bin/hub", "/usr/local/bin/hubd", "/etc/systemd/system/constellation-hub.service"} {
+		w := newWorld(t, HubRole)
+		w.disk.before = func(what string) error {
+			if err := w.does(what); err != nil {
+				return err
+			}
+			if what == "write "+full {
+				return errors.New("no space left on device")
+			}
+			return nil
+		}
+		if err, _ := w.run(0); err == nil || !strings.Contains(err.Error(), "no space left") {
+			t.Errorf("the error is %v", err)
+		}
+		w.works(oldVersion)
+		if w.get(refusedFile) != "" {
+			t.Errorf("the version is refused: %s", w.get(refusedFile))
+		}
+	}
+}
+
 // The machine was off in the middle, the new version has work since, and systemd does not answer
 // once. That says nothing against the new version.
 func TestFailureAfterAKill(t *testing.T) {

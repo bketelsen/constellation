@@ -74,7 +74,7 @@ type Releases interface {
 // Updater updates one machine.
 type Updater struct {
 	Role Role
-	// Name is the machine in the reason of a drain.
+	// Name is the machine in the reason of a drain. No other updater may have the same.
 	Name     string
 	Disk     *Disk
 	Services Services
@@ -506,7 +506,8 @@ func (u *Updater) refuse(ctx context.Context, s state) error {
 	return errors.Join(fmt.Errorf("release %s does not work here, and %s is back: %s", s.To, s.From, s.Why), u.end(ctx))
 }
 
-// healthy waits until the service runs, the Hub answers, and as many runners are connected as before.
+// healthy waits until the service runs, the Hub answers, and as many runners are connected as
+// before, all of it for settleTime. After healthTime, the next thing that is wrong ends it.
 func (u *Updater) healthy(ctx context.Context, runners int) error {
 	end := u.Clock.Now().Add(healthTime)
 	var since time.Time
@@ -524,10 +525,7 @@ func (u *Updater) healthy(ctx context.Context, runners int) error {
 		case now.Sub(since) >= settleTime:
 			return nil
 		}
-		if !now.Before(end) {
-			if err == nil {
-				err = errors.New("it starts again and again")
-			}
+		if err != nil && !now.Before(end) {
 			return fmt.Errorf("not well after %v: %w", healthTime, err)
 		}
 		u.pause(ctx)

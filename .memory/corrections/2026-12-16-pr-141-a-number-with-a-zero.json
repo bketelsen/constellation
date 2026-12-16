@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "The package flag reads 030 as 24. A number that decides what is deleted is read as decimal.",
+  "evidence": "bketelsen/constellation#141, cross-review of head before it was pushed",
+  "promoted_to": "cmd/hubd/main_test.go"
+}

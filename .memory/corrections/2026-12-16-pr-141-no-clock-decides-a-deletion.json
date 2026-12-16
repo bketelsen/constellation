@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "What is deleted for good is not chosen by comparing times of day, also not the Hub's own: one wrong time makes recent work old. Count days that the process has waited for, by their place in the log, and begin the count anew when the deletion was off.",
+  "evidence": "bketelsen/constellation#141, cross-review of head before it was pushed",
+  "promoted_to": "internal/hub/prune_test.go"
+}

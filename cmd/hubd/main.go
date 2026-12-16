@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -26,6 +27,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
+	"github.com/bketelsen/constellation/internal/hub/notify"
 	"github.com/bketelsen/constellation/internal/hub/push"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/hub/tailnet"
@@ -35,7 +37,7 @@ import (
 
 const usage = `usage:
   hubd serve [-db FILE] [-listen ADDR] [-tailnet NAME [-tailnet-key FILE]] [-limits FILE]
-      [-heartbeat TIME] [-deliveries FILE]
+      [-heartbeat TIME] [-deliveries FILE] [-keep-transcripts DAYS]
   hubd token client [-db FILE] NAME
   hubd token runner [-db FILE] -isolation sandbox|host [-owners A,B] [-projects A,B] [-slots N] NAME
   hubd token revoke [-db FILE] client|runner|browser NAME
@@ -80,6 +82,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		limits := flags.String("limits", "", "JSON `file` with the slot limits")
 		heartbeat := flags.Duration("heartbeat", 5*time.Second, "`time` between a runner's heartbeats; a lease ends three of them after the last one")
 		deliveries := flags.String("deliveries", "", "JSON `file` with the GitHub App, the owner and the models for deliveries; without it, labels on GitHub start nothing")
+		var keep int
+		flags.Func("keep-transcripts", "`days` to keep the transcript of a task after its work has ended, at least 7, counted while the Hub runs with this flag; older ones are removed for good. 0, or no flag, keeps all", func(text string) (err error) {
+			keep, err = keepDays(text)
+			return err
+		})
 		var node tailnet.Config
 		flags.StringVar(&node.Name, "tailnet", "", "`name` of the Hub's own node on the tailnet, such as constellation; its private key is in the folder tailnet beside the database")
 		key := flags.String("tailnet-key", "", "`file` with an auth key of the tailnet, with a tag; needed only until the node has joined")
@@ -100,7 +107,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				return err
 			}
 			node.Dir = filepath.Join(filepath.Dir(file), "tailnet")
-			return serve(ctx, db, *listen, node, *limits, *deliveries, *heartbeat, stderr)
+			return serve(ctx, db, *listen, node, *limits, *deliveries, *heartbeat, keep, stderr)
 		})
 	case "token client":
 		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error {
@@ -159,6 +166,16 @@ func open(ctx context.Context, flags *flag.FlagSet, args []string, path *string,
 	return errors.Join(f(db), db.Close())
 }
 
+// keepDays reads the number of -keep-transcripts. It is always decimal: what the package flag takes for
+// a number makes 24 of 030.
+func keepDays(text string) (int, error) {
+	days, err := strconv.Atoi(text)
+	if err != nil || days != 0 && days < hub.MinKeepDays {
+		return 0, fmt.Errorf("want 0 to keep all, or at least %d days", hub.MinKeepDays)
+	}
+	return days, nil
+}
+
 // secret reads a file that only this user may read.
 func secret(path string) (string, error) {
 	info, err := os.Stat(path)
@@ -179,7 +196,7 @@ func list(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
-func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Config, limitsFile, deliveriesFile string, heartbeat time.Duration, stderr io.Writer) error {
+func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Config, limitsFile, deliveriesFile string, heartbeat time.Duration, keep int, stderr io.Writer) error {
 	limits := hub.Limits{Global: 4, Owner: 2, Project: 1}
 	if limitsFile != "" {
 		raw, err := os.ReadFile(limitsFile)
@@ -203,7 +220,7 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 		h.GitAccess, h.Deliveries, h.Browsers.Users = work.app.Access, work.engine, work.users
 		h.Issues = &delivery.Desk{Engine: work.engine, GitHub: work.app}
 		h.Pulls = work.pulls
-		if h.Push, err = push.New(ctx, db, clock.Real{}, logger, nil); err != nil {
+		if h.Push, err = push.New(ctx, db, clock.Real{}, nil); err != nil {
 			return err
 		}
 	}
@@ -280,9 +297,12 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 		})
 	}
 	plugins.Go(func() { host.Run(ctx) })
+	plugins.Go(func() { h.Prune(ctx, keep) })
 	if work != nil {
 		work.run(ctx, &plugins)
-		plugins.Go(func() { h.Push.Run(ctx) })
+		for _, c := range []notify.Channel{h.Push} {
+			plugins.Go(func() { notify.New(db, clock.Real{}, logger, c).Run(ctx) })
+		}
 	}
 	err = h.Run(ctx)
 

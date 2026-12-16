@@ -1,6 +1,7 @@
 # Command-line client
 
-Living document. Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md).
+Living document. Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md),
+[ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md) (old transcripts).
 Contracts: [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
@@ -74,7 +75,7 @@ schema, and its answer names the field that is wrong.
 
 `hub tail` reads the streams `task/<id>` and `task-state/<id>`. It keeps the id of
 the last event that it printed and sends it as `Last-Event-ID` after a lost
-connection, so it prints each event once and leaves none out. It uses an event
+connection, so it prints each event once and leaves none out, unless the Hub says `reset` (below). It uses an event
 only when all of it has arrived.
 
 - It connects again 1 second after a connection ended, then after twice as long
@@ -85,7 +86,10 @@ only when all of it has arrived.
 - The Hub sends all the events that it has before its first keepalive. When none
   came by then, the Hub has no such task.
 - When the Hub no longer knows the last event, such as after a restored backup,
+  or has [removed](hub-core.md#old-transcripts) something after it,
   it sends `reset`. `hub tail` says so and prints the task from its start.
+- When the numbers of the events in `task/<id>` have a hole, the Hub has removed an
+  [old transcript](hub-core.md#old-transcripts). `hub tail` says on the standard error how many events are missing.
 
 The start of each line says who wrote it:
 
@@ -144,7 +148,7 @@ as `hub delivery list`, so an older one needs its id.
 
 ## References
 
-- Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)
+- Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
 - The commands for deliveries: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

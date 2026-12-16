@@ -198,6 +198,28 @@ test("a delivery's page has the transcript, also after the Hub was away", async 
   await same();
 });
 
+test("a transcript that the Hub has removed", async () => {
+  const usage = { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, totalTokens: 5678, cost: 0 };
+  await deliver(10, "Old work", "admitted");
+  await tell({ task: { issue: 10, events: [{ type: "turn.started", data: { agentId: "coder" } }, { type: "text.delta", data: { messageId: "m1", delta: "I look" } },
+    { type: "turn.finished", data: { usage, durationMs: 10, aborted: false } }, { type: "message.completed", data: { messageId: "m2", text: "Done." } }], end: true } });
+  await deliver(10, "Old work", "merged");
+  await page.getByRole("link", { name: "Old work" }).click();
+  const task = page.waitForRequest(/stream=task\//);
+  const step = page.locator(".steps summary", { hasText: "Code" }).first();
+  await step.click();
+  const id = new URL((await task).url()).searchParams.get("stream")!.slice("task/".length);
+  await page.locator(".transcript", { hasText: "Done." }).waitFor({ timeout: 5_000 });
+  await tell({ prune: id });
+  await page.clock.runFor(31_000);
+  await shows("The Hub has removed the transcript, because this work ended long ago.");
+  assert.equal(await page.locator(".transcript").count(), 0);
+  await page.locator(".steps li", { hasText: "Code done" }).getByText("6 k tokens").waitFor({ timeout: 5_000 });
+  await page.goBack();
+  await shows("1 needs you, 1 is moving");
+  await same();
+});
+
 test("the owner decides, and lost answers change nothing", async () => {
   const round = () => page.locator("main > article").first().innerText();
   await deliver(11, "Fifth", "ready");

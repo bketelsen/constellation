@@ -1,5 +1,5 @@
-// Package push sends notifications to the browsers of the owner, through the push service of
-// each browser (ADR-0024).
+// Package push is the channel for notifications to the browsers of the owner, through the push
+// service of each browser (ADR-0024).
 package push
 
 import (
@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bketelsen/constellation/internal/hub/notify"
 	"github.com/bketelsen/constellation/internal/hub/store"
 )
 
@@ -46,8 +47,6 @@ var (
 	ErrService = errors.New("the Hub does not know this browser's push service")
 	// ErrKeys is returned for keys that no browser makes.
 	ErrKeys = errors.New("the keys of the subscription are wrong")
-	// ErrGone is returned when the browser does not want messages any more.
-	ErrGone = errors.New("the browser has ended its notifications")
 )
 
 // check finds what is wrong with a subscription.
@@ -205,7 +204,7 @@ func send(ctx context.Context, client *http.Client, proof string, s store.PushSu
 	case resp.StatusCode/100 == 2:
 		return nil
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
-		return ErrGone
+		return notify.ErrGone
 	}
 	why := ""
 	if found := reason.FindSubmatch(said); found != nil {

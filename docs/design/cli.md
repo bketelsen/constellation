@@ -1,7 +1,8 @@
 # Command-line client
 
 Living document. Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md),
-[ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md) (old transcripts).
+[ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md) (old transcripts),
+[ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md) (changes of projects).
 Contracts: [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
@@ -51,7 +52,7 @@ loopback address and not through a proxy, and no redirect is followed.
 
 | Command | What it does |
 | --- | --- |
-| `hub project apply -f FILE` | Saves the spec in a YAML or JSON file. Prints `web: saved as version 2`, or `web: unchanged, still version 2` |
+| `hub project apply -f FILE` | Saves the spec in a YAML or JSON file. Prints `web: saved as version 2`, or `web: unchanged, still version 2`. A change that [weakens the project](hub-core.md#changes-that-need-an-approval) is not saved: it prints `web: not changed yet. This waits for the owner's approval`, each field with the reason, and how the owner approves it, and exits with 5. The same file again prints the same until the owner has decided; another one replaces it |
 | `hub project get NAME` | Prints the current version as YAML, or the one that `-version N` names. The output can be applied again |
 | `hub task new -project NAME -model PROVIDER/ID PROMPT` | Queues a task and prints its id. `-model-file FILE` takes a whole `Model` of the sidecar contract instead of `-model`; `-agent ID` names another agent than `coder` |
 | `hub task list` | Prints the tasks that have not ended, oldest first: the id, the state, the project and how long ago it was made, and below it the reason when there is one. Says `no tasks that have not ended` when there is none. Text that an agent wrote is cleaned as in `hub delivery list` |
@@ -131,11 +132,14 @@ as `hub delivery list`, so an older one needs its id.
 | 2 | Wrong usage |
 | 3 | `hub tail`: the task failed |
 | 4 | `hub tail`: the task was cancelled |
+| 5 | `hub project apply`: nothing is changed yet, because the change waits for the owner's approval |
 | 130 | An interrupt |
 
 ## Operational notes
 
 - `hubd token client NAME` on the Hub's machine prints a client token once.
+- `hub project get NAME` shows whether a change that waited is approved: it is then the current version,
+  with the name of the token that asked for it.
 - An interrupt of `hub tail` does not touch the task. Run it again to see the task
   from its start.
 - A task that waits shows why in its `[queued]` line, such as
@@ -148,7 +152,7 @@ as `hub delivery list`, so an older one needs its id.
 
 ## References
 
-- Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
+- Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
 - The commands for deliveries: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

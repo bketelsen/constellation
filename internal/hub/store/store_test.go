@@ -166,6 +166,20 @@ var taskSpec = runner.TaskSpec{AgentID: "coder", Prompt: "Fix it.", ProjectVersi
 	Model:   sidecar.Model{Kind: sidecar.ModelKindScripted, Script: []sidecar.ModelScriptElem{{}}},
 	Project: project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://example.com/r.git"}}
 
+// save saves a spec, and approves it when it weakens the project.
+func save(s *store.Store, spec project.ProjectSpec, author, reason string) (api.ProjectVersion, bool, error) {
+	v, created, err := s.ApplyProject(ctx, spec, author, reason)
+	waits, ok := errors.AsType[*store.WaitsError](err)
+	if !ok {
+		return v, created, err
+	}
+	if err := s.DecideProposal(ctx, string(waits.Proposal.ID), true, store.Machine, ""); err != nil {
+		return v, false, err
+	}
+	v, err = s.Project(ctx, string(spec.Project), 0)
+	return v, true, err
+}
+
 // newTask is the request for taskSpec's task.
 var newTask = api.NewTask{Project: taskSpec.Project.Project, AgentID: taskSpec.AgentID, Model: taskSpec.Model, Prompt: taskSpec.Prompt}
 

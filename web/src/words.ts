@@ -49,9 +49,10 @@ export function pullState(p: PullLine): string {
   return p.checks ? `${review}, checks ${p.checks === "running" ? "run" : p.checks}` : review;
 }
 
-/** The first thing on the page. */
-export function sentence({ needsYou, moving }: Groups): string {
-  const needs = needsYou.length === 0 ? "Nothing needs you" : needsYou.length === 1 ? "1 needs you" : `${needsYou.length} need you`;
+/** The first thing on the page. A change of a project that waits for an approval needs the owner too. */
+export function sentence({ needsYou, moving }: Groups, proposals = 0): string {
+  const count = needsYou.length + proposals;
+  const needs = count === 0 ? "Nothing needs you" : count === 1 ? "1 needs you" : `${count} need you`;
   const moves = moving.length === 0 ? "nothing is moving" : moving.length === 1 ? "1 is moving" : `${moving.length} are moving`;
   return `${needs}, ${moves}`;
 }

@@ -365,6 +365,55 @@ test("other pull requests", async () => {
   await same();
 });
 
+test("the owner approves a change that weakens a project, as it was on the screen", async () => {
+  await tell({ propose: "one.example", reason: "<b>trust</b> me\u202e" });
+  await shows("3 need you");
+  await shows("its tasks can reach one.example");
+  await page.getByRole("link", { name: "A change of web" }).click();
+  await shows("<b>trust</b> me\\u202e");
+  const diff = (await page.locator(".diff").innerText()).trim().split("\n");
+  assert.deepEqual(diff.filter((l) => /^[+-]/.test(l)), ["--- version 1", "+++ what is asked for", "+sandbox:", "+  hosts:", "+    - one.example"]);
+  const approve = page.getByRole("button", { name: "Approve this change" });
+
+  // The agent asks for something else while the owner reads: the Hub refuses the old one.
+  await page.route("**/approve", async (route) => {
+    await tell({ propose: "two.example" });
+    await route.continue();
+  });
+  await approve.click();
+  await shows("This change does not wait any more");
+  assert.equal(await approve.count(), 0);
+  await page.unroute("**/approve");
+  await page.getByRole("link", { name: "All deliveries" }).click();
+  await shows("its tasks can reach two.example");
+
+  // The Hub does it, and its answer gets lost.
+  await page.getByRole("link", { name: "Decide" }).first().click();
+  const sent: string[] = [];
+  await page.route("**/approve", async (route) => {
+    sent.push(route.request().postData()!);
+    if (sent.length === 2) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await approve.click();
+  await shows("Approved by test. It is version 2 now");
+  await page.clock.runFor(5_500);
+  await page.getByText("The Hub has not answered yet.").waitFor({ state: "detached", timeout: 5_000 });
+  assert.deepEqual([sent.length, new Set(sent).size, await approve.count()], [2, 1, 0]);
+  await page.unroute("**/approve");
+
+  await tell({ propose: "three.example" });
+  await page.goBack();
+  await page.getByRole("link", { name: "A change of web" }).click();
+  await page.getByRole("button", { name: "Reject it" }).click();
+  await shows("Rejected by test");
+  await page.goBack();
+  await shows("2 need you");
+  assert.equal(await page.locator(".proposal").count(), 0);
+  await same();
+});
+
 test("notifications", async () => {
   // The browser of a test has no push service, so it gets a subscription that looks like one.
   await page.context().grantPermissions(["notifications"], { origin: url });

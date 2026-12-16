@@ -54,17 +54,22 @@ func New(address, token string, c clock.Clock, notice func(string)) (*Client, er
 }
 
 // ApplyProject saves a project's spec, which is JSON that the Hub checks. created
-// is false when the current version already says the same.
-func (c *Client) ApplyProject(ctx context.Context, spec json.RawMessage, reason string) (v api.ProjectVersion, created bool, err error) {
+// is false when the current version already says the same. waits is there instead of a version
+// when the change weakens the project, so that the owner must approve it first.
+func (c *Client) ApplyProject(ctx context.Context, spec json.RawMessage, reason string) (v api.ProjectVersion, created bool, waits *api.ProjectProposal, err error) {
 	body := struct {
 		Spec   json.RawMessage `json:"spec"`
 		Reason string          `json:"reason,omitempty"`
 	}{spec, reason}
 	status, raw, err := c.call(ctx, http.MethodPost, c.url.JoinPath("v1/projects"), body)
 	if err != nil {
-		return v, false, err
+		return v, false, nil, err
 	}
-	return v, status == http.StatusCreated, wire.API.Decode(raw, &v)
+	if status == http.StatusAccepted {
+		waits = new(api.ProjectProposal)
+		return v, false, waits, wire.API.Decode(raw, waits)
+	}
+	return v, status == http.StatusCreated, nil, wire.API.Decode(raw, &v)
 }
 
 // Project returns a version of a project, or the current one for 0.

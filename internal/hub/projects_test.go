@@ -54,7 +54,7 @@ func TestApplyProject(t *testing.T) {
 		t.Errorf("an unchanged spec gives %+v, want %+v", again, first)
 	}
 	f.clock.Advance(beat)
-	second := apply(f.once(body, `"gpu"`, `"tool:podman"`), http.StatusCreated)
+	second := apply(f.once(body, `"gpu"`, `"gpu","tool:podman"`), http.StatusCreated)
 	if second.Version != 2 || !second.CreatedAt.Equal(f.clock.Now()) {
 		t.Errorf("second version is %+v", second)
 	}
@@ -173,7 +173,7 @@ func TestClientFollowsProjectChanges(t *testing.T) {
 	}{
 		{body, http.StatusCreated, 1},
 		{f.once(body, `"first"`, `"again"`), http.StatusOK, 0}, // only the reason differs
-		{f.once(body, `"repo"`, `"branch":"next","repo"`), http.StatusCreated, 2},
+		{f.once(body, `"repo"`, `"limits":{"slots":2},"repo"`), http.StatusCreated, 2},
 	} {
 		if status, answer := f.request(http.MethodPost, "/v1/projects", client, step.body); status != step.status {
 			t.Fatalf("status %d, want %d: %s", status, step.status, answer)

@@ -33,7 +33,13 @@ func specDiff(old json.RawMessage, current project.ProjectSpec, from, to int) (s
 	if err != nil {
 		return "", err
 	}
-	after, err := yamlLines(raw)
+	diff, err := wholeDiff(old, raw, from, fmt.Sprintf("version %d", to))
+	return cutDiff(diff), err
+}
+
+// wholeDiff is the diff of two stored specs, not cut. name is what the new one is called.
+func wholeDiff(old, current json.RawMessage, from int, name string) (string, error) {
+	after, err := yamlLines(current)
 	if err != nil {
 		return "", err
 	}
@@ -47,8 +53,7 @@ func specDiff(old json.RawMessage, current project.ProjectSpec, from, to int) (s
 	if from > 0 {
 		oldName = fmt.Sprintf("version %d", from)
 	}
-	head := fmt.Sprintf("--- %s\n+++ version %d\n", oldName, to)
-	return cutDiff(head + unified(before, after)), nil
+	return fmt.Sprintf("--- %s\n+++ %s\n", oldName, name) + unified(before, after), nil
 }
 
 func yamlLines(raw json.RawMessage) ([]string, error) {

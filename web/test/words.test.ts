@@ -37,7 +37,9 @@ test("other pull requests: those that need a review come first, each oldest firs
   assert.equal(pullState(pull(1, 10, { review: "changes", checks: "failed" })), "changes requested, checks failed");
 });
 
-test("the first sentence", () => {
+test("the first sentence, also with changes of projects that wait", () => {
+  assert.equal(sentence(groups(home([])), 1), "1 needs you, nothing is moving");
+  assert.equal(sentence(groups(home([delivery("a", "owner")])), 1), "2 need you, nothing is moving");
   const say = (...w: DeliverySummary["status"]["waitsFor"][]) => sentence(groups(home(w.map((x, i) => delivery(`${i}`, x)))));
   assert.equal(say(), "Nothing needs you, nothing is moving");
   assert.equal(say("owner", "task"), "1 needs you, 1 is moving");

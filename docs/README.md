@@ -39,6 +39,7 @@ Docs are split by the question they answer:
 - [0024 — Notify the owner through the browser's push service](adr/0024-notify-the-owner-through-the-browsers-push-service.md)
 - [0026 — Remove only the transcripts of work that ended long ago](adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - [0030 — Let the chief read and prepare, and the owner tap](adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md)
+- [0031 — Let the owner approve what weakens a project](adr/0031-let-the-owner-approve-what-weakens-a-project.md)
 - [0032 — Send notifications through channels](adr/0032-send-notifications-through-channels.md)
 
 ### Org-wide decisions

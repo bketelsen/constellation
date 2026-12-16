@@ -37,6 +37,7 @@ Docs are split by the question they answer:
 - [0022 — Pair each browser with the Hub, and let events only signal](adr/0022-pair-each-browser-and-let-events-only-signal.md)
 - [0023 — Run each runner in a VM that reaches only the Hub and the internet](adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md)
 - [0024 — Notify the owner through the browser's push service](adr/0024-notify-the-owner-through-the-browsers-push-service.md)
+- [0026 — Remove only the transcripts of work that ended long ago](adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - [0030 — Let the chief read and prepare, and the owner tap](adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md)
 - [0032 — Send notifications through channels](adr/0032-send-notifications-through-channels.md)
 

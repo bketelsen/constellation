@@ -4,7 +4,8 @@ Living document. Rationale:
 [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md) (its own address),
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (sign-in and state),
 [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md) (notifications),
-[ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md) (deliveries).
+[ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md) (deliveries),
+[ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md) (old transcripts).
 Contracts: [api.schema.json](../../schema/api.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
@@ -82,7 +83,9 @@ that of the browser.
 
 **A transcript** is the events of one task: what the agent wrote, and its tool calls, folded. It
 follows the end while the task runs, until the owner scrolls up. It says where an agent starts,
-because a task that was tried again has more than one.
+because a task that was tried again has more than one. When the Hub has
+[removed it](hub-core.md#old-transcripts), because the work ended long ago, the page says so in its place. The
+time and the tokens of the task stay.
 
 **Starting work:** a list of the open issues of the projects. The page shows the title and the
 text of the issue, and the owner starts exactly that:
@@ -145,7 +148,7 @@ shows answers, and events only tell it to ask.
   answer for the delivery has the number of the last event of each task. Until the page has
   that event, it says that the transcript is not complete. It has a stream only while it is
   open and not complete, or its task runs, and tries again after 30 seconds when the Hub refuses
-  it. When the Hub does not know that event any more, the page starts from the first one again and
+  it. When the Hub does not know that event any more, or has removed something after it, the page starts from the first one again and
   replaces what it had.
 
 ### Sign-in
@@ -227,7 +230,7 @@ Each is a pull request or a few, and leaves something that works.
 
 ## References
 
-- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md)
+- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Planned beside it: [Chief](chief.md), the chat of Phase 5
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

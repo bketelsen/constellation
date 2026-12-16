@@ -20,7 +20,8 @@
   ([ADR-0019](0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md)).
 - A task needs a project, a checkout and a free slot. A coding step can hold a runner's only slot
   for two hours. A question in a chat wants an answer in seconds, and has no project.
-- The event log is append-only, so nothing in it can be deleted because the owner asks for it.
+- The Hub's own events stay in the event log for ever
+  ([ADR-0026](0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)).
 - A probe on 2026-12-16 ran Claude Code 2.1.346 in a bubblewrap sandbox against a local server that
   played the model. With no tools of its own and one MCP server of ours, the program said that it
   had only our tool, its own sandbox was on, the MCP server reached a Unix socket, and the text came

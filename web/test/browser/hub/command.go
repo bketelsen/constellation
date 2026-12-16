@@ -25,9 +25,10 @@ type command struct {
 		Title, By string
 		Closed    bool
 	}
-	Stop   bool // end all connections and answer none
-	Start  bool // at the same address, with what is stored
-	Revoke bool // the session of the browser
+	Prune  string // remove the transcript of the task with this id
+	Stop   bool   // end all connections and answer none
+	Start  bool   // at the same address, with what is stored
+	Revoke bool   // the session of the browser
 }
 
 func parse(line []byte) (c command, err error) {

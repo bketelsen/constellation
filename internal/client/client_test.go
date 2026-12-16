@@ -135,6 +135,33 @@ func TestTail(t *testing.T) {
 	}
 }
 
+// A hole in the numbers of the task's own stream is what the Hub has removed, and the user hears of it.
+func TestTailSaysWhatIsMissing(t *testing.T) {
+	hub := func(n int) string { return strings.Replace(state(n, "done"), "task/", "task-state/", 1) }
+	for name, tc := range map[string]struct {
+		answer string
+		want   []string
+	}{
+		"nothing":       {delta(1) + delta(2) + hub(5), nil},
+		"in the middle": {delta(1) + delta(7) + delta(8) + hub(5), []string{"the Hub has removed 5 events here, because the work ended long ago"}},
+		"at the start":  {delta(3) + hub(5), []string{"the Hub has removed 2 events here, because the work ended long ago"}},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, tc.answer)
+		}))
+		var got []string
+		c, err := New(srv.URL, token, clock.NewFake(time.Unix(0, 0)), func(line string) { got = append(got, line) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Tail(t.Context(), taskID, func(events.Event) error { return nil }); err != nil || !slices.Equal(got, tc.want) {
+			t.Errorf("%s: said %q, %v, want %q", name, got, err, tc.want)
+		}
+		srv.Close()
+	}
+}
+
 func TestTailStops(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

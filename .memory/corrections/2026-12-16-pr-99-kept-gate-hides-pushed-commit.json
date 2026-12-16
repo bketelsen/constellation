@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A result that is kept for a commit before GitHub is asked must not make found() skip that commit: found() treats any result of a head as 'adopted'. A kept failed gate of a head that is not the delivery's head is not an adoption.",
+  "evidence": "bketelsen/constellation#99, cross-review of head 6a898a5af551eb78886b1adc018aa6b44b38e402",
+  "promoted_to": "internal/hub/delivery/engine_test.go"
+}

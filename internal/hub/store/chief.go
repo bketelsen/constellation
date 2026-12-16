@@ -297,7 +297,7 @@ type ChiefEnd struct {
 	// Limited is for how long the plan is used up, 0 when it is not.
 	Limited time.Duration
 	Usage   events.Usage
-	// Read are the calls of tools whose results the program has got.
+	// Read are the calls of tools whose results the runner has got.
 	Read []int
 }
 

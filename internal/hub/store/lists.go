@@ -38,7 +38,7 @@ type ChiefRefs struct {
 	NeedsYou []string `json:"needsYou,omitempty"`
 	// Calls are those of the tools, by the number of the call.
 	Calls map[int]ChiefGiven `json:"calls,omitempty"`
-	// Got are the calls whose result has reached the program.
+	// Got are the calls whose result the runner has got and passed on to the program.
 	Got []int `json:"got,omitempty"`
 }
 
@@ -48,7 +48,7 @@ type ChiefGiven struct {
 	Refs []string `json:"refs,omitempty"`
 }
 
-// Read returns all references that have reached the program. What was only sent can be lost.
+// Read returns the references of all that the runner has got. What the Hub has only sent can be lost.
 func (r ChiefRefs) Read() []string {
 	all := slices.Clone(r.All)
 	for _, id := range r.Got {

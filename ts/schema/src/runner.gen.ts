@@ -775,7 +775,7 @@ export interface ChiefProgress {
    */
   text: string;
   /**
-   * The calls of tools whose result the program has got, all of them each time. The answer can name what these had, and nothing of another call.
+   * The calls of tools whose result the runner has got and passed on to the program, all of them each time. The answer can name what these had, and nothing of another call.
    *
    * @maxItems 1000
    */
@@ -815,7 +815,7 @@ export interface ChiefDone {
    */
   limitedForMs?: number;
   /**
-   * The calls of tools whose result the program has got, all of them each time. The answer can name what these had, and nothing of another call.
+   * The calls of tools whose result the runner has got and passed on to the program, all of them each time. The answer can name what these had, and nothing of another call.
    *
    * @maxItems 1000
    */

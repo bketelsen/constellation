@@ -18,8 +18,9 @@ type ChiefDone struct {
 	// with failed.
 	LimitedForMs *int `json:"limitedForMs,omitzero"`
 
-	// The calls of tools whose result the program has got, all of them each time. The
-	// answer can name what these had, and nothing of another call.
+	// The calls of tools whose result the runner has got and passed on to the
+	// program, all of them each time. The answer can name what these had, and nothing
+	// of another call.
 	Read []int `json:"read,omitzero"`
 
 	// Why it failed.
@@ -158,8 +159,9 @@ func (j *ChiefNext) UnmarshalJSON(value []byte) error {
 // Runner -> Hub, POST /v1/runner/chief/{run}/progress, once a second while the
 // text grows and every 5 seconds otherwise.
 type ChiefProgress struct {
-	// The calls of tools whose result the program has got, all of them each time. The
-	// answer can name what these had, and nothing of another call.
+	// The calls of tools whose result the runner has got and passed on to the
+	// program, all of them each time. The answer can name what these had, and nothing
+	// of another call.
 	Read []int `json:"read,omitzero"`
 
 	// All of the answer so far.

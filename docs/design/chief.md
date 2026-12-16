@@ -87,7 +87,9 @@ The bodies are types of `runner.schema.json`, as for
 - **A call of a tool** that gets no answer is sent again with its number for 20 s, for example while the
   Hub starts again. It counts once. After that the model reads that the Hub gives no answer. Nobody
   knows whether the Hub has answered, so the runner says with the text which calls have a result that
-  the program got. Only these [count as read](#where-an-answer-comes-from).
+  it got and passed on to the program. Only these [count as read](#where-an-answer-comes-from). When the program loses its connection
+  to the runner in that moment, the call still counts. The worst that can come of it is a right link to a
+  record that the Hub has read for this run and the model has not.
 
 ### The program
 
@@ -283,7 +285,7 @@ for an issue. The owner reads that text before the tap, as with an issue that a 
   the results of the tools have it as `ref` beside each record, and the chief copies it. The last two
   come only from tools.
 - **Only what it read.** The Hub keeps with the turn the references that the brief of its newest run
-  had, and those of each result of a tool, which count when the runner says that the result is there. Any other one in the answer is replaced by its text with
+  had, and those of each result of a tool, which count when the runner says that it has the result. Any other one in the answer is replaced by its text with
   `(not in the records)`. The answer is stored as the chief wrote it, and the Hub does this each time
   that the page asks.
 - **`[[needs-you]]`** stands for what needs the owner on the home page: the changes of projects, and then

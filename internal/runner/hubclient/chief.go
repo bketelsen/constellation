@@ -155,7 +155,7 @@ func (c Chief) post(ctx context.Context, path string, body, v any) (got bool, er
 	return false, &refusedError{resp.StatusCode, text}
 }
 
-// said is the text so far, from the program to the requests, and the calls of tools whose result it has got.
+// said is the text so far, from the program to the requests, and the calls of tools whose result is there for it.
 type said struct {
 	mu   sync.Mutex
 	text string

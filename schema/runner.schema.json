@@ -367,7 +367,7 @@
       "required": ["text"],
       "properties": {
         "text": { "type": "string", "maxLength": 16000, "description": "All of the answer so far." },
-        "read": { "type": "array", "maxItems": 1000, "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "description": "The calls of tools whose result the program has got, all of them each time. The answer can name what these had, and nothing of another call." }
+        "read": { "type": "array", "maxItems": 1000, "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "description": "The calls of tools whose result the runner has got and passed on to the program, all of them each time. The answer can name what these had, and nothing of another call." }
       }
     },
     "ChiefGoOn": {
@@ -390,7 +390,7 @@
         "reason": { "type": "string", "maxLength": 2000, "description": "Why it failed." },
         "usage": { "$ref": "events.schema.json#/$defs/Usage" },
         "limitedForMs": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The plan has reached its limit, for this long as far as the runner knows. Only with failed." },
-        "read": { "type": "array", "maxItems": 1000, "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "description": "The calls of tools whose result the program has got, all of them each time. The answer can name what these had, and nothing of another call." }
+        "read": { "type": "array", "maxItems": 1000, "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "description": "The calls of tools whose result the runner has got and passed on to the program, all of them each time. The answer can name what these had, and nothing of another call." }
       }
     },
     "LeaseOffer": {

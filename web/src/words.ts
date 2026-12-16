@@ -1,5 +1,5 @@
 // What the page says, without a browser.
-import type { DeliverySummary, Home } from "@constellation/schema/api";
+import type { DeliverySummary, Home, PullLine } from "@constellation/schema/api";
 
 export const states: Record<DeliverySummary["status"]["state"], string> = {
   admitted: "Starting",
@@ -30,6 +30,23 @@ export function groups(home: Home): Groups {
   // What has waited the longest for the owner comes first. The Hub has put the others into order.
   all.needsYou.sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));
   return all;
+}
+
+export interface OtherPull extends PullLine {
+  repo: string;
+}
+
+/** The open pull requests that no delivery has: first those that need a review, then the others, each oldest first. */
+export function others(home: Home): OtherPull[] {
+  const all = (home.otherPulls ?? []).flatMap((r) => r.pulls.map((p) => ({ ...p, repo: r.repo })));
+  const rank = (p: PullLine) => (!p.draft && p.review === "needed" ? 0 : 1);
+  return all.sort((a, b) => rank(a) - rank(b) || Date.parse(a.createdAt) - Date.parse(b.createdAt));
+}
+
+/** Where a pull request is, such as "needs a review, checks failed". */
+export function pullState(p: PullLine): string {
+  const review = p.draft ? "draft" : { needed: "needs a review", changes: "changes requested", approved: "approved" }[p.review];
+  return p.checks ? `${review}, checks ${p.checks === "running" ? "run" : p.checks}` : review;
 }
 
 /** The first thing on the page. */

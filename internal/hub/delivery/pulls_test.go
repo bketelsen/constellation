@@ -1,0 +1,101 @@
+package delivery_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"testing"
+	"time"
+
+	"github.com/bketelsen/constellation/internal/hub/delivery"
+)
+
+// pile plays the open pull requests at GitHub. A read waits for an answer.
+type pile struct {
+	asked   chan string
+	answers chan error
+	reads   int
+}
+
+func (p *pile) OpenPulls(_ context.Context, repo string) ([]delivery.OpenPull, bool, error) {
+	p.asked <- repo
+	if err := <-p.answers; err != nil {
+		return nil, false, err
+	}
+	p.reads++
+	return []delivery.OpenPull{{Number: p.reads}}, false, nil
+}
+
+func (p *pile) read(t *testing.T, err error) {
+	t.Helper()
+	select {
+	case repo := <-p.asked:
+		if repo != "acme/web" {
+			t.Errorf("asked for %s", repo)
+		}
+	case <-time.After(patience):
+		t.Fatal("nobody asks GitHub")
+	}
+	p.answers <- err
+}
+
+const patience = 10 * time.Second // only for a test that fails
+
+func (w *world) watch(t *testing.T) (*pile, *delivery.PullWatch) {
+	gh := &pile{asked: make(chan string), answers: make(chan error)}
+	watch := delivery.NewPullWatch(w.db, gh, w.clock, slog.New(slog.DiscardHandler))
+	run, stop := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() { defer close(ended); watch.Run(run) }()
+	t.Cleanup(func() { stop(); <-ended })
+	return gh, watch
+}
+
+// The page gets what was read last, and its question leads to a new read, at most one in a minute.
+func TestThePullRequestsOfAllProjects(t *testing.T) {
+	w := newWorld(t)
+	w.project("same", "git@github.com:Acme/Web.git")
+	w.project("local", "file:///srv/repo")
+	began := w.clock.Now()
+	gh, watch := w.watch(t)
+	if all := watch.Latest(); all != nil {
+		t.Errorf("before the first read: %+v", all)
+	}
+	shown := func(want string) {
+		t.Helper()
+		var got string
+		for deadline := time.Now().Add(patience); got != want; {
+			if time.Now().After(deadline) {
+				t.Fatalf("the page gets %q, want %q", got, want)
+			}
+			if all := watch.Latest(); len(all) == 1 {
+				got = fmt.Sprintf("%s %d", all[0].At.Sub(began), all[0].Pulls[0].Number)
+				if all[0].Err != nil {
+					got += " " + all[0].Err.Error()
+				}
+			}
+		}
+	}
+	gh.read(t, nil)
+	shown("0s 1")
+	w.clock.Advance(time.Minute)
+	gh.read(t, errors.New("down"))
+	shown("0s 1 down") // the old ones stay, with their time
+	w.clock.Advance(time.Minute)
+	gh.read(t, nil)
+	shown("2m0s 2")
+	w.clock.Advance(59 * time.Second)
+	w.clock.Advance(time.Second)
+	gh.read(t, nil)
+	shown("3m0s 3")
+}
+
+// When nobody asks, the list is still read now and then, so that a page that opens has no old one.
+func TestPullRequestsThatNobodyAsksFor(t *testing.T) {
+	w := newWorld(t)
+	gh, _ := w.watch(t)
+	gh.read(t, nil)
+	w.clock.Advance(10 * time.Minute)
+	gh.read(t, nil)
+}

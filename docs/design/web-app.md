@@ -7,8 +7,8 @@ Living document. Rationale:
 Contracts: [api.schema.json](../../schema/api.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
-**Built so far:** steps 1 to 4: the [address](hub-core.md#the-address-on-the-tailnet), the
-[pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) and the page of a
+**Built so far:** steps 1 to 5: the [address](hub-core.md#the-address-on-the-tailnet), the
+[pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) with all other open pull requests, the page of a
 [delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it, and the
 [open issues](hub-core.md#issues-in-the-api), where the owner starts one. Each step of
 [the plan](#steps) updates this document.
@@ -37,12 +37,22 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
 | --- | --- | --- |
 | Needs you | Deliveries that are ready or have stopped | longest waiting first |
 | Moving | All other open deliveries, with the next step and who has it. One that waits for a runner or for the limit of a plan says so, with the time of the next try when the Hub knows one | the order of the work |
-| Other pull requests | Open ones that Constellation did not make, in each repository that has the App | needs a review, then by age |
+| Other pull requests | Open ones that no open delivery has, in the repository of each project | those that need a review, then the others, each oldest first |
 | Recent | The last 10 that have ended | newest first |
 
 - A card has the repository, the issue, the title, and one sentence about the state. A ready
   one links straight to the pull request. A stopped one shows the reason in full, because the
   reason is what the owner has to decide on.
+- **Another pull request** has one line: its title, which links to GitHub, who opened it and when,
+  whether it needs a review, and its checks. A draft needs none. The page shows 10 and has a
+  button for all.
+  - They come from the projects' repositories only, because a project is how the owner says that a
+    repository belongs to this Hub. Anybody could give the App another one.
+  - One of a delivery that was cancelled is among them, because it stays open and somebody has to
+    close it.
+  - The Hub reads them [in the background](hub-core.md#the-home-page), so the group has a time
+    of its own. One that was merged a moment ago can still be there for a minute or two.
+  - They do not count as work that needs the owner, in the sentence at the top or in the title.
 - The first thing on the page is a sentence: `2 need you, 1 is moving`. The same number is in
   the title of the page and on the app's icon.
 - **When the app is not connected,** a bar says since when, and each time on the page is the
@@ -181,7 +191,7 @@ Each is a pull request or a few, and leaves something that works.
    first, second and fourth group, and the bar for a lost connection.
 3. **A delivery's page** (built), with the transcript, time and tokens.
 4. **Actions:** retry with a note, cancel, start an issue, change the order. Built.
-5. **Other pull requests** on the home page.
+5. **Other pull requests** on the home page (built).
 6. **On the phone:** installing, and notifications.
 7. **Merge rules,** switched off, with an ADR of their own first.
 

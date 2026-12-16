@@ -526,6 +526,92 @@ type labels struct {
 	Nodes []label `json:"nodes"`
 }
 
+// OpenPulls returns the newest open pull requests, whoever made them.
+func (a *App) OpenPulls(ctx context.Context, repo string) (pulls []delivery.OpenPull, more bool, err error) {
+	vars, err := variables(repo, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	var data struct {
+		Repository *struct {
+			PullRequests struct {
+				PageInfo struct {
+					HasNextPage bool `json:"hasNextPage"`
+				} `json:"pageInfo"`
+				Nodes []openPull `json:"nodes"`
+			} `json:"pullRequests"`
+		} `json:"repository"`
+	}
+	if err := a.query(ctx, repo, `query($owner:String!,$name:String!){repository(owner:$owner,name:$name,followRenames:false){
+		pullRequests(states:OPEN,first:100,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{number title createdAt isDraft author`+who+`
+			reviewDecision latestOpinionatedReviews(first:20,writersOnly:true){nodes{state}}
+			commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}`, vars, &data); err != nil {
+		return nil, false, err
+	}
+	if data.Repository == nil {
+		return nil, false, fmt.Errorf("GitHub shows no repository %s", repo)
+	}
+	for _, p := range data.Repository.PullRequests.Nodes {
+		pulls = append(pulls, delivery.OpenPull{Number: p.Number, Title: p.Title, By: a.owner.name(p.Author), CreatedAt: p.CreatedAt, Draft: p.IsDraft, Review: p.review(), Checks: p.checks()})
+	}
+	return pulls, data.Repository.PullRequests.PageInfo.HasNextPage, nil
+}
+
+type openPull struct {
+	Number         int       `json:"number"`
+	Title          string    `json:"title"`
+	CreatedAt      time.Time `json:"createdAt"`
+	IsDraft        bool      `json:"isDraft"`
+	Author         *actor    `json:"author"`
+	ReviewDecision string    `json:"reviewDecision"`
+	// Reviews has the last one of each person with write access that approves or asks for changes.
+	Reviews struct {
+		Nodes []struct {
+			State string `json:"state"`
+		} `json:"nodes"`
+	} `json:"latestOpinionatedReviews"`
+	Commits struct {
+		Nodes []struct {
+			Commit struct {
+				StatusCheckRollup *struct {
+					State string `json:"state"`
+				} `json:"statusCheckRollup"`
+			} `json:"commit"`
+		} `json:"nodes"`
+	} `json:"commits"`
+}
+
+// review follows GitHub's decision. It makes none for a branch that requires no review, so then
+// the reviews themselves count.
+func (p openPull) review() delivery.Review {
+	said := []string{p.ReviewDecision}
+	if p.ReviewDecision == "" {
+		for _, r := range p.Reviews.Nodes {
+			said = append(said, r.State)
+		}
+	}
+	switch {
+	case slices.Contains(said, "CHANGES_REQUESTED"):
+		return delivery.ReviewChanges
+	case slices.Contains(said, "APPROVED"):
+		return delivery.ReviewApproved
+	}
+	return delivery.ReviewNeeded
+}
+
+func (p openPull) checks() delivery.Checks {
+	if len(p.Commits.Nodes) == 0 || p.Commits.Nodes[0].Commit.StatusCheckRollup == nil {
+		return ""
+	}
+	switch p.Commits.Nodes[0].Commit.StatusCheckRollup.State {
+	case "SUCCESS":
+		return delivery.ChecksPassed
+	case "FAILURE", "ERROR":
+		return delivery.ChecksFailed
+	}
+	return delivery.ChecksRunning
+}
+
 // level returns the strictest risk level that the labels name, or "".
 func (l labels) level() (strictest string) {
 	for _, l := range l.Nodes {

@@ -582,6 +582,12 @@ type Home struct {
 	// False when the Hub was started without -deliveries.
 	MovesDeliveries bool `json:"movesDeliveries"`
 
+	// The open pull requests that belong to no open delivery, for each repository of
+	// a project at GitHub. The Hub reads them in the background, so they are older
+	// than the rest. Left out before the first read, and when the Hub was started
+	// without -deliveries.
+	OtherPulls []RepoPulls `json:"otherPulls,omitzero"`
+
 	// How many runners are connected.
 	Runners int `json:"runners"`
 }
@@ -1041,6 +1047,183 @@ func (j *ProjectVersion) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "version", 1)
 	}
 	*j = ProjectVersion(plain)
+	return nil
+}
+
+type PullLine struct {
+	// The login of who opened it, with [bot] behind that of an app.
+	By string `json:"by"`
+
+	// Of the newest commit. Left out when it has no checks.
+	Checks *PullLineChecks `json:"checks,omitzero"`
+
+	// CreatedAt corresponds to the JSON schema field "createdAt".
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Draft corresponds to the JSON schema field "draft".
+	Draft bool `json:"draft"`
+
+	// Number corresponds to the JSON schema field "number".
+	Number int `json:"number"`
+
+	// needed: nobody with write access has approved it or asked for changes.
+	Review PullLineReview `json:"review"`
+
+	// Title corresponds to the JSON schema field "title".
+	Title string `json:"title"`
+}
+
+type PullLineChecks string
+
+const PullLineChecksFailed PullLineChecks = "failed"
+const PullLineChecksPassed PullLineChecks = "passed"
+const PullLineChecksRunning PullLineChecks = "running"
+
+var enumValues_PullLineChecks = []interface{}{
+	"passed",
+	"failed",
+	"running",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PullLineChecks) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_PullLineChecks {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_PullLineChecks, v)
+	}
+	*j = PullLineChecks(v)
+	return nil
+}
+
+type PullLineReview string
+
+const PullLineReviewApproved PullLineReview = "approved"
+const PullLineReviewChanges PullLineReview = "changes"
+const PullLineReviewNeeded PullLineReview = "needed"
+
+var enumValues_PullLineReview = []interface{}{
+	"needed",
+	"changes",
+	"approved",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PullLineReview) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_PullLineReview {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_PullLineReview, v)
+	}
+	*j = PullLineReview(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PullLine) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["by"]; raw != nil && !ok {
+		return fmt.Errorf("field by in PullLine: required")
+	}
+	if _, ok := raw["createdAt"]; raw != nil && !ok {
+		return fmt.Errorf("field createdAt in PullLine: required")
+	}
+	if _, ok := raw["draft"]; raw != nil && !ok {
+		return fmt.Errorf("field draft in PullLine: required")
+	}
+	if _, ok := raw["number"]; raw != nil && !ok {
+		return fmt.Errorf("field number in PullLine: required")
+	}
+	if _, ok := raw["review"]; raw != nil && !ok {
+		return fmt.Errorf("field review in PullLine: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in PullLine: required")
+	}
+	type Plain PullLine
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.By)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "by", 1)
+	}
+	if 9007199254740991 < plain.Number {
+		return fmt.Errorf("field %s: must be <= %v", "number", 9007199254740991)
+	}
+	if 1 > plain.Number {
+		return fmt.Errorf("field %s: must be >= %v", "number", 1)
+	}
+	*j = PullLine(plain)
+	return nil
+}
+
+type RepoPulls struct {
+	// When GitHub was asked for these. Left out when it has never answered.
+	At *time.Time `json:"at,omitzero"`
+
+	// Why the last try to read them failed. The pull requests are those of the last
+	// answer then.
+	Error *string `json:"error,omitzero"`
+
+	// GitHub has more open pull requests than the Hub reads.
+	More bool `json:"more"`
+
+	// Newest first. They are among the newest 100 open ones of the repository.
+	Pulls []PullLine `json:"pulls"`
+
+	// owner/name on GitHub.
+	Repo string `json:"repo"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RepoPulls) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["more"]; raw != nil && !ok {
+		return fmt.Errorf("field more in RepoPulls: required")
+	}
+	if _, ok := raw["pulls"]; raw != nil && !ok {
+		return fmt.Errorf("field pulls in RepoPulls: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in RepoPulls: required")
+	}
+	type Plain RepoPulls
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Error != nil && utf8.RuneCountInString(string(*plain.Error)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "error", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	*j = RepoPulls(plain)
 	return nil
 }
 

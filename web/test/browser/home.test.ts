@@ -325,6 +325,24 @@ test("the owner changes the order", async () => {
   await same();
 });
 
+test("other pull requests", async () => {
+  const other = page.locator("section", { hasText: "Other pull requests" });
+  for (let n = 301; n <= 311; n++) await tell({ pull: { number: n, title: `Bump <b>${n}</b>`, by: "robot[bot]" } });
+  await tell({ pull: { number: 113, title: "It has a delivery", by: "bob" } });
+  await deliver(13, "Thirteenth", "ready"); // with the pull request 113
+  // One request leads to a new read, and the next one shows it.
+  await page.clock.runFor(31_000);
+  await page.clock.runFor(31_000);
+  await other.getByRole("link", { name: "Bump <b>301</b>" }).waitFor({ timeout: 5_000 });
+  await other.getByText("acme/web#301 by robot[bot], now: needs a review, checks failed").waitFor({ timeout: 5_000 });
+  assert.equal(await other.getByRole("link", { name: "Bump <b>301</b>" }).getAttribute("href"), "https://github.com/acme/web/pull/301");
+  assert.equal(await other.locator("li").count(), 10);
+  await other.getByRole("button", { name: "Show all 11" }).click();
+  assert.equal(await other.locator("li").count(), 11);
+  assert.equal(await page.getByText("It has a delivery").count(), 0);
+  await same();
+});
+
 test("a session that was ended shows nothing", async () => {
   await tell({ revoke: true });
   await page.clock.runFor(31_000);

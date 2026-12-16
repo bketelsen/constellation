@@ -305,6 +305,21 @@ the order of `GET /v1/deliveries`, the last 10 that have ended, the [drain](#dra
 whether the Hub moves deliveries, how many runners are connected, and the version of the app's
 files. The first three are from one moment of the database, whose time is in the answer.
 
+`otherPulls` has the open pull requests that belong to no open delivery, for the repository of each
+project at GitHub, at most the newest 100 of each:
+
+- The answer never waits for GitHub. The Hub reads them in the background: when it starts, every
+  10 minutes, and after a `GET /v1/home`, but then at most once in a minute. So a page gets
+  what was read last, and its request leads to a new read that a later request shows.
+- `at` is when GitHub was asked. When a try fails, the pull requests of the last answer stay with
+  their time, and `error` says why. They are kept in memory only.
+- One whose delivery has ended is left out when the delivery has changed since `at`, because it can
+  be merged by now. The answer knows only the last 10 deliveries that have ended.
+- `review` is GitHub's own decision. For a branch that requires no review GitHub makes none, and then
+  the last reviews of people with write access count: `changes` when one asks for changes, else
+  `approved` when one approves, else `needed`.
+- It is left out before the first read, and when the Hub was started without `-deliveries`.
+
 `GET /` and `GET /app/{file}` are the files of the [web app](web-app.md), at the addresses that
 [a browser](#browsers) may use. They are the same for everybody, so they need no session. 403: the
 web app is not at this address. 404: there is no such file, or this `hubd` was built without

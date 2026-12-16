@@ -176,11 +176,11 @@ for (const [role, programs] of [['hub', ['hubd', 'hub']], ['runner', ['runner', 
   });
 }
 
-const kept = { target: 'tag', enforcement: 'active', conditions: { ref_name: { include: ['refs/tags/v*'], exclude: [] } },
-  rules: [{ type: 'creation' }, { type: 'update' }, { type: 'deletion' }], bypass_actors: [{ actor_type: 'RepositoryRole', actor_id: 5, bypass_mode: 'always' }] };
-// gh answers for a repository with this one ruleset, or with none.
+// The ruleset that the design document tells the owner to make.
+const kept = JSON.parse(/rulesets --input - <<'END'\n(\{\n[^]*?\n\})\nEND/.exec(read('docs/design/updater.md'))[1]);
+// gh answers for a repository with this one ruleset, or with none. The list of them says what `kept` is.
 const gh = (ruleset) => `case $2 in
-  */rulesets\\?*) echo '${JSON.stringify(ruleset ? [{ id: 7, target: ruleset.target, enforcement: ruleset.enforcement }] : [])}' ;;
+  */rulesets\\?*) echo '${JSON.stringify(ruleset ? [{ id: 7, target: kept.target, enforcement: kept.enforcement }] : [])}' ;;
   */rulesets/7) echo '${JSON.stringify({ id: 7, ...ruleset })}' ;;
   *) exit 1 ;;
 esac`;
@@ -196,6 +196,10 @@ test('make bump needs the ruleset for the tags', (t) => {
     'an App that may': { ...kept, bypass_actors: [...kept.bypass_actors, { actor_type: 'Integration', actor_id: 1 }] },
     'another role': { ...kept, bypass_actors: [{ actor_type: 'RepositoryRole', actor_id: 4 }] },
     'no word about who may': { ...kept, bypass_actors: undefined },
+    'who may is no list': { ...kept, bypass_actors: { length: 1, 0: kept.bypass_actors[0] } },
+    'rules that are no list': { ...kept, rules: { creation: true } },
+    'tags that are no list': { ...kept, conditions: { ref_name: { include: 'refs/tags/v*', exclude: [] } } },
+    'no word about the tags': { ...kept, conditions: undefined },
   })) {
     const dir = scratch(t, { gh: gh(ruleset) });
     const run = spawnSync('sh', ['scripts/bump.sh'], { encoding: 'utf8', env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}` } });

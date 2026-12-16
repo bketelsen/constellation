@@ -100,6 +100,8 @@ the updater takes what it builds. Runners get tokens of the App that can push ta
 | A ruleset for the tags `v*`: active, restricts creation, update and deletion, and only the role "Repository admin" may pass it | a tag from a token of the App, so also from a task, and from everybody else who can push | somebody or something with the owner's sign-in, such as an agent on the owner's machine |
 | The environment `release` with the owner as its reviewer | a run of the unchanged workflow, until the owner approves it, such as after a tag by mistake | a changed workflow, which leaves the environment out |
 
+How to set both is [below](#the-two-settings-on-github).
+
 So the ruleset is the only barrier. `make bump` refuses to make a tag while it is not there
 ([`scripts/check-tag-rules.mjs`](../../scripts/check-tag-rules.mjs)). That protects nothing by itself: without the
 ruleset, others can still push tags. Do not turn an updater on before the ruleset is there.
@@ -135,6 +137,51 @@ kills the updater after it.
 - **The databases that are kept** as `hub.db.of-VERSION-TIME` in `/var/lib/constellation` are yours to delete, each with its
   `-wal`.
 
+### The two settings on GitHub
+
+For the owner, once, after ADR-0027 is accepted and before the first release. Agents do not run this. Both need a
+sign-in of `gh` as the owner.
+
+**The ruleset for the tags.** One command:
+
+```
+gh api --method POST repos/bketelsen/constellation/rulesets --input - <<'END'
+{
+  "name": "Release tags",
+  "target": "tag",
+  "enforcement": "active",
+  "bypass_actors": [{ "actor_type": "RepositoryRole", "actor_id": 5, "bypass_mode": "always" }],
+  "conditions": { "ref_name": { "include": ["refs/tags/v*"], "exclude": [] } },
+  "rules": [
+    { "type": "creation" },
+    { "type": "update", "parameters": { "update_allows_fetch_and_merge": false } },
+    { "type": "deletion" }
+  ]
+}
+END
+```
+
+5 is GitHub's number for the role "Repository admin". Or by hand: **Settings**, **Rulesets**, **New ruleset**, **New tag ruleset**.
+
+1. Ruleset name: `Release tags`. Enforcement status: **Active** (it begins as Disabled).
+2. Bypass list: **Add bypass**, "Repository admin", and nobody else.
+3. Target tags: **Add a target**, include by pattern, `v*`.
+4. Tag protections: restrict creations, restrict updates and restrict deletions. Then **Create**.
+
+`node scripts/check-tag-rules.mjs` says nothing and ends with 0 when it is right. `make bump` asks the same.
+
+**The environment `release`.** One command, which makes you its reviewer:
+
+```
+gh api --method PUT repos/bketelsen/constellation/environments/release --input - <<END
+{ "reviewers": [{ "type": "User", "id": $(gh api user --jq .id) }], "prevent_self_review": false }
+END
+```
+
+Or by hand: **Settings**, **Environments**, **New environment**, `release`, **Configure environment**, **Required
+reviewers** with your own name, **Save protection rules**. Leave **Prevent self-review** off: you push the tag, so you could
+not approve your own release.
+
 ### What you see
 
 Nobody is told. The Hub's page shows the drain with its reason, and nothing else of an update. Look at
@@ -151,7 +198,22 @@ Nobody is told. The Hub's page shows the drain with its reason, and nothing else
 | the programs are no release | fails each day | `the programs on this machine are no release` | install a release by hand, or turn the timer off |
 | you installed another version after an update that was cut off | goes on | a warning: `somebody has installed another version since then` | nothing |
 | the new Hub does not work, and the drain is over | fails each day | `you decide whether … comes back` | see below |
+| a new Hub or runner was being looked at, and the updater got a signal to stop, as when the machine goes down | fails | `interrupted: context canceled` | start `constellation-updater` again, which 2 minutes after a start of the machine the timer does. [Until then the Hub drains](#when-the-updater-was-interrupted) |
+| the release did not work, and the disk is full on the way back | fails | `The way back to … is not finished, and … is stopped`, with `no space left on device` | **the service is stopped.** Make room and start `constellation-updater` again: it finishes the way back. Delete neither `state.json` nor the folder `old`. With `has not begun` instead, the new version is still in place; do the same |
+| the old version is back, and the disk is full for the note in `refused` | fails | `… is back`, and `That is not noted yet` | make room. The old version works on, and the next start writes the note |
 | the old version does not work either | fails | `the old version … does not work either` | the service is stopped or not well; look at its log |
+
+### When the updater was interrupted
+
+The new version is in place and may run, but nobody has seen that it is well. The Hub stays drained, so that the
+updater can still go back, until the time of the drain is over: `-wait` and 30 minutes from its start, which is
+3.5 hours. No new task starts in that time.
+
+- **Start `constellation-updater` again** as the rule. It looks at the new version, and then ends the drain or goes back.
+- **`hub drain end` ends the drain by hand.** That is right when you have seen yourself that the new version works, and work
+  cannot wait for the updater. Afterwards the updater of the Hub does not go back by itself any more. Start it all the same: it
+  still has to end the update.
+- Do not end the drain by hand when the Hub or the runner is not well. Let the updater go back first.
 
 ### When you have to decide
 

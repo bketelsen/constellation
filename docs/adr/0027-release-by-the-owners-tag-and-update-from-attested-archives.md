@@ -43,7 +43,8 @@
     else. `make bump` refuses while it is missing.
   - **The environment `release`** with the owner as its reviewer. It is a second look at a release of the
     unchanged workflow, and no barrier against a changed one.
-- **No release is made and no updater turned on before the ruleset is there.**
+- **No release is made and no updater turned on before the ruleset is there.** The commands for both settings are in
+  [Updater](../design/updater.md#the-two-settings-on-github).
 - **The files** are one archive for linux amd64 and one for arm64, `SHA256SUMS`, and the
   attestation. An archive has `hubd`, `hub`, `runner`, `updater`, the sidecar, GitHub's program `gh`, the
   folder `deploy/` with units and scripts, the licenses and the file `VERSION`.

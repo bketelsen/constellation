@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "When code that read everything at once is split behind an interface, what it had checked by the way is lost: here, that an answer is still for the same pairing. The ID of a target names all that it stands for, and the interface says what an ID, a target that is missing from the list and its return mean.",
+  "evidence": "bketelsen/constellation#138, cross-review of head 780ab6083a1cb91ffd4e1943a1fc37091f31a7c1",
+  "promoted_to": "internal/hub/push/push_test.go"
+}

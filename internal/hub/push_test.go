@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -34,7 +33,7 @@ func TestABrowserTurnsNotificationsOn(t *testing.T) {
 	}
 	apple := &service{status: 201}
 	var err error
-	f.hub.Push, err = push.New(context.Background(), f.db, f.clock, slog.New(slog.DiscardHandler), apple)
+	f.hub.Push, err = push.New(context.Background(), f.db, f.clock, apple)
 	f.ok(err)
 	endpoint := func(who func(*http.Request)) string {
 		t.Helper()

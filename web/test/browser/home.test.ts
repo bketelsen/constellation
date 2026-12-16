@@ -118,7 +118,7 @@ test("a Hub that was away has changes", async () => {
   await same();
   // The event stream is there again too.
   await deliver(9, "Third", "verifying");
-  await shows("1 needs you, 1 is moving", 10_000);
+  await shows("1 needs you, 1 is moving");
   await same();
 });
 

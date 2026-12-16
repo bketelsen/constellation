@@ -9,7 +9,7 @@ Contracts: [api.schema.json](../../schema/api.schema.json),
 
 **Built so far:** steps 1 and 2: the [address](hub-core.md#the-address-on-the-tailnet), the
 [pairing](hub-core.md#browsers) and the [home page](hub-core.md#the-home-page), which is
-read-only. The CI job that runs the app in a browser is not there yet. Each step of
+read-only. Each step of
 [the plan](#steps) updates this document.
 
 ## Overview
@@ -150,11 +150,11 @@ rest is in
   its own build. A `hubd` without them still starts and says so on the page, so that Go tests
   need no Node.
 - The page has a strict content policy, and text of issues and agents is only ever text.
-- **Tests:** the rules for state are functions without a browser, tested with `node --test`. A
-  CI job runs the built app in a browser against a Hub with scripted deliveries. It cuts the
-  connection with and without a close, restarts the Hub, delays an older answer behind a newer
-  one, and loses the answers of a start and of a retry. Each time it then compares the page
-  with the database.
+- **Tests:** the rules for state are functions without a browser, tested with `node --test`.
+  `make test-web`, which CI runs, drives the built app in a browser against a Hub whose deliveries
+  do what the test says. It cuts the connection with and without a close, restarts the Hub, changes
+  deliveries while it is away, and ends the session. After each step it compares the page with what
+  the Hub has stored. With the actions come lost answers of a start and of a retry.
 
 ### Steps
 

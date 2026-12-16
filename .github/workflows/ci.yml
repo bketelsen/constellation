@@ -52,6 +52,24 @@ jobs:
           SANDBOX_TESTS: required
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || '' }}
 
+  # The built web app in the Chrome that the runner has, against a scripted Hub.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install: true
+          install_args: node go
+          cache: true
+      - run: npm ci --ignore-scripts
+      - run: make test-web
+
   # The sidecar's single executable (ADR-0004), built and tested on each
   # platform that it supports. Nothing is published.
   sidecar:

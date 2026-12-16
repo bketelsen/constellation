@@ -16,7 +16,12 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
         </p>
       )}
       {standstill(home).map((reason) => <p class="notice" key={reason}>{reason}</p>)}
-      {home.movesDeliveries && <p><a href="#issues" class="button">Start an issue</a></p>}
+      {(home.movesDeliveries || home.chief) && (
+        <p>
+          {home.movesDeliveries && <><a href="#issues" class="button">Start an issue</a>{" "}</>}
+          {home.chief && <a href="#chief" class="button">Ask the chief</a>}
+        </p>
+      )}
       <Group title="Needs you" list={all.needsYou} now={now} />
       <Group title="Moving" list={all.moving} now={now} actions={home.movesDeliveries ? actions : undefined} />
       {home.movesDeliveries && <OtherPulls home={home} now={now} />}

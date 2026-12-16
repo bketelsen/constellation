@@ -46,6 +46,8 @@ button { font: inherit; font-weight: 600; padding: .6rem 1rem; border: 1px solid
 button.bad { background: var(--owner); color: var(--back); }
 button.plain { background: none; border-color: var(--line); color: var(--text); }
 button:disabled { opacity: .5; }
+.turn h3 { font-size: 1rem; }
+.turn .answer { margin: .6rem 0; }
 textarea { display: block; width: 100%; margin: .3rem 0; padding: .6rem; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; }
 .notice { margin: 0 0 .8rem; border: 1px solid var(--owner); border-radius: .5rem; padding: .6rem 1rem; background: var(--card); }
 .bar { position: sticky; top: .5rem; z-index: 1; }

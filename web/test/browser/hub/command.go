@@ -25,6 +25,12 @@ type command struct {
 		Title, By string
 		Closed    bool
 	}
+	Chief *struct { // the runner of the chief, and what its program does with the question that it has
+		Runner    *bool // connect it, or let it vanish
+		Say, Done string
+		Fail      string
+		Used      bool // with Fail: the plan has reached its limit
+	}
 	Prune  string // remove the transcript of the task with this id
 	Stop   bool   // end all connections and answer none
 	Start  bool   // at the same address, with what is stored

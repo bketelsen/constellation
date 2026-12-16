@@ -27,6 +27,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/push"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/internal/runner/hubclient"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
@@ -41,6 +42,45 @@ type scripted struct {
 	runner       string
 	tasks        map[int]*task // those that run, by the number of the issue
 	issues       *issues
+	chief        *chief
+}
+
+// chief plays a runner for the chief, with the program that the test speaks for.
+type chief struct {
+	token string
+	stop  func() // nil without a connection
+	// Each takes effect when a question is there.
+	says chan string
+	ends chan ending
+}
+
+type ending struct {
+	answer hubclient.ChiefAnswer
+	err    error
+}
+
+func (c *chief) answer(ctx context.Context, _ runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error) {
+	for {
+		select {
+		case <-ctx.Done():
+			return hubclient.ChiefAnswer{}, ctx.Err()
+		case text := <-c.says:
+			say(text)
+		case end := <-c.ends:
+			return end.answer, end.err
+		}
+	}
+}
+
+func (c *chief) connect(ctx context.Context, address string) {
+	ctx, cancel := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		// It ends with an error only for a bad address.
+		_ = hubclient.Chief{URL: "http://" + address, Token: c.token, Clock: clock.Real{}, Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Answer: c.answer}.Run(ctx)
+	}()
+	c.stop = func() { cancel(); <-ended; c.stop = nil }
 }
 
 // issues plays the open issues at GitHub.
@@ -108,7 +148,7 @@ func main() {
 }
 
 func run(ctx context.Context, dir string) error {
-	s := &scripted{dir: dir, address: "127.0.0.1:0", tasks: map[int]*task{}, issues: &issues{}}
+	s := &scripted{dir: dir, address: "127.0.0.1:0", tasks: map[int]*task{}, issues: &issues{}, chief: &chief{says: make(chan string), ends: make(chan ending)}}
 	if err := s.start(ctx); err != nil {
 		return err
 	}
@@ -121,6 +161,9 @@ func run(ctx context.Context, dir string) error {
 		return err
 	}
 	s.runner = runnerID
+	if _, s.chief.token, err = auth.NewRunner(ctx, s.db, "chief", store.Trust{Isolation: project.RunnerIsolationSandbox, Chief: true}); err != nil {
+		return err
+	}
 	code, err := auth.NewPairing(ctx, s.db, "test", time.Now())
 	if err != nil {
 		return err
@@ -134,6 +177,9 @@ func run(ctx context.Context, dir string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", lines.Text(), err)
 		}
+	}
+	if s.chief.stop != nil {
+		s.chief.stop()
 	}
 	return s.stop()
 }
@@ -157,6 +203,24 @@ func (s *scripted) do(ctx context.Context, c command) error {
 		return nil
 	case c.Task != nil:
 		return s.work(ctx, c)
+	case c.Chief != nil:
+		switch q := c.Chief; {
+		case q.Runner != nil && *q.Runner:
+			s.chief.connect(ctx, s.address)
+		case q.Runner != nil:
+			s.chief.stop()
+		case q.Say != "":
+			s.chief.says <- q.Say
+		case q.Fail != "":
+			end := ending{err: errors.New(q.Fail)}
+			if q.Used {
+				end.answer.LimitedUntil = time.Now().Add(3 * time.Hour)
+			}
+			s.chief.ends <- end
+		default:
+			s.chief.ends <- ending{answer: hubclient.ChiefAnswer{Text: q.Done, Usage: events.Usage{Input: 7, Output: 5}}}
+		}
+		return nil
 	}
 	return s.deliver(ctx, c.Delivery.Issue, c.Delivery.Title, events.DeliveryStateState(c.Delivery.State), c.Delivery.Reason)
 }
@@ -297,7 +361,7 @@ func (s *scripted) start(ctx context.Context) error {
 		return err
 	}
 	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls, Push: browsers,
-		Match: hub.MatchProject, Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Browsers: hub.Browsers{Local: []string{s.address}}})
+		Match: hub.MatchProject, Chief: "sonnet", Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Browsers: hub.Browsers{Local: []string{s.address}}})
 	if err != nil {
 		return err
 	}

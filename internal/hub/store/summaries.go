@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -78,7 +77,7 @@ func (s *Store) summaries(ctx context.Context, where string, args ...any) ([]api
 // modelName returns provider/id of a model, or "" when it cannot be read.
 func modelName(raw string) string {
 	var m sidecar.Model
-	if json.Unmarshal([]byte(raw), &m) != nil || m.ID == nil {
+	if wire.Sidecar.Decode([]byte(raw), &m) != nil || m.ID == nil {
 		return ""
 	}
 	return Provider(m) + "/" + *m.ID

@@ -613,7 +613,7 @@ func TestAgentsKnowTheNumberOfThePullRequest(t *testing.T) {
 	opened := false
 	for i, a := range w.asked {
 		opened = opened || a.Kind == review
-		if strings.Contains(a.prompt, says) != opened {
+		if strings.Contains(a.prompt, says) != opened || strings.Contains(a.prompt, "has the number") != opened {
 			t.Errorf("step %d (%s) knows the number: %t, want %t", i+1, a.Kind, !opened, opened)
 		}
 	}

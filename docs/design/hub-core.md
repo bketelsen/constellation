@@ -173,7 +173,7 @@ answers a `ProjectVersion`: the spec, its version, author, reason and time, or t
 
 | Request | Answer |
 | --- | --- |
-| `POST /v1/projects` with an `ApplyProject` | 201: saved as a new version. 200: the current version already says the same, and no version was written. 202 with a `ProjectProposal`: it weakens the project, so it [waits for the owner](#changes-that-need-an-approval), and the project is as it was. 400: the spec breaks the schema, whose error is in the answer, or its `repo` is not allowed. 409: the project has another owner, or the spec another `repo` while the project has an open [delivery](deliveries.md). 413: over 64 KiB |
+| `POST /v1/projects` with an `ApplyProject` | 201: saved as a new version. 200: the current version already says the same, and no version was written. 202 with a `ProjectProposal`: it weakens the project, so it [waits for the owner](#changes-that-need-an-approval), and the project is as it was. 400: the spec breaks the schema, whose error is in the answer, or its `repo` is not allowed. 409: the project has another owner, or the spec another `repo` while the project has an open [delivery](deliveries.md), unless the same change waits already. 413: over 64 KiB |
 | `GET /v1/projects/{project}` | 200: the current version, or the one of `?version=N`. 404: there is none |
 
 - Specs are compared with their defaults filled in, so a spelled-out default or
@@ -218,6 +218,8 @@ field. A field without a rule there needs an approval for each change.
 - A proposal never changes, and the database refuses to. It can be approved only while its
   `baseVersion` is the project's current version, 0 for a new project. Else its state is
   `outdated`, and the client has to ask again.
+- Each character of a difference that is not ASCII is shown as its number, such as `\u200d`, so two
+  names that look the same do not pass for one.
 - Each client has at most one that waits for a project. Its next `POST /v1/projects` for the project replaces it,
   or takes it back when that one needs no approval. The same spec again is answered with the
   proposal that waits.

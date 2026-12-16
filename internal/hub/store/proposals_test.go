@@ -235,6 +235,27 @@ func TestNothingIsCutFromWhatIsShown(t *testing.T) {
 	}
 }
 
+// Two names that look the same are not shown the same.
+func TestWhatLooksTheSameIsShown(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	if _, _, err := s.ApplyProject(ctx, taskSpec.Project, "laptop", ""); err != nil {
+		t.Fatal(err)
+	}
+	spec := taskSpec.Project
+	spec.Branch = "m\u0430\u200din" // a Cyrillic letter, and one without a width
+	spec.Tools = &project.Tools{Mcp: []string{"\u0430", `\u0430`}}
+	page, err := s.Proposal(ctx, string(asks(t, s, spec, "agent").ID))
+	if err != nil || !strings.Contains(page.Diff, "\n+branch: \"m\\u0430\\u200din\"\n") || !strings.Contains(page.Diff, "\n+    - \"\\u0430\"\n+    - \\u0430\n") {
+		t.Errorf("%v, %s", err, page.Diff)
+	}
+	if why := page.Proposal.Weakens[1].Why; !strings.HasSuffix(why, ` \u0430, \u0430`) {
+		t.Error(why)
+	}
+	if err := decide(s, page.Proposal, true); err != nil || current(t, s).Spec.Branch != spec.Branch {
+		t.Errorf("%v, the branch is %q", err, current(t, s).Spec.Branch)
+	}
+}
+
 // The repository does not change under an open delivery, also when the approval comes later.
 func TestAnApprovalKeepsTheRepository(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "hub.db"))

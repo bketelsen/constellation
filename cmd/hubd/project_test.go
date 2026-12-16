@@ -9,6 +9,7 @@ import (
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 )
 
@@ -49,8 +50,27 @@ func TestApproveAProjectOnTheMachine(t *testing.T) {
 	if err != nil || strings.Contains(out, "\x1b") {
 		t.Errorf("%v, %q", err, out)
 	}
+	db, err := store.Open(t.Context(), path, clock.Real{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close() //nolint:errcheck // the test is over
+	seen, err := db.WaitingProposals(t.Context())
+	if err != nil || len(seen) != 1 {
+		t.Fatalf("%+v, %v", seen, err)
+	}
+	gone := seen[0]
+	gone.ID = "01JF8Z5Y0Q4M3V7K2N6P9R1T3X" // its client asked for something else meanwhile
+	var listed bytes.Buffer
+	if err := show(t.Context(), db, path, append([]api.ProjectProposal{gone}, seen...), &listed); err != nil || listed.String() != out {
+		t.Errorf("beside one that is gone: %v, %s", err, listed.String())
+	}
 	if out, err := command("approve", id); err != nil || out != "approved; web is now version 1\n" {
 		t.Errorf("%q, %v", out, err)
+	}
+	listed.Reset()
+	if err := show(t.Context(), db, path, seen, &listed); err != nil || listed.String() != "no change of a project waits for an approval\n" {
+		t.Errorf("one that was decided: %v, %s", err, listed.String())
 	}
 	if out, err := command("reject", ask("b.example")); err != nil || out != "rejected; web stays as it is\n" {
 		t.Errorf("%q, %v", out, err)

@@ -1,6 +1,7 @@
 package yamljson
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -32,6 +33,15 @@ func TestProjectSurvivesYAML(t *testing.T) {
 		}
 		if cleantext.Clean(out) != out {
 			t.Errorf("%q: the output has control characters: %q", text, out)
+		}
+		shown, err := ToASCII(want)
+		if again, err := ToJSON([]byte(shown)); err != nil || strings.ContainsFunc(shown, func(r rune) bool { return r >= 0x80 }) {
+			t.Errorf("%q: %v in\n%s", text, err, shown)
+		} else if once, err := ToJSON([]byte(out)); err != nil || !bytes.Equal(again, once) {
+			t.Errorf("%q is shown as\n%s", text, shown)
+		}
+		if err != nil {
+			t.Errorf("%q: %v", text, err)
 		}
 		back, err := ToJSON([]byte(out))
 		if err != nil {

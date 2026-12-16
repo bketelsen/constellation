@@ -50,7 +50,8 @@ and its reason, and the database refuses a change of these.
 - **Only the owner decides:** in a paired browser, whose session is checked again in the transaction of the
   decision, or with `hubd project approve` on the Hub's machine. The second way also works
   before any browser is paired. A client token gets 403.
-- **An approval is for exactly what was shown.** The page has the whole difference, never cut, and
+- **An approval is for exactly what was shown.** The page has the whole difference, never cut and with
+  each character that is not ASCII as its number, because some are invisible or look like another one, and
   the approval names the id of the proposal. It works only while the project still has the version that
   the difference was made against. After any newer version the proposal is outdated and must be asked for
   again.

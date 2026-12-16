@@ -57,11 +57,10 @@ func wholeDiff(old, current json.RawMessage, from int, name string) (string, err
 }
 
 func yamlLines(raw json.RawMessage) ([]string, error) {
-	text, err := yamljson.ToYAML("", raw)
+	text, err := yamljson.ToASCII(raw) // the owner approves what a diff shows
 	if err != nil {
 		return nil, err
 	}
-	_, text, _ = strings.Cut(text, "\n") // the comment line, which is empty here
 	return strings.Split(strings.TrimSuffix(text, "\n"), "\n"), nil
 }
 

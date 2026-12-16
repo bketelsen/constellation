@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 
 	"github.com/bketelsen/constellation/internal/cleantext"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 )
 
 // proposals prints each change of a project that waits for the owner, with all that it changes, and
@@ -17,14 +19,17 @@ func proposals(ctx context.Context, db *store.Store, path string, out io.Writer)
 	if err != nil {
 		return err
 	}
-	if len(waiting) == 0 {
-		_, err := fmt.Fprintln(out, "no change of a project waits for an approval")
-		return err
-	}
+	return show(ctx, db, path, waiting, out)
+}
+
+func show(ctx context.Context, db *store.Store, path string, waiting []api.ProjectProposal, out io.Writer) error {
 	file := "'" + strings.ReplaceAll(path, "'", `'\''`) + "'" // for a shell
 	var text strings.Builder
 	for _, p := range waiting {
 		page, err := db.Proposal(ctx, string(p.ID))
+		if errors.Is(err, store.ErrNoProposal) || err == nil && page.State != api.ProjectProposalPageStateOpen {
+			continue // replaced or decided since the list was read
+		}
 		if err != nil {
 			return err
 		}
@@ -42,7 +47,10 @@ func proposals(ctx context.Context, db *store.Store, path string, out io.Writer)
 		}
 		fmt.Fprintf(&text, "\n%s\nTo approve exactly this:  hubd project approve -db %s %s\nTo reject it:            hubd project reject -db %[2]s %[3]s\n\n", cleantext.Clean(page.Diff), file, p.ID)
 	}
-	_, err = io.WriteString(out, text.String())
+	if text.Len() == 0 {
+		text.WriteString("no change of a project waits for an approval\n")
+	}
+	_, err := io.WriteString(out, text.String())
 	return err
 }
 

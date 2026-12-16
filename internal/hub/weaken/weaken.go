@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bketelsen/constellation/internal/cleantext"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 )
@@ -160,7 +161,7 @@ func listed(what string, items []any) string {
 	}
 	names := make([]string, len(items))
 	for i, item := range items {
-		names[i] = fmt.Sprint(item)
+		names[i] = cleantext.ASCII(fmt.Sprint(item))
 	}
 	return what + " " + strings.Join(names, ", ")
 }

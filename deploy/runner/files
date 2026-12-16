@@ -1,0 +1,13 @@
+# What is in a runner's VM: SOURCE TARGET MODE. setup.sh and the updater put it in place.
+# The first is the program of the service, which the updater changes last. The updater does not
+# take a release that changes a file with "hand" behind it: that needs create.sh.
+runner /usr/local/bin/runner 0755
+constellation-sidecar /usr/local/bin/constellation-sidecar 0711
+updater /usr/local/lib/constellation/updater 0755
+gh /usr/local/lib/constellation/gh 0755
+deploy/runner/constellation-runner.service /etc/systemd/system/constellation-runner.service 0644
+deploy/updater/constellation-updater.service /etc/systemd/system/constellation-updater.service 0644
+deploy/updater/constellation-updater.timer /etc/systemd/system/constellation-updater.timer 0644
+deploy/runner/setup.sh /usr/local/lib/constellation/setup.sh 0644 hand
+deploy/runner/nftables.conf /usr/local/lib/constellation/nftables.conf 0644 hand
+VERSION /usr/local/lib/constellation/VERSION 0644

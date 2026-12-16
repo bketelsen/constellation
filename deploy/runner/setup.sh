@@ -64,13 +64,22 @@ printf '#!/bin/sh\nexec %s "$@"\n' "$modules/@anthropic-ai/claude-code/bin/claud
 printf '#!/bin/sh\nexec %s "$@"\n' "/opt/constellation/node/bin/node $modules/@openai/codex/bin/codex.js" >/opt/constellation/bin/codex
 chmod 0755 /opt/constellation/bin/claude /opt/constellation/bin/codex
 
-install -m 0755 runner /usr/local/bin/runner.new
-mv /usr/local/bin/runner.new /usr/local/bin/runner
-install -m 0711 constellation-sidecar /usr/local/bin/constellation-sidecar.new
-mv /usr/local/bin/constellation-sidecar.new /usr/local/bin/constellation-sidecar
-install -m 0644 constellation-runner.service /etc/systemd/system/constellation-runner.service
+while read -r source target mode _; do
+  case $source in '' | '#'*) continue ;; esac
+  file=${source##*/} # create.sh puts them all in one folder
+  if [ -f "$file" ]; then
+    install -D -m "$mode" "$file" "$target.new"
+    mv "$target.new" "$target"
+  elif [ "$source" = VERSION ]; then
+    rm -f "$target" # these programs are no release, so the updater leaves them alone
+  fi
+done <files
 install -d -m 0700 /etc/constellation
 [ -e /etc/constellation/runner.env ] ||
   printf 'CONSTELLATION_HUB=https://%s:7717\nRUNNER_ARGS=\n' "$hub" >/etc/constellation/runner.env
+[ -e /etc/constellation/updater.env ] || (
+  umask 077
+  printf 'UPDATER_ARGS=-role runner\nCONSTELLATION_HUB=https://%s:7717\nCONSTELLATION_CLIENT_TOKEN=\n' "$hub" >/etc/constellation/updater.env
+)
 systemctl daemon-reload
 echo "in place, not started: it needs the two sign-ins, and its token in /etc/constellation/token.env"

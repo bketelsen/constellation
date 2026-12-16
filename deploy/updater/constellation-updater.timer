@@ -1,0 +1,12 @@
+# Looks for a release once a day, and after a start of the machine for an update that was cut off.
+# It is installed and not enabled: systemctl enable --now constellation-updater.timer
+[Unit]
+Description=Time of the Constellation updater
+
+[Timer]
+OnBootSec=2min
+OnCalendar=*-*-* 04:00
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target

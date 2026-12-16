@@ -56,6 +56,7 @@ Docs are split by the question they answer:
 - [Task sandbox](design/task-sandbox.md) — what a task sees and can reach, its tools, and how its commits get to GitHub
 - [Web app](design/web-app.md) — the page that says what needs the owner: what it shows, how it stays right, and how a browser signs in
 - [Deployment](design/deployment.md) — the Hub as a service, runners in VMs, the first start, and a new version
+- [Updater](design/updater.md) — how a machine takes a new release by itself, goes back from a bad one, and survives being killed
 - [Command-line client](design/cli.md) — the `hub` commands, how it follows a task, its output and exit codes
 - [Plugin host](design/plugin-host.md) — how a plugin is approved, started, watched and stopped, and what it may ask the Hub for
 

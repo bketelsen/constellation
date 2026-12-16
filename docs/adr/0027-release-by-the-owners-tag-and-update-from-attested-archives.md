@@ -55,8 +55,8 @@
 - **An update** drains the Hub, waits until no task runs, stops the service, copies the database
   and the old files, installs, starts, and looks whether the new version works. If not, the old
   files and the copy come back, and that version is not tried again.
-- **Runners come first.** Their machines take a release at once, and the Hub's machine only when the
-  release is a day old. So a runner of one release works with the Hub of the release before, and
+- **Runners come first.** Each machine looks once a day. A runner's takes a release at once, and the
+  Hub's only when the release is 36 hours old. So a runner of one release works with the Hub of the release before, and
   the other way around. A change that breaks this is made in two releases, or the version of
   the runner protocol refuses the connection.
 - **What an update does not change:** the setup of a runner's VM, such as the versions of the agent
@@ -78,6 +78,8 @@
 - A runner's machine cannot tell whether its release also suits a Hub that is two releases behind.
 - `make bump` and no `dev` release follow core ADR-0012 in its first part and not in its second.
   Core has to allow the difference, or this repository has to publish `dev`.
+- The name of the repository and of its owner are part of the checks. After a move to an organization
+  nothing is released or installed until a new ADR and a release by hand.
 
 ## Alternatives considered
 

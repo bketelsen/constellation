@@ -1,0 +1,254 @@
+package updater
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+// File is one line of deploy/ROLE/files: what a release puts where.
+type File struct {
+	Source, Target string
+	Mode           fs.FileMode
+	// Hand is for a file that only a person puts in place.
+	Hand bool
+}
+
+func parseFiles(raw []byte) (files []File, err error) {
+	for line := range strings.Lines(string(raw)) {
+		words := strings.Fields(line)
+		if len(words) == 0 || strings.HasPrefix(words[0], "#") {
+			continue
+		}
+		hand := len(words) == 4 && words[3] == "hand"
+		if len(words) != 3 && !hand || !filepath.IsLocal(words[0]) || !filepath.IsAbs(words[1]) {
+			return nil, fmt.Errorf("the list of files has the line %q", strings.TrimSpace(line))
+		}
+		mode, err := strconv.ParseUint(words[2], 8, 9)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, File{words[0], filepath.Clean(words[1]), fs.FileMode(mode), hand})
+	}
+	if len(files) == 0 || files[len(files)-1].Target != versionFile {
+		return nil, errors.New("the list of files does not end with VERSION")
+	}
+	return files, nil
+}
+
+// Saved is a file as it was before the update.
+type Saved struct {
+	Target string
+	Copy   string // "" when there was none
+}
+
+// Disk is the machine's files below Root. A file changes at once or not at all, and is on the
+// disk before the next one changes.
+type Disk struct {
+	Root string
+	// before is called before each change, so that a test can stop there.
+	before func(what string)
+	// noSync is for tests that start very many updates: they do not wait for the disk.
+	noSync bool
+}
+
+func (d *Disk) path(name string) string { return filepath.Join(d.Root, name) }
+
+func (d *Disk) change(what, name string) {
+	if d.before != nil {
+		d.before(what + " " + name)
+	}
+}
+
+// lock makes this the only updater.
+func (d *Disk) lock(name string) (unlock func(), err error) {
+	f, err := os.OpenFile(d.path(name), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return nil, errors.Join(errors.New("another updater runs"), f.Close())
+	}
+	return func() { _ = f.Close() }, nil
+}
+
+func (d *Disk) read(name string) ([]byte, error) { return os.ReadFile(d.path(name)) }
+
+// readLine returns a file without the space around it, and "" when there is none.
+func (d *Disk) readLine(name string) (string, error) {
+	raw, err := d.read(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	return strings.TrimSpace(string(raw)), err
+}
+
+func (d *Disk) readJSON(name string, v any) (found bool, err error) {
+	raw, err := d.read(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return true, json.Unmarshal(raw, v)
+}
+
+func (d *Disk) writeJSON(name string, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return d.write(name, raw)
+}
+
+func (d *Disk) write(name string, content []byte) error {
+	return d.replace(name, func(f *os.File) error {
+		_, err := f.Write(content)
+		return err
+	})
+}
+
+// copy copies a file with its owner, and with its mode when mode is 0.
+func (d *Disk) copy(from, to string, mode fs.FileMode) error {
+	// The database is in a folder of the Hub's user, who must not make root read another file.
+	source, err := os.OpenFile(d.path(from), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer source.Close() //nolint:errcheck // only read
+	info, err := source.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is no regular file", from)
+	}
+	if mode == 0 {
+		mode = info.Mode().Perm()
+	}
+	owner := info.Sys().(*syscall.Stat_t)
+	return d.replace(to, func(f *os.File) error {
+		if _, err := io.Copy(f, source); err != nil {
+			return err
+		}
+		return errors.Join(f.Chown(int(owner.Uid), int(owner.Gid)), f.Chmod(mode))
+	})
+}
+
+// replace writes a new file beside name and gives it the name.
+func (d *Disk) replace(name string, fill func(*os.File) error) error {
+	d.change("write", name)
+	path := d.path(name)
+	if err := os.Remove(path + ".new"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	f, err := os.OpenFile(path+".new", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(fill(f), d.sync(f), f.Close()); err != nil {
+		return errors.Join(err, os.Remove(path+".new"))
+	}
+	d.change("rename", name)
+	if err := os.Rename(path+".new", path); err != nil {
+		return err
+	}
+	return d.syncDir(filepath.Dir(path))
+}
+
+func (d *Disk) remove(name string) error {
+	d.change("remove", name)
+	if err := os.Remove(d.path(name)); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return d.syncDir(filepath.Dir(d.path(name)))
+}
+
+func (d *Disk) removeAll(name string) error {
+	d.change("remove all of", name)
+	return os.RemoveAll(d.path(name))
+}
+
+func (d *Disk) sync(f *os.File) error {
+	if d.noSync {
+		return nil
+	}
+	return f.Sync()
+}
+
+func (d *Disk) syncDir(name string) error {
+	dir, err := os.Open(name)
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.sync(dir), dir.Close())
+}
+
+// same says whether two files have the same content. One that is missing is different.
+func (d *Disk) same(a, b string) (bool, error) {
+	one, errOne := d.read(a)
+	two, errTwo := d.read(b)
+	if errors.Is(errOne, fs.ErrNotExist) || errors.Is(errTwo, fs.ErrNotExist) {
+		return false, nil
+	}
+	return bytes.Equal(one, two), errors.Join(errOne, errTwo)
+}
+
+// save copies the files into the folder dir.
+func (d *Disk) save(targets []string, dir string) (all []Saved, err error) {
+	if err := os.Mkdir(d.path(dir), 0o700); err != nil {
+		return nil, err
+	}
+	for i, target := range targets {
+		file := Saved{Target: target, Copy: filepath.Join(dir, fmt.Sprintf("%d-%s", i, filepath.Base(target)))}
+		if err := d.copy(target, file.Copy, 0); errors.Is(err, fs.ErrNotExist) {
+			file.Copy = ""
+		} else if err != nil {
+			return nil, err
+		}
+		all = append(all, file)
+	}
+	return all, nil
+}
+
+// putBack makes each file what it was, with the database first and the service's program, which
+// is the first of them, last. It can be repeated.
+func (d *Disk) putBack(files []Saved) error {
+	var order []Saved
+	for _, f := range files {
+		if strings.HasPrefix(f.Target, database) {
+			order = append(order, f)
+		}
+	}
+	// An old database must never stand beside the changes of a newer one.
+	for _, f := range order {
+		if f.Target != database {
+			if err := d.remove(f.Target); err != nil {
+				return err
+			}
+		}
+	}
+	order = append(append(order, programs(files[1:])...), files[0])
+	for _, f := range order {
+		var err error
+		if f.Copy == "" {
+			err = d.remove(f.Target)
+		} else {
+			err = d.copy(f.Copy, f.Target, 0)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}

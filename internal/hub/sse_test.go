@@ -315,3 +315,157 @@ func readDatabase(t *testing.T, path string) string {
 	}
 	return all.String()
 }
+
+// eventsStatus returns the status code and text of a request for the event stream.
+func (f *fixture) eventsStatus(token, query string) (int, string) {
+	f.t.Helper()
+	req, err := http.NewRequest(http.MethodGet, f.url+"/v1/events?"+query, nil)
+	f.ok(err)
+	req.Header.Set("Authorization", "Bearer "+token)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	resp, err := http.DefaultClient.Do(req.WithContext(ctx))
+	f.ok(err)
+	defer resp.Body.Close() //nolint:errcheck // the test is over
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body) //nolint:errcheck // only for the text
+		return resp.StatusCode, string(b)
+	}
+	return resp.StatusCode, ""
+}
+
+// keepalive moves the clock until the stream answers with its next message.
+func (s *stream) keepalive() message {
+	got := make(chan message, 1)
+	go func() {
+		m, _ := s.next() //nolint:errcheck // the message is empty then
+		got <- m
+	}()
+	for {
+		s.f.clock.Advance(15 * time.Second)
+		select {
+		case m := <-got:
+			return m
+		case <-time.After(time.Millisecond):
+		}
+	}
+}
+
+func (s *stream) expectComment(text string) {
+	s.f.t.Helper()
+	if m, err := s.next(); err != nil || m.text != text || m.id != "" {
+		s.f.t.Fatalf("got %+v, %v, want %s", m, err, text)
+	}
+}
+
+func TestStreamKindFilter(t *testing.T) {
+	f := start(t, hub.Limits{})
+	token := f.client("laptop")
+	f.write("delivery/1", 1)
+	f.write("task-state/1", 1)
+	f.write("deliveryx/1", 1)
+	s := f.listen(token, "", "stream=delivery/*")
+	if got := s.event(); got.Stream != "delivery/1" {
+		t.Fatalf("got %s", got.Stream)
+	}
+	// A stream that starts to exist after the connection.
+	f.write("task-state/2", 1)
+	f.write("delivery/2", 1)
+	if got := s.event(); got.Stream != "delivery/2" {
+		t.Fatalf("got %s, want delivery/2", got.Stream)
+	}
+}
+
+// % and _ in a kind are no wildcards: they match only themselves.
+func TestStreamKindIsLiteral(t *testing.T) {
+	f := start(t, hub.Limits{})
+	s := f.listen(f.client("laptop"), "", "stream=a_/*&stream=a%25/*&stream=end/*")
+	s.expectComment(": connected")
+	f.write("ab/1", 1)
+	f.write("a-/1", 1)
+	f.write("a/1", 1)
+	f.write("abc/1", 1)
+	f.write("end/1", 1)
+	if got := s.event(); got.Stream != "end/1" {
+		t.Fatalf("got %s, want end/1", got.Stream)
+	}
+}
+
+func TestStreamKindMixedWithName(t *testing.T) {
+	f := start(t, hub.Limits{})
+	token := f.client("laptop")
+	f.write("delivery/1", 1)
+	f.write("other/1", 1)
+	f.write("thread/1", 1)
+	f.write("thread/2", 1)
+	s := f.listen(token, "", "stream=thread/2&stream=delivery/*")
+	for _, want := range []string{"delivery/1", "thread/2"} {
+		if got := s.event(); got.Stream != want {
+			t.Fatalf("got %s, want %s", got.Stream, want)
+		}
+	}
+}
+
+func TestStreamFromEnd(t *testing.T) {
+	f := start(t, hub.Limits{})
+	token := f.client("laptop")
+	old := f.write("thread/1", 2)
+	s := f.listen(token, "", "from=end")
+	s.expectComment(": connected")
+	fresh := f.write("thread/1", 1)
+	if got := s.event(); got.ID != fresh[0].ID {
+		t.Fatalf("got %+v, want the new event", got)
+	}
+	// An event written right after the comment is sent.
+	s = f.listen(token, "", "from=end&stream=thread/*")
+	s.expectComment(": connected")
+	next := f.write("thread/2", 1)
+	if got := s.event(); got.ID != next[0].ID {
+		t.Fatalf("got %+v, want %s", got, next[0].ID)
+	}
+	// Last-Event-ID wins.
+	s = f.listen(token, string(old[0].ID), "from=end")
+	if got := s.event(); got.ID != old[1].ID {
+		t.Fatalf("got %+v, want %s", got, old[1].ID)
+	}
+}
+
+func TestStreamFromEndOnAnEmptyLog(t *testing.T) {
+	f := start(t, hub.Limits{})
+	s := f.listen(f.client("laptop"), "", "from=end")
+	s.expectComment(": connected")
+	ev := f.write("thread/1", 1)
+	if got := s.event(); got.ID != ev[0].ID {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestStreamFilterMatchesNothingYet(t *testing.T) {
+	f := start(t, hub.Limits{})
+	f.write("thread/1", 1)
+	s := f.listen(f.client("laptop"), "", "stream=delivery/*")
+	s.expectComment(": connected")
+	ev := f.write("delivery/9", 1)
+	if got := s.event(); got.ID != ev[0].ID {
+		t.Fatalf("got %+v", got)
+	}
+	if m := s.keepalive(); m.text != ": keepalive" {
+		t.Fatalf("got %+v", m)
+	}
+}
+
+func TestStreamBadFilters(t *testing.T) {
+	f := start(t, hub.Limits{})
+	token := f.client("laptop")
+	for _, query := range []string{
+		"stream=*", "stream=/*", "stream=a*", "stream=a/*/b", "stream=a/b*", "stream=*/a",
+		"stream=a/**", "stream=ok/1&stream=a/*b", "from=start", "from=", "from=end&from=end",
+	} {
+		if code, text := f.eventsStatus(token, query); code != http.StatusBadRequest || text == "" {
+			t.Errorf("%s: got %d %q, want 400 with a text", query, code, text)
+		}
+	}
+	if code, _ := f.eventsStatus(token, "stream=a/*&stream=b/1&from=end"); code != http.StatusOK {
+		t.Errorf("got %d, want 200", code)
+	}
+}

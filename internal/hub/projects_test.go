@@ -164,6 +164,7 @@ func TestClientFollowsProjectChanges(t *testing.T) {
 	f := start(t, hub.Limits{})
 	client := f.client("laptop")
 	s := f.listen(client, "", "stream=project/web")
+	s.expectComment(": connected")
 	const body = `{"reason":"first","spec":{"project":"web","owner":"acme","repo":"https://example.com/r.git"}}`
 	for _, step := range []struct {
 		body    string

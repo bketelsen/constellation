@@ -45,8 +45,9 @@ The client in this repository is [`hub`](cli.md).
   unchanged row is not decoded again on every scheduler pass; a changed or
   corrupt row misses the cache and is checked again.
 - **[`internal/hub`](../../internal/hub/hub.go)** has the scheduler, the runner
-  connections and the endpoints for clients. `CancelTask` is a Go method only;
-  there is no endpoint for it yet.
+  connections and the endpoints for clients. `CancelTask` is behind
+  `POST /v1/tasks/{task}/cancel` for client tokens, and `GET /v1/tasks` lists
+  the tasks that have not ended.
 - **[`internal/runner/hubclient`](../../internal/runner/hubclient/hubclient.go)**
   is the runner's side. It hands each leased task to an `Executor`, which is
   [`internal/runner/executor`](runner-sidecar.md) in the runner program. It is

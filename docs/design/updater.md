@@ -1,8 +1,8 @@
 # Updater
 
 Living document. Rationale:
-[ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md), which is
-Proposed. There is no release yet, so nothing of this has run on a real machine.
+[ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md).
+There is no release yet, so nothing of this has run on a real machine.
 Contracts: none of its own; the list of files is in `deploy/hub/files` and `deploy/runner/files`.
 
 ## Overview
@@ -139,7 +139,7 @@ kills the updater after it.
 
 ### The two settings on GitHub
 
-For the owner, once, after ADR-0027 is accepted and before the first release. Agents do not run this. Both need a
+For the owner, once, before the first release. Agents do not run this. Both need a
 sign-in of `gh` as the owner.
 
 **The ruleset for the tags.** One command:

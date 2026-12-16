@@ -108,17 +108,18 @@ baseline B17, rules R1 to R12).
 
 Constellation is pre-release and has no tags and no releases.
 [ADR-0027](docs/adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
-is **Proposed**: the owner has not decided it. What it proposes is built and
-must not be used before its status is Accepted.
+says how one is made. Nobody makes the first one before the ruleset for the
+tags `v*` and the environment `release` are there
+([the two settings](docs/design/updater.md#the-two-settings-on-github)).
 
-- Tag format (proposed): `vMAJOR.MINOR.PATCH`.
-- How a release starts (proposed): the owner runs `make bump` at a terminal,
+- Tag format: `vMAJOR.MINOR.PATCH`.
+- How a release starts: the owner runs `make bump` at a terminal,
   and approves the run of `.github/workflows/release.yml` that the tag starts.
   A merge to `main` releases nothing. `make bump` refuses while GitHub has no
   ruleset that keeps the tags `v*` from everybody but the repository admin.
 - Who tags: only the owner. Agents never tag, push tags, run `make bump`, approve
   the environment `release` or create a release.
-- Version rule (proposed): `svu next` over the Conventional Commits, with the
+- Version rule: `svu next` over the Conventional Commits, with the
   major version 0.
 - `make release-files` builds the files of a release on this machine and
   publishes nothing.

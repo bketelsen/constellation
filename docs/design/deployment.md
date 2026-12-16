@@ -3,7 +3,7 @@
 Living document. Rationale:
 [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md) (runners in VMs),
 [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md) (the Hub's address),
-[ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md) (releases, Proposed).
+[ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md) (releases).
 Contracts: none of its own; the flags are those of `hubd serve` and `runner`.
 
 ## Overview

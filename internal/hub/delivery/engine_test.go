@@ -604,6 +604,24 @@ func TestTheNextCoderKnowsWhatWentWrong(t *testing.T) {
 	}
 }
 
+// A repository can ask for the number of the pull request in a file, and the agents have no
+// access to GitHub. They must not take the number of the issue for it.
+func TestAgentsKnowTheNumberOfThePullRequest(t *testing.T) {
+	w, id := hard(t)
+	d := w.run(id, ready)
+	says := fmt.Sprintf("The pull request of this branch has the number %d.", d.Pull)
+	opened := false
+	for i, a := range w.asked {
+		opened = opened || a.Kind == review
+		if strings.Contains(a.prompt, says) != opened || strings.Contains(a.prompt, "has the number") != opened {
+			t.Errorf("step %d (%s) knows the number: %t, want %t", i+1, a.Kind, !opened, opened)
+		}
+	}
+	if d.Pull == 0 || d.Pull == d.Approval.Issue || !opened {
+		t.Errorf("pull request %d for issue %d", d.Pull, d.Approval.Issue)
+	}
+}
+
 // The Hub dies at each moment at which it acts: before and after each change at
 // GitHub, and after each task that it makes. The end is always the same.
 func TestKilledAtAnyMoment(t *testing.T) {

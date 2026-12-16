@@ -42,6 +42,10 @@ func prompt(d store.Delivery, kind runner.StepKind, results []store.DeliveryResu
 	if reads {
 		fmt.Fprintf(&b, "\nThe commits are for the branch %s. `git diff origin/%s...HEAD` shows all that they change.\n", d.Base, d.Base)
 	}
+	if d.Pull != 0 {
+		// A repository can ask for this number in a file. Nobody in a sandbox can look it up.
+		fmt.Fprintf(&b, "\nThe pull request of this branch has the number %d. The issue has another one.\n", d.Pull)
+	}
 	fmt.Fprintf(&b, "\n# Issue %d: %s\n\n%s\n", d.Approval.Issue, d.Approval.Title, d.Approval.Body)
 	if d.Plan != "" {
 		fmt.Fprintf(&b, "\n# The steward's plan\n\n%s\n", d.Plan)

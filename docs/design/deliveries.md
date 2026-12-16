@@ -174,6 +174,7 @@ An agent starts fresh at each step, so its prompt has what the last ones found o
 | Coder | the plan, the title and the text until now, each finding that is open, and the project's gates |
 | Reviewer, and steward for the check | the plan, the command that shows the whole difference, the coder's title and text as a claim, the paths that are `L1` or `L2` and why, and what the last review of an older commit asked for |
 | Each, at a second try | why the first one was of no use |
+| Each, when there is a pull request | its number, because a repository can ask for it in a file and no agent can look it up |
 
 A reviewer asks for a change only when it can name what goes wrong without it.
 

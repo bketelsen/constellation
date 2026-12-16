@@ -517,12 +517,22 @@ func (u *Updater) place(ctx context.Context) error {
 // s.Aside. Only a drain that is still on allows its begin.
 func (u *Updater) goBack(ctx context.Context, s state) error {
 	s.Phase = returning
-	if err := u.Disk.writeJSON(stateFile, s); err != nil {
-		return err
+	err := u.Disk.writeJSON(stateFile, s)
+	if err == nil {
+		err = u.Services.Stop(ctx, u.Role.unit())
 	}
-	if err := u.Services.Stop(ctx, u.Role.unit()); err != nil {
-		return err
+	if err != nil {
+		return fmt.Errorf("release %s does not work here: %s. The way back to %s has not begun: %w", s.To, s.Why, s.From, err)
 	}
+	if err := u.filesBack(s); err != nil {
+		return fmt.Errorf("release %s does not work here: %s. The way back to %s is not finished, and %s is stopped until the updater has run again: %w",
+			s.To, s.Why, s.From, u.Role.unit(), err)
+	}
+	return u.refuse(ctx, s)
+}
+
+// filesBack is for a service that is stopped.
+func (u *Updater) filesBack(s state) error {
 	// Without its program, the service cannot start with a database that is only half back.
 	if err := u.Disk.remove(s.Files[0].Target); err != nil {
 		return err
@@ -534,19 +544,19 @@ func (u *Updater) goBack(ctx context.Context, s state) error {
 	if kept {
 		u.Log.Warn("the database as the new version left it is kept under another name", "file", s.Aside)
 	}
-	if err := u.Disk.putBack(s.Files); err != nil {
-		return err
-	}
-	return u.refuse(ctx, s)
+	return u.Disk.putBack(s.Files)
 }
 
 // refuse starts the old version and remembers that the new one does not work here.
 func (u *Updater) refuse(ctx context.Context, s state) error {
-	if err := u.Disk.write(refusedFile, []byte(s.To+" "+s.Why+"\n")); err != nil {
-		return err
-	}
+	noted := u.Disk.write(refusedFile, []byte(s.To+" "+s.Why+"\n"))
 	if err := u.startOld(ctx, s); err != nil {
-		return err
+		return errors.Join(err, noted)
+	}
+	if noted != nil {
+		// The state stays, so that the next start notes it before it looks for a release.
+		u.endDrain(ctx)
+		return fmt.Errorf("release %s does not work here, and %s is back: %s. That is not noted yet, and the next start of the updater does it: %w", s.To, s.From, s.Why, noted)
 	}
 	return errors.Join(fmt.Errorf("release %s does not work here, and %s is back: %s", s.To, s.From, s.Why), u.end(ctx))
 }

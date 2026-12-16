@@ -617,8 +617,12 @@ func TestVersionByHandAfterACutOffUpdate(t *testing.T) {
 				w.stop = func() {}
 				u.Clock = stops{(*jumps)(w), func() bool { return strings.HasPrefix(w.get("/usr/local/bin/hubd"), newVersion) }, stop}
 			}
-			if err := u.Run(ctx); err == nil || w.get(stateFile) == "" {
+			err := u.Run(ctx)
+			if err == nil || w.get(stateFile) == "" {
 				t.Fatalf("the update is not cut off: %v", err)
+			}
+			if want := "The way back to v1.0.0 is not finished, and constellation-hub.service is stopped"; broken != "" && !strings.Contains(err.Error(), want) {
+				t.Errorf("the owner sees only %q", err)
 			}
 			w.disk.before = w.does
 			w.byHandNow(byHand)
@@ -642,6 +646,37 @@ func TestVersionByHandAfterACutOffUpdate(t *testing.T) {
 				t.Errorf("runs %v, drains %v, state %q", w.active, w.drains(), w.get(stateFile))
 			}
 		})
+	}
+}
+
+// The old version is complete, and only the note about the new one does not fit on the disk.
+func TestNoRoomToRefuse(t *testing.T) {
+	for _, role := range []Role{HubRole, RunnerRole} {
+		w := newWorld(t, role)
+		w.broken = ends
+		w.disk.before = func(what string) error {
+			if what == "write "+refusedFile {
+				return errors.New("no space left on device")
+			}
+			return w.does(what)
+		}
+		for range 2 {
+			if err, _ := w.run(0); err == nil || !strings.Contains(err.Error(), "v1.0.0 is back") || !strings.Contains(err.Error(), "no space left") {
+				t.Errorf("the error is %v", err)
+			}
+			if !w.active || w.drains() || !strings.HasPrefix(w.get(w.list()[0].Target), oldVersion) {
+				t.Errorf("runs %v, drains %v, %q", w.active, w.drains(), w.get(w.list()[0].Target))
+			}
+		}
+		w.disk.before = w.does
+		if err, _ := w.run(0); err == nil || !strings.HasPrefix(w.get(refusedFile), newVersion) {
+			t.Errorf("the release is not refused: %v", err)
+		}
+		w.works(oldVersion)
+		steps := len(w.log)
+		if err, _ := w.run(0); err != nil || len(w.log) > steps+2 {
+			t.Errorf("the release is tried again: %v, %q", err, w.log[steps:])
+		}
 	}
 }
 

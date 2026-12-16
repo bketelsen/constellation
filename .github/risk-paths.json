@@ -33,6 +33,11 @@
       "why": "governance: the advisory changelog-fragment checker and release renderer"
     },
     {
+      "glob": "deploy/**",
+      "level": "L1",
+      "why": "secrets: runs as root on the owner's machines, places the folders of keys and tokens, and sets the firewall of the runners"
+    },
+    {
       "glob": "addons/**",
       "level": "L2",
       "why": "governance: add-on installers, checkers and workflows"
@@ -81,6 +86,16 @@
       "glob": "internal/hub/guard.go",
       "level": "L1",
       "why": "auth: which kind of token opens which endpoint"
+    },
+    {
+      "glob": "internal/hub/browsers.go",
+      "level": "L1",
+      "why": "auth: from where a browser may come in, its pairing and the cookie of its session"
+    },
+    {
+      "glob": "internal/hub/store/browsers.{go,sql}",
+      "level": "L1",
+      "why": "auth: the codes that pair a browser, and the hashes of the sessions"
     },
     {
       "glob": "internal/hub/{hub,runners,sse,gitaccess}.go",
@@ -171,6 +186,11 @@
       "glob": "cmd/hub/**",
       "level": "L1",
       "why": "secrets and credentials: takes the client's token, keeps it out of the output and makes agent text safe to print"
+    },
+    {
+      "glob": "cmd/hubd/browser.go",
+      "level": "L1",
+      "why": "auth: makes and prints the link that pairs a browser"
     },
     {
       "glob": "cmd/hubd/main.go",

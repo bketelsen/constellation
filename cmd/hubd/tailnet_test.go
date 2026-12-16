@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"net/http/httptest"
 	"os"
@@ -80,6 +81,10 @@ func TestServeOnTheTailnet(t *testing.T) {
 		t.Fatalf("it ended: %v", err)
 	case <-time.After(time.Minute):
 		t.Fatal("it is not on the tailnet")
+	}
+	var out bytes.Buffer
+	if err := run(ctx, []string{"browser", "-db", filepath.Join(dir, "hub.db"), "phone"}, &out, log); err != nil || !strings.Contains(out.String(), "\nhttps://hub.example.ts.net/#pair=cst_pair_") {
+		t.Errorf("the link for a browser: %v\n%s", err, &out)
 	}
 	if entries, err := os.ReadDir(filepath.Join(dir, "tailnet")); err != nil || len(entries) == 0 {
 		t.Errorf("nothing is kept for the next start: %v", err)

@@ -282,3 +282,27 @@ export interface RetryDelivery {
    */
   note?: string;
 }
+/**
+ * Browser -> Hub, POST /v1/session: trade the code of hubd browser for a session. The session itself comes as a cookie.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "NewSession".
+ */
+export interface NewSession {
+  /**
+   * From the link, after #pair=. It works once.
+   */
+  code: string;
+}
+/**
+ * Hub -> browser, the answer of POST /v1/session.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Session".
+ */
+export interface Session {
+  /**
+   * The name of the browser, for hubd token revoke browser.
+   */
+  name: string;
+}

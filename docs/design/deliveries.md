@@ -335,7 +335,7 @@ each step. Each ends the same, with one pull request.
 
 ```json
 {
-  "owner": { "login": "ann", "id": 1234567 },
+  "owner": { "login": "ann", "id": 1234567, "tailnet": ["ann@example.com"] },
   "label": "ready-for-agent",
   "app": { "id": 1234567, "key": "app.private-key.pem" },
   "providers": {
@@ -353,6 +353,8 @@ each step. Each ends the same, with one pull request.
 ```
 
 - `owner` is the one person whose label counts. `gh api user --jq .id` prints the id.
+  `tailnet` has the same person's users on the tailnet, and can be left out: then no
+  [browser](hub-core.md#browsers) can come in over the tailnet.
 - `label` can be left out. A relative `key` counts from the folder of the file. The Hub
   refuses a key that other accounts of the machine can read.
 - `providers` says once for each provider which model codes (`code`) and which one reviews

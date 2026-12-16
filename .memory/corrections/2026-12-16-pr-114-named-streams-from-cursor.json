@@ -1,7 +1,7 @@
 {
   "date": "2026-12-16",
   "scope": "hub",
-  "correction": "A filter on whole stream names in the events query must seek from the reader's place (index on stream, pos). With only the (stream, seq) index, a mixed filter re-read every old row of a named stream on each wakeup. The plan test must check the seek, not only that there is no full scan.",
+  "correction": "A filter on whole stream names in the events query must seek from the reader's place (index on stream, pos). With only the (stream, seq) index, a mixed filter re-read every old row of a named stream on each wakeup. The plan test must check each plan line on its own: a pos bound in the kind branch must not hide a named branch without one. A KIND with a / is refused with 400, because it had no pos bound.",
   "evidence": "bketelsen/constellation#114, review of head 0e338d869b6c1afaf7de4e54253c0c958e9a41e9",
   "promoted_to": "internal/hub/store/events_plan_test.go"
 }

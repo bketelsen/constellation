@@ -282,7 +282,7 @@ waits are jittered between half and all of the current backoff (1 s to 30 s).
 `GET /v1/events`, with `?stream=` (repeatable) for only some streams. A value is
 a whole name, or `KIND/*`, which matches each stream that starts with `KIND/`,
 also one that does not exist yet; the two can be mixed. `KIND` has at least one
-character, and `*` is special only as the last character after a `/`: any other
+character and no `/` (a `/` inside it gets 400, so each filter seeks on an index), and `*` is special only as the last character after a `/`: any other
 `*` gets 400 with a text, because a filter that never matches is worse than an
 error. `%` and `_` have no special meaning. The filter is part of the database
 query, not applied after it: the index `events_kind` (the first name of the
@@ -334,7 +334,7 @@ repository of a delivery, for a step that it holds the lease of
 
 ### Tokens
 
-`Authorization: Bearer`, never in the URL. Only the
+`Authorization: Bearer`, never in the URL. A paired [browser](#browsers) has a cookie instead. Only the
 [status page](deliveries.md#the-status-page) takes a client token as the password of a browser
 (`Authorization: Basic`), and nothing else does. A token is for clients or for one
 runner, and each endpoint takes one kind: 401 for a missing, wrong or revoked
@@ -350,6 +350,32 @@ plaintext URL for any other host is refused before connecting
 connection bypasses any HTTP proxy while keeping the default transport's dial
 timeout and idle connection limits. Neither follows a redirect. The runner, also
 with the caller's own `HTTPClient`, logs it and tries the same URL again later.
+
+### Browsers
+
+A browser of the owner has a session instead of a token
+([ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)). Nothing uses it yet: the
+pages of the [web app](web-app.md) come next.
+
+- **Pairing.** `hubd browser NAME` prints a link with a code, and in a terminal its QR code. The
+  code works once and for 10 minutes. `POST /v1/session` with a `NewSession` trades it for a
+  session, which comes as a cookie, and answers with a `Session`. Pairing a name again ends the
+  session that it had. The Hub keeps only hashes, in tables of their own.
+- **What a session opens:** `GET /v1/events`, `GET /v1/deliveries` and `GET /v1/deliveries/{delivery}`.
+  All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
+  that header is never taken for one of a browser.
+- **The door.** Before the Hub looks at a code or a session, the request must have come in one of
+  two ways. Any other gets 403 with the reason:
+
+  | Way | `Host` | Cookie | Also |
+  | --- | --- | --- | --- |
+  | loopback, without TLS | the address of `-listen` with its port, and `localhost` for `127.0.0.1` and `[::1]` | `constellation` | |
+  | the Hub's node on the tailnet | the node's full name | `__Host-constellation`, only with TLS | the device belongs to a user in `owner.tailnet` of the [settings](deliveries.md#settings) |
+
+  The headers `Origin` and `Sec-Fetch-Site` must not name another page, and a `POST` must have
+  the `Origin` of the Hub itself.
+- **The end of a session:** `hubd token revoke browser NAME`, or after 400 days, when the browser
+  drops the cookie. An open event stream ends as for a token.
 
 ## Operational notes
 
@@ -397,6 +423,8 @@ an address of this machine.
 - **Without a place on the tailnet,** while the node waits for an approval, or when the tailnet
   gives out no certificates, the log says what to do. The Hub goes on with its work and serves loopback only. It does not log
   Tailscale's link to sign in, because whoever opens it first owns the node.
+- **Browsers** on the tailnet need `owner.tailnet` in the [settings](deliveries.md#settings), and
+  each one is [paired](#browsers) first.
 - **A node without a tag** belongs to a user, and its key expires. The log warns about that.
 - **No logs go to Tailscale.** A test compares the Hub's node with one that sends them.
 - The first request after a start can take some seconds, while Tailscale gets the certificate.
@@ -405,6 +433,6 @@ an address of this machine.
 
 - Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
-- Beside it: [Plugin host](plugin-host.md)
+- Beside it: [Plugin host](plugin-host.md), and [Deployment](deployment.md), which puts the Hub on a machine ([ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md))
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
 - Built on it: [Deliveries](deliveries.md), from [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), in [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

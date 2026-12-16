@@ -19,7 +19,7 @@ func TestEventsAfterPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	for _, streams := range [][]string{{"delivery/*"}, {"a/b/*"}, {"delivery/*", "thread/1"}, {"thread/1"}, nil} {
+	for _, streams := range [][]string{{"delivery/*"}, {"delivery/*", "thread/1"}, {"thread/1"}, nil} {
 		where, args := afterWhere(5, streams)
 		rows, err := s.read.QueryContext(ctx, "EXPLAIN QUERY PLAN SELECT pos FROM events WHERE "+where+" ORDER BY pos LIMIT ?", append(args, 256)...)
 		if err != nil {
@@ -36,10 +36,13 @@ func TestEventsAfterPlan(t *testing.T) {
 		}
 		_ = rows.Close()
 		t.Logf("%v: %s", streams, strings.Join(plan, " | "))
-		// Each whole name must be read from the cursor on (a seek on pos), and
-		// not from the start of its stream.
-		if len(plan) > 0 && strings.Contains(strings.Join(plan, " "), "stream=?") && !strings.Contains(strings.Join(plan, " "), "pos>?") {
-			t.Errorf("%v: %v reads whole streams", streams, plan)
+		// Each branch that seeks on a stream must also be bounded by the
+		// cursor (pos>?), checked line by line: another branch's bound must
+		// not hide a branch that reads a stream from its start.
+		for _, d := range plan {
+			if strings.Contains(d, "stream=?") && !strings.Contains(d, "pos>?") {
+				t.Errorf("%v: %q reads whole streams", streams, d)
+			}
 		}
 		for _, d := range plan {
 			if strings.HasPrefix(d, "SCAN events") && !strings.Contains(d, "INDEX") {

@@ -458,7 +458,7 @@ func TestStreamBadFilters(t *testing.T) {
 	f := start(t, hub.Limits{})
 	token := f.client("laptop")
 	for _, query := range []string{
-		"stream=*", "stream=/*", "stream=a*", "stream=a/*/b", "stream=a/b*", "stream=*/a",
+		"stream=*", "stream=/*", "stream=a*", "stream=a/*/b", "stream=a/b*", "stream=*/a", "stream=a/b/*",
 		"stream=a/**", "stream=ok/1&stream=a/*b", "from=start", "from=", "from=end&from=end",
 	} {
 		if code, text := f.eventsStatus(token, query); code != http.StatusBadRequest || text == "" {

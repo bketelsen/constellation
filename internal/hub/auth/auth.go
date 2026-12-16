@@ -5,16 +5,12 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
-
-	"github.com/oklog/ulid/v2"
 
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/project"
@@ -60,10 +56,7 @@ func issue(ctx context.Context, db *store.Store, kind, name string, trust *store
 	if name == "" {
 		return "", "", errors.New("a token needs a name")
 	}
-	secret := make([]byte, 32)
-	rand.Read(secret) //nolint:errcheck // never fails, it ends the program instead
-	id = ulid.Make().String()
-	token = prefix + kind + "_" + id + "_" + base64.RawURLEncoding.EncodeToString(secret)
+	id, token = secret(kind)
 	if err := db.AddToken(ctx, store.Token{ID: id, Kind: kind, Name: name, Hash: hash(token)}, trust); err != nil {
 		return "", "", err
 	}

@@ -1,0 +1,24 @@
+# The runner in its VM, see docs/design/deployment.md. setup.sh puts it in place.
+[Unit]
+Description=Constellation runner
+Documentation=https://github.com/bketelsen/constellation/blob/main/docs/design/deployment.md
+Wants=network-online.target
+After=network-online.target nftables.service
+Requires=nftables.service
+
+[Service]
+User=runner
+Group=runner
+WorkingDirectory=/home/runner
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+# CONSTELLATION_HUB, and RUNNER_ARGS for more flags, such as -hosts.
+EnvironmentFile=/etc/constellation/runner.env
+# CONSTELLATION_RUNNER_TOKEN. Only root can read it.
+EnvironmentFile=/etc/constellation/token.env
+ExecStart=/usr/local/bin/runner -hub ${CONSTELLATION_HUB} -work /home/runner/tasks -sandbox -programs /opt/constellation -signin /home/runner/signin -claude /opt/constellation/bin/claude -codex /opt/constellation/bin/codex $RUNNER_ARGS constellation-sidecar
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "deploy",
+  "correction": "A setup step that stores what another command prints checks that it got all of it before it replaces what is there. A failed registration printed nothing, and the step wrote an empty token over the one of a working runner.",
+  "evidence": "bketelsen/constellation#115, cross-vendor review",
+  "promoted_to": "test/deploy.test.mjs"
+}

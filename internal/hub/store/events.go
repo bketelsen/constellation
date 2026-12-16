@@ -96,18 +96,12 @@ func afterWhere(pos int64, streams []string) (string, []any) {
 	where, args := "pos > ?", []any{pos}
 	var names, ranges []string
 	for _, stream := range streams {
-		if kind, ok := strings.CutSuffix(stream, "/*"); ok && kind != "" && !strings.Contains(kind, "*") {
+		if kind, ok := strings.CutSuffix(stream, "/*"); ok && kind != "" && !strings.ContainsAny(kind, "*/") {
 			// Every stream that starts with "kind/". LIKE would give % and _ a
-			// meaning, so this is an equality on the kinds index, or, for a
-			// kind with a "/" in it, a range on the stream index ("0" is the
-			// character after "/").
-			if !strings.Contains(kind, "/") {
-				ranges = append(ranges, kindExpr+" = ?")
-				args = append(args, kind+"/")
-			} else {
-				ranges = append(ranges, "(stream >= ? AND stream < ?)")
-				args = append(args, kind+"/", kind+"0")
-			}
+			// meaning, so this is an equality on the kinds index. The Hub
+			// refuses a "/" inside KIND (checkStream).
+			ranges = append(ranges, kindExpr+" = ?")
+			args = append(args, kind+"/")
 			continue
 		}
 		names = append(names, stream)

@@ -1,0 +1,14 @@
+# See constellation-hub-link.socket. It passes the bytes on, and TLS goes from the runner to the Hub.
+[Unit]
+Description=Way to the Constellation Hub for the runner VMs
+Requires=constellation-hub-link.socket
+After=constellation-hub-link.socket network-online.target
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd @HUB@:443
+DynamicUser=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict

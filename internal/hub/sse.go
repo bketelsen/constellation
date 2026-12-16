@@ -155,5 +155,8 @@ func checkStream(name string) error {
 	if strings.Contains(kind, "*") || (wild && kind == "") {
 		return fmt.Errorf("stream %q: * is only allowed as the last character, after KIND/ with a KIND of at least one character", name)
 	}
+	if wild && strings.Contains(kind, "/") {
+		return fmt.Errorf("stream %q: KIND in KIND/* must not contain a /", name)
+	}
 	return nil
 }

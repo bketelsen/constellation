@@ -32,10 +32,11 @@ counts as governance, secrets or a contract, and the list of these paths is one 
 **Who changes a rule.** Only a paired browser, with the id of a change. Not a client token, a task, a
 label or the settings of a project. Rules are in the Hub's database, which keeps each one with the browser that
 turned it on and the one that ended it. A project that moves to another branch does not take its
-rule with it.
+rule with it. A request to turn a rule on says how often that rule had changed when the page showed it. After another
+change it is refused, so one that was lost on the way cannot turn a rule on again after the owner has ended it.
 
 **Which commits it counts for.** One that passes everything while the rule holds. What was ready
-before stays the owner's, also when it stops and goes on at the same commit. The rule takes up each commit of a delivery once. After it has left one to the
+before stays the owner's, also when it stops and comes back to the same commit. The rule takes up each commit of a delivery once. After it has left one to the
 owner, only a new commit can be merged by a rule.
 
 **What must be true at the moment of the merge.** The engine looks at all of this again each time
@@ -89,6 +90,8 @@ has it after all. The page of the delivery and `hub delivery show` have it.
   conditions stay.
 - The level is only as good as the repository's list of risky paths. Without a list each path is `L3` or what the floor
   says, so a rule up to `L3` then merges nearly everything.
+- The paths are those that the pull request names. When the base has renamed one of them to a risky path since, GitHub may put
+  the change there, and the level does not show it.
 - GitHub makes sure of the commit only. Somebody who asks for changes, or sends the pull request to another branch, in
   the moment between the last look and the request comes too late, as with a merge by hand.
 - The base can have moved since CI ran, as with a merge by hand. Only a rule of GitHub that wants the

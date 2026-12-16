@@ -198,12 +198,13 @@
     "MergeBranch": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["repo", "base", "projects"],
+      "required": ["repo", "base", "projects", "changes"],
       "properties": {
         "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub." },
         "base": { "type": "string", "minLength": 1, "description": "The branch that the changes go to." },
         "projects": { "type": "array", "items": { "$ref": "project.schema.json#/$defs/Name" } },
-        "rule": { "$ref": "#/$defs/MergeRule", "description": "Left out when the Hub merges nothing there." }
+        "rule": { "$ref": "#/$defs/MergeRule", "description": "Left out when the Hub merges nothing there." },
+        "changes": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "How often the rule has been turned on or off until now." }
       }
     },
     "SetMergeRule": {
@@ -215,6 +216,7 @@
         "repo": { "type": "string", "minLength": 1, "maxLength": 200 },
         "base": { "type": "string", "minLength": 1, "maxLength": 255 },
         "upTo": { "$ref": "#/$defs/MergeLevel", "description": "Left out to turn the rule off." },
+        "seen": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Needed with upTo: the changes of the branch as the page showed it. The Hub refuses to turn a rule on when there was another change since." },
         "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
       }
     },

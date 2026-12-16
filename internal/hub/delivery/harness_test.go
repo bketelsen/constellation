@@ -88,7 +88,7 @@ func newWorld(t *testing.T) *world {
 			runner.StepKindReview: {model("one", "same"), model("two", "reviewer")},
 			runner.StepKindAccept: {model("one", "steward")},
 		}}
-	w.gh = &github{w: w, heads: map[string]string{}, ci: map[string]delivery.CI{}}
+	w.gh = &github{w: w, files: files, heads: map[string]string{}, ci: map[string]delivery.CI{}}
 	w.agents = w.good
 	w.boot()
 	t.Cleanup(func() { w.ok(w.db.Close()) })
@@ -312,6 +312,7 @@ type github struct {
 	look     func()                 // at each look at a pull request
 	ci       map[string]delivery.CI // what is not here has passed
 	down     bool
+	files    []delivery.File
 	merges   []string // the commit and the title of each request for a merge
 	mayMerge func() error
 	// merging can answer a request for a merge. done says whether GitHub has merged.
@@ -474,6 +475,8 @@ func (g *github) Merge(_ context.Context, _ string, m delivery.Merge, ask func()
 // trunk is the commit of the base branch.
 const trunk = "the commit of trunk"
 
+var files = []delivery.File{{Path: "page.go", Additions: 1}}
+
 func (g *github) Diff(_ context.Context, _, base, commit string) (delivery.Diff, error) {
 	if g.down {
 		return delivery.Diff{}, errDown
@@ -481,5 +484,5 @@ func (g *github) Diff(_ context.Context, _, base, commit string) (delivery.Diff,
 	if base != "trunk" {
 		return delivery.Diff{}, fmt.Errorf("no branch %s", base)
 	}
-	return delivery.Diff{Base: trunk, Commits: []delivery.Commit{{SHA: commit}}}, nil
+	return delivery.Diff{Base: trunk, Files: g.files, Commits: []delivery.Commit{{SHA: commit}}}, nil
 }

@@ -640,6 +640,7 @@ func TestCI(t *testing.T) {
 		"what is required did not start":      {ciWorld: ciWorld{runs: []obj{passed}, required: need("lint", 0)}, err: "required check lint has not passed"},
 		"another app gives it":                {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("completed", "success")}, required: need("lint", actions)}, err: "required check lint has not passed"},
 		"somebody started it by hand":         {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "completed", "success", "event", "workflow_dispatch")}, checks: []obj{of(8, 2, "unit", "completed", "success")}, required: need("unit", actions)}, err: "required check unit has not passed"},
+		"only somebody by hand":               {ciWorld: ciWorld{runs: []obj{aRun(2, 2, "completed", "success", "event", "workflow_dispatch")}, checks: []obj{of(8, 2, "unit", "completed", "success")}}, pending: true},
 		"a workflow is required":              {ciWorld: ciWorld{runs: []obj{passed}, rule: "workflows"}, err: "requires a workflow"},
 		"a newer commit":                      {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"headRefOid": merge}}, pending: true},
 		"GitHub still tries the merge":        {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"mergeable": "UNKNOWN"}}, pending: true},

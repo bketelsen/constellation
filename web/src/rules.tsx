@@ -29,7 +29,7 @@ function Branch({ b, now, actions }: { b: MergeBranch; now: Now; actions: Action
   const off = now === undefined || open;
   const set = (upTo?: MergeLevel) => {
     setWanted(undefined);
-    void actions.ask(key, "/v1/merge-rules", { repo: b.repo, base: b.base, ...(upTo && { upTo }) });
+    void actions.ask(key, "/v1/merge-rules", { repo: b.repo, base: b.base, ...(upTo && { upTo, seen: b.changes }) });
   };
   return (
     <section>
@@ -68,7 +68,7 @@ function Branch({ b, now, actions }: { b: MergeBranch; now: Now; actions: Action
 }
 
 /** What rules did about the commits of a delivery. */
-export function Merges({ list, now }: { list: MergeTry[]; now: Now }) {
+export function Merges({ list, head, now }: { list: MergeTry[]; head: string | undefined; now: Now }) {
   if (list.length === 0) return null;
   return (
     <section>
@@ -76,7 +76,7 @@ export function Merges({ list, now }: { list: MergeTry[]; now: Now }) {
       <ul class="steps">
         {list.map((m) => (
           <li key={m.head}>
-            <code>{m.head.slice(0, 12)}</code>: {m.askedAt ? <>the Hub asked GitHub to merge it <Time at={m.askedAt} now={now} /></> : m.refused ? "not merged by the Hub" : "the Hub is about to merge it"}
+            <code>{m.head.slice(0, 12)}</code>: {m.askedAt ? <>the Hub asked GitHub to merge it <Time at={m.askedAt} now={now} /></> : m.refused || m.head !== head ? "not merged by the Hub" : "the Hub is about to merge it"}
             {m.refused && <span class="text">{`. It is yours: ${clean(m.refused)}`}</span>}
             <span class="quiet about">By your rule for {levels[m.rule.upTo]}, turned on <Time at={m.rule.at} now={now} /> in the browser {clean(m.rule.browser)}</span>
           </li>

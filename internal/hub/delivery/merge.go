@@ -26,6 +26,10 @@ func (h *Hindrance) Error() string { return h.Why }
 // ErrNoBranch is returned for a merge rule for a branch that no project has.
 var ErrNoBranch = errors.New("no project has this branch of this repository")
 
+// ErrRuleChanged is returned when a merge rule is turned on from a page that is older than its last
+// change. Without it, a request that was lost could turn a rule on again after the owner has ended it.
+var ErrRuleChanged = errors.New("the rule has been changed since this page showed it")
+
 // byRule lets a rule of the owner take up a commit that has passed everything, and merges it
 // (ADR-0025). It returns no move for a commit that is the owner's to merge, and then why, if there
 // is a rule that does not merge it.
@@ -41,7 +45,11 @@ func (e *Engine) byRule(ctx context.Context, d store.Delivery, results []store.D
 		if err != nil || rule == nil {
 			return nil, "", err
 		}
-		if ci := said(results, d.Head, store.ResultCI); ci != nil && ci.Pass || d.Labelled && d.Reason == labelling {
+		// CI can have failed since, when somebody ran it again.
+		passed := slices.ContainsFunc(results, func(r store.DeliveryResult) bool {
+			return r.Kind == store.ResultCI && r.Head == d.Head && r.Pass
+		})
+		if passed || d.Labelled && d.Reason == labelling {
 			return nil, "the rule was turned on only after this commit had passed", nil
 		}
 		// Stored before anything is asked for at GitHub. The owner's label is not set, because
@@ -108,6 +116,9 @@ func (e *Engine) merge(ctx context.Context, d store.Delivery, t store.MergeTry, 
 	if err != nil {
 		return err
 	}
+	if len(diff.Files) == 0 { // then the level says nothing
+		return &Hindrance{Why: "GitHub shows no changed file"}
+	}
 	if why := uncovered(d, t.Rule, e.Check(d, diff, nil).Level, results); why != "" {
 		return &Hindrance{why, true}
 	}
@@ -152,6 +163,7 @@ func uncovered(d store.Delivery, rule store.MergeRule, level string, results []s
 type Rule struct {
 	Repo, Base string
 	Projects   []string         // none when only the rule is left
+	Changes    int64            // how often the rule was turned on or off
 	Rule       *store.MergeRule // nil when the Hub merges nothing there
 }
 
@@ -189,15 +201,21 @@ func (e *Engine) rules(ctx context.Context) (all []Rule, err error) {
 	for _, r := range rules {
 		at(r.Repo, r.Base).Rule = &r
 	}
+	for i := range all {
+		if all[i].Changes, err = e.Store.MergeRuleChanges(ctx, all[i].Repo, all[i].Base); err != nil {
+			return nil, err
+		}
+	}
 	return all, nil
 }
 
-// SetMergeRule turns the rule for a branch on, or off when upTo is empty. When it returns, the rule
+// SetMergeRule turns the rule for a branch on, or off when upTo is empty. To turn it on takes the number
+// of its changes that the owner has seen. When it returns, the rule
 // before it merges nothing any more. The same change again does nothing.
-func (e *Engine) SetMergeRule(ctx context.Context, repo, base, upTo, browser, changeID string) error {
+func (e *Engine) SetMergeRule(ctx context.Context, repo, base, upTo string, seen int64, browser, changeID string) error {
 	e.ruling.Lock()
 	defer e.ruling.Unlock()
-	c := store.Change{ID: changeID, Request: fmt.Sprintf("merge rule %s %s %s", repo, base, upTo)}
+	c := store.Change{ID: changeID, Request: fmt.Sprintf("merge rule %s %s %s %d", repo, base, upTo, seen)}
 	_, done, err := e.Store.ChangeMade(ctx, c)
 	if err != nil {
 		return err
@@ -207,8 +225,12 @@ func (e *Engine) SetMergeRule(ctx context.Context, repo, base, upTo, browser, ch
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(all, func(r Rule) bool { return strings.EqualFold(r.Repo, repo) && r.Base == base && len(r.Projects) > 0 }) {
+		i := slices.IndexFunc(all, func(r Rule) bool { return strings.EqualFold(r.Repo, repo) && r.Base == base && len(r.Projects) > 0 })
+		if i < 0 {
 			return ErrNoBranch
+		}
+		if all[i].Changes != seen {
+			return ErrRuleChanged
 		}
 	}
 	if !done {

@@ -35,7 +35,7 @@ func (h *Hub) serveMergeRules(w http.ResponseWriter, r *http.Request, token stor
 	}
 	out := api.MergeRules{At: h.Clock.Now().UTC(), App: h.app.Version(), Branches: []api.MergeBranch{}}
 	for _, b := range all {
-		branch := api.MergeBranch{Repo: b.Repo, Base: b.Base, Projects: []project.Name{}}
+		branch := api.MergeBranch{Repo: b.Repo, Base: b.Base, Projects: []project.Name{}, Changes: int(b.Changes)}
 		for _, p := range b.Projects {
 			branch.Projects = append(branch.Projects, project.Name(p))
 		}
@@ -54,15 +54,19 @@ func (h *Hub) serveSetMergeRule(w http.ResponseWriter, r *http.Request, token st
 	if !readBody(w, r, wire.API, 4<<10, &body) {
 		return
 	}
-	upTo := ""
+	upTo, seen := "", 0
 	if body.UpTo != nil {
-		upTo = string(*body.UpTo)
+		if body.Seen == nil {
+			http.Error(w, "to turn a rule on, the request has to say which changes the page has seen", http.StatusBadRequest)
+			return
+		}
+		upTo, seen = string(*body.UpTo), *body.Seen
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), changeTime)
 	defer cancel()
-	err := h.Merges.SetMergeRule(ctx, body.Repo, body.Base, upTo, token.Name, string(body.ChangeID))
+	err := h.Merges.SetMergeRule(ctx, body.Repo, body.Base, upTo, int64(seen), token.Name, string(body.ChangeID))
 	switch {
-	case errors.Is(err, delivery.ErrNoBranch), errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange):
+	case errors.Is(err, delivery.ErrNoBranch), errors.Is(err, delivery.ErrRuleChanged), errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange):
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	case err != nil:

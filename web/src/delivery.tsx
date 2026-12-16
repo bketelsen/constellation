@@ -20,7 +20,7 @@ export function DeliveryPage({ value: d, now, actions }: { value: Delivery; now:
       <Decide value={d} fresh={now !== undefined} actions={actions} />
       <Findings title="Open findings" list={d.findings} />
       <Findings title="Notes of the reviews that passed" list={d.notes} />
-      <Merges list={d.merges ?? []} now={now} />
+      <Merges list={d.merges ?? []} head={d.summary.status.waitsFor === "nothing" ? undefined : d.summary.status.head} now={now} />
       {rounds(d).map(({ round, again, steps }) => (
         <section key={steps[0]!.key}>
           <h2>{round > 0 ? `Round ${round}${again ? ", after a retry" : ""}` : again ? "After a retry" : "Before the first round"}</h2>

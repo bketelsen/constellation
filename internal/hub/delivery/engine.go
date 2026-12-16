@@ -482,9 +482,21 @@ func (e *Engine) retry(ctx context.Context, id, note, changeID string, steered b
 	})
 }
 
-// Cancel ends a delivery. A pull request that it has stays open, without the label.
+// Cancel ends a delivery. A pull request that it has stays open, without the label. One that the Hub has
+// merged, without getting the answer, ends as merged.
 func (e *Engine) Cancel(ctx context.Context, id, changeID string) (store.Delivery, error) {
 	return e.change(ctx, id, store.Change{ID: changeID, Request: "cancel " + id}, func(d store.Delivery) (*move, error) {
+		if try, err := e.tried(ctx, d); err != nil {
+			return nil, err
+		} else if try != nil && !try.AskedAt.IsZero() && try.Refused == "" {
+			pull, err := e.GitHub.Pull(ctx, d.Approval.Repo, Branch(d), d.Pull)
+			if err != nil {
+				return nil, err
+			}
+			if pull != nil && pull.State == PullMerged {
+				return end(d, events.DeliveryStateStateMerged), nil
+			}
+		}
 		return end(d, events.DeliveryStateStateCancelled), nil
 	})
 }

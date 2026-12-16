@@ -449,6 +449,10 @@ export interface MergeBranch {
   base: string;
   projects: project.Name[];
   rule?: MergeRule2;
+  /**
+   * How often the rule has been turned on or off until now.
+   */
+  changes: number;
 }
 /**
  * Left out when the Hub merges nothing there.
@@ -477,6 +481,10 @@ export interface SetMergeRule {
    * The strictest risk level that a rule merges. L1 and L2 are always the owner's.
    */
   upTo?: "L3" | "L4";
+  /**
+   * Needed with upTo: the changes of the branch as the page showed it. The Hub refuses to turn a rule on when there was another change since.
+   */
+  seen?: number;
   /**
    * As in RetryDelivery.
    */

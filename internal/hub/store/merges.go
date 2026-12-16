@@ -70,6 +70,11 @@ func (s *Store) MergeRule(ctx context.Context, repo, base string) (*MergeRule, e
 	return &r, err
 }
 
+// MergeRuleChanges returns how often the rule for a branch of a repository was turned on or off.
+func (s *Store) MergeRuleChanges(ctx context.Context, repo, base string) (n int64, err error) {
+	return n, s.read.QueryRowContext(ctx, "SELECT count(*) + count(ended_at) FROM merge_rules WHERE repo = ? COLLATE NOCASE AND base = ?", repo, base).Scan(&n)
+}
+
 // SetMergeRule ends the rule for the branch of the repository in r, and makes r the new one unless
 // its UpTo is empty.
 func (s *Store) SetMergeRule(ctx context.Context, r MergeRule, c Change) error {

@@ -91,7 +91,7 @@ type Pulls interface {
 // Merges is what a paired browser can ask about merge rules, see delivery.Engine.
 type Merges interface {
 	MergeRules(ctx context.Context) ([]delivery.Rule, error)
-	SetMergeRule(ctx context.Context, repo, base, upTo, browser, changeID string) error
+	SetMergeRule(ctx context.Context, repo, base, upTo string, seen int64, browser, changeID string) error
 }
 
 // Hub runs tasks on runners. Create it with New, serve Handler and call Run.

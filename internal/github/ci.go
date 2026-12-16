@@ -112,6 +112,9 @@ type requirement struct {
 // started by hand tests what that person chose.
 var counts = []string{"pull_request", "pull_request_target", "push"}
 
+// byHand says whether somebody started the run. It does not show that CI has run.
+func (r run) byHand() bool { return r.Event == "workflow_dispatch" }
+
 // CI returns what the workflows, the checks of other apps and the commit statuses say
 // about a commit of a pull request. A workflow that could not start has no check, so the
 // workflow runs are read and not only the checks.
@@ -157,7 +160,10 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 		if r.triages() {
 			continue
 		}
-		if began(r.CreatedAt); r.Status != "completed" {
+		if !r.byHand() {
+			began(r.CreatedAt)
+		}
+		if r.Status != "completed" {
 			return pending, nil
 		}
 	}
@@ -175,14 +181,14 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 			return ci, err
 		}
 		for _, c := range checks {
-			eligible := true
+			eligible, byHand := true, false
 			// A check without a run is of another app, or somebody made it.
 			if i := slices.IndexFunc(all, func(r run) bool { return r.Suite == c.Suite.ID }); i >= 0 {
 				r := all[i]
 				if r.triages() && isTriage(c.Name) {
 					continue // it is no part of CI
 				}
-				eligible = slices.Contains(counts, r.Event)
+				eligible, byHand = slices.Contains(counts, r.Event), r.byHand()
 				if slices.ContainsFunc(runs, func(n run) bool { return n.ID == r.ID }) {
 					c.Run = r.Name + " / "
 					if !good(c.Conclusion) {
@@ -202,7 +208,7 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 					eligible = false // GitHub looks for a required one only in the newest run
 				}
 			}
-			if c.StartedAt != nil {
+			if c.StartedAt != nil && !byHand {
 				began(*c.StartedAt)
 			}
 			if c.Status != "completed" {

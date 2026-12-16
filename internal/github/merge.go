@@ -127,6 +127,9 @@ func (a *App) Merge(ctx context.Context, repo string, m delivery.Merge, ask func
 	if err := a.mayMerge(ctx, repo, m); err != nil {
 		return err
 	}
+	if err := a.paused(repo); err != nil { // then the request would not be sent
+		return err
+	}
 	if err := ask(); err != nil {
 		return err
 	}

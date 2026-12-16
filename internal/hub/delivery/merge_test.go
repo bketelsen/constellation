@@ -21,7 +21,9 @@ import (
 // rule turns a merge rule on, or off with "".
 func (w *world) rule(upTo string) {
 	w.t.Helper()
-	w.ok(w.engine.SetMergeRule(ctx, repo, "trunk", upTo, "phone", newID()))
+	seen, err := w.db.MergeRuleChanges(ctx, repo, "trunk")
+	w.ok(err)
+	w.ok(w.engine.SetMergeRule(ctx, repo, "trunk", upTo, seen, "phone", newID()))
 }
 
 func (w *world) tries(id string) []store.MergeTry {
@@ -111,6 +113,31 @@ func TestARuleIsNotForWhatIsReady(t *testing.T) {
 		t.Errorf("%q, merges %v", d.Reason, w.gh.merges)
 	}
 
+	// Also when CI has failed at it since, and somebody has sent the branch back to it.
+	first := w.get(id).Head
+	_, err = w.engine.Retry(ctx, id, "", newID())
+	if err == nil {
+		t.Error("a ready delivery goes on without a note")
+	}
+	w.gh.pulls[0].Ready = false
+	w.run(id, needsOwner)
+	_, err = w.engine.Retry(ctx, id, "", newID())
+	w.ok(err)
+	w.gh.ci[first] = delivery.CI{Failed: runner.Findings{{Title: "a test fails"}}}
+	w.run(id, coding)
+	w.gh.ci[first] = delivery.CI{}
+	w.rule("")
+	w.run(id, ready)
+	w.rule("L3")
+	w.gh.push(w.gh.branches[0], first)
+	for w.get(id).Head != first {
+		w.clock.Advance(time.Minute)
+		w.pass()
+	}
+	if d := w.run(id, ready); d.Head != first || len(w.gh.merges) != 0 {
+		t.Errorf("at %s: %q, merges %v", d.Head, d.Reason, w.gh.merges)
+	}
+
 	// And when it was about to be ready.
 	w = newWorld(t)
 	id = w.admit()
@@ -144,6 +171,7 @@ func TestWhatARuleDoesNotMerge(t *testing.T) {
 		"changed":           {func(w *world, _ string) { w.rule("L4") }, "changed"},
 		"changed and back":  {func(w *world, _ string) { w.rule(""); w.rule("L3") }, "changed"},
 		"a stricter list":   {func(w *world, _ string) { w.level = "L2" }, "the change is L2"},
+		"no files":          {func(w *world, _ string) { w.gh.files = nil }, "no changed file"},
 		"a draft":           {func(w *world, _ string) { w.gh.pulls[0].Draft = true }, "draft"},
 		"changes asked for": {func(w *world, _ string) { w.gh.mayMerge = stays("bob asked for changes") }, "bob asked for changes"},
 		"refused for good": {func(w *world, _ string) {
@@ -163,7 +191,7 @@ func TestWhatARuleDoesNotMerge(t *testing.T) {
 			t.Errorf("%s: %q", name, d.Reason)
 		}
 		asked := len(w.gh.merges)
-		w.gh.mayMerge, w.gh.merging, w.level = nil, nil, "L3"
+		w.gh.mayMerge, w.gh.merging, w.gh.files, w.level = nil, nil, files, "L3"
 		for range 3 {
 			w.clock.Advance(time.Hour)
 			w.pass()
@@ -304,6 +332,30 @@ func TestALostAnswerToAMerge(t *testing.T) {
 	}
 }
 
+// The owner cancels before the Hub has looked whether it was merged.
+func TestCancelAfterALostAnswer(t *testing.T) {
+	for _, done := range []bool{true, false} {
+		w := newWorld(t)
+		w.rule("L3")
+		id := w.admit()
+		w.untilTaken(id)
+		w.gh.merging = func() (bool, error) { return done, errors.New("the connection broke") }
+		for len(w.gh.merges) == 0 {
+			w.clock.Advance(time.Minute)
+			w.pass()
+		}
+		w.gh.down = true
+		if _, err := w.engine.Cancel(ctx, id, newID()); !errors.Is(err, errDown) || w.get(id).State != verifying {
+			t.Errorf("merged %t, without GitHub: %v", done, err)
+		}
+		w.gh.down = false
+		d, err := w.engine.Cancel(ctx, id, newID())
+		if want := map[bool]any{true: merged, false: cancelled}[done]; err != nil || any(d.State) != want {
+			t.Errorf("merged %t: %s, %v", done, d.State, err)
+		}
+	}
+}
+
 func TestKilledWhileItMerges(t *testing.T) {
 	start := func() (*world, string) {
 		w := newWorld(t)
@@ -328,24 +380,30 @@ func TestTheEndOfARuleWaitsForARequest(t *testing.T) {
 	id := w.admit()
 	waits := make(chan struct{})
 	w.engine.OnWait(func() { waits <- struct{}{} })
-	var off atomic.Bool
-	ended := make(chan error, 1)
+	var off, shown atomic.Bool
+	ended := make(chan error, 2)
 	w.gh.merging = func() (bool, error) {
 		go func() {
-			err := w.engine.SetMergeRule(ctx, repo, "trunk", "", "phone", newID())
+			err := w.engine.SetMergeRule(ctx, repo, "trunk", "", 0, "phone", newID())
 			off.Store(true)
 			ended <- err
 		}()
-		<-waits            // after the end of the rule is stored, and before the answer
+		<-waits // after the end of the rule is stored, and before the answer
+		go func() {
+			_, err := w.engine.MergeRules(ctx)
+			shown.Store(true)
+			ended <- err
+		}()
 		for range 10_000 { // time for an answer that does not wait
 			runtime.Gosched()
 		}
-		if off.Load() {
+		if off.Load() || shown.Load() {
 			t.Error("the rule is off while its request is on its way")
 		}
 		return true, nil
 	}
 	w.run(id, merged)
+	w.ok(<-ended)
 	w.ok(<-ended)
 }
 
@@ -368,24 +426,28 @@ func TestSetMergeRule(t *testing.T) {
 	if got := now(); got != "acme/web trunk web" {
 		t.Errorf("at first: %s", got)
 	}
-	if err := w.engine.SetMergeRule(ctx, repo, "main", "L3", "phone", newID()); !errors.Is(err, delivery.ErrNoBranch) {
+	if err := w.engine.SetMergeRule(ctx, repo, "main", "L3", 0, "phone", newID()); !errors.Is(err, delivery.ErrNoBranch) {
 		t.Errorf("a branch of no project: %v", err)
 	}
-	if err := w.engine.SetMergeRule(ctx, repo, "trunk", "L2", "phone", newID()); err == nil {
+	if err := w.engine.SetMergeRule(ctx, repo, "trunk", "L2", 0, "phone", newID()); err == nil {
 		t.Error("a rule up to L2 is taken")
 	}
 	on := newID()
-	w.ok(w.engine.SetMergeRule(ctx, "Acme/Web", "trunk", "L3", "phone", on))
+	w.ok(w.engine.SetMergeRule(ctx, "Acme/Web", "trunk", "L3", 0, "phone", on))
 	if got := now(); got != "acme/web trunk web L3 phone" {
 		t.Errorf("on: %s", got)
 	}
 	w.rule("")
-	w.ok(w.engine.SetMergeRule(ctx, "Acme/Web", "trunk", "L3", "phone", on))
+	w.ok(w.engine.SetMergeRule(ctx, "Acme/Web", "trunk", "L3", 0, "phone", on))
 	if got := now(); got != "acme/web trunk web" {
 		t.Errorf("a request that comes late again turns it on: %s", got)
 	}
-	if err := w.engine.SetMergeRule(ctx, repo, "trunk", "L4", "phone", on); !errors.Is(err, store.ErrOtherChange) {
+	if err := w.engine.SetMergeRule(ctx, repo, "trunk", "L4", 0, "phone", on); !errors.Is(err, store.ErrOtherChange) {
 		t.Errorf("the same id for another change: %v", err)
+	}
+	// One that was lost before it came here, while the rule was turned on and off in another browser.
+	if err := w.engine.SetMergeRule(ctx, repo, "trunk", "L3", 0, "phone", newID()); !errors.Is(err, delivery.ErrRuleChanged) {
+		t.Errorf("a request from an old page: %v", err)
 	}
 
 	// An edit of the project does not take the rule along to another branch, and it can be ended.

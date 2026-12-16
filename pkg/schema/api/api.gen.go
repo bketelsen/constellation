@@ -899,6 +899,9 @@ type MergeBranch struct {
 	// The branch that the changes go to.
 	Base string `json:"base"`
 
+	// How often the rule has been turned on or off until now.
+	Changes int `json:"changes"`
+
 	// Projects corresponds to the JSON schema field "projects".
 	Projects []project.Name `json:"projects"`
 
@@ -918,6 +921,9 @@ func (j *MergeBranch) UnmarshalJSON(value []byte) error {
 	if _, ok := raw["base"]; raw != nil && !ok {
 		return fmt.Errorf("field base in MergeBranch: required")
 	}
+	if _, ok := raw["changes"]; raw != nil && !ok {
+		return fmt.Errorf("field changes in MergeBranch: required")
+	}
 	if _, ok := raw["projects"]; raw != nil && !ok {
 		return fmt.Errorf("field projects in MergeBranch: required")
 	}
@@ -931,6 +937,12 @@ func (j *MergeBranch) UnmarshalJSON(value []byte) error {
 	}
 	if utf8.RuneCountInString(string(plain.Base)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
+	}
+	if 9007199254740991 < plain.Changes {
+		return fmt.Errorf("field %s: must be <= %v", "changes", 9007199254740991)
+	}
+	if 0 > plain.Changes {
+		return fmt.Errorf("field %s: must be >= %v", "changes", 0)
 	}
 	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
@@ -1692,6 +1704,10 @@ type SetMergeRule struct {
 	// Repo corresponds to the JSON schema field "repo".
 	Repo string `json:"repo"`
 
+	// Needed with upTo: the changes of the branch as the page showed it. The Hub
+	// refuses to turn a rule on when there was another change since.
+	Seen *int `json:"seen,omitzero"`
+
 	// Left out to turn the rule off.
 	UpTo *MergeLevel `json:"upTo,omitzero"`
 }
@@ -1727,6 +1743,12 @@ func (j *SetMergeRule) UnmarshalJSON(value []byte) error {
 	}
 	if utf8.RuneCountInString(string(plain.Repo)) > 200 {
 		return fmt.Errorf("field %s length: must be <= %d", "repo", 200)
+	}
+	if plain.Seen != nil && 9007199254740991 < *plain.Seen {
+		return fmt.Errorf("field %s: must be <= %v", "seen", 9007199254740991)
+	}
+	if plain.Seen != nil && 0 > *plain.Seen {
+		return fmt.Errorf("field %s: must be >= %v", "seen", 0)
 	}
 	*j = SetMergeRule(plain)
 	return nil

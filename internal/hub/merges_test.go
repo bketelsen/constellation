@@ -54,7 +54,7 @@ func TestABrowserSetsMergeRules(t *testing.T) {
 	}
 
 	// Only a paired browser, from the Hub's own page. Not a client token, which an agent can have.
-	const l3 = `{"repo":"acme/web","base":"main","upTo":"L3",`
+	const l3 = `{"repo":"acme/web","base":"main","upTo":"L3","seen":0,`
 	client := f.client("cli")
 	asToken := func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+client); r.Header.Del("Origin") }
 	for name, c := range map[string]struct {
@@ -65,9 +65,11 @@ func TestABrowserSetsMergeRules(t *testing.T) {
 		"a client token":   {l3 + id() + "}", asToken, 403},
 		"no session":       {l3 + id() + "}", func(*http.Request) {}, 401},
 		"another page":     {l3 + id() + "}", func(r *http.Request) { phone(r); r.Header.Set("Origin", "http://localhost:1") }, 403},
-		"no id":            {`{"repo":"acme/web","base":"main","upTo":"L3"}`, phone, 400},
-		"risky changes":    {`{"repo":"acme/web","base":"main","upTo":"L2",` + id() + "}", phone, 400},
-		"a branch of none": {`{"repo":"acme/web","base":"next","upTo":"L3",` + id() + "}", phone, 409},
+		"no id":            {`{"repo":"acme/web","base":"main","upTo":"L3","seen":0}`, phone, 400},
+		"an old page":      {`{"repo":"acme/web","base":"main","upTo":"L3","seen":1,` + id() + "}", phone, 409},
+		"a blind request":  {`{"repo":"acme/web","base":"main","upTo":"L3",` + id() + "}", phone, 400},
+		"risky changes":    {`{"repo":"acme/web","base":"main","upTo":"L2","seen":0,` + id() + "}", phone, 400},
+		"a branch of none": {`{"repo":"acme/web","base":"next","upTo":"L3","seen":0,` + id() + "}", phone, 409},
 		"an old id":        {l3 + `"changeId":"01JF8Z5Y0Q4M3V7K2N6P9R1T3W"}`, phone, 409},
 	} {
 		if got := f.fromPage("POST", "/v1/merge-rules", c.body, c.edit).StatusCode; got != c.status {

@@ -452,10 +452,10 @@ Only a paired browser can use these, for the same reason as [issues](#issues-in-
 | Request | Answer |
 | --- | --- |
 | `GET /v1/merge-rules` | 200 with a `MergeRules`: each branch that a project at GitHub delivers to, with its projects and the rule that holds, and each rule whose branch no project has any more. 404: the Hub was started without `-deliveries` |
-| `POST /v1/merge-rules` with a `SetMergeRule` | 200 with the `MergeRules` after it. With `upTo` the rule is turned on or changed, without it turned off, also when there is none. 409: no project has the branch, or the id of the change is refused. 500: the Hub cannot tell whether it is done |
+| `POST /v1/merge-rules` with a `SetMergeRule` | 200 with the `MergeRules` after it. With `upTo` the rule is turned on or changed, without it turned off, also when there is none. To turn one on, `seen` has to be the `changes` of the branch. 400: it is missing. 409: no project has the branch, the rule was changed since, or the id of the change is refused. 500: the Hub cannot tell whether it is done |
 
 - The [id of a change](#deliveries-in-the-api) has the same rules here.
-- When a 200 comes, no merge by the rule before is on its way. So the answer can take as long as GitHub needs for the
+- When a 200 comes, no merge by the rule before is on its way, except one that GitHub never answered. So the answer can take as long as GitHub needs for the
   one that was.
 - `merges` of a `Delivery` says what rules did about its commits.
 

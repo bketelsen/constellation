@@ -212,7 +212,10 @@ func printDelivery(out io.Writer, d api.Delivery) error {
 		text.WriteString("\nMerging by rule:\n")
 	}
 	for _, m := range d.Merges {
-		said := "the Hub is about to merge it"
+		said := "not merged by the Hub"
+		if s := d.Summary.Status; s.WaitsFor != events.DeliveryStateWaitsForNothing && s.Head != nil && *s.Head == string(m.Head) {
+			said = "the Hub is about to merge it"
+		}
 		if m.AskedAt != nil {
 			said = "the Hub asked GitHub to merge it, " + stamp(*m.AskedAt)
 		}

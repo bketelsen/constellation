@@ -117,8 +117,13 @@ func hindered(t *testing.T, name string, err error, why string, stays bool) {
 
 func TestMerge(t *testing.T) {
 	s, app := newServer(t)
-	s.graph = mergeable(nil)
 	asked := 0
+	s.graph = func(query string, in obj) any {
+		if len(s.access) != asked+1 {
+			t.Error("the last look comes before the token, which can take long")
+		}
+		return mergeable(nil)(query, in)
+	}
 	merge := func() error { return app.Merge(ctx, repo, checked, func() error { asked++; return nil }) }
 	s.answers[mergePath] = func(_ map[string][]string, in obj) answer {
 		if want := (obj{"sha": sha, "merge_method": "squash", "commit_title": "fix: x (#4)", "commit_message": "Text."}); !maps.Equal(in, want) {
@@ -157,8 +162,18 @@ func TestMerge(t *testing.T) {
 		s.clock.Advance(2 * time.Minute)
 	}
 
-	s.lacks = true
+	// The last look has used up what GitHub allows for now.
 	before := asked
+	s.graph = func(query string, in obj) any {
+		return answer{200, map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": fmt.Sprint(s.clock.Now().Add(time.Minute).Unix())}, mergeable(nil)(query, in)}
+	}
+	if err := merge(); err == nil || asked != before {
+		t.Errorf("%v, and it is stored that GitHub was asked", err)
+	}
+	s.clock.Advance(2 * time.Minute)
+
+	s.lacks = true
+	before = asked
 	hindered(t, "no permission", merge(), "permission to write contents", true)
 	if asked != before {
 		t.Error("it asks for a merge without the permission")

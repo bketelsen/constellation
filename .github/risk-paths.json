@@ -153,12 +153,22 @@
       "why": "auth: the guarded endpoints that show, start, retry and cancel deliveries, and what a paired browser gets"
     },
     {
+      "glob": "internal/hub/push/**",
+      "level": "L1",
+      "why": "secrets and credentials: the Hub's key for push services, what they learn, and which hosts the Hub sends to"
+    },
+    {
+      "glob": "internal/hub/{push.go,store/push.go,store/push.sql}",
+      "level": "L1",
+      "why": "auth: which browser gets notifications, and the stored key and addresses"
+    },
+    {
       "glob": "internal/hub/webapp/**",
       "level": "L1",
       "why": "permissions: the files that a paired browser runs, and the policy of what they may do there"
     },
     {
-      "glob": "web/{build.mjs,src/**}",
+      "glob": "web/{build.mjs,icon.mjs,src/**}",
       "level": "L1",
       "why": "auth: the code that runs in a paired browser, pairs it, and shows text of issues and agents"
     },

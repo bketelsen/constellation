@@ -3,14 +3,15 @@
 Living document. Rationale:
 [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md) (its own address),
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (sign-in and state),
+[ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md) (notifications),
 [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md) (deliveries).
 Contracts: [api.schema.json](../../schema/api.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
-**Built so far:** steps 1 to 5: the [address](hub-core.md#the-address-on-the-tailnet), the
+**Built so far:** steps 1 to 6: the [address](hub-core.md#the-address-on-the-tailnet), the
 [pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) with all other open pull requests, the page of a
 [delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it, and the
-[open issues](hub-core.md#issues-in-the-api), where the owner starts one. Each step of
+[open issues](hub-core.md#issues-in-the-api), where the owner starts one, and [notifications](#notifications). Each step of
 [the plan](#steps) updates this document.
 
 ## Overview
@@ -158,13 +159,29 @@ rest is in
 
 ### Notifications
 
-- The app can be installed on a phone. An installed app can ask for notifications, and the
-  owner turns them on for each browser.
-- The Hub sends one when a delivery starts to need the owner: which one, and whether it is
-  ready or stopped. It sends none for work that moves.
+([ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md))
+
+- The last part of the home page turns them on for this browser, with one click and the browser's own
+  question. A first notification says that it works; when the push service does not take it, they
+  are off and the page says why.
+- On an iPhone only an app on the home screen can have them, and the page says so. An app that was
+  installed may have the session of its browser or need a pairing of its own. Each turns its
+  notifications on for itself.
+- The Hub sends one when a delivery starts to need the owner: which one, whether it is
+  ready or has stopped, and why it has stopped. It sends none for work that moves. A click opens the
+  delivery, in the page that is open or in a new one.
+- After one, the next comes a minute later at the earliest, unless the Hub starts again, with all that has begun to wait in
+  between. One that does not wait any more is not in it. For several, it has the titles of the first 4
+  without the reasons, and a click opens the home page.
+- The page looks again whether they are on when it comes back to the front. When it cannot know, it
+  says so. A browser that was paired anew by another name can still get them from before; then
+  the page offers to end that or to turn them on for the new name.
 - They go through the browser's push service, encrypted for that browser. The service learns
   that there was a message, when, and for which browser.
-- Several within a minute become one.
+- The number of deliveries that need the owner is on the app's icon, where the browser can do that. A
+  notification sets it, and so does the home page. While the page is closed, it stays as it is when a delivery
+  stops waiting, until the next notification.
+- When and how often the Hub tries is in [Hub core](hub-core.md#notifications).
 
 ### The program
 
@@ -174,13 +191,18 @@ rest is in
 - **`make web`** builds it into a directory that git ignores, and `hubd` takes the files in at
   its own build. A `hubd` without them still starts and says so on the page, so that Go tests
   need no Node.
+- **`sw.js`** is the service worker. A browser gets it when its notifications are turned on. It only shows them: it
+  keeps no files and answers no requests, so the page never comes from an old copy.
+- `icon.mjs` draws the icon for a phone's home screen from `icon.svg` at each build, because the
+  repository holds no binaries.
 - The page has a strict content policy, and text of issues and agents is only ever text.
 - **Tests:** the rules for state are functions without a browser, tested with `node --test`.
   `make test-web`, which CI runs, drives the built app in a browser against a Hub whose deliveries
   do what the test says. It cuts the connection with and without a close, restarts the Hub, changes
   deliveries while it is away, follows a transcript over a restart, and ends the session. After
   each step it compares the page with what the Hub has stored. With the actions come lost answers
-  of a start and of a retry.
+  of a start and of a retry. A notification is given to the browser directly, because a test has no
+  push service; the test of the Hub reads the messages as a browser does, and has the example of the standard.
 
 ### Steps
 
@@ -192,7 +214,7 @@ Each is a pull request or a few, and leaves something that works.
 3. **A delivery's page** (built), with the transcript, time and tokens.
 4. **Actions:** retry with a note, cancel, start an issue, change the order. Built.
 5. **Other pull requests** on the home page (built).
-6. **On the phone:** installing, and notifications.
+6. **On the phone** (built): installing, and notifications.
 7. **Merge rules,** switched off, with an ADR of their own first.
 
 ## Operational notes
@@ -205,6 +227,6 @@ Each is a pull request or a few, and leaves something that works.
 
 ## References
 
-- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)
+- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

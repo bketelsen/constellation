@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "After something was sent to the outside, a write that fails must not lead to sending it again: the Hub remembers that it was sent and repeats only the write. And what another server answers is not copied into an error or a log, because it can hold a secret address: only its status, and a word of a known form.",
+  "evidence": "bketelsen/constellation#132, cross-review of head 484534af3d53c4aced4839b1e035cca506992803",
+  "promoted_to": "internal/hub/push/push_test.go"
+}

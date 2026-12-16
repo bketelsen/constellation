@@ -16,6 +16,7 @@ import (
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
+	"github.com/bketelsen/constellation/internal/hub/push"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/hub/webapp"
 	"github.com/bketelsen/constellation/internal/runnerproto"
@@ -59,6 +60,8 @@ type Config struct {
 	Issues Issues
 	// Pulls has the open pull requests, nil and settable like GitAccess.
 	Pulls Pulls
+	// Push sends notifications to browsers, nil and settable like GitAccess.
+	Push *push.Notifier
 	// Browsers says in which ways a browser may come, settable like GitAccess.
 	Browsers Browsers
 }
@@ -147,13 +150,16 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/retry", h.guardOwner(h.serveRetry))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/cancel", h.guardOwner(h.serveCancel))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/first", h.guardOwner(h.serveFirst))
-	mux.HandleFunc("GET /v1/issues", h.guardBrowser(h.serveIssues))
-	mux.HandleFunc("GET /v1/issues/{project}/{issue}", h.guardBrowser(h.serveIssue))
-	mux.HandleFunc("POST /v1/issues/{project}/{issue}/start", h.guardBrowser(h.serveStart))
+	mux.HandleFunc("GET /v1/issues", h.guardIssues(h.serveIssues))
+	mux.HandleFunc("GET /v1/issues/{project}/{issue}", h.guardIssues(h.serveIssue))
+	mux.HandleFunc("POST /v1/issues/{project}/{issue}/start", h.guardIssues(h.serveStart))
 	mux.HandleFunc("GET /v1/drain", h.guard(auth.Client, h.serveDrain))
 	mux.HandleFunc("POST /v1/drain", h.guard(auth.Client, h.serveStartDrain))
 	mux.HandleFunc("DELETE /v1/drain", h.guard(auth.Client, h.serveEndDrain))
 	mux.HandleFunc("GET /v1/home", h.guardOwner(h.serveHome))
+	mux.HandleFunc("GET /v1/push", h.guardBrowser(h.servePush))
+	mux.HandleFunc("POST /v1/push", h.guardBrowser(h.serveSubscribe))
+	mux.HandleFunc("DELETE /v1/push", h.guardBrowser(h.serveUnsubscribe))
 	mux.HandleFunc("GET /{$}", h.servePage)
 	mux.HandleFunc("GET /app/{file}", h.servePage)
 	return mux

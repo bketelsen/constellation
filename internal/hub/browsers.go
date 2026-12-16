@@ -116,6 +116,17 @@ func (h *Hub) guardOwner(next func(http.ResponseWriter, *http.Request, store.Tok
 	}
 }
 
+// guardBrowser lets only a paired browser in.
+func (h *Hub) guardBrowser(next func(http.ResponseWriter, *http.Request, store.Token)) http.HandlerFunc {
+	return h.guardOwner(func(w http.ResponseWriter, r *http.Request, token store.Token) {
+		if token.Kind != auth.Browser {
+			http.Error(w, "only a paired browser can use this endpoint", http.StatusForbidden)
+			return
+		}
+		next(w, r, token)
+	})
+}
+
 // isJSON refuses a body that a form of another page could send.
 func isJSON(w http.ResponseWriter, r *http.Request) bool {
 	if kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || kind != "application/json" {

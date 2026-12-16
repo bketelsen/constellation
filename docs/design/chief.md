@@ -363,14 +363,13 @@ after the second run.
 
 Each is a pull request and leaves something that works.
 
-1. **Ask and answer** (built, but for the real run). The contracts, `chief_turns`, the registration,
+1. **Ask and answer** (built; what is left is the owner's question on a phone). The contracts, `chief_turns`, the registration,
    the runner's loop, the adapter without any tool, the brief, and a page with the question, the
    answer as text and "Stop". *Done when:* the owner asks "what needs me?" on a phone and gets the
    right answer; the brief passes the shared cases; a killed Hub and a killed runner both end in an
    answer or a reason (test); a late word of an older run changes nothing (test); a program with a
    tool is refused (test); and the time from the question to the first words is measured, and the
-   median of ten questions is at most 6 s. The first and the last of these need
-   [the real run](#the-first-real-run).
+   median of ten questions is at most 6 s. [The real run](#the-first-real-run) has measured 1.1 s.
 2. **References.** The check of references, the cards, and `[[needs-you]]`. *Done when:* the cards
    in a new answer are those of the home page, in the same order (browser test), those of an older
    one show the state of now, and a made-up reference is marked (test).

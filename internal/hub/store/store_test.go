@@ -200,7 +200,8 @@ func TestCreateTaskChecksTheSpec(t *testing.T) {
 	if err != nil || task.State != events.TaskStateQueued || task.Spec.Prompt != taskSpec.Prompt || task.Spec.Project.Branch != "main" {
 		t.Errorf("got %+v, %v", task, err)
 	}
-	if entries, err := s.EventsAfter(ctx, 0, nil, 10); err != nil || len(entries) != 1 {
+	// The project's first version and the one task: the refused tasks left nothing.
+	if entries, err := s.EventsAfter(ctx, 0, nil, 10); err != nil || len(entries) != 2 {
 		t.Errorf("refused tasks left events: %v, %v", entries, err)
 	}
 }

@@ -91,8 +91,13 @@ func TestSnapshot(t *testing.T) {
 	}
 
 	// The cursor resumes the stream after the events the snapshot already covers.
+	newSpec := spec("acme", "other")
+	f.apply(newSpec.Project)
 	stream := f.listen(token, cursor, "")
-	next := f.create(spec("acme", "other"))
+	if got := stream.event(); got.Stream != "project/other" || got.Type != events.EventTypeProjectChanged {
+		t.Errorf("event after the snapshot is %+v, want the project's first version", got)
+	}
+	next := f.create(newSpec)
 	if got := stream.event(); got.Stream != "task-state/"+next || got.Type != events.EventTypeTaskState {
 		t.Errorf("event after the snapshot is %+v, want the new task's queued state", got)
 	}

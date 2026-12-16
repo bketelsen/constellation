@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bketelsen/constellation/pkg/schema/api"
+	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
@@ -52,6 +53,7 @@ func (s *Store) ApplyProject(ctx context.Context, spec project.ProjectSpec, auth
 		return v, false, fmt.Errorf("%w: %d bytes, the most is %d", ErrProjectTooLarge, len(raw), MaxProjectBytes)
 	}
 	id, owner := string(spec.Project), string(spec.Owner)
+	var previous json.RawMessage // the spec before, nil for the first version
 	err = s.tx(ctx, func(tx *tx) error {
 		current, err := currentProject(ctx, tx, id)
 		if err != nil && !errors.Is(err, ErrNoProject) {
@@ -74,6 +76,10 @@ func (s *Store) ApplyProject(ctx context.Context, spec project.ProjectSpec, auth
 			}
 		}
 		created = true
+		previous = nil
+		if err == nil {
+			previous = json.RawMessage(current.raw)
+		}
 		now := s.clock.Now().UnixMilli()
 		v = api.ProjectVersion{Version: current.Version + 1, Author: author, Reason: reason, CreatedAt: time.UnixMilli(now).UTC(), Spec: spec}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO projects (id, owner, version, created_at) VALUES (?, ?, ?, ?)
@@ -84,9 +90,29 @@ func (s *Store) ApplyProject(ctx context.Context, spec project.ProjectSpec, auth
 			id, v.Version, string(raw), author, reason, now); err != nil {
 			return err
 		}
-		return s.follow(ctx, tx, v)
+		if err := s.follow(ctx, tx, v); err != nil {
+			return err
+		}
+		return s.announce(ctx, tx, v, previous)
 	})
 	return v, created && err == nil, err
+}
+
+// announce writes the project.changed event of a new version, in the transaction
+// that stores it. The event's reason is never empty, as its schema asks.
+func (s *Store) announce(ctx context.Context, tx *tx, v api.ProjectVersion, previous json.RawMessage) error {
+	diff, err := specDiff(previous, v.Spec, v.Version-1, v.Version)
+	if err != nil {
+		return err
+	}
+	reason := v.Reason
+	if reason == "" {
+		reason = "no reason given"
+	}
+	_, err = s.append(ctx, tx, ProjectStream(string(v.Spec.Project)), events.EventTypeProjectChanged, events.ProjectChanged{
+		ProjectID: string(v.Spec.Project), Version: v.Version, Author: v.Author, Reason: reason, Diff: diff,
+	})
+	return err
 }
 
 // follow moves the tasks of a project that are not pinned to its new version.

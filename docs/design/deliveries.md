@@ -129,7 +129,7 @@ The other ways to `needs_owner`:
   reads later.
 - **The repository stays.** The issue must be in the repository of its project, and that
   project cannot get another repository while it has an open delivery. Another repository or branch, and a
-  gate that goes or changes, [need the owner's approval](hub-core.md#changes-that-need-an-approval) at any time.
+  gate that goes or changes, but for a hint that becomes required, [need the owner's approval](hub-core.md#changes-that-need-an-approval) at any time.
 - **Retry** works for `ready` and `needs_owner`. It gives a full set of rounds and goes
   on where the delivery stopped. A note from the owner goes to the coder as a finding, or
   to the steward when there is no plan yet. A `ready` delivery needs a note.

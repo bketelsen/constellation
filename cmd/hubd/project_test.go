@@ -14,7 +14,7 @@ import (
 
 // Without any paired browser, the person at the Hub's machine reads a change and approves it.
 func TestApproveAProjectOnTheMachine(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "hub.db")
+	path := filepath.Join(t.TempDir(), "the owner's.db")
 	command := func(args ...string) (string, error) {
 		var out bytes.Buffer
 		err := run(t.Context(), append([]string{"project", args[0], "-db", path}, args[1:]...), &out, &out)
@@ -39,8 +39,9 @@ func TestApproveAProjectOnTheMachine(t *testing.T) {
 		t.Errorf("%q, %v", out, err)
 	}
 	id := ask("a.example")
+	quoted := "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 	out, err := command("proposals")
-	for _, want := range []string{"web, a new project", "agent", `a\u001b[2J b`, "sandbox.hosts: its tasks can reach a.example\n", "+    - a.example\n", "hubd project approve " + id + "\n", "hubd project reject " + id + "\n"} {
+	for _, want := range []string{"web, a new project", "agent", `a\u001b[2J b`, "sandbox.hosts: its tasks can reach a.example\n", "+    - a.example\n", "hubd project approve -db " + quoted + " " + id + "\n", "hubd project reject -db " + quoted + " " + id + "\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in %s", want, out)
 		}

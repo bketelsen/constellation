@@ -10,8 +10,9 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/store"
 )
 
-// proposals prints each change of a project that waits for the owner, with all that it changes.
-func proposals(ctx context.Context, db *store.Store, out io.Writer) error {
+// proposals prints each change of a project that waits for the owner, with all that it changes, and
+// the commands that decide on it in the same database.
+func proposals(ctx context.Context, db *store.Store, path string, out io.Writer) error {
 	waiting, err := db.WaitingProposals(ctx)
 	if err != nil {
 		return err
@@ -20,6 +21,7 @@ func proposals(ctx context.Context, db *store.Store, out io.Writer) error {
 		_, err := fmt.Fprintln(out, "no change of a project waits for an approval")
 		return err
 	}
+	file := "'" + strings.ReplaceAll(path, "'", `'\''`) + "'" // for a shell
 	var text strings.Builder
 	for _, p := range waiting {
 		page, err := db.Proposal(ctx, string(p.ID))
@@ -38,7 +40,7 @@ func proposals(ctx context.Context, db *store.Store, out io.Writer) error {
 		for _, w := range p.Weakens {
 			fmt.Fprintf(&text, "%-21s %s\n", "weakens", strings.ReplaceAll(cleantext.Clean(w.Field+": "+w.Why), "\n", " ")) // not cut
 		}
-		fmt.Fprintf(&text, "\n%s\nTo approve exactly this:  hubd project approve %s\nTo reject it:            hubd project reject %[2]s\n\n", cleantext.Clean(page.Diff), p.ID)
+		fmt.Fprintf(&text, "\n%s\nTo approve exactly this:  hubd project approve -db %s %s\nTo reject it:            hubd project reject -db %[2]s %[3]s\n\n", cleantext.Clean(page.Diff), file, p.ID)
 	}
 	_, err = io.WriteString(out, text.String())
 	return err

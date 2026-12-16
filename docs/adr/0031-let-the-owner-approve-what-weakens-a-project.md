@@ -36,7 +36,8 @@ before.** A program decides which is which, from the old and the new version:
 | `runner.resources`, `limits` | never: they say how much runs, and the Hub has limits of its own |
 
 - **A field that the program does not know weakens a project with each change.** A test fails until a
-  new field of the schema has its rule and its cases.
+  new field of the spec has its rule and its cases, and a new field of a gate its cases. Inside a hook and a
+  matcher each change counts, also that of a new field.
 - **No small steps.** Each rule lets through only what allows the same or less, so several
   changes that need no approval never add up to one that does.
 - **A new project** is compared with one that has only its names, its repository and its branch.

@@ -52,7 +52,7 @@ loopback address and not through a proxy, and no redirect is followed.
 
 | Command | What it does |
 | --- | --- |
-| `hub project apply -f FILE` | Saves the spec in a YAML or JSON file. Prints `web: saved as version 2`, or `web: unchanged, still version 2`. A change that [weakens the project](hub-core.md#changes-that-need-an-approval) is not saved: it prints `web: not changed yet. This waits for the owner's approval`, each field with the reason, and how the owner approves it, and exits with 5. The same file again prints the same until the owner has decided; another one replaces it |
+| `hub project apply -f FILE` | Saves the spec in a YAML or JSON file. Prints `web: saved as version 2`, or `web: unchanged, still version 2`. A change that [weakens the project](hub-core.md#changes-that-need-an-approval) is not saved: it prints `web: not changed yet. This waits for the owner's approval`, each field with the reason, and how the owner approves it, and exits with 5. The same file again finds the same proposal, as long as nobody has decided on it and the project has no newer version; another file replaces it |
 | `hub project get NAME` | Prints the current version as YAML, or the one that `-version N` names. The output can be applied again |
 | `hub task new -project NAME -model PROVIDER/ID PROMPT` | Queues a task and prints its id. `-model-file FILE` takes a whole `Model` of the sidecar contract instead of `-model`; `-agent ID` names another agent than `coder` |
 | `hub task list` | Prints the tasks that have not ended, oldest first: the id, the state, the project and how long ago it was made, and below it the reason when there is one. Says `no tasks that have not ended` when there is none. Text that an agent wrote is cleaned as in `hub delivery list` |
@@ -138,8 +138,8 @@ as `hub delivery list`, so an older one needs its id.
 ## Operational notes
 
 - `hubd token client NAME` on the Hub's machine prints a client token once.
-- `hub project get NAME` shows whether a change that waited is approved: it is then the current version,
-  with the name of the token that asked for it.
+- No command says what became of a change that waited. `hub project get NAME` shows the current version,
+  and `GET /v1/project-proposals/{proposal}` the [decision](hub-core.md#changes-that-need-an-approval).
 - An interrupt of `hub tail` does not touch the task. Run it again to see the task
   from its start.
 - A task that waits shows why in its `[queued]` line, such as

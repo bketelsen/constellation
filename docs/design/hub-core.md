@@ -168,7 +168,8 @@ client token: a runner's token gets 403 and no token gets 401.
 The registry has each version of each project spec
 ([ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)).
 The bodies are types of [`api.schema.json`](../../schema/api.schema.json), and the
-answers a `ProjectVersion`: the spec, its version, author, reason and time.
+answers a `ProjectVersion`: the spec, its version, author, reason and time, or the
+`ProjectProposal` of a change that waits.
 
 | Request | Answer |
 | --- | --- |
@@ -212,7 +213,7 @@ field. A field without a rule there needs an approval for each change.
 | --- | --- | --- |
 | `GET /v1/project-proposals/{proposal}` | a paired browser or a client token | 200 with a `ProjectProposalPage`: the proposal, why it needs an approval, the whole difference and its state. 404: there is none, or its client has replaced it |
 | `POST /v1/project-proposals/{proposal}/approve` with a `DecideProjectProposal` | a paired browser | 200 with the `ProjectProposalPage`: it is the next version now. 403: a client token. 409: it was decided already, its client has replaced it, the project has got another version since, the project has an open delivery and this changes its repository, or the id of the change is refused |
-| `POST /v1/project-proposals/{proposal}/reject` with the same | a paired browser | 200 with the `ProjectProposalPage`. 403 and 409 as above |
+| `POST /v1/project-proposals/{proposal}/reject` with the same | a paired browser | 200 with the `ProjectProposalPage`: the project stays as it is. 403 and 409 as above, but an open delivery does not matter |
 
 - A proposal never changes, and the database refuses to. It can be approved only while its
   `baseVersion` is the project's current version, 0 for a new project. Else its state is
@@ -222,7 +223,7 @@ field. A field without a rule there needs an approval for each change.
   proposal that waits.
 - [`GET /v1/home`](#the-home-page) has those that wait, oldest first.
 - The `changeId` has the rules of a [change of a delivery](#deliveries-in-the-api), so a page that
-  lost the answer can ask again. The Hub looks at the session once more in the transaction of the
+  lost the answer can ask again. But a decision that is not stored when the connection ends is not made. The Hub looks at the session once more in the transaction of the
   decision.
 - A new proposal writes one `project.proposed` event to the stream `project/<id>`, of the kind
   `weaken`, with a diff that is cut as that of a version. An approval writes the

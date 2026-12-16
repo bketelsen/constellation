@@ -328,5 +328,5 @@ func waiting(p api.ProjectProposal) string {
 	for _, w := range p.Weakens {
 		text += fmt.Sprintf("  %s: %s\n", w.Field, strings.ReplaceAll(cleantext.Clean(w.Why), "\n", " "))
 	}
-	return text + fmt.Sprintf("The owner approves it in the web app, or on the Hub's machine:\n  hubd project proposals\n  hubd project approve %s\n", p.ID)
+	return text + fmt.Sprintf("The owner approves it in the web app, or on the Hub's machine, with the -db of its Hub:\n  hubd project proposals\n  hubd project approve %s\n", p.ID)
 }

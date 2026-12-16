@@ -149,7 +149,7 @@ func TestApplyThatWaits(t *testing.T) {
 	}))
 	defer srv.Close()
 	const want = "web: not changed yet. This waits for the owner's approval, because it weakens the project:\n  sandbox.hosts: its tasks can reach a\\u001b b\n" +
-		"The owner approves it in the web app, or on the Hub's machine:\n  hubd project proposals\n  hubd project approve " + taskID + "\n"
+		"The owner approves it in the web app, or on the Hub's machine, with the -db of its Hub:\n  hubd project proposals\n  hubd project approve " + taskID + "\n"
 	if code, stdout, stderr := hub(t, srv.URL, "{}", "project", "apply", "-f", "-"); code != exitWaits || stdout != want || stderr != "" {
 		t.Errorf("exit code %d, %q, %q", code, stdout, stderr)
 	}

@@ -75,6 +75,7 @@ var cases = map[string][]change{
 	},
 	"hooks": {
 		{"", `"hooks":[{"on":"tool.before","run":"true"}]`, true}, {`"hooks":[{"on":"tool.before","run":"true"}]`, "", true},
+		{`"hooks":[{"on":"tool.before","run":"true","match":{"tool":"x"}}]`, `"hooks":[{"on":"tool.before","run":"true","match":{"tool":"y"}}]`, true},
 		{"", `"hooks":[]`, false},
 	},
 	"tools":     {{"", `"tools":{}`, false}, {`"tools":{}`, "", false}},

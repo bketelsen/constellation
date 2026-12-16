@@ -59,7 +59,8 @@ With -local, the link is for a browser on the Hub's machine.
 
 hubd project proposals shows each change of a project that weakens it, such as its
 isolation, hosts or gates, and so waits for the owner. The owner approves it here or
-in a paired browser. A running Hub takes it up within the time of a lease.
+in a paired browser. A running Hub takes it up within the time
+of a lease, while a runner is connected.
 
 hubd plugin approve shows what the plugin.yaml in DIR asks for. Only with the
 digest that it prints does it store the approval. Plugin commands count from the
@@ -143,7 +144,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "token revoke":
 		return open(ctx, flags, args[2:], path, 2, func(db *store.Store) error { return db.Revoke(ctx, flags.Arg(0), flags.Arg(1)) })
 	case "project proposals":
-		return open(ctx, flags, args[2:], path, 0, func(db *store.Store) error { return proposals(ctx, db, stdout) })
+		return open(ctx, flags, args[2:], path, 0, func(db *store.Store) error { return proposals(ctx, db, *path, stdout) })
 	case "project approve", "project reject":
 		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error {
 			return decide(ctx, db, flags.Arg(0), command == "project approve", stdout)

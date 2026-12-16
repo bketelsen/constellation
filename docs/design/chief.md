@@ -299,9 +299,31 @@ While a turn is open it asks every second, otherwise as the other pages do. It n
 address is `/#chief`, with a link on the home page. A question that was not sent stays in the tab,
 as a note for a retry does. The question box is at the top, and the newest turn below it.
 
+### Refining an issue
+
+**Planned,** with step 6. A change that is expected to be `L3` or `L4` gets
+[no plan](deliveries.md#states), so its coder works from the text of the issue alone and has to guess what is missing. The
+page of an issue gets a button "Refine" beside "Start". It opens a chat about this one issue:
+
+- **An agent reads the issue and the code,** and changes neither. It finds out by itself what it
+  can, and asks the owner the few things that only the owner knows.
+- **It ends with a draft** of the title and the text: what should happen, what does not belong to
+  it, and how to see that it is done. The page shows it beside the text of now, and the owner can
+  change it.
+- **The owner's tap changes the issue,** with "Update" or "Update and start". The request has the
+  digest of the text that was on the screen, as [a start](web-app.md#design) has, so an issue that
+  has changed since is not overwritten. A start then approves exactly the new text.
+- **It changes the text, and adds no comment,** because the text is what the agents get. GitHub
+  keeps the older versions. The App has the permission for it already.
+
+**Not decided:** how this agent gets the code. The chief has no files and no checkout
+([ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md)), and must not get
+them, since it has text of every project. An ADR comes before this step is built. It also says
+whether an issue that somebody else wrote is changed in the same way.
+
 ### Notes
 
-**Planned,** with step 6. What the owner prefers, in words, such as "tell me about security first"
+**Planned,** with step 7. What the owner prefers, in words, such as "tell me about security first"
 or "web: small pull requests".
 
 - **Where:** one note for everything and one for each project. There are no groups of repositories
@@ -384,11 +406,16 @@ Each is a pull request and leaves something that works.
 5. **A new issue from the chat.** *Done when:* a request in chat becomes a delivery that the owner
    did not touch between the tap and `ready`, and no lost answer, neither of the Hub nor of GitHub,
    makes a second issue (test).
-6. **Notes.** *Done when:* a line that the chief offered and the owner tapped is in the next turn,
+6. **[Refine an issue](#refining-an-issue).** The ADR first; then the button, the agent that reads
+   one repository, its questions, and the draft with "Update" and "Update and start". It uses the
+   draft and the card of step 5. *Done when:* an issue of one sentence becomes one whose delivery
+   ends in `ready` with no question to the owner; an issue that changed in between is not
+   overwritten, and no lost answer changes it twice (tests); and the agent can change nothing (test).
+7. **Notes.** *Done when:* a line that the chief offered and the owner tapped is in the next turn,
    two browsers cannot overwrite each other (test), and the ten questions of the phase are answered
    right.
 
-Steps 2 to 6 need step 1. After step 2 the first half of the phase's "Done when" is reached, after
+Steps 2 to 7 need step 1, and step 6 needs step 5. After step 2 the first half of the phase's "Done when" is reached, after
 step 5 the second.
 
 ### Left out

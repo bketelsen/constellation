@@ -141,6 +141,9 @@ ten answers about made-up deliveries were right. Everything below that needs too
 - It can change the order of the work. It prepares a start, a stop, a retry or a new issue
   that the owner asked for, and the owner's tap does it. It cannot approve a proposal,
   change a merge rule or skip a check.
+- [Refining an issue](../design/chief.md#refining-an-issue): the owner opens a chat on a thin issue. An
+  agent that reads the code asks what is missing, and the owner's tap puts the better text into the
+  issue.
 - Notes that last: what the owner prefers, for everything or for one project, and from
   Phase 6 on for one group of repositories. The owner can read and edit them.
 - **Done when:** a chief with an empty conversation answers "what needs me?" the same as

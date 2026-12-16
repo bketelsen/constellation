@@ -225,7 +225,8 @@ func TestNobodyWaitsForTheChief(t *testing.T) {
 }
 
 // A Hub without a chief is asked again before a question of the owner is given up, which is after a
-// minute, so the Hub can be set up after the runner. Other refusals need more than a wait.
+// minute, so the Hub can be set up after the runner. Other refusals need more than a wait. The log has
+// a refusal once, however long it lasts.
 func TestAHubThatRefusesTheChief(t *testing.T) {
 	for status, want := range map[int][2]time.Duration{
 		http.StatusNotFound:  {20 * time.Second, 45 * time.Second},
@@ -233,21 +234,31 @@ func TestAHubThatRefusesTheChief(t *testing.T) {
 	} {
 		h := newChiefHub(t)
 		var first, second time.Time
-		twice := make(chan struct{})
+		last, often := 2, make(chan struct{})
+		if status == http.StatusNotFound {
+			last = 3 // after a 403 it would take long
+		}
 		h.answer = func(_ string, n int) (int, string) {
 			switch n {
 			case 1:
 				first = h.fake.Now()
 			case 2:
 				second = h.fake.Now()
-				close(twice)
+			}
+			if n == last {
+				close(often)
 			}
 			return status, "no"
 		}
 		h.serve(nil)
-		get(t, twice, "a second request")
+		get(t, often, "the last request")
 		if d := second.Sub(first); d < want[0] || d > want[1] {
 			t.Errorf("after a %d it asks again after %s", status, d)
 		}
+		h.mu.Lock()
+		if n := strings.Count(h.log.String(), "gets no questions"); n != 1 {
+			t.Errorf("the log has a %d %d times", status, n)
+		}
+		h.mu.Unlock()
 	}
 }

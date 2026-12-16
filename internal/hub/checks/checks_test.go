@@ -111,6 +111,13 @@ func TestChange(t *testing.T) {
 		"the same number elsewhere":      {good, "Closes: acme/api#7", small, nil, []string{"The text closes another issue"}},
 		"by its address":                 {good, "resolved https://github.com/acme/api/issues/7", small, nil, []string{"The text closes another issue"}},
 		"in the title":                   {"fix: #8 is slow", text, small, nil, []string{"The text closes another issue"}},
+		"by the short name":              {good, "Closes GH-8", small, nil, []string{"The text closes another issue"}},
+		"its own short name":             {good, "closes gh-7", small, nil, nil},
+		"no space after the colon":       {good, "Closes:#8", small, nil, []string{"The text closes another issue"}},
+		"no space at all":                {good, "Fixes#8", small, nil, []string{"The text closes another issue"}},
+		"another kind of space":          {good, "Fixes\u00a0#8 and fixes\u2003#9", small, nil, []string{"The text closes another issue", "The text closes another issue"}},
+		"in bold":                        {good, "**Closes** #8", small, nil, []string{"The text closes another issue"}},
+		"a path that begins like one":    {good, "See fixtures/web#8, prefixes #8 and closes nothing in GH-8.", small, nil, nil},
 		"only named":                     {good, "See #8. The prefix #9 and fixed 8 tests.", small, nil, nil},
 	} {
 		d := store.Delivery{Base: "main", PullTitle: tc.title, PullBody: tc.body, Approval: store.Approval{Repo: "acme/web", Issue: 7}}

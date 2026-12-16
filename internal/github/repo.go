@@ -295,6 +295,7 @@ func (a *App) Diff(ctx context.Context, repo, base, commit string) (d delivery.D
 	if from == "" {
 		return d, fmt.Errorf("%s has no branch %s", repo, base)
 	}
+	d.Base = from
 	for page := 1; ; page++ {
 		var answer struct {
 			TotalCommits int `json:"total_commits"`

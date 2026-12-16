@@ -1,13 +1,14 @@
 import { type ComponentChild, render } from "preact";
-import type { Delivery, Home, Issue, IssueList, ProjectProposalPage } from "@constellation/schema/api";
+import type { Delivery, Home, Issue, IssueList, MergeRules, ProjectProposalPage } from "@constellation/schema/api";
 import { Actions } from "./actions.ts";
 import { DeliveryPage } from "./delivery.tsx";
 import { Frame } from "./frame.tsx";
 import { HomePage } from "./home.tsx";
 import { IssuePage, IssuesPage } from "./issues.tsx";
 import { ProposalPage, proposal, proposalIn } from "./proposals.tsx";
+import { RulesPage } from "./rules.tsx";
 import { type Answer, type Env, type Shown, View } from "./view.ts";
-import { Signals, change, delivery, home, issue, issues, pair } from "./hub.ts";
+import { Signals, change, delivery, home, issue, issues, pair, rules } from "./hub.ts";
 import { badge, opened } from "./push.tsx";
 import { clean, deliveryIn, groups, issueIn, pairingCode } from "./words.ts";
 
@@ -105,6 +106,12 @@ function open(): void {
       issues,
       (shown) => <Frame key="issues" shown={shown} notice={notice} back={{ to: "#", text: "All deliveries" }}>{(value, now) => <IssuesPage value={value} now={now} />}</Frame>,
       () => "Open issues",
+    );
+  } else if (location.hash === "#rules") {
+    show<MergeRules>(
+      rules,
+      (shown) => <Frame key="rules" shown={shown} notice={notice} back={{ to: "#", text: "All deliveries" }}>{(value, now) => <RulesPage value={value} now={now} actions={actions} />}</Frame>,
+      () => "Merge rules",
     );
   } else {
     show<Home>(

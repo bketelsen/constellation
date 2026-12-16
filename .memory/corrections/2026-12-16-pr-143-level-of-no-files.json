@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A comparison without files has the default risk level, which says nothing. Who uses the level alone refuses an empty list.",
+  "evidence": "bketelsen/constellation#143, cross-review round 2",
+  "promoted_to": "internal/hub/delivery/merge_test.go"
+}

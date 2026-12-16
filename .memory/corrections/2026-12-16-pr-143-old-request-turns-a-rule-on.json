@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "web",
+  "correction": "The id of a change does not stop a request that was lost before the Hub stored it. One that turns something dangerous on also names the state that the page showed, and the Hub refuses it after any other change.",
+  "evidence": "bketelsen/constellation#143, cross-review rounds 2 and 3",
+  "promoted_to": "internal/hub/delivery/merge_test.go"
+}

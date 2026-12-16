@@ -201,7 +201,72 @@
         "findings": { "type": "array", "items": { "$ref": "runner.schema.json#/$defs/Finding" }, "description": "What the next coding round has to settle." },
         "notes": { "type": "array", "items": { "$ref": "runner.schema.json#/$defs/Finding" }, "description": "What the reviews and the steward's check named while they passed the current commit. Notes about an older commit are only in the evidence." },
         "results": { "type": "array", "items": { "$ref": "#/$defs/DeliveryResult" }, "description": "The evidence, oldest first." },
-        "tasks": { "type": "array", "items": { "$ref": "#/$defs/DeliveryTaskRun" }, "description": "All tasks that the delivery has made, oldest first, also those that failed, were cancelled or were tried again. The delivery's own events say which they are." }
+        "tasks": { "type": "array", "items": { "$ref": "#/$defs/DeliveryTaskRun" }, "description": "All tasks that the delivery has made, oldest first, also those that failed, were cancelled or were tried again. The delivery's own events say which they are." },
+        "merges": { "type": "array", "items": { "$ref": "#/$defs/MergeTry" }, "description": "What merge rules did about the commits of the delivery, oldest first. Left out when no rule has taken one up." }
+      }
+    },
+    "MergeTry": {
+      "description": "What a merge rule did about a commit that had passed everything.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["head", "rule", "at"],
+      "properties": {
+        "head": { "$ref": "runner.schema.json#/$defs/Commit" },
+        "rule": { "$ref": "#/$defs/MergeRule", "description": "The rule as it was then." },
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When the rule took the commit up." },
+        "askedAt": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When the Hub first asked GitHub to merge it, stored right before the request. Left out when it never came to that." },
+        "refused": { "type": "string", "minLength": 1, "description": "Why it is the owner's to merge after all." }
+      }
+    },
+    "MergeRule": {
+      "description": "Lets the Hub merge changes into one branch of a repository.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["upTo", "browser", "at"],
+      "properties": {
+        "upTo": { "$ref": "#/$defs/MergeLevel" },
+        "browser": { "type": "string", "minLength": 1, "description": "The paired browser that turned it on." },
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When it was turned on." }
+      }
+    },
+    "MergeLevel": {
+      "description": "The strictest risk level that a rule merges. L1 and L2 are always the owner's.",
+      "enum": ["L3", "L4"]
+    },
+    "MergeRules": {
+      "description": "Hub -> browser, the answer of GET /v1/merge-rules and of POST /v1/merge-rules: each branch that the Hub could merge into, with the rule for it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "app", "branches"],
+      "properties": {
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "The time of the answer, by the Hub's clock." },
+        "app": { "type": "string", "description": "As in Home." },
+        "branches": { "type": "array", "items": { "$ref": "#/$defs/MergeBranch" }, "description": "Those of the projects at GitHub, and then those that only a rule has any more." }
+      }
+    },
+    "MergeBranch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo", "base", "projects", "changes"],
+      "properties": {
+        "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub." },
+        "base": { "type": "string", "minLength": 1, "description": "The branch that the changes go to." },
+        "projects": { "type": "array", "items": { "$ref": "project.schema.json#/$defs/Name" } },
+        "rule": { "$ref": "#/$defs/MergeRule", "description": "Left out when the Hub merges nothing there." },
+        "changes": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "How often the rule has been turned on or off until now." }
+      }
+    },
+    "SetMergeRule": {
+      "description": "Browser -> Hub, the body of POST /v1/merge-rules: turn the rule for a branch on, change it, or turn it off.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo", "base", "changeId"],
+      "properties": {
+        "repo": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "base": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "upTo": { "$ref": "#/$defs/MergeLevel", "description": "Left out to turn the rule off." },
+        "seen": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Needed with upTo: the changes of the branch as the page showed it. The Hub refuses to turn a rule on when there was another change since." },
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
       }
     },
     "DeliveryTaskRun": {

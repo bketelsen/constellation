@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A new column that says whether something dangerous happened gets the dangerous value as its default, because nobody knows it of older rows. The code that makes new rows sets the other one.",
+  "evidence": "bketelsen/constellation#143, cross-review round 1",
+  "promoted_to": "internal/hub/store/merges_test.go"
+}

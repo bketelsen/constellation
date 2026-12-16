@@ -209,7 +209,8 @@ A change that gives a project more than it has waits until the owner approves it
 [`internal/hub/weaken`](../../internal/hub/weaken/weaken.go) compares the two versions, field by
 field. A field without a rule there needs an approval for each change. A new project also waits when
 another one has its repository, whatever it says. Two addresses are the same for this when their host and path are, as
-`https://github.com/acme/web` and `git@github.com:Acme/web.git`.
+`https://github.com/acme/web` and `git@github.com:Acme/web.git`. And it waits when a [merge rule](deliveries.md#merging-by-a-rule) holds
+for its branch, because a rule stays when its last project goes. A move to such a branch has this as one more reason.
 
 | Request | Who | Answer |
 | --- | --- | --- |
@@ -254,7 +255,7 @@ is 201 with a `TaskCreated`, the task's id. The events of the task are in the st
 - 400: the body is not a `NewTask`. 401 and 403: see [Tokens](#tokens). 404: the
   registry does not have the project. 413: the task does not fit into the message
   that offers it to a runner, with room for the largest spec.
-- Each client token can start a task for each project, make a project with any repository that no other project has, and
+- Each client token can start a task for each project, make a project with any repository that no other project has, for a branch without a merge rule, and
   change one as long as that does not [weaken it](#changes-that-need-an-approval). So a client token
   is worth as much as access to the runners, within what the owner allows the projects.
 
@@ -514,6 +515,21 @@ tasks are left out. A client continues with `Last-Event-ID` set to the snapshot
 shows it. If that id is not in the log, the stream
 sends `reset` as for any unknown id.
 
+### Merge rules in the API
+
+Only a paired browser can use these, for the same reason as [issues](#issues-in-the-api). What a rule does is in
+[Deliveries](deliveries.md#merging-by-a-rule).
+
+| Request | Answer |
+| --- | --- |
+| `GET /v1/merge-rules` | 200 with a `MergeRules`: each branch that a project at GitHub delivers to, with its projects and the rule that holds, and each rule whose branch no project has any more. 404: the Hub was started without `-deliveries` |
+| `POST /v1/merge-rules` with a `SetMergeRule` | 200 with the `MergeRules` after it. With `upTo` the rule is turned on or changed, without it turned off, also when there is none. To turn one on, `seen` has to be the `changes` of the branch. 400: it is missing. 409: no project has the branch, the rule was changed since, or the id of the change is refused. 500: the Hub cannot tell whether it is done |
+
+- The [id of a change](#deliveries-in-the-api) has the same rules here.
+- When a 200 comes, no merge by the rule before is on its way, except one that GitHub never answered. So the answer can take as long as GitHub needs for the
+  one that was.
+- `merges` of a `Delivery` says what rules did about its commits.
+
 ### Old transcripts
 
 With `-keep-transcripts DAYS` the Hub removes the transcripts of work that ended more than so many days ago
@@ -581,7 +597,7 @@ A browser of the owner has a session instead of a token
   session that it had. The Hub keeps only hashes, in tables of their own.
 - **What a session opens:** `GET /v1/home`, `GET /v1/events`, `GET /v1/deliveries`,
   `GET /v1/deliveries/{delivery}`, a retry, a cancel and the order of a delivery, and
-  [issues](#issues-in-the-api), [its notifications](#notifications), and [changes of projects that need
+  [issues](#issues-in-the-api), [merge rules](#merge-rules-in-the-api), [its notifications](#notifications), and [changes of projects that need
   an approval](#changes-that-need-an-approval). What changes a delivery or decides on such a change needs a `changeId` and a body of the type
   `application/json`, as each `POST` and `DELETE` does. All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
   that header is never taken for one of a browser.
@@ -658,7 +674,7 @@ an address of this machine.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Plugin host](plugin-host.md), and [Deployment](deployment.md), which puts the Hub on a machine ([ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md))
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)

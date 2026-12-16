@@ -601,11 +601,12 @@ func TestCI(t *testing.T) {
 	for name, c := range map[string]struct {
 		ciWorld
 		pending bool
+		tested  bool   // a check that ran by itself ended in success
 		failed  string // the title, and after | the begin of the detail, of the only finding
 		err     string
 	}{
 		"nothing":                             {pending: true},
-		"all passed":                          {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("completed", "neutral")}, statuses: []obj{state("success")}}},
+		"all passed":                          {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("completed", "neutral")}, statuses: []obj{state("success")}}, tested: true},
 		"one that has only begun":             {ciWorld: ciWorld{runs: []obj{aRun(1, 1, "completed", "success", "created_at", recent.Format(time.RFC3339))}}, pending: true},
 		"one runs":                            {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "queued", "")}}, pending: true},
 		"one needs an approval":               {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "waiting", "")}}, pending: true},
@@ -634,12 +635,19 @@ func TestCI(t *testing.T) {
 		"a step made a failed check":          {ciWorld: ciWorld{runs: []obj{passed}, merged: []obj{made}}, failed: "CI: coverage|CI ended with failure"},
 		"a step made one in its own run":      {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{of(8, 1, "report", "completed", "failure")}}, failed: "CI: Tests / report|CI ended with failure"},
 		"a status failed":                     {ciWorld: ciWorld{statuses: []obj{state("error")}}, failed: "CI: deploy|CI ended with error\n\nno space"},
-		"what is required passed":             {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{of(8, 1, "unit", "completed", "success")}, required: need("unit", actions)}},
-		"any app may give it":                 {ciWorld: ciWorld{checks: []obj{check("completed", "success")}, required: need("lint", 0)}},
-		"a status gives it":                   {ciWorld: ciWorld{statuses: []obj{state("success")}, required: need("deploy", 0)}},
+		"what is required passed":             {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{of(8, 1, "unit", "completed", "success")}, required: need("unit", actions)}, tested: true},
+		"any app may give it":                 {ciWorld: ciWorld{checks: []obj{check("completed", "success")}, required: need("lint", 0)}, tested: true},
+		"a status gives it":                   {ciWorld: ciWorld{statuses: []obj{state("success")}, required: need("deploy", 0)}, tested: true},
 		"what is required did not start":      {ciWorld: ciWorld{runs: []obj{passed}, required: need("lint", 0)}, err: "required check lint has not passed"},
 		"another app gives it":                {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{check("completed", "success")}, required: need("lint", actions)}, err: "required check lint has not passed"},
 		"somebody started it by hand":         {ciWorld: ciWorld{runs: []obj{passed, aRun(2, 2, "completed", "success", "event", "workflow_dispatch")}, checks: []obj{of(8, 2, "unit", "completed", "success")}, required: need("unit", actions)}, err: "required check unit has not passed"},
+		"only somebody by hand":               {ciWorld: ciWorld{runs: []obj{aRun(2, 2, "completed", "success", "event", "workflow_dispatch")}, checks: []obj{of(8, 2, "unit", "completed", "success")}}},
+		"every job was skipped":               {ciWorld: ciWorld{runs: []obj{aRun(1, 1, "completed", "skipped")}, checks: []obj{of(8, 1, "unit", "completed", "skipped")}}},
+		"every job was neutral":               {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{of(8, 1, "unit", "completed", "neutral"), check("completed", "neutral")}}},
+		"skipped, and by hand":                {ciWorld: ciWorld{runs: []obj{aRun(1, 1, "completed", "skipped"), aRun(2, 2, "completed", "success", "event", "workflow_dispatch")}, checks: []obj{of(8, 2, "unit", "completed", "success")}}},
+		"skipped, and labels set":             {ciWorld: ciWorld{runs: []obj{aRun(1, 1, "completed", "skipped"), aRun(2, 2, "completed", "success", "event", "pull_request_target")}, checks: []obj{of(8, 2, "label", "completed", "success")}}},
+		"one was skipped and one passed":      {ciWorld: ciWorld{runs: []obj{passed}, checks: []obj{of(8, 1, "unit", "completed", "success"), of(9, 1, "deploy", "completed", "skipped")}}, tested: true},
+		"skipped, after it had passed":        {ciWorld: ciWorld{runs: []obj{aRun(5, 1, "completed", "skipped"), aRun(2, 1, "completed", "success")}, checks: []obj{of(50, 2, "unit", "completed", "success")}}},
 		"a workflow is required":              {ciWorld: ciWorld{runs: []obj{passed}, rule: "workflows"}, err: "requires a workflow"},
 		"a newer commit":                      {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"headRefOid": merge}}, pending: true},
 		"GitHub still tries the merge":        {ciWorld: ciWorld{runs: []obj{passed}, pull: obj{"mergeable": "UNKNOWN"}}, pending: true},
@@ -663,8 +671,8 @@ func TestCI(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || got.Pending != c.pending {
-				t.Fatalf("pending %t, %v", got.Pending, err)
+			if err != nil || got.Pending != c.pending || !c.pending && c.failed == "" && got.Tested != c.tested {
+				t.Fatalf("pending %t, tested %t, %v", got.Pending, got.Tested, err)
 			}
 			title, detail, _ := strings.Cut(c.failed, "|")
 			switch {

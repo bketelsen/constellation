@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "GitHub CI",
+  "correction": "No failure is not the same as a test. A job that was skipped or is neutral is good for a required check at GitHub, and shows nothing about the commit. Who merges without a person needs a check that ran by itself for the change and ended in success. The common case: the Hub opens a draft, and the jobs wait for its end.",
+  "evidence": "bketelsen/constellation#143, independent review of head e8cb56eaac212a4706c22abc2d58d5a62694c9e7",
+  "promoted_to": "internal/hub/delivery/ci_test.go"
+}

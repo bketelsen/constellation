@@ -88,7 +88,7 @@ func newWorld(t *testing.T) *world {
 			runner.StepKindReview: {model("one", "same"), model("two", "reviewer")},
 			runner.StepKindAccept: {model("one", "steward")},
 		}}
-	w.gh = &github{w: w, heads: map[string]string{}, ci: map[string]delivery.CI{}}
+	w.gh = &github{w: w, files: files, heads: map[string]string{}, ci: map[string]delivery.CI{}}
 	w.agents = w.good
 	w.boot()
 	t.Cleanup(func() { w.ok(w.db.Close()) })
@@ -311,7 +311,15 @@ type github struct {
 	before   func(op string)
 	look     func()                 // at each look at a pull request
 	ci       map[string]delivery.CI // what is not here has passed
+	realCI   func(ctx context.Context, repo string, number int, commit string) (delivery.CI, error)
 	down     bool
+	files    []delivery.File
+	message  string   // of the last merge
+	upTo     string   // of its rule
+	merges   []string // the commit and the title of each request for a merge
+	mayMerge func() error
+	// merging can answer a request for a merge. done says whether GitHub has merged.
+	merging func() (done bool, err error)
 }
 
 var errDown = errors.New("GitHub is down")
@@ -426,15 +434,62 @@ func (g *github) Head(_ context.Context, _, branch string) (string, error) {
 	return g.heads[branch], nil
 }
 
-func (g *github) CI(_ context.Context, _ string, number int, commit string) (delivery.CI, error) {
+func (g *github) CI(ctx context.Context, repo string, number int, commit string) (delivery.CI, error) {
 	if g.pull(number).Draft {
 		g.w.t.Error("CI counts before the draft has ended")
 	}
 	if g.down {
 		return delivery.CI{}, errDown
 	}
-	return g.ci[commit], nil
+	if g.realCI != nil {
+		return g.realCI(ctx, repo, number, commit)
+	}
+	if ci, ok := g.ci[commit]; ok {
+		return ci, nil
+	}
+	return delivery.CI{Tested: true}, nil
 }
+
+func (g *github) Merge(_ context.Context, _ string, m delivery.Merge, ask func() error) error {
+	if g.down {
+		return errDown
+	}
+	if m.Issue != 7 || m.UpTo != "L3" && m.UpTo != "L4" {
+		g.w.t.Errorf("a merge for issue %d by a rule up to %q", m.Issue, m.UpTo)
+	}
+	g.upTo = m.UpTo
+	p := g.pull(m.Number)
+	if g.mayMerge != nil {
+		if err := g.mayMerge(); err != nil {
+			return err
+		}
+	} else if p.Draft || p.State != delivery.PullOpen || p.Title != m.Title || p.Body != m.Body || p.Base != m.Base || m.BaseCommit != trunk {
+		return fmt.Errorf("pull request %d is %+v, and not %+v", m.Number, p, m)
+	}
+	if err := ask(); err != nil {
+		return err
+	}
+	return g.act("merge", func() error {
+		g.message = m.SquashText
+		g.merges = append(g.merges, m.Commit+" "+m.SquashTitle)
+		if head := g.heads[g.branches[slices.Index(g.pulls, p)]]; head != m.Commit || p.State != delivery.PullOpen {
+			return &delivery.Hindrance{Why: "GitHub refuses the merge: it is at " + head}
+		}
+		done, err := true, error(nil)
+		if g.merging != nil {
+			done, err = g.merging()
+		}
+		if done {
+			p.State = delivery.PullMerged
+		}
+		return err
+	})
+}
+
+// trunk is the commit of the base branch.
+const trunk = "the commit of trunk"
+
+var files = []delivery.File{{Path: "page.go", Additions: 1}}
 
 func (g *github) Diff(_ context.Context, _, base, commit string) (delivery.Diff, error) {
 	if g.down {
@@ -443,7 +498,7 @@ func (g *github) Diff(_ context.Context, _, base, commit string) (delivery.Diff,
 	if base != "trunk" {
 		return delivery.Diff{}, fmt.Errorf("no branch %s", base)
 	}
-	return delivery.Diff{Commits: []delivery.Commit{{SHA: commit}}}, nil
+	return delivery.Diff{Base: trunk, Files: g.files, Commits: []delivery.Commit{{SHA: commit}}}, nil
 }
 
 // save saves a spec, and approves it when it weakens the project.

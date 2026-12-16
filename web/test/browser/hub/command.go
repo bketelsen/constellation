@@ -25,6 +25,11 @@ type command struct {
 		Title, By string
 		Closed    bool
 	}
+	Try *struct { // a merge rule takes up the commit of the delivery, and leaves it to the owner or not
+		Issue   int
+		Refused string
+		Waits   bool // GitHub was not asked yet
+	}
 	Propose string    // an agent asks for this host in the project
 	Prepare string    // and for this script
 	Reason  string    // of the agent

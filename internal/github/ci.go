@@ -112,6 +112,10 @@ type requirement struct {
 // started by hand tests what that person chose.
 var counts = []string{"pull_request", "pull_request_target", "push"}
 
+// tests has the events whose runs say something about the change itself. Those of pull_request_target come
+// from the base branch, such as one that only sets labels.
+var tests = []string{"pull_request", "push"}
+
 // CI returns what the workflows, the checks of other apps and the commit statuses say
 // about a commit of a pull request. A workflow that could not start has no check, so the
 // workflow runs are read and not only the checks.
@@ -175,14 +179,14 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 			return ci, err
 		}
 		for _, c := range checks {
-			eligible := true
+			eligible, tested := true, true
 			// A check without a run is of another app, or somebody made it.
 			if i := slices.IndexFunc(all, func(r run) bool { return r.Suite == c.Suite.ID }); i >= 0 {
 				r := all[i]
 				if r.triages() && isTriage(c.Name) {
 					continue // it is no part of CI
 				}
-				eligible = slices.Contains(counts, r.Event)
+				eligible, tested = slices.Contains(counts, r.Event), slices.Contains(tests, r.Event)
 				if slices.ContainsFunc(runs, func(n run) bool { return n.ID == r.ID }) {
 					c.Run = r.Name + " / "
 					if !good(c.Conclusion) {
@@ -199,7 +203,7 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 					if slices.Contains(replaced[r.ID], c.ID) {
 						continue
 					}
-					eligible = false // GitHub looks for a required one only in the newest run
+					eligible, tested = false, false // GitHub looks for a required one only in the newest run
 				}
 			}
 			if c.StartedAt != nil {
@@ -213,6 +217,7 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 			} else if eligible {
 				passed[requirement{c.Name, c.App.ID}], passed[requirement{c.Name, 0}] = true, true
 			}
+			ci.Tested = ci.Tested || tested && c.Conclusion == "success"
 		}
 		for _, s := range statuses {
 			began(s.CreatedAt)
@@ -221,6 +226,7 @@ func (a *App) CI(ctx context.Context, repo string, number int, commit string) (c
 				return pending, nil
 			case "success":
 				passed[requirement{s.Context, 0}] = true
+				ci.Tested = true
 			default:
 				ci.Failed = append(ci.Failed, failure(s.Context, s.State, s.URL, s.Description))
 			}

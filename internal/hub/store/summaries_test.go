@@ -117,12 +117,12 @@ func TestWholeDeliveryIsFromOneMoment(t *testing.T) {
 		ended <- err
 	}()
 	for round := 0; round < changes; {
-		summary, whole, results, _, err := s.WholeDelivery(ctx, d.ID)
+		w, err := s.WholeDelivery(ctx, d.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if round = whole.Round; summary.Status.Round != round || len(results) != round {
-			t.Fatalf("round %d of the summary, %d of the delivery, %d results", summary.Status.Round, round, len(results))
+		if round = w.Delivery.Round; w.Summary.Status.Round != round || len(w.Results) != round {
+			t.Fatalf("round %d of the summary, %d of the delivery, %d results", w.Summary.Status.Round, round, len(w.Results))
 		}
 		select {
 		case err := <-ended:

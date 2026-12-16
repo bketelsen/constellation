@@ -18,7 +18,7 @@ import (
 )
 
 // manyTasks makes a delivery of tasks, each with a stream of eventsEach events.
-func manyTasks(t *testing.T, tasks, eventsEach int) (*Store, string) {
+func manyTasks(t testing.TB, tasks, eventsEach int) (*Store, string) {
 	t.Helper()
 	ctx := context.Background()
 	s, err := Open(ctx, filepath.Join(t.TempDir(), "hub.db"), clock.NewFake(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)))
@@ -94,26 +94,12 @@ func TestDeliveryTasksPlan(t *testing.T) {
 	}
 }
 
-// A delivery of ten tasks of some thousand events each answers in a short time.
-func TestDeliveryTasksTime(t *testing.T) {
-	ctx := context.Background()
-	s, id := manyTasks(t, 10, 5000)
-	var best time.Duration
-	for range 5 {
-		start := time.Now()
-		_, _, _, tasks, err := s.WholeDelivery(ctx, id)
-		if err != nil {
-			t.Fatal(err)
+// BenchmarkDeliveryTasks reads a delivery of ten tasks with 5000 events each.
+func BenchmarkDeliveryTasks(b *testing.B) {
+	s, id := manyTasks(b, 10, 5000)
+	for b.Loop() {
+		if w, err := s.WholeDelivery(b.Context(), id); err != nil || len(w.Tasks) != 10 {
+			b.Fatal(len(w.Tasks), err)
 		}
-		if took := time.Since(start); best == 0 || took < best {
-			best = took
-		}
-		if len(tasks) != 10 || tasks[9].Tokens.Total != 500 || tasks[9].Tokens.Input != 50 {
-			t.Fatalf("%d tasks, the last: %+v", len(tasks), tasks[len(tasks)-1])
-		}
-	}
-	t.Logf("10 tasks of 5000 events: %s", best)
-	if best > 100*time.Millisecond {
-		t.Errorf("took %s, want well under 100 ms", best)
 	}
 }

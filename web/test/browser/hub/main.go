@@ -17,18 +17,30 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oklog/ulid/v2"
+
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 type scripted struct {
 	dir, address string
 	db           *store.Store
 	stop         func() error
+	runner       string
+	tasks        map[int]*task // those that run, by the number of the issue
+}
+
+type task struct {
+	id, lease string
+	seq       int
 }
 
 func main() {
@@ -39,7 +51,7 @@ func main() {
 }
 
 func run(ctx context.Context, dir string) error {
-	s := &scripted{dir: dir, address: "127.0.0.1:0"}
+	s := &scripted{dir: dir, address: "127.0.0.1:0", tasks: map[int]*task{}}
 	if err := s.start(ctx); err != nil {
 		return err
 	}
@@ -47,6 +59,11 @@ func run(ctx context.Context, dir string) error {
 	if _, _, err := s.db.ApplyProject(ctx, p, "test", ""); err != nil {
 		return err
 	}
+	runnerID, _, err := auth.NewRunner(ctx, s.db, "test", store.Trust{Isolation: project.RunnerIsolationSandbox})
+	if err != nil {
+		return err
+	}
+	s.runner = runnerID
 	code, err := auth.NewPairing(ctx, s.db, "test", time.Now())
 	if err != nil {
 		return err
@@ -72,12 +89,20 @@ func (s *scripted) do(ctx context.Context, c command) error {
 		return s.start(ctx)
 	case c.Revoke:
 		return s.db.Revoke(ctx, auth.Browser, "test")
+	case c.Task != nil:
+		return s.work(ctx, c)
 	}
 	return s.deliver(ctx, c.Delivery.Issue, c.Delivery.Title, events.DeliveryStateState(c.Delivery.State), c.Delivery.Reason)
 }
 
-func (s *scripted) deliver(ctx context.Context, issue int, title string, state events.DeliveryStateState, reason string) error {
+// admit makes the delivery of an issue, or returns the one that it has.
+func (s *scripted) admit(ctx context.Context, issue int, title string) (store.Delivery, error) {
 	d, _, err := s.db.Admit(ctx, store.Approval{Key: fmt.Sprint(issue), By: "ann", Project: "web", Repo: "acme/web", Issue: issue, Title: title, Body: "Text"}, time.Now().Add(time.Hour))
+	return d, err
+}
+
+func (s *scripted) deliver(ctx context.Context, issue int, title string, state events.DeliveryStateState, reason string) error {
+	d, err := s.admit(ctx, issue, title)
 	if err != nil {
 		return err
 	}
@@ -92,6 +117,45 @@ func (s *scripted) deliver(ctx context.Context, issue int, title string, state e
 	}
 	_, err = s.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: d})
 	return err
+}
+
+// work does what a runner does for a task: it takes the lease, sends events and ends it.
+func (s *scripted) work(ctx context.Context, c command) error {
+	t := s.tasks[c.Task.Issue]
+	if t == nil {
+		d, err := s.admit(ctx, c.Task.Issue, "Title")
+		if err != nil {
+			return err
+		}
+		d.State, d.WaitsFor, d.Reason, d.Until = events.DeliveryStateStateCoding, events.DeliveryStateWaitsForTask, "the coder (code)", time.Now().Add(time.Hour)
+		d, err = s.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Task: &store.DeliveryTask{
+			Task: api.NewTask{Project: "web", AgentID: "coder", Prompt: "Fix.", Model: sidecar.Model{Kind: sidecar.ModelKindScripted, Script: []sidecar.ModelScriptElem{{}}}},
+			Step: runner.Step{DeliveryID: events.Ulid(d.ID), Kind: runner.StepKindCode, Base: "main", Branch: "b"}}})
+		if err != nil {
+			return err
+		}
+		offer, err := s.db.Lease(ctx, d.TaskID, 1, s.runner, time.Now().Add(time.Hour))
+		if err != nil {
+			return err
+		}
+		if _, err := s.db.Accept(ctx, s.runner, string(offer.LeaseID), time.Now().Add(time.Hour)); err != nil {
+			return err
+		}
+		t = &task{id: d.TaskID, lease: string(offer.LeaseID)}
+		s.tasks[c.Task.Issue] = t
+	}
+	for _, e := range c.Task.Events {
+		t.seq++
+		ev := events.Event{ID: events.Ulid(ulid.Make().String()), Seq: t.seq, Stream: "task/" + t.id, TS: time.Now().UTC(), Type: events.EventType(e.Type), Data: e.Data}
+		if err := s.db.AppendTaskEvents(ctx, s.runner, t.lease, []events.Event{ev}); err != nil {
+			return err
+		}
+	}
+	if !c.Task.End {
+		return nil
+	}
+	delete(s.tasks, c.Task.Issue)
+	return s.db.Finish(ctx, s.runner, &runner.TaskDone{LeaseID: events.Ulid(t.lease), Status: runner.TaskDoneStatusDone})
 }
 
 // deliveries makes the Hub say that it moves them. The page cannot ask for more yet.

@@ -1,0 +1,90 @@
+// Reads an event stream of the Hub to its end, over all the connections that takes. EventSource
+// shows no comments, so with it a page could not tell a quiet stream from a dead one.
+
+export interface Message {
+  id: string;
+  event: string;
+  data: string;
+}
+
+/** Cuts the text of a stream into its messages. A comment is a message without data. */
+export class Parser {
+  #rest = "";
+
+  feed(text: string): Message[] {
+    const blocks = (this.#rest + text).split("\n\n");
+    this.#rest = blocks.pop()!;
+    return blocks.map((block) => {
+      const message = { id: "", event: "", data: "" };
+      for (const line of block.split("\n")) {
+        const [, field, value] = /^(id|event|data): ?(.*)$/.exec(line) ?? [];
+        if (field) message[field as keyof Message] = value!;
+      }
+      return message;
+    });
+  }
+}
+
+/** The Hub sends at least a comment every 15 seconds. After this time without one it is gone. */
+export const silence = 45_000;
+/** The time between two connections. */
+export const pause = 2_000;
+
+export interface Deps {
+  fetch(path: string, init: RequestInit): Promise<Response>;
+  setTimer(f: () => void, ms: number): unknown;
+  clearTimer(timer: unknown): void;
+}
+
+export interface Reader {
+  /** The last event that the reader has, to go on after it. */
+  last: string;
+  event(data: string, id: string): void;
+  /** The Hub does not know the last event any more and sends all from the first one. */
+  reset(): void;
+}
+
+/** Reads until signal ends it, or until the Hub refuses this browser or the request. */
+export async function follow(path: string, reader: Reader, signal: AbortSignal, deps: Deps): Promise<void> {
+  while (!signal.aborted) {
+    const connection = new AbortController();
+    const end = () => connection.abort();
+    signal.addEventListener("abort", end);
+    let timer = deps.setTimer(end, silence);
+    try {
+      const headers: Record<string, string> = reader.last ? { "Last-Event-ID": reader.last } : {};
+      const response = await deps.fetch(path, { headers, cache: "no-store", signal: connection.signal });
+      if (response.status >= 400 && response.status < 500) return;
+      if (response.ok && response.body) {
+        const parser = new Parser();
+        const decoder = new TextDecoder();
+        for (const body = response.body.getReader(); ; ) {
+          const { done, value } = await body.read();
+          if (done || connection.signal.aborted) break;
+          deps.clearTimer(timer);
+          timer = deps.setTimer(end, silence);
+          for (const message of parser.feed(decoder.decode(value, { stream: true }))) {
+            if (message.event === "reset") {
+              reader.last = "";
+              reader.reset();
+            } else if (message.data) {
+              reader.last = message.id;
+              reader.event(message.data, message.id);
+            }
+          }
+        }
+      }
+    } catch {
+      // The connection is gone: the next one goes on after the last event.
+    } finally {
+      deps.clearTimer(timer);
+      signal.removeEventListener("abort", end);
+      connection.abort();
+    }
+    if (signal.aborted) return;
+    await new Promise<void>((done) => {
+      const wait = deps.setTimer(done, pause);
+      signal.addEventListener("abort", () => (deps.clearTimer(wait), done()), { once: true });
+    });
+  }
+}

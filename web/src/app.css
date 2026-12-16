@@ -26,7 +26,20 @@ article.needs_owner { border-left-color: var(--owner); }
 .state { font-weight: 600; }
 .needs_owner .state { color: var(--owner); }
 .ready .state, .merged .state { color: var(--good); }
-.reason { white-space: pre-line; }
+.text { white-space: pre-wrap; }
+article h2 { margin: .4rem 0; font-size: 1.15rem; }
+h3 a { color: inherit; text-decoration-color: var(--line); text-underline-offset: .2em; }
+.good { color: var(--good); }
+.bad { color: var(--owner); }
+.steps { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: .6rem; }
+.steps > li { padding: .6rem 1rem; }
+.steps > li + li { border-top: 1px solid var(--line); }
+.steps article { padding: .5rem .8rem; background: var(--back); }
+.about { display: block; }
+summary { cursor: pointer; padding: .15rem 0; }
+.transcript { max-height: 70vh; overflow: auto; border-left: 2px solid var(--line); padding-left: .8rem; margin: .5rem 0; font-size: .92rem; }
+.tool summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+pre { white-space: pre-wrap; margin: .3rem 0; padding: .5rem; max-height: 20rem; overflow: auto; background: var(--back); font-size: .8rem; }
 /* Large enough for a thumb. */
 .button { display: inline-block; padding: .6rem 1rem; margin: .3rem 0; border-radius: .5rem; background: var(--link); color: var(--back); font-weight: 600; text-decoration: none; }
 .notice { margin: 0 0 .8rem; border: 1px solid var(--owner); border-radius: .5rem; padding: .6rem 1rem; background: var(--card); }

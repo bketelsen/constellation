@@ -1,5 +1,5 @@
 // The Hub, as the page asks it.
-import type { Home, Session } from "@constellation/schema/api";
+import type { Delivery, Home, Session } from "@constellation/schema/api";
 import type { Answer } from "./view.ts";
 
 async function answer<T>(response: Response): Promise<Answer<T>> {
@@ -14,12 +14,18 @@ export async function home(signal: AbortSignal): Promise<Answer<Home>> {
   return answer(await fetch("/v1/home", { cache: "no-store", signal }));
 }
 
+export async function delivery(id: string, signal: AbortSignal): Promise<Answer<Delivery>> {
+  const response = await fetch(`/v1/deliveries/${id}`, { cache: "no-store", signal });
+  if (response.status === 404) return { status: "refused", code: 404, text: "" };
+  return answer(response);
+}
+
 export async function pair(code: string): Promise<Answer<Session>> {
   const body = JSON.stringify({ code });
   return answer(await fetch("/v1/session", { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(10_000) }));
 }
 
-/** Calls signal for each event that can change the home page, and opened for each connection. */
+/** Calls signal for each event that can change what a page shows, and opened for each connection. */
 export class Signals {
   readonly #signal: () => void;
   readonly #opened: () => void;

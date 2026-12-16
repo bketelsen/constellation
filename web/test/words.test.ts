@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DeliverySummary, Home } from "@constellation/schema/api";
-import { clean, distance, groups, pairingCode, sentence, standstill } from "../src/words.ts";
+import { clean, deliveryIn, distance, groups, pairingCode, sentence, standstill } from "../src/words.ts";
 
 const at = "2026-12-16T12:00:00Z";
 const delivery = (id: string, waitsFor: DeliverySummary["status"]["waitsFor"], updatedAt = at): DeliverySummary => ({
@@ -38,6 +38,8 @@ test("how far a time is", () => {
 test("only a whole link has a code", () => {
   assert.equal(pairingCode("#pair=cst_pair_01ABC_x-Y_z"), "cst_pair_01ABC_x-Y_z");
   for (const hash of ["", "#", "#pair=", "#pair=a b", "#other=x"]) assert.equal(pairingCode(hash), undefined);
+  assert.equal(deliveryIn("#delivery/01M9Z5WDFDYFVJEA317RDF5AG3"), "01M9Z5WDFDYFVJEA317RDF5AG3");
+  for (const hash of ["", "#delivery/", "#delivery/../tasks", "#pair=01M9Z5WDFDYFVJEA317RDF5AG3"]) assert.equal(deliveryIn(hash), undefined);
 });
 
 test("the page says why work stands still", () => {

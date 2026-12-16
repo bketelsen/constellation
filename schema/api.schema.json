@@ -137,8 +137,10 @@
       "description": "Hub -> client, the answer of GET /v1/deliveries/{delivery}: all that the Hub keeps about one delivery.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["summary", "approvedBy", "body", "base", "branch", "findings", "notes", "results", "tasks"],
+      "required": ["at", "app", "summary", "approvedBy", "body", "base", "branch", "findings", "notes", "results", "tasks"],
       "properties": {
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "The time of the answer, by the Hub's clock." },
+        "app": { "type": "string", "description": "As in Home." },
         "summary": { "$ref": "#/$defs/DeliverySummary" },
         "approvedBy": { "type": "string", "minLength": 1 },
         "body": { "type": "string", "description": "The issue's text, as the owner approved it." },

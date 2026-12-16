@@ -122,6 +122,36 @@ test("a Hub that was away has changes", async () => {
   await same();
 });
 
+test("a delivery's page has the transcript, also after the Hub was away", async () => {
+  const event = (type: string, data: object) => ({ type, data });
+  const transcript = async (want: string[]) => {
+    await page.waitForFunction((n) => document.querySelectorAll(".transcript > *").length >= n, want.length);
+    const got = await page.locator(".transcript > *").evaluateAll((lines) => lines.map((l) => (l.querySelector("code") ?? l).textContent!.trim()));
+    assert.deepEqual(got, want);
+  };
+  await tell({ task: { issue: 9, events: [event("turn.started", { agentId: "coder", taskId: "01M9Z5WDFDYFVJEA317RDF5AG3" }), event("text.delta", { messageId: "m1", delta: "I look <b>" })] } });
+  await page.getByRole("link", { name: "Third" }).click();
+  await shows("All deliveries");
+  await page.locator(".steps summary", { hasText: "Code" }).click();
+  await transcript(["The agent starts", "I look <b>"]);
+  // It follows the task.
+  await tell({ task: { issue: 9, events: [event("text.delta", { messageId: "m1", delta: "first</b>." }), event("tool.started", { callId: "c1", name: "Bash", args: { command: "ls -l" } })] } });
+  await transcript(["The agent starts", "I look <b>first</b>.", "Bash ls -l"]);
+  // It goes on after the last event that it has, and has none twice.
+  await tell({ stop: true });
+  await tell({ start: true });
+  await tell({ task: { issue: 9, events: [event("tool.finished", { callId: "c1", status: "error", summary: "no such file", durationMs: 5 }), event("message.completed", { messageId: "m2", text: "Done." }),
+    event("turn.finished", { usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, totalTokens: 1234, cost: 0 }, durationMs: 10, aborted: false })], end: true } });
+  await page.clock.runFor(8_000);
+  await transcript(["The agent starts", "I look <b>first</b>.", "Bash ls -l", "Done."]);
+  await page.locator(".steps li", { hasText: "Code done" }).getByText("1 k tokens").waitFor({ timeout: 5_000 });
+  assert.equal(await page.getByText("The transcript is not complete yet.").count(), 0);
+  assert.equal(await page.locator(".transcript b").count(), 0);
+  await page.goBack();
+  await shows("1 needs you, 1 is moving");
+  await same();
+});
+
 test("a session that was ended shows nothing", async () => {
   await tell({ revoke: true });
   await page.clock.runFor(31_000);

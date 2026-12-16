@@ -274,6 +274,9 @@ The [web app](web-app.md) of Phase 4 replaces it.
 - **Each delivery** has its issue, its pull request, the level, and its next step or the reason
   why it stopped. While it waits for a task, the page also says with which model, and why a task
   is still in the queue, such as `the limit of claude is reached, next try at …`.
+- **A drain:** while the Hub [drains](hub-core.md#draining-the-hub), the page starts with a
+  notice that says why, until when and how many tasks still run. A task that waits for it has
+  the reason `the Hub drains, …`, like any other reason of a task in the queue.
 - **Notes:** a delivery that is `ready` says how many notes it has, such as
   `2 notes, see hub delivery show`. Without any, the page says nothing.
 - **Sign-in:** the browser asks for a name and a password. Any name will do, and the password is

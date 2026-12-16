@@ -47,7 +47,8 @@ The client in this repository is [`hub`](cli.md).
 - **[`internal/hub`](../../internal/hub/hub.go)** has the scheduler, the runner
   connections and the endpoints for clients. `CancelTask` is behind
   `POST /v1/tasks/{task}/cancel` for client tokens, and `GET /v1/tasks` lists
-  the tasks that have not ended.
+  the tasks that have not ended. `GET`, `POST` and `DELETE /v1/drain` are for client
+  tokens too: they [drain](#draining-the-hub) the Hub.
 - **[`internal/runner/hubclient`](../../internal/runner/hubclient/hubclient.go)**
   is the runner's side. It hands each leased task to an `Executor`, which is
   [`internal/runner/executor`](runner-sidecar.md) in the runner program. It is
@@ -125,6 +126,36 @@ runner with the most free slots gets the task.
 
   When no runner fits, the reason is from the one that came furthest, such as
   `no runner with labels tool:podman`.
+
+### Draining the Hub
+
+A drain stops the Hub from giving out new work, so the owner can wait until nothing runs and
+then update or restart a part. It does not install anything and it is not a timer: the owner
+starts it and ends it, or its time ends it.
+
+- **While it is on,** the scheduler leases no task to a runner. It makes no other check first, so
+  a queued task has the `reason` `the Hub drains, no task starts until 2026-12-16 11:00 UTC`
+  instead of the reason of a limit or a runner. New tasks and deliveries are still accepted and
+  wait in the queue.
+- **Running tasks go on.** Their runners still report, renew their leases and push, and a task
+  that ends frees its slot as always. A lease that is lost is still requeued, but it waits like
+  the others. The deliveries' own time limits are not changed by a drain; whether they should
+  stop during one is for the [later part of the plan](../plans/roadmap.md) to decide.
+- **It ends** by hand with `DELETE /v1/drain`, or by itself at its time: the scheduler's next
+  pass is due at that time, so the waiting tasks start without another event. A drain whose time
+  has passed is none, also when the Hub was down at that time.
+- **A start** has a reason and a length, from 1 ms to 24 hours and 1 hour when it has none. A
+  second start replaces the first one, with its own time.
+- **It is stored** in the table `drain` (at most one row), so a restarted Hub is still draining.
+
+The bodies are types of [`api.schema.json`](../../schema/api.schema.json). The requests need a
+client token: a runner's token gets 403 and no token gets 401.
+
+| Request | Answer |
+| --- | --- |
+| `GET /v1/drain` | 200 with a `Drain`: `on`, and while it is on `since`, `until` and `reason`; and `running`, the number of tasks that hold a lease |
+| `POST /v1/drain` with a `StartDrain` | 200 with the `Drain` after it. 400: the reason is empty or the length is not from 1 ms to 24 hours |
+| `DELETE /v1/drain` | 200 with the `Drain` after it. Without a drain it changes nothing |
 
 ### Projects
 

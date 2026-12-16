@@ -60,6 +60,9 @@ loopback address and not through a proxy, and no redirect is followed.
 | `hub delivery show DELIVERY` | Prints all about one: its state, the plan, the open findings, the notes of a passing review and what each step and check said |
 | `hub delivery retry DELIVERY` | Lets one go on that waits for you. `-note NOTE` tells the coder what to do, or the steward when there is no plan yet. Without it, the same step is tried again, such as waiting for CI |
 | `hub delivery cancel DELIVERY` | Ends one and its task. The pull request stays open |
+| `hub drain start [-for DURATION] REASON` | [Drains the Hub](hub-core.md#draining-the-hub): no task is leased to a runner until the time comes, and the running ones go on. `DURATION` is such as `90m` or `2h`, from 1 ms to 24 h, and 1 h without `-for`. A second start replaces the first. Prints what `show` prints |
+| `hub drain end` | Ends the drain, so the waiting tasks start. Without a drain it changes nothing |
+| `hub drain show` | Says whether a drain is on, since when, until when, why, and how many tasks still run; else `no drain` and the number of tasks that run |
 
 `-` as a file, prompt or note reads the standard input. The file of `project apply` is
 one YAML or JSON document. A repeated key is an error, and a date stays text. JSON
@@ -133,6 +136,8 @@ as `hub delivery list`, so an older one needs its id.
   from its start.
 - A task that waits shows why in its `[queued]` line, such as
   `no runner with labels tool:podman`.
+- While a drain is on, a queued task shows `the Hub drains, no task starts until …` in its
+  `[queued]` line and in `hub task list`.
 - `hub task list` shows the steps of deliveries too; only `hub delivery cancel` can end one.
 - A request other than the event stream and a change of a delivery or a task ends after 30 seconds. When `hub task new`
   ends that way, the task may have been created.

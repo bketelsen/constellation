@@ -8,17 +8,12 @@ import { HomePage } from "./home.tsx";
 import { IssuePage, IssuesPage } from "./issues.tsx";
 import { ProposalPage, proposal, proposalIn } from "./proposals.tsx";
 import { RulesPage } from "./rules.tsx";
-import { type Answer, type Env, type Shown, View } from "./view.ts";
-import { Signals, change, chief, delivery, home, issue, issues, pair, rules } from "./hub.ts";
+import { type Answer, type Shown, View } from "./view.ts";
+import { Signals, change, chief, delivery, env, home, issue, issues, pair, rules } from "./hub.ts";
 import { badge, opened } from "./push.tsx";
 import { clean, deliveryIn, groups, issueIn, opens, pairingCode } from "./words.ts";
 
 const root = document.getElementById("app")!;
-const env: Env = {
-  now: () => Date.now(),
-  setTimer: (f, ms) => setTimeout(f, ms),
-  clearTimer: (timer) => clearTimeout(timer as number | undefined),
-};
 
 let notice: string | undefined;
 /** The version of the app that this page has loaded. */

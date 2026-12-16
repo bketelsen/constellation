@@ -35,6 +35,16 @@ export function IssuesPage({ value: list, now }: { value: IssueList; now: Now })
 
 /** One issue, as the owner reads it and starts it. */
 export function IssuePage({ value, now, actions }: { value: Issue; now: Now; actions: Actions }) {
+  return (
+    <main>
+      {value.delivery && <Card d={value.delivery} now={now} />}
+      <Approve value={value} now={now} actions={actions} />
+    </main>
+  );
+}
+
+/** An issue with the button that starts exactly what is on the screen. It is small inside of another page. */
+export function Approve({ value, now, actions, small }: { value: Issue; now: Now; actions: Actions; small?: boolean }) {
   // What the owner reads stays until they ask for the new text, so nobody starts a text that came
   // in the moment before.
   const [read, setRead] = useState(value);
@@ -56,15 +66,14 @@ export function IssuePage({ value, now, actions }: { value: Issue; now: Now; act
     if (taken.current) title.current?.focus();
   }, [read]);
   return (
-    <main>
-      {value.delivery && <Card d={value.delivery} now={now} />}
+    <>
       <article>
         <p class="top">
           <Link to={`https://github.com/${shown.repo}/issues/${shown.number}`}>{shown.repo}#{shown.number}</Link>
           <span class="quiet">{clean(shown.by)}, <Time at={shown.createdAt} now={now} /></span>
           {shown.level && <span class="quiet">{shown.level}</span>}
         </p>
-        <h1 tabIndex={-1} ref={title}>{clean(shown.title)}</h1>
+        {small ? <h3 tabIndex={-1} ref={title}>{clean(shown.title)}</h3> : <h1 tabIndex={-1} ref={title}>{clean(shown.title)}</h1>}
         {shown.body === "" ? <p class="quiet">It has no text.</p> : <p class="text">{clean(shown.body)}</p>}
       </article>
       {changed && (
@@ -79,6 +88,6 @@ export function IssuePage({ value, now, actions }: { value: Issue; now: Now; act
         </section>
       )}
       <div role="status">{action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>
-    </main>
+    </>
   );
 }

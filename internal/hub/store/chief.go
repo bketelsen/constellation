@@ -223,16 +223,16 @@ func (s *Store) ChiefCall(ctx context.Context, runnerID, runID string, id, most 
 	return try, goOn, err
 }
 
-// GiveChief notes the references of what a call returns. They count when the runner says that it has got them, in
+// GiveChief notes the references of what a call returns, and what it has prepared. They count when the runner says that it has got them, in
 // SayChief or EndChief. It returns false when the run is over, or when the runner has
 // sent the call again: then nobody gets this answer.
-func (s *Store) GiveChief(ctx context.Context, runnerID, runID string, id, try int, refs []string) (ok bool, err error) {
+func (s *Store) GiveChief(ctx context.Context, runnerID, runID string, id, try int, refs []string, offer *ChiefOffer) (ok bool, err error) {
 	err = s.chief(ctx, func(tx *tx, _ int64) error {
 		t, found, err := chiefRun(ctx, tx, runnerID, runID)
 		if err != nil || !found || t.Refs.Calls[id].Try != try {
 			return err
 		}
-		t.Refs.give(id, ChiefGiven{Try: try, Refs: refs})
+		t.Refs.give(id, ChiefGiven{Try: try, Refs: refs, Offer: offer})
 		ok, err = update(ctx, tx, "UPDATE chief_turns SET refs = ? WHERE id = ?", t.Refs.format(), t.ID)
 		return err
 	})

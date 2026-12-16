@@ -14,6 +14,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
@@ -130,12 +131,32 @@ func (h *Hub) serveChief(w http.ResponseWriter, r *http.Request, token store.Tok
 		h.failed(w, token, "chief", err)
 		return
 	}
+	orders, err := h.Store.ChiefOrders(r.Context(), chiefShown)
+	if err != nil {
+		h.failed(w, token, "chief", err)
+		return
+	}
 	now := h.Clock.Now()
 	out := api.Chief{At: now.UTC(), App: h.app.Version(), Turns: []api.ChiefTurn{}, Runner: h.chief.there(now)}
 	var named []string
 	for _, t := range turns {
 		turn := chiefTurnOf(t)
 		named = append(named, chief.Deliveries(turn.Text)...)
+		for _, o := range orders {
+			if o.TurnID == t.ID {
+				turn.Order = chiefOrderOf(o)
+				named = append(named, o.Deliveries...)
+			}
+		}
+		if turn.Offers, err = h.offersOf(r.Context(), t); err != nil {
+			h.failed(w, token, "chief", err)
+			return
+		}
+		for _, o := range turn.Offers {
+			if o.Delivery != nil {
+				named = append(named, string(*o.Delivery))
+			}
+		}
 		out.Turns = append(out.Turns, turn)
 		out.Runner = out.Runner || t.State == api.ChiefTurnStateRunning
 	}
@@ -145,7 +166,59 @@ func (h *Hub) serveChief(w http.ResponseWriter, r *http.Request, token store.Tok
 		return
 	}
 	out.Proposals = append([]api.ProjectProposal{}, out.Proposals...)
+	for i := range out.Turns {
+		settle(out.Turns[i].Offers, turns[i].Refs.Offers(), out.Deliveries)
+	}
 	h.writeJSON(w, http.StatusOK, token, out)
+}
+
+// offersOf returns what a turn has prepared, once its answer is there. settle says which of it can still be done.
+func (h *Hub) offersOf(ctx context.Context, t store.ChiefTurn) (all []api.ChiefOffer, err error) {
+	if t.State != api.ChiefTurnStateDone {
+		return nil, nil
+	}
+	for _, o := range t.Refs.Offers() {
+		out := api.ChiefOffer{Kind: api.ChiefOfferKind(o.Kind)}
+		if o.Note != "" {
+			out.Note = &o.Note
+		}
+		if out.Kind == api.ChiefOfferKindStart {
+			out.Project, out.Number = new(project.Name(o.Project)), &o.Number
+			if o.Delivery, err = h.Store.DeliveryOfIssue(ctx, o.Project, o.Number, t.At); err != nil {
+				return nil, err
+			}
+			out.Open = o.Delivery == ""
+		}
+		if o.Delivery != "" {
+			out.Delivery = new(events.Ulid(o.Delivery))
+		}
+		all = append(all, out)
+	}
+	return all, nil
+}
+
+// settle says of each cancel and retry whether it can still be done. A retry that was prepared before the
+// delivery went on is not for where it has stopped since.
+func settle(offers []api.ChiefOffer, prepared []store.ChiefOffer, now []api.DeliverySummary) {
+	for i := range offers {
+		for _, d := range now {
+			if o := &offers[i]; o.Kind != api.ChiefOfferKindStart && o.Delivery != nil && *o.Delivery == d.ID {
+				o.Open = o.Kind == api.ChiefOfferKindCancel && d.Status.WaitsFor != events.DeliveryStateWaitsForNothing ||
+					o.Kind == api.ChiefOfferKindRetry && d.Status.WaitsFor == events.DeliveryStateWaitsForOwner && d.UpdatedAt.Equal(prepared[i].Since)
+			}
+		}
+	}
+}
+
+func chiefOrderOf(o store.ChiefOrder) *api.ChiefOrder {
+	out := api.ChiefOrder{Turn: events.Ulid(o.TurnID), At: o.At, Undo: o.Undo, Deliveries: []events.Ulid{}}
+	for _, id := range o.Deliveries {
+		out.Deliveries = append(out.Deliveries, events.Ulid(id))
+	}
+	if !o.Undone.IsZero() {
+		out.UndoneAt = &o.Undone
+	}
+	return &out
 }
 
 func chiefTurnOf(t store.ChiefTurn) api.ChiefTurn {
@@ -212,6 +285,32 @@ func (h *Hub) serveStopChief(w http.ResponseWriter, r *http.Request, token store
 		h.Logger.Info("the chief was stopped", "browser", token.Name, "turn", t.ID)
 	}
 	h.writeJSON(w, http.StatusOK, token, chiefTurnOf(t))
+}
+
+// serveOldOrder puts the order back that a turn has changed. The same request again, or one of another page,
+// finds it back. The body is a CancelDelivery, which has the id of the change.
+func (h *Hub) serveOldOrder(w http.ResponseWriter, r *http.Request, token store.Token) {
+	if id, ok := changeIn(w, r); !ok {
+		return
+	} else if id == nil {
+		http.Error(w, "a change from a browser needs a changeId", http.StatusBadRequest)
+		return
+	}
+	turn := r.PathValue("turn")
+	o, undone, err := h.Store.UndoChiefOrder(r.Context(), turn, token.Name)
+	switch {
+	case errors.Is(err, store.ErrNoOrder), errors.Is(err, store.ErrOrderStays):
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	case err != nil:
+		h.failed(w, token, "chief", err)
+		return
+	}
+	if undone {
+		h.Logger.Info("the order from before the chief is back", "browser", token.Name, "turn", turn)
+		h.Wake()
+	}
+	h.writeJSON(w, http.StatusOK, token, chiefOrderOf(o))
 }
 
 // serveChiefNext answers with the next question as soon as there is one, or with 204 after a while.
@@ -353,15 +452,15 @@ func (h *Hub) serveChiefTool(w http.ResponseWriter, r *http.Request, token store
 	if goOn && try == 0 {
 		out = runner.ChiefToolResult{Text: "You have used all your calls. Answer now, with what you have.", Failed: true}
 	} else if goOn {
-		text, refs, err := chief.Call(r.Context(), records{h}, call.Name, call.Args)
+		result, err := chief.Call(r.Context(), records{h, token, run}, call.Name, call.Args)
 		if err != nil {
 			out = runner.ChiefToolResult{Text: chief.Explain(err), Failed: true}
 			// Not the name, which can be any word of the model.
 			h.Logger.Warn("a tool of the chief has no result", "run", run, "error", err)
 		} else {
-			out.Text = text
+			out.Text = result.Text
 			// The run can have ended meanwhile, its runner was revoked, or it has sent the call again.
-			if goOn, err = h.Store.GiveChief(r.Context(), token.ID, run, call.ID, try, refs); err != nil {
+			if goOn, err = h.Store.GiveChief(r.Context(), token.ID, run, call.ID, try, result.Refs, prepared(result.Offer)); err != nil {
 				h.failed(w, token, "chief", err)
 				return
 			}
@@ -374,8 +473,36 @@ func (h *Hub) serveChiefTool(w http.ResponseWriter, r *http.Request, token store
 	h.writeJSON(w, http.StatusOK, token, out)
 }
 
-// records is all that the tools of the chief get of the Hub.
-type records struct{ h *Hub }
+func prepared(o *chief.Offer) *store.ChiefOffer {
+	if o == nil {
+		return nil
+	}
+	return &store.ChiefOffer{Kind: string(o.Kind), Project: o.Project, Number: o.Number, Delivery: o.Delivery, Note: o.Note, Since: o.Since}
+}
+
+// records is all that the tools of the chief get of the Hub. They are of one run of a runner.
+type records struct {
+	h      *Hub
+	runner store.Token
+	run    string
+}
+
+// errRunOver is for a call whose run has ended while it was on its way.
+var errRunOver = errors.New("this run is over")
+
+func (r records) Order(ctx context.Context, deliveries []string) (changed bool, err error) {
+	changed, goOn, err := r.h.Store.OrderChief(ctx, r.runner.ID, r.run, deliveries)
+	switch {
+	case errors.Is(err, store.ErrOrderedBefore), errors.Is(err, store.ErrNotMoving):
+		return false, chief.Problem(err.Error())
+	case err == nil && !goOn:
+		return false, errRunOver
+	case err == nil && changed:
+		r.h.Logger.Info("the chief has changed the order", "runner", r.runner.Name, "run", r.run, "first", deliveries)
+		r.h.Wake()
+	}
+	return changed, err
+}
 
 func (r records) Home(ctx context.Context) (api.Home, error) { return r.h.home(ctx) }
 

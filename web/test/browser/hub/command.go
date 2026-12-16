@@ -2,6 +2,12 @@ package main
 
 import "encoding/json"
 
+// toolCall is a tool that the program calls before it ends. An argument such as #17 is the delivery of that issue.
+type toolCall struct {
+	Name string
+	Args map[string]any
+}
+
 // command is one line of the input. Only one of the fields is there.
 type command struct {
 	Delivery *struct { // make it, or change it
@@ -30,6 +36,7 @@ type command struct {
 		Say, Done string
 		Fail      string
 		Used      bool // with Fail: the plan has reached its limit
+		Calls     []toolCall
 	}
 	Try *struct { // a merge rule takes up the commit of the delivery, and leaves it to the owner or not
 		Issue   int

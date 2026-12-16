@@ -58,6 +58,7 @@ type chief struct {
 
 type ending struct {
 	answer hubclient.ChiefAnswer
+	calls  []toolCall
 	err    error
 }
 
@@ -71,6 +72,11 @@ func (c *chief) answer(ctx context.Context, _ runner.ChiefTurn, say func(string)
 		case end := <-c.ends:
 			if strings.Contains(end.answer.Text, "[[issue/") { // it has to read them first
 				_, _ = call(ctx, "issues", nil)
+			}
+			for _, c := range end.calls {
+				if text, failed := call(ctx, c.Name, c.Args); failed {
+					end.answer.Text = c.Name + " failed: " + text
+				}
 			}
 			return end.answer, end.err
 		}
@@ -226,13 +232,36 @@ func (s *scripted) do(ctx context.Context, c command) error {
 			}
 			s.chief.ends <- end
 		default:
-			s.chief.ends <- ending{answer: hubclient.ChiefAnswer{Text: q.Done, Usage: events.Usage{Input: 7, Output: 5}}}
+			for _, c := range q.Calls {
+				for name, v := range c.Args {
+					c.Args[name] = s.named(ctx, v)
+				}
+			}
+			s.chief.ends <- ending{answer: hubclient.ChiefAnswer{Text: q.Done, Usage: events.Usage{Input: 7, Output: 5}}, calls: q.Calls}
 		}
 		return nil
 	case c.Try != nil:
 		return s.try(ctx, c.Try.Issue, c.Try.Refused, c.Try.Waits)
 	}
 	return s.deliver(ctx, c.Delivery.Issue, c.Delivery.Title, events.DeliveryStateState(c.Delivery.State), c.Delivery.Reason)
+}
+
+// named puts the id of a delivery in place of #17 and the like, also in a list.
+func (s *scripted) named(ctx context.Context, v any) any {
+	switch v := v.(type) {
+	case []any:
+		for i := range v {
+			v[i] = s.named(ctx, v[i])
+		}
+	case string:
+		var issue int
+		if _, err := fmt.Sscanf(v, "#%d", &issue); err == nil {
+			if d, err := s.admit(ctx, issue, ""); err == nil {
+				return d.ID
+			}
+		}
+	}
+	return v
 }
 
 // propose asks for one more host, as an agent does with a client's token.

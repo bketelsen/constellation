@@ -44,8 +44,13 @@ func (h *Hub) home(ctx context.Context) (api.Home, error) {
 		}
 	}
 	h.mu.Unlock()
-	return api.Home{At: home.At, App: h.app.Version(), Deliveries: home.Deliveries, OtherPulls: otherPulls(pulls, home.Deliveries),
-		Proposals: home.Proposals, MovesDeliveries: h.Deliveries != nil, Runners: runners, Drain: drainOf(home.Drain, home.Draining, home.Running), Chief: h.Chief != ""}, nil
+	out := api.Home{At: home.At, App: h.app.Version(), Deliveries: home.Deliveries, OtherPulls: otherPulls(pulls, home.Deliveries),
+		Proposals: home.Proposals, MovesDeliveries: h.Deliveries != nil, Runners: runners, Drain: drainOf(home.Drain, home.Draining, home.Running), Chief: h.Chief != ""}
+	// Without a chief nothing can put the order back.
+	if home.ChiefOrder != nil && h.Chief != "" {
+		out.ChiefOrder = chiefOrderOf(*home.ChiefOrder)
+	}
+	return out, nil
 }
 
 // otherPulls returns the pull requests without those of deliveries. One that has an ended delivery

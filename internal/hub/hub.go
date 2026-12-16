@@ -194,6 +194,7 @@ func (h *Hub) routes(mux interface {
 	mux.HandleFunc("GET /v1/chief", h.guardChief(h.serveChief))
 	mux.HandleFunc("POST /v1/chief/turns", h.guardChief(h.serveAskChief))
 	mux.HandleFunc("POST /v1/chief/turns/{turn}/stop", h.guardChief(h.serveStopChief))
+	mux.HandleFunc("POST /v1/chief/turns/{turn}/old-order", h.guardChief(h.serveOldOrder))
 	mux.HandleFunc("GET /v1/push", h.guardBrowser(h.servePush))
 	mux.HandleFunc("POST /v1/push", h.guardBrowser(h.serveSubscribe))
 	mux.HandleFunc("DELETE /v1/push", h.guardBrowser(h.serveUnsubscribe))

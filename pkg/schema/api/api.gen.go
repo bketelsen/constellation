@@ -94,8 +94,10 @@ func (j *AskChief) UnmarshalJSON(value []byte) error {
 }
 
 // Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. Also for
-// POST /v1/deliveries/{delivery}/first: put it before all other open ones. No body
-// is the same as an empty one.
+// POST /v1/deliveries/{delivery}/first: put it before all other open ones, and
+// from a browser for POST /v1/chief/turns/{turn}/old-order: put the order back
+// that the chief changed, with its ChiefOrder as the answer. No body is the same
+// as an empty one.
 type CancelDelivery struct {
 	// As in RetryDelivery.
 	ChangeID *events.Ulid `json:"changeId,omitzero"`
@@ -109,8 +111,8 @@ type Chief struct {
 	// The time of the answer, by the Hub's clock.
 	At time.Time `json:"at"`
 
-	// Those that the turns refer to, as they are now. One that the Hub does not have
-	// any more is left out.
+	// Those that the turns, their offers and their orders refer to, as they are now.
+	// One that the Hub does not have any more is left out.
 	Deliveries []DeliverySummary `json:"deliveries"`
 
 	// As in Home, and empty when there is none. A turn can refer to one that does not
@@ -123,6 +125,140 @@ type Chief struct {
 
 	// The last 30, the newest first.
 	Turns []ChiefTurn `json:"turns"`
+}
+
+// A change that the chief has prepared. The card shows the record of the Hub or of
+// GitHub, and the tap goes to the same endpoint as the button of the other page.
+type ChiefOffer struct {
+	// The delivery to cancel or to let go on. With start: the one that the issue has
+	// got, which is left out before. It is in deliveries.
+	Delivery *events.Ulid `json:"delivery,omitzero"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind ChiefOfferKind `json:"kind"`
+
+	// With retry: the words of the chief for the agent, which the owner can change.
+	// Left out when there are none.
+	Note *string `json:"note,omitzero"`
+
+	// With start: that of the issue.
+	Number *int `json:"number,omitzero"`
+
+	// Whether the change can still be made. False for a start when the issue has a
+	// delivery, for a cancel when the delivery has ended, and for a retry when the
+	// delivery has changed since.
+	Open bool `json:"open"`
+
+	// With start: that of the issue.
+	Project *project.Name `json:"project,omitzero"`
+}
+
+type ChiefOfferKind string
+
+const ChiefOfferKindCancel ChiefOfferKind = "cancel"
+const ChiefOfferKindRetry ChiefOfferKind = "retry"
+const ChiefOfferKindStart ChiefOfferKind = "start"
+
+var enumValues_ChiefOfferKind = []interface{}{
+	"start",
+	"cancel",
+	"retry",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefOfferKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ChiefOfferKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ChiefOfferKind, v)
+	}
+	*j = ChiefOfferKind(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefOffer) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in ChiefOffer: required")
+	}
+	if _, ok := raw["open"]; raw != nil && !ok {
+		return fmt.Errorf("field open in ChiefOffer: required")
+	}
+	type Plain ChiefOffer
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Note != nil && utf8.RuneCountInString(string(*plain.Note)) > 10000 {
+		return fmt.Errorf("field %s length: must be <= %d", "note", 10000)
+	}
+	if plain.Number != nil && 9007199254740991 < *plain.Number {
+		return fmt.Errorf("field %s: must be <= %v", "number", 9007199254740991)
+	}
+	if plain.Number != nil && 1 > *plain.Number {
+		return fmt.Errorf("field %s: must be >= %v", "number", 1)
+	}
+	*j = ChiefOffer(plain)
+	return nil
+}
+
+// An order of the work that the chief made.
+type ChiefOrder struct {
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// Those that it put before all others, in this order.
+	Deliveries []events.Ulid `json:"deliveries"`
+
+	// Turn corresponds to the JSON schema field "turn".
+	Turn events.Ulid `json:"turn"`
+
+	// Whether POST /v1/chief/turns/{turn}/old-order puts the old order back now: for
+	// a day, as long as nobody has changed the order since.
+	Undo bool `json:"undo"`
+
+	// When the owner has put the old order back.
+	UndoneAt *time.Time `json:"undoneAt,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefOrder) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in ChiefOrder: required")
+	}
+	if _, ok := raw["deliveries"]; raw != nil && !ok {
+		return fmt.Errorf("field deliveries in ChiefOrder: required")
+	}
+	if _, ok := raw["turn"]; raw != nil && !ok {
+		return fmt.Errorf("field turn in ChiefOrder: required")
+	}
+	if _, ok := raw["undo"]; raw != nil && !ok {
+		return fmt.Errorf("field undo in ChiefOrder: required")
+	}
+	type Plain ChiefOrder
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ChiefOrder(plain)
+	return nil
 }
 
 // One question and its answer. waiting and running are open, and at most one turn
@@ -142,6 +278,13 @@ type ChiefTurn struct {
 
 	// Left out until a runner has the turn.
 	Model *string `json:"model,omitzero"`
+
+	// What the chief has prepared for the owner to tap. Only with an answer that is
+	// done, and left out when there is none.
+	Offers []ChiefOffer `json:"offers,omitzero"`
+
+	// Left out when this turn did not change the order of the work.
+	Order *ChiefOrder `json:"order,omitzero"`
 
 	// Question corresponds to the JSON schema field "question".
 	Question string `json:"question"`
@@ -869,6 +1012,9 @@ type Home struct {
 
 	// False when the Hub has no model for the chief, and so no GET /v1/chief.
 	Chief bool `json:"chief"`
+
+	// The newest order that the chief made, only while the old one can be put back.
+	ChiefOrder *ChiefOrder `json:"chiefOrder,omitzero"`
 
 	// As in a DeliveryList, with the last 10 that have ended.
 	Deliveries []DeliverySummary `json:"deliveries"`

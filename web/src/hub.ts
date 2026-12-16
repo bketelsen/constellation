@@ -1,6 +1,12 @@
 // The Hub, as the page asks it.
 import type { Chief, Delivery, Home, Issue, IssueList, MergeRules, Session } from "@constellation/schema/api";
-import type { Answer } from "./view.ts";
+import type { Answer, Env } from "./view.ts";
+
+export const env: Env = {
+  now: () => Date.now(),
+  setTimer: (f, ms) => setTimeout(f, ms),
+  clearTimer: (timer) => clearTimeout(timer as number | undefined),
+};
 
 async function answer<T>(response: Response): Promise<Answer<T>> {
   if (response.ok) return { status: "ok", value: (await response.json()) as T };

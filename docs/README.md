@@ -44,6 +44,7 @@ Docs are split by the question they answer:
 - [0030 — Let the chief read and prepare, and the owner tap](adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md)
 - [0031 — Let the owner approve what weakens a project](adr/0031-let-the-owner-approve-what-weakens-a-project.md)
 - [0032 — Send notifications through channels](adr/0032-send-notifications-through-channels.md)
+- [0033 — Update the Hub when its runners have the release](adr/0033-update-the-hub-when-its-runners-have-the-release.md)
 
 ### Org-wide decisions
 

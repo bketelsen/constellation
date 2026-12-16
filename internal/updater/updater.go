@@ -262,7 +262,10 @@ func (u *Updater) update(ctx context.Context) error {
 	if !ready {
 		return u.later(ctx, release, errors.Join(err, u.Disk.remove(stateFile)))
 	}
-	return u.replace(ctx, s)
+	if err := u.replace(ctx, s); err != nil {
+		return errors.Join(err, u.hold(ctx, release))
+	}
+	return nil
 }
 
 // notYet says why this machine does not take the release now, or "". It costs nothing to ask again soon.
@@ -317,14 +320,17 @@ func (u *Updater) runnersWithout(ctx context.Context, version string) string {
 	return ""
 }
 
-// later ends a try that has changed nothing, and leaves the release alone for a while. A signal to
-// stop says nothing about the release.
+// later ends a try that has changed nothing.
 func (u *Updater) later(ctx context.Context, r Release, err error) error {
-	if ctx.Err() == nil {
-		until := u.Clock.Now().Add(holdTime).UTC().Format(time.RFC3339)
-		err = errors.Join(err, u.Disk.write(laterFile, []byte(r.Version+" "+until+"\n")))
+	return errors.Join(err, u.hold(ctx, r), u.Disk.removeAll(staging))
+}
+
+// hold leaves the release alone for a while. A signal to stop says nothing about the release.
+func (u *Updater) hold(ctx context.Context, r Release) error {
+	if ctx.Err() != nil {
+		return nil
 	}
-	return errors.Join(err, u.Disk.removeAll(staging))
+	return u.Disk.write(laterFile, []byte(r.Version+" "+u.Clock.Now().Add(holdTime).UTC().Format(time.RFC3339)+"\n"))
 }
 
 // forHand fails when the release needs a person, because it changes what no updater puts in place.

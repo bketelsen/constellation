@@ -63,6 +63,11 @@ type world struct {
 	broken  string // what is wrong with the release's program
 	newRule bool   // the release changes the firewall
 	refuse  error
+	// full is a file for which the disk has no room.
+	full string
+	// runners are those that are connected to the Hub, and silent says that it does not tell.
+	runners []ConnectedRunner
+	silent  error
 }
 
 func newWorld(t *testing.T, role Role) *world {
@@ -127,6 +132,9 @@ func (w *world) does(what string) error {
 	if w.step == w.stopAt {
 		w.stop()
 		w.cannotStart = w.goesDown
+	}
+	if w.full != "" && what == "write "+w.full {
+		return errors.New("no space left on device")
 	}
 	if w.step == w.failAt {
 		w.failed = what
@@ -313,6 +321,8 @@ func (h *hubFake) EndDrain(context.Context) error {
 	w.drainUntil = time.Time{}
 	return nil
 }
+
+func (h *hubFake) Runners(context.Context) ([]ConnectedRunner, error) { return h.runners, h.silent }
 
 type releases world
 
@@ -809,15 +819,7 @@ func TestFailureAtEachStep(t *testing.T) {
 func TestFullDisk(t *testing.T) {
 	for _, full := range []string{"/usr/local/bin/hub", "/usr/local/bin/hubd", "/etc/systemd/system/constellation-hub.service"} {
 		w := newWorld(t, HubRole)
-		w.disk.before = func(what string) error {
-			if err := w.does(what); err != nil {
-				return err
-			}
-			if what == "write "+full {
-				return errors.New("no space left on device")
-			}
-			return nil
-		}
+		w.full = full
 		if err, _ := w.run(0); err == nil || !strings.Contains(err.Error(), "no space left") {
 			t.Errorf("the error is %v", err)
 		}
@@ -868,6 +870,7 @@ func failsThenKilled(t *testing.T, role Role, pause func(*world), fail int) bool
 		pause(w)
 		for range 3 {
 			_, _ = w.run(0)
+			w.now = w.now.Add(holdTime) // a try in vain is not repeated at once
 		}
 		if strings.HasPrefix(w.get(refusedFile), newVersion) {
 			if strings.Contains(w.failed, " /usr/local/") {
@@ -919,6 +922,7 @@ func TestNoUpdate(t *testing.T) {
 		"too new":               {world: func(*world) {}, age: 72 * time.Hour},
 		"no release here":       {world: func(w *world) { w.put(versionFile, "local") }, err: "no release"},
 		"another firewall":      {world: func(w *world) { w.newRule = true }, err: "installed by hand"},
+		"it is tried later":     {world: func(w *world) { w.put(laterFile, newVersion+" 2026-12-16T07:00:00Z\n") }},
 		"tasks that never end":  {world: func(w *world) { w.busyUntil = start.Add(1000 * time.Hour) }},
 		"a drain of the owner":  {world: func(w *world) { w.drainReason, w.drainUntil = "my work", start.Add(1000*time.Hour) }, drain: "my work"},
 		"a disk without a list": {world: func(w *world) { w.put(stateFile, "{") }, err: "state.json"},
@@ -943,6 +947,87 @@ func TestNoUpdate(t *testing.T) {
 				t.Errorf("the Hub drains for %q, want %q", got, tc.drain)
 			}
 		})
+	}
+}
+
+// The Hub takes a release when all runners that are connected have it, and else when it is old enough.
+func TestTheHubComesAfterItsRunners(t *testing.T) {
+	is := func(versions ...string) (all []ConnectedRunner) {
+		for i, v := range versions {
+			all = append(all, ConnectedRunner{fmt.Sprint("runner ", i), v})
+		}
+		return all
+	}
+	for name, tc := range map[string]struct {
+		world func(*world)
+		want  string
+	}{
+		"all have it":          {func(w *world) { w.runners = is("1.1.0", "1.1.0") }, newVersion},
+		"one has a newer one":  {func(w *world) { w.runners = is("1.1.0", "1.2.0") }, newVersion},
+		"one has the old one":  {func(w *world) { w.runners = is("1.1.0", "1.0.0") }, oldVersion},
+		"one is no release":    {func(w *world) { w.runners = is("1.1.0", "0.0.0-dev") }, oldVersion},
+		"none is connected":    {func(*world) {}, oldVersion},
+		"the Hub does not say": {func(w *world) { w.runners, w.silent = is("1.1.0"), errors.New("404") }, oldVersion},
+		"none, after the age":  {func(w *world) { w.now = start.Add(36 * time.Hour) }, newVersion},
+		"an old one, after it": {func(w *world) { w.runners, w.now = is("1.0.0"), start.Add(36*time.Hour) }, newVersion},
+		"another machine updates": {func(w *world) {
+			w.runners = is("1.1.0")
+			w.drainReason, w.drainUntil = "updater there: update to v1.1.0", start.Add(time.Hour)
+		}, oldVersion},
+		"somebody else's drain": {func(w *world) { w.runners = is("1.1.0"); w.drainReason, w.drainUntil = "my work", start.Add(time.Hour) }, oldVersion},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, HubRole)
+			w.release.Published = start
+			tc.world(w)
+			u := w.updater()
+			u.Age = 36 * time.Hour
+			if err := u.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == oldVersion && (len(w.log) != 1 || w.get(laterFile) != "") { // it removes what an older try left
+				t.Errorf("a look costs something: %q, %q", w.log, w.get(laterFile))
+			}
+			w.drainUntil = time.Time{}
+			w.works(tc.want)
+		})
+	}
+}
+
+// The timer starts the updater often. What did not work is not downloaded and drained for each time.
+func TestATryInVainIsNotRepeatedAtOnce(t *testing.T) {
+	for name, tc := range map[string]struct{ before, after func(*world) }{
+		"tasks run for too long": {func(w *world) { w.busyUntil = start.Add(4 * time.Hour) }, func(*world) {}},
+		"not attested":           {func(w *world) { w.refuse = errors.New("no attestation") }, func(w *world) { w.refuse = nil }},
+		"another firewall":       {func(w *world) { w.newRule = true }, func(w *world) { w.newRule = false }},
+		"a full disk":            {func(w *world) { w.full = "/usr/local/bin/constellation-sidecar" }, func(w *world) { w.full = "" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, RunnerRole)
+			tc.before(w)
+			_, _ = w.run(0)
+			tc.after(w)
+			tried := w.now
+			for w.now = tried.Add(15 * time.Minute); w.now.Before(tried.Add(holdTime)); w.now = w.now.Add(15 * time.Minute) {
+				if err, _ := w.run(0); err != nil || w.step != 1 { // it removes what an older try left
+					t.Fatalf("after %v: %d steps, %v", w.now.Sub(tried), w.step, err)
+				}
+			}
+			w.works(oldVersion)
+			if err, _ := w.run(0); err != nil {
+				t.Fatal(err)
+			}
+			w.works(newVersion)
+		})
+	}
+	// The next release is another one, and a clock that was wrong does not count.
+	for _, note := range []string{"v1.0.5 2026-12-16T06:00:00Z", newVersion + " 2036-12-16T06:00:00Z", newVersion + " soon"} {
+		w := newWorld(t, RunnerRole)
+		w.put(laterFile, note)
+		if err, _ := w.run(0); err != nil {
+			t.Fatal(err)
+		}
+		w.works(newVersion)
 	}
 }
 

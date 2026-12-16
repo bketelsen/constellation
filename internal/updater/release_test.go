@@ -251,6 +251,9 @@ func TestHubAPI(t *testing.T) {
 	if d, err := api.Drain(ctx); err != nil || d.On {
 		t.Errorf("the drain is %+v, %v", d, err)
 	}
+	if all, err := api.Runners(ctx); err != nil || len(all) != 0 {
+		t.Errorf("the runners are %+v, %v", all, err)
+	}
 	// A client's token, from before there was one for the updater, does the same.
 	if _, err := other.Drain(ctx); err != nil {
 		t.Error(err)

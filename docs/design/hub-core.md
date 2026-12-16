@@ -401,7 +401,8 @@ that says who can read its messages on the way, and joins the list of channels i
 the order of `GET /v1/deliveries`, the last 10 that have ended, the [drain](#draining-the-hub),
 whether the Hub moves deliveries, whether it has [a chief](#the-chief), how many runners are connected, the version of the app's
 files, and in `proposals` the [changes of projects that wait for an
-approval](#changes-that-need-an-approval), which is left out when there is none. The deliveries, the drain and the proposals are from one moment of the database, whose time is in the answer.
+approval](#changes-that-need-an-approval), which is left out when there is none. `chiefOrder` is there while an
+[order of the chief](chief.md#the-order) can be put back. The deliveries, the drain, the proposals and that order are from one moment of the database, whose time is in the answer.
 
 `otherPulls` has the open pull requests that belong to no open delivery, for the repository of each
 project at GitHub, at most the newest 100 of each:
@@ -435,9 +436,9 @@ The endpoints below `/v1/chief` are for a paired browser, and those below `/v1/r
 that was registered with `-chief`. [Chief](chief.md#a-turn) has them all, with their answers. The Hub gives each question to one
 runner at a time, beside the scheduler: it is no task, takes no slot, and goes on during a drain. Without
 `models.chief` in the [settings](deliveries.md#settings) each of them answers 404. The [tools](chief.md#tools) of the
-chief read what other endpoints of this page read, and change nothing.
+chief read what other endpoints of this page read, and change nothing but [the order of the work](chief.md#the-order).
 
-The questions and answers are in the table `chief_turns`, not in the event log, and go
+The questions and answers are in the table `chief_turns`, and the orders that the chief made in `chief_orders`, not in the event log. They go
 [90 days later](chief.md#the-conversation).
 
 ### Leases

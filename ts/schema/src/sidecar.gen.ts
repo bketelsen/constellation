@@ -91,6 +91,12 @@ export interface InitializeParams {
    */
   tools?: string[];
   /**
+   * JSON Schema of an object: the result that each prompt must end with. The sidecar then offers the tool submit_result beside tools, with this schema as its parameters, and asks the model again until a call is valid. After some reminders the prompt fails.
+   */
+  resultSchema?: {
+    [k: string]: unknown;
+  };
+  /**
    * How long the sidecar waits for a tool.before verdict before it blocks the call.
    */
   gateTimeoutMs?: number;
@@ -234,6 +240,12 @@ export interface PromptResult {
    * Final assistant text.
    */
   text: string;
+  /**
+   * The arguments of the last submit_result call, valid for resultSchema. Present only, and always, when initialize had a resultSchema.
+   */
+  result?: {
+    [k: string]: unknown;
+  };
 }
 export interface Verdict {
   verdict: "allow" | "deny" | "modify";

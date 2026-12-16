@@ -118,8 +118,9 @@ The other ways to `needs_owner`:
   that came shortly before the label, while the owner still looked at the old text.
 - **The web app.** A [page](web-app.md#design) shows an open issue, and the owner starts it there
   with the session of a paired browser. This is an approval by the owner too, so a client token
-  cannot do it. The page sends the digest of the title and the text that were on the screen, and
-  the Hub reads the issue again: when it has changed or is closed, nothing starts. The store keeps
+  cannot do it. The page sends the digest of the repository, the title and the text that were on the screen, and
+  the Hub reads the issue again: when it has changed or is closed, or the project has another
+  repository, nothing starts. The store keeps
   the id of the request as the key of the approval, with the name of the browser. The labels of the
   issue give the expected level at that moment. The label `ready-for-agent` is not needed and not
   set. Unlike a label, a start names the project, so it also works in a repository of more than one.
@@ -382,7 +383,9 @@ each step. Each ends the same, with one pull request.
 - **The App** needs these permissions for repositories: read and write for contents, issues,
   pull requests and workflows, and read for actions, checks and commit statuses. It needs no
   webhook. It must be installed on each repository.
-- **A repository with two projects:** labels start nothing in it, and the Hub's log says so.
+- **A repository with two projects:** labels start nothing in it, and the Hub's log says so. A
+  project that the Hub cannot read counts too beside one that it can, when what is stored still names
+  its repository.
 
 ### What can go wrong
 

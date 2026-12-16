@@ -2,6 +2,7 @@ package executor
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -132,7 +133,7 @@ func (s *steps) clean() {
 
 const (
 	branch     = "constellation/1-a"
-	codeAnswer = `{"title": "feat: more", "body": "It is more."}`
+	codeAnswer = `{"blocked": null, "title": "feat: more", "body": "It is more."}`
 	commit     = `echo more >> name.txt && git commit --quiet --all --message "feat: more"`
 )
 
@@ -142,7 +143,7 @@ func TestSteps(t *testing.T) {
 	s := newSteps(t)
 	base := s.tip("main")
 	look := `git status --short --branch; git log --format=%H..%an -1; git remote get-url origin; git rev-parse origin/main; pwd`
-	result, err := s.e.Execute(t.Context(), s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Text(codeAnswer)), ignore)
+	result, err := s.e.Execute(t.Context(), s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Submit(codeAnswer)), ignore)
 	first := s.tip(branch)
 	if err != nil || result.Status != runner.TaskDoneStatusDone || result.Step == nil || string(*result.Step.Head) != first || *result.Step.Title != "feat: more" || *result.Step.Body != "It is more." {
 		t.Fatalf("%+v, %v; the branch is at %q", result, err, first)
@@ -155,7 +156,7 @@ func TestSteps(t *testing.T) {
 	}
 
 	// The branch's name is enough to go on, whatever the base does in between.
-	result, err = s.e.Execute(t.Context(), s.task(runner.StepKindCode, first, sidecartest.Bash(commit), sidecartest.Text("Done.\n\n```json\n"+codeAnswer+"\n```")), ignore)
+	result, err = s.e.Execute(t.Context(), s.task(runner.StepKindCode, first, sidecartest.Bash(commit), sidecartest.Text("Done.\n\n```json\n"+codeAnswer+"\n```"), sidecartest.Submit(codeAnswer)), ignore)
 	second := s.tip(branch)
 	if err != nil || second == first || string(*result.Step.Head) != second {
 		t.Fatalf("%+v, %v", result, err)
@@ -165,15 +166,15 @@ func TestSteps(t *testing.T) {
 	}
 
 	// A reviewer gets the commit that it is about, also when the branch is not there any
-	// more. What it commits stays in the sandbox.
+	// more. What it commits stays in the sandbox. It has to name what must change.
 	s.asked = nil
 	var seen strings.Builder
-	review := s.task(runner.StepKindReview, first, sidecartest.Bash(look+"; "+commit), sidecartest.Text(`{"verdict":"changes","head":"x","findings":[{"title":"t","detail":"d"}]}`))
+	review := s.task(runner.StepKindReview, first, sidecartest.Bash(look+"; "+commit), sidecartest.Submit(`{"blocked":null,"verdict":"changes","findings":[]}`), sidecartest.Submit(`{"blocked":null,"verdict":"changes","findings":[{"title":"t","detail":"d","path":null,"line":null}]}`))
 	result, err = s.e.Execute(t.Context(), review, record(&seen))
 	if err != nil || string(*result.Step.Head) != first || *result.Step.Verdict != runner.StepResultVerdictChanges || len(result.Step.Findings) != 1 {
 		t.Fatalf("%+v, %v", result, err)
 	}
-	for _, want := range []string{"## " + branch, first + "..robot[bot]", s.git.URL, base, "/work"} {
+	for _, want := range []string{"## " + branch, first + "..robot[bot]", s.git.URL, base, "/work", "This is no result of a review step: it has no findings"} {
 		if !strings.Contains(seen.String(), want) {
 			t.Errorf("the reviewer does not see %q in %s", want, seen.String())
 		}
@@ -181,13 +182,33 @@ func TestSteps(t *testing.T) {
 	if fmt.Sprint(s.asked) != "[false]" || s.tip(branch) != second {
 		t.Errorf("it asked for access %v, and the branch is at %s", s.asked, s.tip(branch))
 	}
-	result, err = s.e.Execute(t.Context(), s.task(runner.StepKindPlan, "", sidecartest.Text(`{"plan":"Do it."}`)), ignore)
+	result, err = s.e.Execute(t.Context(), s.task(runner.StepKindPlan, "", sidecartest.Submit(`{"blocked":null,"plan":"Do it."}`)), ignore)
 	if err != nil || *result.Step.Plan != "Do it." || result.Step.Head != nil {
 		t.Errorf("%+v, %v", result, err)
 	}
-	result, err = s.e.Execute(t.Context(), s.task(runner.StepKindCode, second, sidecartest.Bash(commit), sidecartest.Text(`{"blocked":"Which colour?"}`)), ignore)
+	result, err = s.e.Execute(t.Context(), s.task(runner.StepKindCode, second, sidecartest.Bash(commit), sidecartest.Submit(`{"blocked":"Which colour?","title":null,"body":null}`)), ignore)
 	if err != nil || *result.Step.Blocked != "Which colour?" || s.tip(branch) != second {
 		t.Errorf("%+v, %v", result, err)
+	}
+	s.clean()
+}
+
+// A model that writes false for "nothing blocks me" asks the owner nothing: pi alone would make
+// the text "false" of it, and the step would end without its commit, or without its verdict.
+func TestFalseDoesNotBlock(t *testing.T) {
+	s := newSteps(t)
+	result, err := s.e.Execute(t.Context(), s.task(runner.StepKindCode, "", sidecartest.Bash(commit),
+		sidecartest.Submit(`{"blocked":false,"title":"feat: more","body":"It is more."}`), sidecartest.Submit(codeAnswer)), ignore)
+	head := s.tip(branch)
+	if err != nil || head == "" || result.Step == nil || result.Step.Blocked != nil || result.Step.Head == nil || string(*result.Step.Head) != head {
+		t.Fatalf("%+v, %v; the branch is at %q", result.Step, err, head)
+	}
+	for _, kind := range []runner.StepKind{runner.StepKindReview, runner.StepKindAccept} {
+		result, err := s.e.Execute(t.Context(), s.task(kind, head,
+			sidecartest.Submit(`{"blocked":false,"verdict":"pass","findings":[]}`), sidecartest.Submit(`{"blocked":null,"verdict":"pass","findings":[]}`)), ignore)
+		if err != nil || result.Step == nil || result.Step.Blocked != nil || result.Step.Verdict == nil || *result.Step.Verdict != runner.StepResultVerdictPass {
+			t.Errorf("%s: %+v, %v", kind, result.Step, err)
+		}
 	}
 	s.clean()
 }
@@ -197,7 +218,7 @@ func TestNoSecretInTheSandbox(t *testing.T) {
 	s := newSteps(t)
 	look := `cat /proc/*/environ /proc/*/cmdline | tr '\0' '\n'; git config --list --show-origin; env; grep -r ghs_ /work/.git "$HOME" /tmp /run /etc 2>/dev/null; ls -la / /run/constellation; ls -d ` + s.work + `/*; echo END`
 	// An event has only the begin of a long output, so it commits what it sees.
-	if _, err := s.e.Execute(t.Context(), s.task(runner.StepKindCode, "", sidecartest.Bash("("+look+") > seen 2>&1; git add seen; git commit --quiet --message seen"), sidecartest.Text(codeAnswer)), ignore); err != nil {
+	if _, err := s.e.Execute(t.Context(), s.task(runner.StepKindCode, "", sidecartest.Bash("("+look+") > seen 2>&1; git add seen; git commit --quiet --message seen"), sidecartest.Submit(codeAnswer)), ignore); err != nil {
 		t.Fatal(err)
 	}
 	seen := sidecartest.Git(t, s.git.Dir, "show", branch+":seen")
@@ -224,8 +245,8 @@ func TestBadCoders(t *testing.T) {
 		pushed     bool
 	}{
 		"no commit":             {"echo x > new.txt", codeAnswer, "?? new.txt", false},
-		"a bad answer":          {commit, "I am done.", "no result of a code step", true},
-		"half an answer":        {commit, `{"title":"feat: x"}`, "it has no body", true},
+		"a bad answer":          {commit, "I am done.", "the model gave no valid result, after 5 reminders: it ended its turn", true},
+		"half an answer":        {commit, `{"blocked":null,"title":"feat: x","body":null}`, "it called submit_result wrongly: This is no result of a code step: it has no body", true},
 		"other history":         {`git checkout --quiet --orphan new && ` + commit, codeAnswer, "do not go on from " + base, false},
 		"an older commit":       {`git commit --quiet --amend --message other`, codeAnswer, "do not go on from " + base, false},
 		"a broken repository":   {`rm -rf .git`, codeAnswer, "read the new commits", false},
@@ -236,7 +257,12 @@ func TestBadCoders(t *testing.T) {
 			if s.tip(branch) != "" {
 				sidecartest.Git(t, s.git.Dir, "update-ref", "-d", "refs/heads/"+branch)
 			}
-			result, err := s.e.Execute(t.Context(), s.task(runner.StepKindCode, "", sidecartest.Bash(tc.do), sidecartest.Text(tc.answer)), ignore)
+			answer := sidecartest.Submit(tc.answer)
+			if !strings.HasPrefix(tc.answer, "{") {
+				answer = sidecartest.Text(tc.answer)
+			}
+			script := append([]sidecar.ModelScriptElem{sidecartest.Bash(tc.do)}, slices.Repeat([]sidecar.ModelScriptElem{answer}, 6)...)
+			result, err := s.e.Execute(t.Context(), s.task(runner.StepKindCode, "", script...), ignore)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("%v, want %q", err, tc.want)
 			}
@@ -249,7 +275,7 @@ func TestBadCoders(t *testing.T) {
 	}
 	// From a commit that the Hub already knows, no change is an answer too.
 	sidecartest.Git(t, s.git.Dir, "update-ref", "refs/heads/"+branch, base)
-	result, err := s.e.Execute(t.Context(), s.task(runner.StepKindCode, base, sidecartest.Text(codeAnswer)), ignore)
+	result, err := s.e.Execute(t.Context(), s.task(runner.StepKindCode, base, sidecartest.Submit(codeAnswer)), ignore)
 	if err != nil || string(*result.Step.Head) != base || s.tip(branch) != base {
 		t.Errorf("%+v, %v", result, err)
 	}
@@ -286,7 +312,7 @@ func TestCommitsOfABrokenSession(t *testing.T) {
 	}
 	// Not for a task that somebody cancelled.
 	ctx, cancel := context.WithCancelCause(t.Context())
-	_, err := s.e.Execute(ctx, s.task(runner.StepKindCode, s.tip(branch), sidecartest.Bash(commit), sidecartest.Text(codeAnswer)), func(b events.Body) error {
+	_, err := s.e.Execute(ctx, s.task(runner.StepKindCode, s.tip(branch), sidecartest.Bash(commit), sidecartest.Submit(codeAnswer)), func(b events.Body) error {
 		if b.Type == events.EventTypeToolFinished {
 			cancel(hubclient.ErrCancelled)
 		}
@@ -351,7 +377,7 @@ func TestPushes(t *testing.T) {
 	stop := func(http.ResponseWriter, *http.Request, string) bool { panic(http.ErrAbortHandler) }
 	run := func(head string) (hubclient.Result, error) {
 		t.Helper()
-		return s.e.Execute(t.Context(), s.task(runner.StepKindCode, head, sidecartest.Bash(commit), sidecartest.Text(codeAnswer)), ignore)
+		return s.e.Execute(t.Context(), s.task(runner.StepKindCode, head, sidecartest.Bash(commit), sidecartest.Submit(codeAnswer)), ignore)
 	}
 	reset := func() {
 		t.Helper()
@@ -474,14 +500,14 @@ func TestPushes(t *testing.T) {
 		defer reset()
 		sidecartest.Git(t, s.git.Dir, "update-ref", "refs/heads/"+branch, other)
 		worked := false
-		task := s.task(runner.StepKindCode, base, sidecartest.Bash(commit), sidecartest.Text(codeAnswer))
+		task := s.task(runner.StepKindCode, base, sidecartest.Bash(commit), sidecartest.Submit(codeAnswer))
 		if result, err := s.e.Execute(t.Context(), task, func(events.Body) error { worked = true; return nil }); worked || err == nil || !strings.Contains(err.Error(), "somebody else changed the branch") || result.Step != nil || s.tip(branch) != other {
 			t.Errorf("%+v, %v", result, err)
 		}
 	})
 	t.Run("the lease is lost", func(t *testing.T) {
 		defer reset()
-		task := s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Text(codeAnswer))
+		task := s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Submit(codeAnswer))
 		asked := len(s.asked)
 		task.Held = func() bool { // until the runner has access to push
 			s.mu.Lock()
@@ -508,7 +534,7 @@ func TestPushes(t *testing.T) {
 				}
 				return false
 			})
-			result, err := s.e.Execute(ctx, s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Text(codeAnswer)), ignore)
+			result, err := s.e.Execute(ctx, s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Submit(codeAnswer)), ignore)
 			if tip := s.tip(branch); (tip != "") != arrives || err == nil || result.Step == nil || arrives && string(*result.Step.Head) != tip {
 				t.Errorf("%+v, %v, the branch is at %q", result, err, tip)
 			}
@@ -518,7 +544,7 @@ func TestPushes(t *testing.T) {
 		defer reset()
 		defer s.refuse(nil, 0)
 		s.asked = nil
-		task := s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Text(codeAnswer))
+		task := s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Submit(codeAnswer))
 		result, err := s.e.Execute(t.Context(), task, func(events.Body) error {
 			s.refuse(fmt.Errorf("%w: the Hub answers 409", hubclient.ErrNoAccess), -1)
 			return nil
@@ -554,13 +580,16 @@ func TestTools(t *testing.T) {
 	}
 	run := func(prepare string) (string, error) {
 		t.Helper()
-		task := s.task(runner.StepKindPlan, "", sidecartest.Bash("cat /cache/made name.txt | tr '\\n' ' '; echo bad >> /cache/made"), sidecartest.Reflect())
+		task := s.task(runner.StepKindPlan, "", sidecartest.Bash("cat /cache/made name.txt | tr '\\n' ' '; echo bad >> /cache/made"), sidecartest.Reflect(), sidecartest.Submit(`{"blocked":null,"plan":"x"}`))
 		task.Spec.Project.Sandbox = &project.Sandbox{Prepare: &prepare}
-		_, err := s.e.Execute(t.Context(), task, ignore)
-		if err == nil {
-			t.Fatal("the answer is no plan")
-		}
-		return err.Error(), err
+		var said events.MessageCompleted
+		_, err := s.e.Execute(t.Context(), task, func(b events.Body) error {
+			if b.Type != events.EventTypeMessageCompleted {
+				return nil
+			}
+			return json.Unmarshal(b.Data, &said)
+		})
+		return said.Text, err
 	}
 	caches := func() (n int) {
 		t.Helper()
@@ -578,7 +607,10 @@ func TestTools(t *testing.T) {
 	const prepare = `cat name.txt > /cache/made; date +%N >> /cache/made; mkdir /cache/ro; touch /cache/ro/x; chmod 500 /cache/ro`
 	made := func() string {
 		t.Helper()
-		out, _ := run(prepare)
+		out, err := run(prepare)
+		if err != nil {
+			t.Fatal(err)
+		}
 		_, out, _ = strings.Cut(out, "bash ok: ")
 		out, _, _ = strings.Cut(out, "\n")
 		return out
@@ -601,7 +633,7 @@ func TestTools(t *testing.T) {
 	if n := caches(); n != 1 {
 		t.Errorf("%d caches are there", n)
 	}
-	if _, err := run("echo broken; exit 3"); !strings.Contains(err.Error(), "install the project's tools: ") || !strings.Contains(err.Error(), "broken") {
+	if _, err := run("echo broken; exit 3"); err == nil || !strings.Contains(err.Error(), "install the project's tools: ") || !strings.Contains(err.Error(), "broken") {
 		t.Errorf("%v", err)
 	}
 	if n := caches(); n != 1 {

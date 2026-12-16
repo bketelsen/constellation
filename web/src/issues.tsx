@@ -14,7 +14,7 @@ export function IssuesPage({ value: list, now }: { value: IssueList; now: Now })
       {list.projects.map((p) => (
         <section key={p.project}>
           <h2>{p.project} <span class="quiet">{p.repo}</span></h2>
-          {p.error && <p class="notice text">GitHub does not answer for this one: {clean(p.error)}</p>}
+          {p.error && <p class="notice text">{p.repo ? "GitHub does not answer for this one" : "The Hub cannot read this project"}: {clean(p.error)}</p>}
           {!p.error && p.issues.length === 0 && <p class="quiet">No open issue.</p>}
           {p.issues.length > 0 && (
             <ul class="steps">
@@ -41,6 +41,8 @@ export function IssuePage({ value, now, actions }: { value: Issue; now: Now; act
   const title = useRef<HTMLHeadingElement>(null);
   const taken = useRef(false);
   const changed = read.digest !== value.digest;
+  // Where it is and who wrote it belong to the text that is on the screen.
+  const shown = changed ? read : value;
   const key = `issue ${value.project}#${value.number}`;
   const action = actions.get(key);
   const waits = action?.state === "sending" || action?.state === "late" || action?.state === "done";
@@ -58,16 +60,16 @@ export function IssuePage({ value, now, actions }: { value: Issue; now: Now; act
       {value.delivery && <Card d={value.delivery} now={now} />}
       <article>
         <p class="top">
-          <Link to={`https://github.com/${value.repo}/issues/${value.number}`}>{value.repo}#{value.number}</Link>
-          <span class="quiet">{clean(value.by)}, <Time at={value.createdAt} now={now} /></span>
-          {value.level && <span class="quiet">{value.level}</span>}
+          <Link to={`https://github.com/${shown.repo}/issues/${shown.number}`}>{shown.repo}#{shown.number}</Link>
+          <span class="quiet">{clean(shown.by)}, <Time at={shown.createdAt} now={now} /></span>
+          {shown.level && <span class="quiet">{shown.level}</span>}
         </p>
-        <h1 tabIndex={-1} ref={title}>{clean(read.title)}</h1>
-        {read.body === "" ? <p class="quiet">It has no text.</p> : <p class="text">{clean(read.body)}</p>}
+        <h1 tabIndex={-1} ref={title}>{clean(shown.title)}</h1>
+        {shown.body === "" ? <p class="quiet">It has no text.</p> : <p class="text">{clean(shown.body)}</p>}
       </article>
       {changed && (
         <p class="notice" role="status">
-          This issue has changed since you opened it. <button type="button" class="plain" onClick={showNew}>Show the new text</button>
+          {read.repo === value.repo ? "This issue has changed since you opened it." : `The project has another repository since you opened this issue: ${value.repo}.`} <button type="button" class="plain" onClick={showNew}>Show the new text</button>
         </p>
       )}
       {!value.delivery && (

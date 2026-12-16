@@ -81,11 +81,12 @@ func TestOtherPulls(t *testing.T) {
 			{Number: 8, Title: "Made by a delivery", By: "robot[bot]", CreatedAt: at, Draft: true, Review: delivery.ReviewNeeded},
 			{Number: 9, Title: "Other", By: "bob", CreatedAt: at, Review: delivery.ReviewApproved, Checks: delivery.ChecksPassed},
 		}},
+		{Project: "old", Err: errors.New("no spec")},
 	}
 	numbers := func() string {
 		t.Helper()
 		all := home().OtherPulls
-		if len(all) != 2 || all[0].At != nil || *all[0].Error != "down" || len(all[0].Pulls) != 0 || !all[1].At.Equal(at) || !all[1].More || all[1].Error != nil {
+		if len(all) != 3 || *all[0].Repo != "acme/api" || all[2].Repo != nil || *all[2].Project != "old" || *all[2].Error != "no spec" || all[0].At != nil || *all[0].Error != "down" || len(all[0].Pulls) != 0 || !all[1].At.Equal(at) || !all[1].More || all[1].Error != nil {
 			t.Fatalf("%+v", all)
 		}
 		var found []string

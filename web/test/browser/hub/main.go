@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -112,8 +113,7 @@ func run(ctx context.Context, dir string) error {
 	if err := s.start(ctx); err != nil {
 		return err
 	}
-	p := project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git"}
-	if _, _, err := s.db.ApplyProject(ctx, p, "test", ""); err != nil {
+	if err := s.project(ctx, "web", "acme/web", false); err != nil {
 		return err
 	}
 	runnerID, _, err := auth.NewRunner(ctx, s.db, "test", store.Trust{Isolation: project.RunnerIsolationSandbox})
@@ -155,10 +155,26 @@ func (s *scripted) do(ctx context.Context, c command) error {
 	case c.Pull != nil:
 		s.issues.pull(c.Pull.Number, c.Pull.Title, c.Pull.By, c.Pull.Closed)
 		return nil
+	case c.Project != nil:
+		return s.project(ctx, c.Project.Name, c.Project.Repo, c.Project.Broken)
 	case c.Task != nil:
 		return s.work(ctx, c)
 	}
 	return s.deliver(ctx, c.Delivery.Issue, c.Delivery.Title, events.DeliveryStateState(c.Delivery.State), c.Delivery.Reason)
+}
+
+// project makes a project, or gives it another repository. All have the same issues.
+func (s *scripted) project(ctx context.Context, name, repo string, broken bool) error {
+	p := project.ProjectSpec{Project: project.Name(name), Owner: "acme", Repo: "https://github.com/" + repo + ".git"}
+	if _, _, err := s.db.ApplyProject(ctx, p, "test", ""); err != nil || !broken {
+		return err
+	}
+	db, err := sql.Open("sqlite", filepath.Join(s.dir, "hub.db"))
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, "DROP TRIGGER project_versions_no_update; UPDATE project_versions SET spec = 'x' WHERE project_id = ?", name)
+	return errors.Join(err, db.Close())
 }
 
 // admit makes the delivery of an issue, or returns the one that it has.

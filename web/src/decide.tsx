@@ -19,18 +19,19 @@ export function Decide({ value: d, fresh, actions }: { value: Delivery; fresh: b
   // The button that was pressed goes away, so the focus goes to what comes instead of it.
   const question = useRef<HTMLParagraphElement>(null);
   const first = useRef<HTMLButtonElement>(null);
+  const whole = useRef<HTMLElement>(null);
   const was = useRef(false);
   useLayoutEffect(() => {
     if (sure) question.current?.focus();
-    else if (was.current) first.current?.focus();
+    else if (was.current) (first.current && !first.current.disabled ? first : whole).current?.focus();
     was.current = sure;
   }, [sure]);
   const said = <div role="status">{action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>;
-  if (status.waitsFor === "nothing") return <section>{said}</section>;
+  if (status.waitsFor === "nothing") return <section ref={whole} tabIndex={-1}>{said}</section>;
   const ready = status.state === "ready";
   const who = d.plan || ready ? "the coder" : "the agent";
   return (
-    <section class="decide">
+    <section class="decide" ref={whole} tabIndex={-1}>
       {status.waitsFor === "owner" && (
         <>
           <label for="note">{ready ? "What must change?" : `A note for ${who}, if it needs one`}</label>

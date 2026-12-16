@@ -10,7 +10,7 @@
   --good: light-dark(#1a6b3a, #7ad69a);
 }
 * { box-sizing: border-box; }
-body { margin: 0 auto; max-width: 46rem; padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) calc(5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); background: var(--back); color: var(--text); font: 1rem/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+body { margin: 0 auto; max-width: 46rem; padding: max(1rem, env(safe-area-inset-top) + .75rem) max(1rem, env(safe-area-inset-right)) calc(6.5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); background: var(--back); color: var(--text); font: 1rem/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
 header { font-size: .95rem; font-weight: 600; margin: 0 0 .6rem; color: var(--quiet); }
 h1 { font: inherit; margin: 0; }
 /* These get the focus from the page, not from a key, and cannot be used. */
@@ -57,8 +57,9 @@ textarea { display: block; width: 100%; margin: .3rem 0; padding: .6rem; font: i
 /* A finger needs 44 px, also for what is only a line of text. A mouse does not, so a desktop keeps its short lines. */
 @media (pointer: coarse) {
   nav a { display: inline-block; padding: .75rem 0; margin: -.75rem 0 -.35rem; }
-  .top { align-items: center; margin-top: -.7rem; }
-  .top a { display: inline-block; padding: .75rem 0; }
+  p a:not(.button) { padding: .85rem 0; } /* in a line of text this moves nothing */
+  .top { align-items: center; margin: -.8rem 0 0; }
+  .top a { display: inline-block; }
   h3 a { display: block; padding: .65rem 0; margin: -.4rem 0; }
   .steps > li > a { display: block; padding: .85rem 0 .45rem; margin-top: -.6rem; }
   section > details > summary { padding: .7rem 0; }

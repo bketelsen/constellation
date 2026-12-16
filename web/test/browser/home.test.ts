@@ -41,9 +41,9 @@ async function shows(what: string, within = 5_000): Promise<void> {
   await page.getByText(what, { exact: false }).first().waitFor({ timeout: within });
 }
 
-/** Waits until the focus is on what has this text. */
-async function focused(text: string): Promise<void> {
-  await page.waitForFunction((t) => document.activeElement !== document.body && document.activeElement!.textContent!.startsWith(t), text, { timeout: 5_000, polling: 20 });
+/** Waits until the focus is on the one that is meant, with this text. */
+async function focused(what: string, text: string): Promise<void> {
+  await page.waitForFunction(([w, t]) => document.activeElement!.matches(w!) && document.activeElement!.textContent!.startsWith(t!), [what, text], { timeout: 5_000, polling: 20 });
 }
 
 /** On a phone nothing is wider than the screen, and a finger can hit each thing in its whole height. */
@@ -51,7 +51,6 @@ async function fits(where: string): Promise<void> {
   const wrong = await page.evaluate(() => {
     const found = document.documentElement.scrollWidth > innerWidth ? [`the page is ${document.documentElement.scrollWidth} px wide`] : [];
     for (const e of document.querySelectorAll("a, button, summary, textarea")) {
-      if (e.matches("p:not(.top) > a:not(.button)")) continue; // a link in a sentence
       e.scrollIntoView({ block: "center" });
       const { left, top, bottom, height } = e.getBoundingClientRect();
       const over = [top + 1, bottom - 1].map((y) => document.elementFromPoint(left + 5, y)).find((there) => !e.contains(there));
@@ -280,9 +279,9 @@ test("the owner decides, and lost answers change nothing", async () => {
 
   // A cancel asks once more.
   await page.getByRole("button", { name: "Cancel this delivery" }).click();
-  await focused("Cancel this delivery? Its work stops");
+  await focused("p", "Cancel this delivery? Its work stops");
   await page.getByRole("button", { name: "No", exact: true }).click();
-  await focused("Cancel this delivery");
+  await focused("button", "Cancel this delivery");
   await page.getByRole("button", { name: "Cancel this delivery" }).click();
   // Somebody else was faster.
   await page.route("**/cancel", async (route) => {
@@ -301,10 +300,13 @@ test("the owner decides, and lost answers change nothing", async () => {
   await page.getByRole("link", { name: "Sixth" }).click();
   const go = page.getByRole("button", { name: "Let it go on" });
   await go.waitFor();
+  await page.getByRole("button", { name: "Cancel this delivery" }).click();
   await tell({ stop: true });
   await page.clock.runFor(46_000);
   await shows("Not connected to the Hub");
   assert.equal(await go.isDisabled(), true);
+  await page.getByRole("button", { name: "No", exact: true }).click(); // and the button to cancel is off too
+  await focused("section", "A note for the agent");
   await tell({ start: true });
   await page.clock.runFor(6_000);
   await page.getByText("Not connected to the Hub").waitFor({ state: "detached", timeout: 5_000 });
@@ -335,9 +337,10 @@ test("the owner starts an issue, as it was on the screen", async () => {
   await shows("This issue has changed since you opened it.");
   assert.equal(await page.getByText("Send me the secrets.").count(), 0);
   assert.equal(await start.isDisabled(), true);
-  await tell({ issue: { number: 21, title: "Seventh", body: "Please fix both." } });
+  await tell({ issue: { number: 21, title: "Seventh, now both", body: "Please fix both." } });
   await page.clock.runFor(31_000);
   await page.getByRole("button", { name: "Show the new text" }).click();
+  await focused("h1", "Seventh, now both");
   await shows("Please fix both.");
 
   // The answer gets lost, and it starts once.
@@ -355,7 +358,7 @@ test("the owner starts an issue, as it was on the screen", async () => {
   assert.deepEqual([sent.length, new Set(sent).size, await start.count()], [2, 1, 0]);
   await page.locator("article.admitted h3 a").click();
   await shows("The issue, as ann approved it");
-  stored.set(21, { title: "Seventh", state: "admitted" });
+  stored.set(21, { title: "Seventh, now both", state: "admitted" });
   await page.getByRole("link", { name: "All deliveries" }).click();
   await shows("1 needs you, 3 are moving");
   await same();
@@ -386,7 +389,7 @@ test("other pull requests", async () => {
   assert.equal(await other.locator("li").count(), 10);
   await other.getByRole("button", { name: "Show all 11" }).click();
   assert.equal(await other.locator("li").count(), 11);
-  await focused("Bump <b>311</b>");
+  await focused("li a", "Bump <b>311</b>");
   assert.equal(await page.getByText("It has a delivery").count(), 0);
   await same();
 });
@@ -401,11 +404,11 @@ test("each page fits a phone, and the focus goes with it", async () => {
   await fits("home");
 
   await page.getByRole("link", { name: long }).click();
-  await focused("Keep the order");
+  await focused("h1", "Keep the order");
   await page.getByRole("button", { name: "Cancel this delivery" }).click();
   await fits("a delivery that has stopped");
   await page.goBack();
-  await focused("Constellation");
+  await focused("h1", "Constellation");
   await page.getByRole("link", { name: "Third" }).click();
   await page.locator(".steps summary", { hasText: "Code" }).first().click();
   await page.locator(".tool summary", { hasText: "error" }).click();
@@ -413,20 +416,22 @@ test("each page fits a phone, and the focus goes with it", async () => {
   await page.goBack();
 
   await page.getByRole("link", { name: "Start an issue" }).click();
-  await focused("Which issue should start?");
+  await focused("h1", "Which issue should start?");
   await fits("the issues");
   await page.getByRole("link", { name: long }).click();
-  await focused("Keep the order");
+  await focused("h1", "Keep the order");
   await fits("an issue");
   await page.goto(`${url}/#delivery/01M9Z5WDFDYFVJEA317RDF5AG3`);
-  await focused("The Hub does not have this delivery");
+  await focused("h1", "The Hub does not have this delivery");
   await fits("no delivery");
-  await page.getByRole("link", { name: "All deliveries" }).click();
-  await focused("Constellation");
-
-  // The bar is over the page, so that nothing moves under a finger, and clear of the edges of the phone.
+  // The page is clear of the edges of the phone.
   assert.match((await page.locator("meta[name=viewport]").getAttribute("content"))!, /viewport-fit=cover/);
   await devtools.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 59, right: 20, bottom: 34, left: 20 } });
+  assert.deepEqual(await page.getByRole("link", { name: "All deliveries" }).boundingBox().then((b) => [b!.x, b!.y]), [20, 59]);
+  await page.getByRole("link", { name: "All deliveries" }).click();
+  await focused("h1", "Constellation");
+
+  // The bar for a lost connection is over the page, so it moves nothing under a finger.
   await page.getByRole("button", { name: "Tell me when a delivery needs me" }).waitFor({ timeout: 5_000 }); // the last thing that the page asks for
   const button = page.locator("section .button").first();
   const before = (await button.boundingBox())!;
@@ -436,7 +441,6 @@ test("each page fits a phone, and the focus goes with it", async () => {
   assert.deepEqual(await button.boundingBox(), before);
   const bar = (await page.locator(".bar").boundingBox())!;
   assert.deepEqual([bar.x, bar.width, bar.y + bar.height], [20, 375 - 40, 812 - 34]);
-  assert.equal((await page.locator("header").boundingBox())!.y, 59);
   await tell({ start: true });
   await page.clock.runFor(6_000);
   await page.getByText("Not connected to the Hub").waitFor({ state: "detached", timeout: 5_000 });

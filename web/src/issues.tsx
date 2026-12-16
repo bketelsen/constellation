@@ -1,5 +1,5 @@
 import type { Issue, IssueList } from "@constellation/schema/api";
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Actions } from "./actions.ts";
 import { Card, Link, type Now, Time } from "./card.tsx";
 import { issuePath } from "./hub.ts";
@@ -39,6 +39,7 @@ export function IssuePage({ value, now, actions }: { value: Issue; now: Now; act
   // in the moment before.
   const [read, setRead] = useState(value);
   const title = useRef<HTMLHeadingElement>(null);
+  const taken = useRef(false);
   const changed = read.digest !== value.digest;
   const key = `issue ${value.project}#${value.number}`;
   const action = actions.get(key);
@@ -46,8 +47,12 @@ export function IssuePage({ value, now, actions }: { value: Issue; now: Now; act
   const start = () => void actions.ask(key, `${issuePath(value.project, value.number)}/start`, { digest: read.digest });
   const showNew = () => {
     setRead(value);
-    title.current?.focus(); // the button goes away
+    taken.current = true;
   };
+  // The button goes away, so the focus goes to the title, when that is the new one.
+  useLayoutEffect(() => {
+    if (taken.current) title.current?.focus();
+  }, [read]);
   return (
     <main>
       {value.delivery && <Card d={value.delivery} now={now} />}

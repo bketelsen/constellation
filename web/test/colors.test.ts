@@ -25,4 +25,5 @@ test("the colors have enough contrast", () => {
       }
     }
   }
+  assert.doesNotMatch(css, /opacity/, "it takes contrast away");
 });

@@ -58,8 +58,8 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
 - The first thing on the page is a sentence: `2 need you, 1 is moving`. The same number is in
   the title of the page and on the app's icon.
 - **When the app is not connected,** a bar says since when, and each time on the page is the
-  time of what it shows. Actions are off. The bar is over the lower end of the screen, so that
-  nothing moves under a finger when it comes or goes.
+  time of what it shows. Actions are off. The bar is over the lower end of the screen, so it
+  moves nothing under a finger when it comes or goes.
 - The button for a new issue comes after what needs the owner.
 - **When no runner is connected, or the Hub drains** ([issue
   104](https://github.com/bketelsen/constellation/issues/104)), the page says it at the top,
@@ -116,8 +116,8 @@ text of the issue, and the owner starts exactly that:
 
 **On a phone and without a mouse:**
 
-- A page is never wider than the screen. Where a finger is used, each button, and each link that is
-  not part of a sentence, can be hit on 44 pixels of height. A mouse keeps the shorter lines.
+- A page is never wider than the screen. Where a finger is used, each button and
+  each link can be hit on 44 pixels of height. A mouse keeps the shorter lines.
 - The page keeps clear of the edges that a phone needs for itself.
 - Each text has a contrast of at least 4.5 to 1, in light and in dark, also a button that is off.
 - A page that a link opens gets the focus on its first heading, so that a screen reader says where

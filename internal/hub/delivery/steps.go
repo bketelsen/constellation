@@ -462,7 +462,9 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 	} else if task.Limited {
 		// It did not fail at its work, so it counts as no try. All such tasks of a step share
 		// the time of the first one.
-		if m = e.ask(d, kind, task.Spec.Model); m.task != nil && !d.StepUntil.IsZero() {
+		if !d.StepUntil.IsZero() && !e.Clock.Now().Before(d.StepUntil) {
+			m = needsOwner(d, fmt.Sprintf("%s took too long, the last time with: %s", kind, problem), d.State)
+		} else if m = e.ask(d, kind, task.Spec.Model); m.task != nil && !d.StepUntil.IsZero() {
 			m.Until, m.StepUntil = d.StepUntil, d.StepUntil
 		}
 	} else if d.Tries++; d.Tries >= e.Limits.Tries {

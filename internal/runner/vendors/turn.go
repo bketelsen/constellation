@@ -21,6 +21,9 @@ type turn struct {
 	open     []string // calls that have not ended
 	calls    map[string]time.Time
 
+	// boxed is set when the program has said that its own sandbox is on.
+	boxed bool
+
 	// resets is when the limit ends that the program told of last.
 	resets time.Time
 

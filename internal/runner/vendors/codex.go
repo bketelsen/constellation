@@ -24,7 +24,7 @@ var codex = vendor{
 	home:   "CODEX_HOME",
 	hosts:  []string{"chatgpt.com", "auth.openai.com"},
 	command: func(program, model, schema string) []string {
-		args := append([]string{program, "exec", "--json", "--ephemeral", "--ignore-user-config", "--model", model, "--disable", "apps", "--disable", "plugins",
+		args := append([]string{program, "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--model", model, "--disable", "apps", "--disable", "plugins",
 			"-c", `web_search="disabled"`, "-c", "analytics.enabled=false", "-c", "check_for_update_on_startup=false"}, codexSettings...)
 		if schema != "" {
 			args = append(args, "--output-schema", sandbox.Config+"/"+schemaFile)

@@ -116,7 +116,8 @@ program with the prompt on its standard input, and turns the JSON lines that it 
 programs.
 
 - **The program's own sandbox is on.** It keeps the sign-in from the commands of the agent.
-  The adapter stops Claude Code unless its first message says that its sandbox is on. For
+  The adapter stops Claude Code when it says that its sandbox is off, and takes no answer
+  before it has said that it is on. For
   Codex, the runner tries the same settings at its start, without a model: a command in them
   must not be able to read the sign-in.
 - **The sign-in is shared** by all tasks of a program, also while they run at once, because a
@@ -124,15 +125,22 @@ programs.
   what another one left there.
 - **Nothing of the owner's account:** Claude Code has a list of tools that work in the
   checkout, and no other, such as one that sends a message or starts a job in the cloud. It
-  reads no settings of the user, and has no hooks and no MCP servers. Codex ignores the
-  user's settings and has no apps, plugins and web search.
+  has no hooks and no MCP servers. Codex ignores the settings and rules of the user and has no
+  apps, plugins and web search.
+- **No settings from the checkout.** A project's settings for Claude Code can name a command
+  that the program runs outside its sandbox, such as `apiKeyHelper`, and an agent could write
+  them for the next round. So it reads only those of the runner. The instructions of a project
+  come with its settings, so a text from the runner asks the agent to read `CLAUDE.md` or
+  `AGENTS.md` first. Codex reads `AGENTS.md` itself, and no `.codex/config.toml`, because the
+  checkout is not a trusted project for it.
 - **Commands reach** the hosts of the project only, with Claude Code. With Codex they also
   reach the hosts of the program, but without its sign-in.
 - **Files in the checkout.** Claude Code's sandbox puts empty files such as `.mcp.json` there
   while a command runs. The runner adds their names to the checkout's `.git/info/exclude`, so
   that no commit has them. A directory with such a name, such as `.vscode`, is not excluded.
-  When the agent writes a file with such a name and does not commit it, the step fails after
-  its push, and names the file.
+  The text from the runner tells the agent to add such a file with `git add --force`. When a
+  new one with something in it is not in the last commit, the step fails after its push, and
+  names the file.
 - **The key for pi** goes to the sidecar as in
   [Runner and sidecar](runner-sidecar.md#installing-the-sidecar), and only the one for the
   provider of the task.

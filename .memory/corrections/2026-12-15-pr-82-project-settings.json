@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "Claude Code runs commands that the settings of a project name, such as apiKeyHelper, outside its sandbox, so an agent that writes such a file can reach the sign-in. Load no settings from the checkout, and ask for the instructions of the project in a text.",
+  "evidence": "bketelsen/constellation#82, trial with a marker file on head 1752e96",
+  "promoted_to": "internal/runner/vendors/vendors_test.go"
+}

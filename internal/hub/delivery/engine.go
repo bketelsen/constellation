@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -146,9 +147,13 @@ func New(c Config) (*Engine, error) {
 		if len(c.Models[kind]) == 0 {
 			return nil, fmt.Errorf("delivery: no model for %s", kind)
 		}
-		for _, m := range c.Models[kind] {
+		for i, m := range c.Models[kind] {
 			if m.Vendor == "" {
 				return nil, fmt.Errorf("delivery: a model for %s has no vendor", kind)
+			}
+			// After a failure comes the model behind the one that failed.
+			if slices.ContainsFunc(c.Models[kind][:i], func(o Model) bool { return reflect.DeepEqual(o.Model, m.Model) }) {
+				return nil, fmt.Errorf("delivery: a model is in the list for %s twice", kind)
 			}
 		}
 	}

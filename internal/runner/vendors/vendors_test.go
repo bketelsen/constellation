@@ -147,6 +147,7 @@ func TestHowATurnEnds(t *testing.T) {
 		// The program is stopped: it would go on for ever.
 		{name: "no sandbox", kind: "claude", prompt: `{"type":"system","subtype":"init","sandbox_enabled":false}` + "\n!exec tail -f /dev/null\n" + claudeDone, err: "without its sandbox"},
 		{name: "nothing said about the sandbox", kind: "claude", prompt: `{"type":"system","subtype":"init"}` + "\n!exec tail -f /dev/null\n", err: "without its sandbox"},
+		{name: "an answer without a word about the sandbox", kind: "claude", prompt: claudeDone + "!exec tail -f /dev/null\n", err: "without its sandbox"},
 		{name: "no answer in the form", kind: "claude", prompt: claudeStarts + `{"type":"result","subtype":"success","result":"I will not"}` + "\n", err: "no answer in the form that was asked for: I will not"},
 		{name: "an error of claude", kind: "claude", prompt: claudeStarts + `{"type":"result","subtype":"success","is_error":true,"api_error_status":401,"result":"Please run /login"}` + "\n!exit 1\n", err: "claude failed: success: Please run /login"},
 		{name: "a limit with its end", kind: "claude", limit: 90 * time.Minute, err: "the plan has reached its limit",
@@ -299,7 +300,7 @@ func TestSettings(t *testing.T) {
 		t.Errorf("git would see what the sandbox adds: %s", got)
 	}
 	arguments := read(filepath.Join(b.Work, "arguments"))
-	for _, want := range []string{"--model\nopus\n", "--setting-sources\nproject\n", "--strict-mcp-config\n", "--settings\n/run/constellation/config/settings.json\n", "--no-session-persistence\n", "--json-schema\n{\"type\":\"object\"}\n"} {
+	for _, want := range []string{"--model\nopus\n", "--setting-sources\n\n", "--strict-mcp-config\n", "--settings\n/run/constellation/config/settings.json\n", "--no-session-persistence\n", "--json-schema\n{\"type\":\"object\"}\n"} {
 		if !strings.Contains(arguments, want) {
 			t.Errorf("no %q in %s", want, arguments)
 		}
@@ -331,7 +332,7 @@ func TestSettings(t *testing.T) {
 	}
 
 	command := strings.Join(codex.command("codex", "gpt", "{}"), " ")
-	for _, want := range []string{"--model gpt ", "--ephemeral", "--ignore-user-config", "--disable apps", "--disable plugins", `web_search="disabled"`, `default_permissions="runner"`,
+	for _, want := range []string{"--model gpt ", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--disable apps", "--disable plugins", `web_search="disabled"`, `default_permissions="runner"`,
 		`"/run/constellation/signin"="deny"`, "--output-schema /run/constellation/config/answer.schema.json -"} {
 		if !strings.Contains(command, want) {
 			t.Errorf("no %q in %s", want, command)

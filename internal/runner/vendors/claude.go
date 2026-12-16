@@ -2,7 +2,7 @@ package vendors
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"strings"
 	"time"
 
@@ -25,9 +25,10 @@ var claude = vendor{
 	// runs outside of it too, and an agent can write one into the project's settings.
 	settings: func(hosts []string) ([]byte, error) {
 		return json.Marshal(map[string]any{
-			"disableAllHooks": true,
-			"attribution":     map[string]string{"commit": "", "pr": ""},
-			"permissions":     map[string]any{"deny": []string{"Read(/" + sandbox.SignIn + "/**)", "Edit(/" + sandbox.SignIn + "/**)"}},
+			"disableAllHooks":           true,
+			"disableClaudeAiConnectors": true,
+			"attribution":               map[string]string{"commit": "", "pr": ""},
+			"permissions":               map[string]any{"deny": []string{"Read(/" + sandbox.SignIn + "/**)", "Edit(/" + sandbox.SignIn + "/**)"}},
 			"sandbox": map[string]any{
 				"enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false,
 				"filesystem": map[string]any{"allowWrite": []string{sandbox.Work, sandbox.Home, sandbox.Cache, "/tmp"}, "denyRead": []string{sandbox.SignIn}},
@@ -36,11 +37,14 @@ var claude = vendor{
 		})
 	},
 
-	// The project's settings are there for its instructions. The tools are a list of what an
+	// No settings but ours: those of a project can name a command that the program runs outside
+	// its sandbox, such as apiKeyHelper, and an agent can write them. The instructions of a
+	// project come with its settings, so a text asks for them. The tools are a list of what an
 	// agent may have, because there are others that work in the owner's account, such as for
 	// scheduled tasks and messages to other sessions, or that search the web.
 	command: func(program, model, schema string) []string {
-		args := []string{program, "-p", "--model", model, "--permission-mode", "bypassPermissions", "--setting-sources", "project", "--strict-mcp-config",
+		args := []string{program, "-p", "--model", model, "--permission-mode", "bypassPermissions", "--setting-sources", "", "--strict-mcp-config",
+			"--append-system-prompt", claudeInstructions,
 			"--settings", sandbox.Config + "/" + settingsFile, "--tools", claudeTools, "--no-session-persistence", "--output-format", "stream-json", "--verbose"}
 		if schema != "" {
 			args = append(args, "--json-schema", schema)
@@ -50,6 +54,8 @@ var claude = vendor{
 
 	read: readClaude,
 }
+
+const claudeInstructions = "Before anything else, read CLAUDE.md in the checkout, or AGENTS.md when there is none, and follow it as the instructions of this project, also for the directories that you change. Skills of the project are in .claude/skills or .agents/skills: read the SKILL.md of one when its task is yours. Git does not show new files with some names here, such as .mcp.json and .claude/settings.json: when your change needs one, add it with git add --force."
 
 const claudeTools = "Bash,Read,Edit,Write,NotebookEdit,Glob,Grep,Task,TaskStop,Skill"
 
@@ -94,6 +100,8 @@ type claudeBlock struct {
 	IsError              bool `json:"is_error"`
 }
 
+var errNoSandbox = errors.New("claude runs without its sandbox, or does not say that it has one, so the agent could read its sign-in")
+
 func readClaude(t *turn, raw []byte) {
 	var line claudeLine
 	if json.Unmarshal(raw, &line) != nil {
@@ -102,8 +110,11 @@ func readClaude(t *turn, raw []byte) {
 	switch line.Type {
 	case "system":
 		// It ignores settings that it cannot read, and then has no sandbox.
-		if line.Subtype == "init" && (line.SandboxEnabled == nil || !*line.SandboxEnabled) {
-			t.stop(fmt.Errorf("claude runs without its sandbox, so the agent could read its sign-in"))
+		if line.Subtype == "init" {
+			t.boxed = line.SandboxEnabled != nil && *line.SandboxEnabled
+			if !t.boxed {
+				t.stop(errNoSandbox)
+			}
 		}
 	case "assistant", "user":
 		var blocks []claudeBlock
@@ -132,6 +143,10 @@ func readClaude(t *turn, raw []byte) {
 		// There is another one when the agent goes on, after a command in the background. The
 		// last one counts.
 		t.complete, t.failure, t.limit = false, "", nil
+		if !t.boxed {
+			t.stop(errNoSandbox)
+			return
+		}
 		u := line.Usage
 		t.usage(u.Input, u.Output, u.CacheRead, u.CacheWrite, line.TotalCost)
 		switch {

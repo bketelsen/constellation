@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "A file named HEAD in the checkout makes git refuse the word HEAD as ambiguous, and the commits of a step were lost. Use git rev-parse --verify, and end the revisions of git bundle with --.",
+  "evidence": "bketelsen/constellation#82, cross-vendor review of head 1752e96",
+  "promoted_to": "internal/runner/executor/sandboxed_test.go"
+}

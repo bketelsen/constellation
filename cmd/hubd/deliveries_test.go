@@ -71,6 +71,7 @@ func TestDeliverySettings(t *testing.T) {
 		"an unknown runtime":       {strings.Replace(goodSettings, `"vendor": "two"`, `"runtime": "gemini"`, 1), 0o600, `no runtime "gemini"`},
 		"a program with a vendor":  {strings.Replace(goodSettings, `"vendor": "two"`, `"runtime": "codex"`, 1), 0o600, "has no vendor and no provider here"},
 		"the same vendor, in pi":   {strings.Replace(programs, `"runtime": "codex"`, `"vendor": "Anthropic", "provider": "openrouter"`, 1), 0o600, "another vendor"},
+		"a model twice":            {strings.Replace(programs, `{"runtime": "claude", "id": "opus"}, {"runtime": "codex"`, `{"runtime": "codex", "id": "gpt"}, {"runtime": "codex"`, 1), 0o600, "twice"},
 		"a key for everybody":      {goodSettings, 0o644, "chmod 600"},
 	} {
 		path := writeSettings(t, c.settings, c.mode)

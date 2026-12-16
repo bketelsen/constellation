@@ -121,6 +121,7 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 	if err != nil {
 		return result, errors.Join(failure, fmt.Errorf("read the new commits: %w", err))
 	}
+	badAnswer = errors.Join(badAnswer, hidden(open, program.Hidden()))
 	if commit == "" || commit == src.start {
 		if badAnswer == nil && step.Head != nil {
 			// The Hub asks the owner, with what the coder says about it.
@@ -135,9 +136,6 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 	maybe, err := e.push(ctx, task, src, commit)
 	if maybe {
 		result.Step = &runner.StepResult{Kind: step.Kind, Head: new(runner.Commit(commit))}
-	}
-	if open = strings.TrimSpace(open); open != "" {
-		badAnswer = errors.Join(badAnswer, fmt.Errorf("new files are in no commit, because git ignores these names here without git add --force: %s", strings.Join(strings.Fields(open), ", ")))
 	}
 	if err = errors.Join(err, badAnswer); err == nil {
 		said.Head, result.Step = new(runner.Commit(commit)), said

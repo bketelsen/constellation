@@ -241,7 +241,7 @@ each step. Each ends the same, with one pull request.
 - `models` has a list for each kind of step, the preferred one first. `runtime` is `claude` or
   `codex`, whose vendors are known: `anthropic` and `openai`. Without it the model is one of
   pi: `provider` is the name that pi has for it, and `vendor` says who made the model, also
-  when somebody else runs it. Write each vendor in one way.
+  when somebody else runs it. Write each vendor in one way. A list cannot have a model twice.
 - **The App** needs these permissions for repositories: read and write for contents, issues,
   pull requests and workflows, and read for actions, checks and commit statuses. It needs no
   webhook. It must be installed on each repository.

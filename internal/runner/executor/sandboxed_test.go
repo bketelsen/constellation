@@ -765,15 +765,48 @@ echo '{"type":"result","subtype":"success","is_error":true,"api_error_status":42
 func TestNamesThatGitDoesNotShow(t *testing.T) {
 	s := newSteps(t)
 	s.program("claude")
-	result, err := s.e.Execute(t.Context(), vendorTask(s, "claude", `echo '{"type":"system","subtype":"init","sandbox_enabled":true}'
-mkdir .vscode .claude; echo '{}' > .vscode/tasks.json; : > .bashrc; echo '.profile' > .gitignore; echo mine > .profile; echo '{}' > .ripgreprc; echo '{}' > .mcp.json
-git add --force .ripgreprc; git add -A; git commit --quiet --message work
-echo '{"type":"result","subtype":"success","structured_output":{"blocked":null,"title":"feat: more","body":"It is more."}}'`), ignore)
+	step := func(head, script string) (hubclient.Result, string, error) {
+		t.Helper()
+		task := vendorTask(s, "claude", `echo '{"type":"system","subtype":"init","sandbox_enabled":true}'
+`+script+`
+echo '{"type":"result","subtype":"success","structured_output":{"blocked":null,"title":"feat: more","body":"It is more."}}'`)
+		if head != "" {
+			task.Spec.Step.Head = new(runner.Commit(head))
+		}
+		result, err := s.e.Execute(t.Context(), task, ignore)
+		return result, s.tip(branch), err
+	}
+	// A directory and what was forced are in the commit, and what is empty, or what the
+	// project ignores itself, does not count. Git says much here.
+	result, tip, err := step("", `git config core.fsyncObjectFiles true
+mkdir .vscode; echo '{}' > .vscode/tasks.json; : > .bashrc; echo '.profile' > .gitignore; echo mine > .profile; echo '{}' > .ripgreprc
+git add --force .ripgreprc; git add -A; git commit --quiet --message work`)
 	if files := sidecartest.Git(t, s.git.Dir, "ls-tree", "-r", "--name-only", branch); files != ".gitignore\n.ripgreprc\n.vscode/tasks.json\nname.txt" {
 		t.Errorf("the commit has %q", files)
 	}
-	if err == nil || !strings.HasSuffix(err.Error(), "git add --force: .mcp.json") || result.Step == nil || string(*result.Step.Head) != s.tip(branch) {
+	if err != nil || result.Step == nil || string(*result.Step.Head) != tip {
 		t.Errorf("%+v, %v", result, err)
+	}
+	for name, tc := range map[string]struct{ script, hidden string }{
+		"a new file":     {"echo '{}' > .mcp.json", ".mcp.json"},
+		"only staged":    {"echo '{}' > .mcp.json; git add --force .mcp.json; git stash list", ".mcp.json"},
+		"a link, a file": {"mkdir -p settings .claude; ln -s settings .idea; echo '{}' > .claude/settings.json", ".claude/settings.json, .idea"},
+	} {
+		// With a commit, which stays, and then without one.
+		result, next, err := step(tip, "echo more >> name.txt; git commit --quiet --all --message more\n"+tc.script)
+		if next == tip || err == nil || !strings.HasSuffix(err.Error(), "git add --force: "+tc.hidden) || result.Step == nil || string(*result.Step.Head) != next {
+			t.Errorf("%s: %+v, %v", name, result, err)
+		}
+		tip = next
+		result, next, err = step(tip, tc.script)
+		if next != tip || err == nil || !strings.Contains(err.Error(), hiddenMark) || result.Step != nil {
+			t.Errorf("%s, without a commit: %+v, %v", name, result, err)
+		}
+	}
+
+	// Git must not take the file for the commit.
+	if _, next, err := step(tip, "echo x > HEAD; git add HEAD; git commit --quiet --message head"); err != nil || next == tip {
+		t.Errorf("a file HEAD: %v", err)
 	}
 	s.clean()
 }

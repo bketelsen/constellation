@@ -665,6 +665,34 @@ func TestALimitWhileGitHubIsDown(t *testing.T) {
 	}
 }
 
+// No task starts when the time of the step is over while GitHub is down.
+func TestNoTaskAfterTheTimeOfAStep(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	w.agents = func(int, runner.Step) *runner.TaskDone {
+		w.clock.Advance(59 * time.Minute)
+		w.gh.down = true
+		return limited(time.Minute)
+	}
+	w.run(id, coding)
+	w.work()
+	w.pass()
+	w.clock.Advance(2 * time.Minute)
+	w.gh.down = false
+	w.pass()
+	all, err := w.db.EventsAfter(ctx, 0, nil, 1000)
+	w.ok(err)
+	tasks := map[string]bool{}
+	for _, e := range all {
+		if strings.HasPrefix(e.Event.Stream, "task-state/") {
+			tasks[e.Event.Stream] = true
+		}
+	}
+	if d := w.get(id); d.State != needsOwner || !strings.Contains(d.Reason, "took too long") || len(tasks) != 1 {
+		t.Errorf("%s: %s, after the tasks %v", d.State, d.Reason, tasks)
+	}
+}
+
 // Each model of the list gets its turn, also when a limit has changed the order.
 func TestAFailureAfterALimitGoesToTheNextModel(t *testing.T) {
 	w := newWorld(t)

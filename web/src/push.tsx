@@ -3,7 +3,7 @@
 import type { PushState } from "@constellation/schema/api";
 import { useEffect, useRef, useState } from "preact/hooks";
 
-type State = "asking" | "on" | "off" | "blocked" | "missing" | "none" | "unknown";
+type State = "asking" | "on" | "off" | "blocked" | "missing" | "none" | "earlier" | "unknown";
 
 const asJSON = { "Content-Type": "application/json" };
 
@@ -29,7 +29,19 @@ async function look(): Promise<State> {
   if (Notification.permission === "denied") return "blocked";
   const { endpoints } = (await response.json()) as PushState;
   const mine = await own();
-  return mine && endpoints.includes(mine.endpoint) ? "on" : "off";
+  if (!mine) return "off";
+  return endpoints.includes(mine.endpoint) ? "on" : "earlier";
+}
+
+/** The service worker once it runs. The browser itself never says that it does not start. */
+function started(): Promise<ServiceWorkerRegistration> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("The browser does not start what shows them. Load the page again.")), 30_000);
+    void navigator.serviceWorker.ready.then((registration) => {
+      clearTimeout(timer);
+      resolve(registration);
+    });
+  });
 }
 
 async function turnOn(): Promise<void> {
@@ -37,7 +49,7 @@ async function turnOn(): Promise<void> {
   if ((await Notification.requestPermission()) !== "granted") return;
   const { key } = (await (await ask("GET")).json()) as PushState;
   await navigator.serviceWorker.register("/app/sw.js", { scope: "/" });
-  const { pushManager } = await navigator.serviceWorker.ready;
+  const { pushManager } = await started();
   // An old one can be for another key, such as that of a Hub that was set up anew.
   await (await pushManager.getSubscription())?.unsubscribe();
   const made = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) });
@@ -89,6 +101,7 @@ export function Notifications() {
       found = await look().catch((): State => "unknown");
     } while (again.current);
     busy.current = false;
+    if (found === "on") setProblem(""); // it was turned on meanwhile, such as in another tab
     setState(found);
   };
   useEffect(() => {
@@ -119,7 +132,8 @@ export function Notifications() {
       {state === "blocked" && <p class="quiet">This browser blocks them for this page. Its settings can allow them.</p>}
       {/* Turning them on ends what is there, so first it must be known. */}
       {state === "unknown" && <p>The Hub does not say whether they are on. <button type="button" class="plain" onClick={() => void then()}>Ask again</button></p>}
-      {state === "off" && <p><button type="button" class="plain" onClick={() => void then(turnOn)}>Tell me when a delivery needs me</button></p>}
+      {state === "earlier" && <p>This browser may still get them from when it was paired before. <button type="button" class="plain" onClick={() => void then(turnOff)}>Turn off</button></p>}
+      {(state === "off" || state === "earlier") && <p><button type="button" class="plain" onClick={() => void then(turnOn)}>Tell me when a delivery needs me</button></p>}
       {state === "on" && <p>This browser tells you when a delivery is ready or has stopped. <button type="button" class="plain" onClick={() => void then(turnOff)}>Turn off</button></p>}
     </section>
   );

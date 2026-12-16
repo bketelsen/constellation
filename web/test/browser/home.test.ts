@@ -352,15 +352,28 @@ test("notifications", async () => {
     const text = (raw: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(raw))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
     const keys = { p256dh: text(await crypto.subtle.exportKey("raw", publicKey)), auth: text(new ArrayBuffer(16)) };
     let made: object | null = null;
+    let last: object | null = null;
+    Object.assign(window, { subscribedAgain: () => (made = last) });
     PushManager.prototype.getSubscription = async () => made as PushSubscription | null;
     PushManager.prototype.subscribe = async (options) => {
       if (new Uint8Array(options!.applicationServerKey as ArrayBuffer).length !== 65) throw new Error("no key of the Hub");
-      made = { endpoint: "https://web.push.apple.com/x", toJSON: () => ({ keys }), unsubscribe: async () => ((made = null), true) };
+      last = made = { endpoint: "https://web.push.apple.com/x", toJSON: () => ({ keys }), unsubscribe: async () => ((made = null), true) };
       return made as PushSubscription;
     };
   });
+  // A service worker that does not start leaves nothing hanging.
+  const start = page.getByRole("button", { name: "Tell me when a delivery needs me" });
+  await page.evaluate(() => Object.defineProperty(navigator.serviceWorker, "ready", { configurable: true, get: () => {
+    document.title = "waiting";
+    return new Promise(() => {});
+  } }));
+  await start.click();
+  await page.waitForFunction(() => document.title === "waiting", undefined, { polling: 20 });
+  await page.clock.runFor(31_000);
+  await shows("The browser does not start what shows them.");
+  await page.evaluate(() => Reflect.deleteProperty(navigator.serviceWorker, "ready"));
+
   // The Hub does it, and its answers get lost. Then the page offers to ask, not to turn them on.
-  const on = page.getByRole("button", { name: "Tell me when a delivery needs me" });
   let lost = false;
   await page.route("**/v1/push", async (route) => {
     if (route.request().method() === "POST") {
@@ -369,9 +382,9 @@ test("notifications", async () => {
     }
     await (lost ? route.abort() : route.continue());
   });
-  await on.click();
+  await start.click();
   await shows("The Hub does not say whether they are on.");
-  assert.equal(await on.count(), 0);
+  assert.equal(await start.count(), 0);
   // An answer from before a change elsewhere does not stay: the page asks once more.
   await page.unroute("**/v1/push");
   let asked = 0;
@@ -386,6 +399,37 @@ test("notifications", async () => {
   assert.equal(asked, 2);
   await page.unroute("**/v1/push");
 
+  // The Hub refuses here while another tab turns them on: the page says only what is true now.
+  await page.route("**/v1/push", (route) => (route.request().method() === "DELETE" ? route.abort() : route.continue()));
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await start.waitFor({ timeout: 5_000 });
+  await page.unroute("**/v1/push");
+  let refused = false;
+  await page.route("**/v1/push", async (route) => {
+    if (route.request().method() === "POST") {
+      refused = true;
+      return route.fulfill({ status: 502, body: "refused" });
+    }
+    if (refused) await page.evaluate(() => (window as unknown as { subscribedAgain(): void }).subscribedAgain());
+    await route.continue();
+  });
+  await start.click();
+  await shows("This browser tells you when a delivery is ready or has stopped.");
+  assert.ok(refused);
+  assert.equal(await page.getByText("refused").count(), 0);
+  await page.unroute("**/v1/push");
+
+  // The subscription of an earlier pairing can still bring some, so it is not shown as off.
+  await page.route("**/v1/push", async (route) => {
+    const { key } = (await (await route.fetch()).json()) as { key: string };
+    await route.fulfill({ json: { key, endpoints: [] } });
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await shows("This browser may still get them from when it was paired before.");
+  await page.unroute("**/v1/push");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await shows("This browser tells you when a delivery is ready or has stopped.");
+
   // What the Hub sends becomes a notification.
   const link = (await page.locator("section", { hasText: "Needs you" }).locator("h3 a").first().getAttribute("href"))!;
   const message = { title: "Ready: a\u202eb", body: "acme/web#13", to: link, tag: "13", count: 2 };
@@ -393,15 +437,22 @@ test("notifications", async () => {
   const registered = new Promise<string>((done) =>
     devtools.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => registrations[0] && done(registrations[0].registrationId)));
   await devtools.send("ServiceWorker.enable");
+  // Chromium forgets a notification when a page asks for the list while it is being shown. So the
+  // worker says when it has been shown, and only then the page asks.
+  const worker = page.context().serviceWorkers()[0]!;
+  const shown = worker.evaluate(() => new Promise<void>((done, failed) => {
+    const { registration } = self as unknown as { registration: ServiceWorkerRegistration };
+    const show = registration.showNotification.bind(registration);
+    registration.showNotification = async (...all) => void (await show(...all).then(done, failed));
+  }));
+  await worker.evaluate(() => {}); // the one above has begun
   await devtools.send("ServiceWorker.deliverPushMessage", { origin: url, registrationId: await registered, data: JSON.stringify(message) });
-  const there = () => page.evaluate(async () =>
+  await shown;
+  const got = await page.evaluate(async () =>
     (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.title, n.body, n.tag, n.data as string]));
-  let got = await there();
-  for (const end = performance.now() + 10_000; got.length === 0 && performance.now() < end; ) got = await there();
   assert.deepEqual(got, [["Ready: a\\u202eb", "acme/web#13", "13", link]]);
 
   // A click on it opens its delivery in the page that is there.
-  const worker = page.context().serviceWorkers()[0]!;
   await worker.evaluate(async () => {
     const worker = self as unknown as { registration: ServiceWorkerRegistration };
     const [notification] = await worker.registration.getNotifications();

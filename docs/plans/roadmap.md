@@ -5,7 +5,7 @@ The order in which Constellation is built, to reach the
 something that the owner can run and judge.
 
 **What is built:** Phase 1, as its design docs describe. Phase 2 was trials and left no
-code. All steps of Phase 3 are built, and its trial on real issues is running. Everything in
+code. Phase 3 is done, and Phase 4 is being built. Everything in
 a later phase is planned. A choice there that has no ADR is tentative,
 and the phase that builds it writes the ADR first.
 
@@ -55,7 +55,7 @@ What else the trials showed, for Phase 3:
 
 ## Phase 3 — One issue to a ready pull request
 
-Implements [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md).
+Done on 2026-12-16. Implements [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md).
 The design is in [Deliveries](../design/deliveries.md). The steps can overlap.
 
 1. **The engine** (built). The delivery record, its states, deadlines and restarts, tested
@@ -82,6 +82,20 @@ The design is in [Deliveries](../design/deliveries.md). The steps can overlap.
   - A label by anyone but the owner starts nothing (test).
   - The coder and the reviewer never have the same vendor (test).
   - Neither the GitHub token nor the runner's token can be read in a sandbox (test).
+
+**The trial.** The pilot repository was this one, with Claude Sonnet for the plan, the code and
+the steward's check, and Codex for the review. The owner allowed the issues and the order; an
+agent that worked for the owner set the labels, read each change and merged it.
+
+- **The first six did not count,** because Constellation itself was repaired between them:
+  #83, #57, #84, #88, #95 and #60. Some ended in *needs owner* because a review never ran out
+  of small things, or because a reviewer raised in the last round what was there since the
+  first one.
+- **The three that count** are #103, #59 and #104. Each ended in a `ready-for-human` pull request
+  with nothing repaired in between: the first two in one round, the third in two. In the third
+  the reviewer found that a task could still start just after a drain began.
+- **What it does not show.** All of it is one repository in Go and TypeScript, with one runner
+  and one delivery at a time.
 
 ## Phase 4 — What needs me
 

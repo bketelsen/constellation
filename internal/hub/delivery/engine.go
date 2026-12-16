@@ -317,6 +317,7 @@ func (e *Engine) once(ctx context.Context, id string) (at time.Time, more bool, 
 		if err != nil {
 			why += ": " + err.Error()
 		}
+		d = e.unrun(ctx, d)
 		m := needsOwner(d, why, d.State)
 		// A task that ends only now has a result, and the next move takes it.
 		m.givesUp = !done
@@ -331,6 +332,20 @@ func (e *Engine) once(ctx context.Context, id string) (at time.Time, more bool, 
 	}
 	k.look = look{rev: d.Rev, taskEnded: done, next: at}
 	return at, false, nil
+}
+
+// unrun takes the vendor of a coding task out of Trying when the task waited in the queue
+// and was never leased: it cannot have written anything. When the task cannot be read, the
+// vendor stays, which is the safe side.
+func (e *Engine) unrun(ctx context.Context, d store.Delivery) store.Delivery {
+	if d.State != events.DeliveryStateStateCoding || d.TaskID == "" || len(d.Trying) == 0 {
+		return d
+	}
+	task, err := e.Store.Task(ctx, d.TaskID)
+	if err == nil && !ended(task.State) && task.Attempts == 0 && task.LeaseID == "" {
+		d.Trying = d.Trying[:len(d.Trying)-1]
+	}
+	return d
 }
 
 // taskEnded says whether the task that a delivery waits for has ended.

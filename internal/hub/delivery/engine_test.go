@@ -1346,6 +1346,13 @@ func TestALateCommitHasAnAuthor(t *testing.T) {
 	_, err := w.engine.Retry(ctx, id, "Less.")
 	w.ok(err)
 	w.agents = func(int, runner.Step) *runner.TaskDone { return nil }
+	w.pass()
+	open, err := w.db.OpenTasks(ctx)
+	w.ok(err)
+	if len(open) != 1 {
+		t.Fatalf("%d open tasks", len(open))
+	}
+	w.take(open[0]) // a runner has it, and it does not end in time
 	w.run(id, needsOwner)
 	sha := w.push(w.gh.branches[0])
 	w.clock.Advance(time.Minute)
@@ -2036,5 +2043,27 @@ func TestAnotherCommitOnANewBranch(t *testing.T) {
 	w.run(id, ready)
 	if got := w.asked[1].Head; got == nil || string(*got) != other {
 		t.Errorf("the next coder starts at %v, want %s", got, other)
+	}
+}
+
+// A coding task that waits in the queue until the step is over has run nothing, so its vendor
+// is no author. A task of the same vendor that did run before it stays.
+func TestAQueuedTaskIsNoAuthor(t *testing.T) {
+	w := newWorld(t)
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if n > 1 {
+			w.lose = false
+			return nil // no runner takes it
+		}
+		return &runner.TaskDone{Status: runner.TaskDoneStatusDone, Artifacts: []string{}}
+	}
+	w.lose = true // the runner of the first task is lost, so it may have pushed
+	id := w.admit()
+	d := w.run(id, needsOwner)
+	if !strings.Contains(d.Reason, "this took too long") || len(w.asked) != 1 {
+		t.Fatalf("%d tasks, reason: %s", len(w.asked), d.Reason)
+	}
+	if want := []string{"one"}; !slices.Equal(d.Trying, want) {
+		t.Errorf("trying %v, want %v: only the task that ran counts", d.Trying, want)
 	}
 }

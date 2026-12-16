@@ -7,8 +7,9 @@ Living document. Rationale:
 Contracts: [api.schema.json](../../schema/api.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
-**Nothing here is built yet.** The [status page](deliveries.md#the-status-page) is what the Hub
-has today. Each step of [the plan](#steps) updates this document.
+**Only step 1 is built:** the [address](hub-core.md#the-address-on-the-tailnet). The
+[status page](deliveries.md#the-status-page) is what the Hub shows today. Each step of
+[the plan](#steps) updates this document.
 
 ## Overview
 
@@ -155,7 +156,7 @@ a client or a runner. The rest is in
 
 Each is a pull request or a few, and leaves something that works.
 
-1. **The address.** The Hub on the tailnet, behind a setting, with the status page as it is.
+1. **The address** (built). The Hub on the tailnet, behind a setting, with the status page as it is.
 2. **The app, read-only,** on the tailnet address and on loopback. Pairing, home with the
    first, second and fourth group, and the bar for a lost connection. It replaces the status
    page.
@@ -167,12 +168,10 @@ Each is a pull request or a few, and leaves something that works.
 
 ## Operational notes
 
-- The first start on the tailnet needs a tagged key from the owner, and a tailnet that has
-  MagicDNS, HTTPS certificates and that tag. Check in Tailscale's list of machines that the
-  key of the node does not expire. Without a key, the Hub logs the link to sign in and serves
-  loopback only until then.
-- When the page does not load: is the Hub running (`systemctl status`), is its node connected
-  (the Hub logs each change), and may this device reach the tag in the tailnet's policy?
+- The first start on the tailnet needs a few things from the owner, see
+  [the address on the tailnet](hub-core.md#the-address-on-the-tailnet).
+- When the page does not load: is the Hub running (`systemctl status`), is its node on the
+  tailnet (the Hub logs `listening on the tailnet`), and may this device reach the tag in the tailnet's policy?
 - A browser that is refused sees which of the two is missing: the tailnet user or the session.
 
 ## References

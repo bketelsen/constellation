@@ -297,9 +297,9 @@ with the caller's own `HTTPClient`, logs it and tries the same URL again later.
   output; its usage and flag help say that trust is stored on the Hub at
   registration and that runner labels are not trust. `hubd token revoke
   client|runner NAME` ends the token.
-- `hubd serve` listens on `127.0.0.1:8484`. It has no TLS: put a proxy with TLS
-  in front of any other address. The [web app](web-app.md) of Phase 4 brings a
-  tailnet address of its own, which is not built yet. `-limits FILE` reads the slot
+- `hubd serve` listens on `127.0.0.1:8484`, without TLS. For other machines, give it
+  [an address on the tailnet](#the-address-on-the-tailnet), or put a proxy with TLS in
+  front of another address. `-limits FILE` reads the slot
   limits, and `-deliveries FILE` the [settings for deliveries](deliveries.md#settings).
 - `-heartbeat TIME` sets the time between a runner's heartbeats, 5 seconds by
   default. A lease is three of them. A task goes on without a connection for one
@@ -315,6 +315,30 @@ with the caller's own `HTTPClient`, logs it and tries the same URL again later.
   it may not write, is disconnected. The Hub's log has the reason, and the hub
   client stops instead of trying again. The hub client refuses such a type from
   its `Executor` with the same `RunnerMayWrite`, so the task goes on.
+
+### The address on the tailnet
+
+With `-tailnet NAME`, the Hub joins the owner's tailnet as a node of its own
+([ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md)). It then serves the
+same as on loopback, at `https://NAME.<tailnet>.ts.net` on port 443, and `-listen` takes only
+an address of this machine.
+
+1. In the tailnet's settings, turn on MagicDNS and HTTPS certificates. In its policy, make a
+   tag for the Hub, and let only your devices and the runners reach port 443 of that tag.
+2. Make an auth key with that tag, for one use. Put it in a file that only the Hub's user can
+   read, and start the Hub with `-tailnet constellation -tailnet-key FILE`.
+3. The log has `listening on the tailnet` with the address. Remove the file and the flag
+   `-tailnet-key`: the node keeps its place there.
+
+- **The node's private key** is in the folder `tailnet` beside the database, for the Hub's user
+  only. Who has it can take the Hub's place on the tailnet. Keep it when the Hub moves, and
+  never start two Hubs with it.
+- **Without a place on the tailnet,** or when the tailnet gives out no certificates, the log
+  says what to do. The Hub goes on with its work and serves loopback only. It does not log
+  Tailscale's link to sign in, because whoever opens it first owns the node.
+- **A node without a tag** belongs to a user, and its key expires. The log warns about that.
+- **No logs go to Tailscale.** A test compares the Hub's node with one that sends them.
+- The first request after a start can take some seconds, while Tailscale gets the certificate.
 
 ## References
 

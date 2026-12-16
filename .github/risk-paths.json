@@ -68,6 +68,11 @@
       "why": "governance: the risk level of a change, which decides how strictly it is checked"
     },
     {
+      "glob": "internal/hub/tailnet/**",
+      "level": "L1",
+      "why": "auth: who can reach the Hub from another machine, the node's private key and the key that lets it join"
+    },
+    {
       "glob": "internal/hub/auth/**",
       "level": "L1",
       "why": "auth: the tokens of clients and runners"

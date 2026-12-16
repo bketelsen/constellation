@@ -34,6 +34,8 @@ const (
 		FROM events WHERE stream = ?`
 	// taskLastEvent is the newest event of a task.
 	taskLastEvent = `SELECT id FROM events WHERE stream = ? ORDER BY seq DESC LIMIT 1`
+	// taskRemoved says whether the transcript of a task was removed.
+	taskRemoved = `SELECT EXISTS (SELECT 1 FROM removals WHERE stream = ?)`
 )
 
 // leaseLost is the reason of a task whose attempt ended without a report.
@@ -161,6 +163,13 @@ func taskRun(ctx context.Context, db querier, id string) (run api.DeliveryTaskRu
 		run.LastEvent = new(events.Ulid(last))
 	case !errors.Is(err, sql.ErrNoRows):
 		return run, false, err
+	}
+	var removed bool
+	if err := db.QueryRowContext(ctx, taskRemoved, taskStream+id).Scan(&removed); err != nil {
+		return run, false, err
+	}
+	if removed {
+		run.TranscriptRemoved = &removed
 	}
 	return run, true, nil
 }

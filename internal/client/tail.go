@@ -88,6 +88,7 @@ type tail struct {
 	task    string
 	handle  func(events.Event) error
 	last    string           // id of the last event that handle got
+	seq     int              // of the last event of the runner that handle got
 	ended   events.TaskState // set by the task's last event
 	started bool             // any connection has given something
 
@@ -130,8 +131,8 @@ func (t *tail) take(f frame) error {
 	t.started, t.connected = true, true
 	switch {
 	case f.event == "reset":
-		t.last = ""
-		t.c.notice("the Hub does not know the last event; the task starts again from its first one")
+		t.last, t.seq = "", 0
+		t.c.notice("the Hub does not know the last event, or has removed some after it; the task starts again from its first one")
 		return nil
 	case f.data == "":
 		// The Hub sends all that it has before its first comment.
@@ -143,6 +144,13 @@ func (t *tail) take(f frame) error {
 	var event events.Event
 	if err := wire.Events.Decode([]byte(f.data), &event); err != nil {
 		return permanent{err}
+	}
+	if event.Stream == "task/"+t.task {
+		// The numbers have no holes but where the Hub has removed something.
+		if n := event.Seq - t.seq - 1; n > 0 {
+			t.c.notice(fmt.Sprintf("the Hub has removed %d events here, because the work ended long ago", n))
+		}
+		t.seq = event.Seq
 	}
 	if err := t.handle(event); err != nil {
 		return permanent{err}

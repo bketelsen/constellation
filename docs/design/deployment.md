@@ -67,7 +67,7 @@ for root only, and the sign-ins in `/home/runner/signin`.
 
    Copy `deploy/` and `DIR` to the machines.
 2. **The Hub.** Run `sudo ./deploy/hub/install.sh DIR`. Write `deliveries.json`, with
-   `/etc/constellation/app.private-key.pem` as the key. Put the App's key there, for the Hub's
+   `/etc/constellation/app.private-key.pem` as the key and your users in `owner.tailnet`. Put the App's key there, for the Hub's
    user only, as in `sudo install -o constellation -g constellation -m 0400 KEY FILE`.
 3. **The address.** Follow [the address on the tailnet](hub-core.md#the-address-on-the-tailnet).
    The auth key goes into a file like the App's key, and `hub.env` gets
@@ -94,6 +94,9 @@ for root only, and the sign-ins in `/home/runner/signin`.
 
 Hosts that every task needs, such as `proxy.golang.org`, go into `RUNNER_ARGS` in `runner.env`:
 `RUNNER_ARGS=-hosts proxy.golang.org,sum.golang.org`.
+
+**A browser** is paired with the link from `sudo -u constellation hubd browser -db
+/var/lib/constellation/hub.db NAME` ([Browsers](hub-core.md#browsers)).
 
 **The command line** needs a token of its own: `sudo -u constellation hubd token client -db
 /var/lib/constellation/hub.db NAME`. [`hub`](cli.md) takes it from `CONSTELLATION_CLIENT_TOKEN`, and

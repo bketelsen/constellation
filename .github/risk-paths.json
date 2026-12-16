@@ -88,6 +88,16 @@
       "why": "auth: which kind of token opens which endpoint"
     },
     {
+      "glob": "internal/hub/browsers.go",
+      "level": "L1",
+      "why": "auth: from where a browser may come in, its pairing and the cookie of its session"
+    },
+    {
+      "glob": "internal/hub/store/browsers.{go,sql}",
+      "level": "L1",
+      "why": "auth: the codes that pair a browser, and the hashes of the sessions"
+    },
+    {
       "glob": "internal/hub/{hub,runners,sse,gitaccess}.go",
       "level": "L1",
       "why": "auth: the guarded endpoints, the runner id that belongs to a token, what a revoked token ends, and which runner gets a token for a repository"
@@ -176,6 +186,11 @@
       "glob": "cmd/hub/**",
       "level": "L1",
       "why": "secrets and credentials: takes the client's token, keeps it out of the output and makes agent text safe to print"
+    },
+    {
+      "glob": "cmd/hubd/browser.go",
+      "level": "L1",
+      "why": "auth: makes and prints the link that pairs a browser"
     },
     {
       "glob": "cmd/hubd/main.go",

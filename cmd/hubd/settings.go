@@ -17,6 +17,9 @@ type deliverySettings struct {
 	Owner struct {
 		Login string `json:"login"`
 		ID    int64  `json:"id"`
+		// Tailnet has the owner's users on the tailnet, such as ann@example.com. Only their
+		// devices can open the web app there.
+		Tailnet []string `json:"tailnet"`
 	} `json:"owner"`
 	// Label is the label that starts work, ready-for-agent by default.
 	Label string `json:"label"`

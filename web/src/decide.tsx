@@ -1,5 +1,5 @@
 import type { Delivery } from "@constellation/schema/api";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Actions } from "./actions.ts";
 import { clean } from "./words.ts";
 
@@ -16,8 +16,17 @@ export function Decide({ value: d, fresh, actions }: { value: Delivery; fresh: b
     setSure(false);
     void actions.ask(id, `/v1/deliveries/${id}/cancel`, {});
   };
-  const said = action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"} role="status">{clean(action.text)}</p>;
-  if (status.waitsFor === "nothing") return said ? <section>{said}</section> : null;
+  // The button that was pressed goes away, so the focus goes to what comes instead of it.
+  const question = useRef<HTMLParagraphElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  const was = useRef(false);
+  useLayoutEffect(() => {
+    if (sure) question.current?.focus();
+    else if (was.current) first.current?.focus();
+    was.current = sure;
+  }, [sure]);
+  const said = <div role="status">{action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>;
+  if (status.waitsFor === "nothing") return <section>{said}</section>;
   const ready = status.state === "ready";
   const who = d.plan || ready ? "the coder" : "the agent";
   return (
@@ -33,14 +42,14 @@ export function Decide({ value: d, fresh, actions }: { value: Delivery; fresh: b
       {sure
         ? (
           <>
-            <p>Cancel this delivery? Its work stops, and a pull request stays open.</p>
+            <p ref={question} tabIndex={-1}>Cancel this delivery? Its work stops, and a pull request stays open.</p>
             <p>
               <button type="button" class="bad" disabled={off} onClick={cancel}>Yes, cancel it</button>{" "}
               <button type="button" class="plain" onClick={() => setSure(false)}>No</button>
             </p>
           </>
         )
-        : <p><button type="button" class="plain" disabled={off} onClick={() => setSure(true)}>Cancel this delivery</button></p>}
+        : <p><button type="button" class="plain" ref={first} disabled={off} onClick={() => setSure(true)}>Cancel this delivery</button></p>}
       {said}
     </section>
   );

@@ -1,5 +1,5 @@
 import type { Issue, IssueList } from "@constellation/schema/api";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { Actions } from "./actions.ts";
 import { Card, Link, type Now, Time } from "./card.tsx";
 import { issuePath } from "./hub.ts";
@@ -9,7 +9,7 @@ import { clean, states } from "./words.ts";
 export function IssuesPage({ value: list, now }: { value: IssueList; now: Now }) {
   return (
     <main>
-      <p class="summary">Which issue should start?</p>
+      <h1 class="summary" tabIndex={-1}>Which issue should start?</h1>
       {list.projects.length === 0 && <p>No project has a repository at GitHub. Add one with <code>hub project apply</code>.</p>}
       {list.projects.map((p) => (
         <section key={p.project}>
@@ -38,11 +38,16 @@ export function IssuePage({ value, now, actions }: { value: Issue; now: Now; act
   // What the owner reads stays until they ask for the new text, so nobody starts a text that came
   // in the moment before.
   const [read, setRead] = useState(value);
+  const title = useRef<HTMLHeadingElement>(null);
   const changed = read.digest !== value.digest;
   const key = `issue ${value.project}#${value.number}`;
   const action = actions.get(key);
   const waits = action?.state === "sending" || action?.state === "late" || action?.state === "done";
   const start = () => void actions.ask(key, `${issuePath(value.project, value.number)}/start`, { digest: read.digest });
+  const showNew = () => {
+    setRead(value);
+    title.current?.focus(); // the button goes away
+  };
   return (
     <main>
       {value.delivery && <Card d={value.delivery} now={now} />}
@@ -52,12 +57,12 @@ export function IssuePage({ value, now, actions }: { value: Issue; now: Now; act
           <span class="quiet">{clean(value.by)}, <Time at={value.createdAt} now={now} /></span>
           {value.level && <span class="quiet">{value.level}</span>}
         </p>
-        <h2>{clean(read.title)}</h2>
+        <h1 tabIndex={-1} ref={title}>{clean(read.title)}</h1>
         {read.body === "" ? <p class="quiet">It has no text.</p> : <p class="text">{clean(read.body)}</p>}
       </article>
       {changed && (
         <p class="notice" role="status">
-          This issue has changed since you opened it. <button type="button" class="plain" onClick={() => setRead(value)}>Show the new text</button>
+          This issue has changed since you opened it. <button type="button" class="plain" onClick={showNew}>Show the new text</button>
         </p>
       )}
       {!value.delivery && (
@@ -66,7 +71,7 @@ export function IssuePage({ value, now, actions }: { value: Issue; now: Now; act
           <p><button type="button" disabled={now === undefined || changed || waits} onClick={start}>Start this</button></p>
         </section>
       )}
-      {action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"} role="status">{clean(action.text)}</p>}
+      <div role="status">{action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>
     </main>
   );
 }

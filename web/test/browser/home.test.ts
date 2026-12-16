@@ -41,6 +41,28 @@ async function shows(what: string, within = 5_000): Promise<void> {
   await page.getByText(what, { exact: false }).first().waitFor({ timeout: within });
 }
 
+/** Waits until the focus is on what has this text. */
+async function focused(text: string): Promise<void> {
+  await page.waitForFunction((t) => document.activeElement !== document.body && document.activeElement!.textContent!.startsWith(t), text, { timeout: 5_000, polling: 20 });
+}
+
+/** On a phone nothing is wider than the screen, and a finger can hit each thing in its whole height. */
+async function fits(where: string): Promise<void> {
+  const wrong = await page.evaluate(() => {
+    const found = document.documentElement.scrollWidth > innerWidth ? [`the page is ${document.documentElement.scrollWidth} px wide`] : [];
+    for (const e of document.querySelectorAll("a, button, summary, textarea")) {
+      if (e.matches("p:not(.top) > a:not(.button)")) continue; // a link in a sentence
+      e.scrollIntoView({ block: "center" });
+      const { left, top, bottom, height } = e.getBoundingClientRect();
+      const over = [top + 1, bottom - 1].map((y) => document.elementFromPoint(left + 5, y)).find((there) => !e.contains(there));
+      if (height < 43.9 || over !== undefined) found.push(`${e.tagName} ${e.textContent!.slice(0, 40)}: ${height} px${over === undefined ? "" : `, and ${over?.outerHTML.slice(0, 80)} is over it`}`);
+    }
+    scrollTo(0, 0);
+    return found;
+  });
+  assert.deepEqual(wrong, [], where);
+}
+
 /** The page has each stored delivery once, with its title and in its group. */
 async function same(): Promise<void> {
   const group = (state: string) => (["ready", "needs_owner"].includes(state) ? "Needs you" : ["merged", "closed", "cancelled"].includes(state) ? "Recent" : "Moving");
@@ -252,12 +274,15 @@ test("the owner decides, and lost answers change nothing", async () => {
   await shows("Next: asked for: Use <b>less</b> memory.");
   await page.getByText("The Hub has not answered yet.").waitFor({ state: "detached", timeout: 5_000 });
   assert.equal(new Set(sent).size, 1, "the same request each time");
+  await page.unroute("**/retry");
   assert.match(await round(), /Coding round 2\./);
   assert.equal(await page.getByRole("button", { name: "Send it back" }).count(), 0);
 
   // A cancel asks once more.
   await page.getByRole("button", { name: "Cancel this delivery" }).click();
+  await focused("Cancel this delivery? Its work stops");
   await page.getByRole("button", { name: "No", exact: true }).click();
+  await focused("Cancel this delivery");
   await page.getByRole("button", { name: "Cancel this delivery" }).click();
   // Somebody else was faster.
   await page.route("**/cancel", async (route) => {
@@ -361,7 +386,62 @@ test("other pull requests", async () => {
   assert.equal(await other.locator("li").count(), 10);
   await other.getByRole("button", { name: "Show all 11" }).click();
   assert.equal(await other.locator("li").count(), 11);
+  await focused("Bump <b>311</b>");
   assert.equal(await page.getByText("It has a delivery").count(), 0);
+  await same();
+});
+
+test("each page fits a phone, and the focus goes with it", async () => {
+  const long = `Keep the order of the deliveries ${"when_the_Hub_starts_again_".repeat(6)}`;
+  await deliver(14, long, "needs_owner", `The reviewer and the coder do not agree.\n\n${"internal/hub/store/".repeat(10)}`);
+  await tell({ issue: { number: 22, title: long, body: `  ${"x".repeat(300)}` } });
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await shows("The reviewer and the coder do not agree.");
+  await fits("home");
+
+  await page.getByRole("link", { name: long }).click();
+  await focused("Keep the order");
+  await page.getByRole("button", { name: "Cancel this delivery" }).click();
+  await fits("a delivery that has stopped");
+  await page.goBack();
+  await focused("Constellation");
+  await page.getByRole("link", { name: "Third" }).click();
+  await page.locator(".steps summary", { hasText: "Code" }).first().click();
+  await page.locator(".tool summary", { hasText: "error" }).click();
+  await fits("a delivery with a transcript");
+  await page.goBack();
+
+  await page.getByRole("link", { name: "Start an issue" }).click();
+  await focused("Which issue should start?");
+  await fits("the issues");
+  await page.getByRole("link", { name: long }).click();
+  await focused("Keep the order");
+  await fits("an issue");
+  await page.goto(`${url}/#delivery/01M9Z5WDFDYFVJEA317RDF5AG3`);
+  await focused("The Hub does not have this delivery");
+  await fits("no delivery");
+  await page.getByRole("link", { name: "All deliveries" }).click();
+  await focused("Constellation");
+
+  // The bar is over the page, so that nothing moves under a finger, and clear of the edges of the phone.
+  assert.match((await page.locator("meta[name=viewport]").getAttribute("content"))!, /viewport-fit=cover/);
+  await devtools.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 59, right: 20, bottom: 34, left: 20 } });
+  await page.getByRole("button", { name: "Tell me when a delivery needs me" }).waitFor({ timeout: 5_000 }); // the last thing that the page asks for
+  const button = page.locator("section .button").first();
+  const before = (await button.boundingBox())!;
+  await tell({ stop: true });
+  await page.clock.runFor(46_000);
+  await shows("Not connected to the Hub");
+  assert.deepEqual(await button.boundingBox(), before);
+  const bar = (await page.locator(".bar").boundingBox())!;
+  assert.deepEqual([bar.x, bar.width, bar.y + bar.height], [20, 375 - 40, 812 - 34]);
+  assert.equal((await page.locator("header").boundingBox())!.y, 59);
+  await tell({ start: true });
+  await page.clock.runFor(6_000);
+  await page.getByText("Not connected to the Hub").waitFor({ state: "detached", timeout: 5_000 });
+  assert.deepEqual(await button.boundingBox(), before);
+  await devtools.detach(); // which ends what it has changed
   await same();
 });
 

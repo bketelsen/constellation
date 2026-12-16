@@ -65,7 +65,7 @@ export function TaskTranscript({ task }: { task: DeliveryTaskRun }) {
   };
   return (
     <>
-      <div class="transcript" ref={box} onScroll={scrolled}>
+      <div class="transcript" role="region" aria-label="Transcript" tabIndex={0} ref={box} onScroll={scrolled}>
         {kept.transcript.items.map((item) => <Line key={item.key} item={item} />)}
       </div>
       {!whole && <p class="quiet" role="status">The transcript is not complete yet.</p>}
@@ -79,7 +79,7 @@ function Line({ item }: { item: Item }) {
   const args = clean(item.args);
   return (
     <details class="tool">
-      <summary><code>{clean(item.name)} {args.split("\n", 1)[0]!.slice(0, 120)}</code>{item.status && item.status !== "ok" && <span class="bad"> {item.status}</span>}</summary>
+      <summary>{item.status && item.status !== "ok" && <span class="bad">{item.status} </span>}<code>{clean(item.name)} {args.split("\n", 1)[0]!.slice(0, 120)}</code></summary>
       <pre>{args}</pre>
       {item.output && <pre>{clean(item.output)}</pre>}
       <p class="quiet">{item.status ? `${item.status}${item.ms ? `, ${duration(item.ms)}` : ""}` : "has not ended"}</p>

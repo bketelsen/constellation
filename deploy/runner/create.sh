@@ -29,6 +29,6 @@ timeout 180 sh -c 'until incus exec "$1" -- true </dev/null 2>/dev/null; do slee
 incus exec "$vm" -- cloud-init status --wait </dev/null >/dev/null
 
 incus exec "$vm" -- install -d -m 0700 /root/deploy </dev/null
-for file in setup.sh nftables.conf constellation-runner.service; do incus file push -q "$here/$file" "$vm/root/deploy/$file"; done
+for file in setup.sh token.sh nftables.conf constellation-runner.service; do incus file push -q "$here/$file" "$vm/root/deploy/$file"; done
 for file in runner constellation-sidecar; do incus file push -q "$programs/$file" "$vm/root/deploy/$file"; done
 incus exec "$vm" -- sh /root/deploy/setup.sh "$host" "$hub" </dev/null

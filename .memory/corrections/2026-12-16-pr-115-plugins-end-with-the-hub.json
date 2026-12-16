@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "deploy",
+  "correction": "A service whose program ends its own children has KillMode=mixed. With the default, systemd signals the children at the same time, and they end before the program can ask them to save their work.",
+  "evidence": "bketelsen/constellation#115, cross-vendor review",
+  "promoted_to": "test/deploy.test.mjs"
+}

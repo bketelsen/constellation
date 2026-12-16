@@ -31,8 +31,8 @@ service `constellation-hub` and these places:
 | `/etc/constellation/app.private-key.pem` | the key of the GitHub App | only the Hub's user, who owns it |
 | `/var/lib/constellation` | the database, and the node's key for the tailnet | only the Hub's user |
 
-The heartbeat is a minute, so a restart of the Hub takes no work from a runner. A task of a
-runner that is lost waits about three minutes for its next attempt.
+The heartbeat is a minute, so a restart of the Hub that takes less than that costs a runner no
+work. A task of a runner that is lost waits about three minutes for its next attempt.
 
 ### A runner
 
@@ -54,7 +54,8 @@ for root only, and the sign-ins in `/home/runner/signin`.
 
 ### The first start
 
-1. **The programs.** In the repository: `make sidecar`, and
+1. **The programs.** In the repository, after `mise install` and `npm ci --ignore-scripts`: run
+   `make sidecar`, then `mkdir -p DIR` and
    `CGO_ENABLED=0 go build -o DIR ./cmd/hubd ./cmd/hub ./cmd/runner`. Copy `deploy/` and `DIR`
    to the machines, with `sidecar/dist/constellation-sidecar` in `DIR`.
 2. **The Hub.** Run `sudo ./deploy/hub/install.sh DIR`. Write `deliveries.json`, with
@@ -70,19 +71,30 @@ for root only, and the sign-ins in `/home/runner/signin`.
 6. **The sign-ins,** once for each VM. `incus exec constellation-runner -- su - runner`, and there
    `CLAUDE_CONFIG_DIR=~/signin/claude /opt/constellation/bin/claude` and
    `CODEX_HOME=~/signin/codex /opt/constellation/bin/codex login --device-auth`.
-7. **The token.** On the Hub's machine, this makes one and prints an id and the token:
-   `sudo -u constellation hubd token runner -db /var/lib/constellation/hub.db -isolation sandbox NAME`.
-   Pipe it, so that it is on no screen and in no file on the way, into
-   `incus exec -T constellation-runner -- sh -c 'umask 077; read -r id; read -r token; printf "CONSTELLATION_RUNNER_TOKEN=%s\n" "$token" >/etc/constellation/token.env'`.
+7. **The token.** It goes from the Hub to the VM without a screen or a file on the way. From a
+   machine that has SSH to both, with `HUBHOST` and `VMHOST` for them and a `NAME` that is new:
+
+   ```
+   ssh HUBHOST sudo -u constellation hubd token runner -db /var/lib/constellation/hub.db -isolation sandbox NAME |
+     ssh VMHOST incus exec -T constellation-runner -- sh /root/deploy/token.sh
+   ```
+
 8. **Start it** with `incus exec constellation-runner -- systemctl enable --now constellation-runner`.
    The Hub's log has `runner connected`.
 
 Hosts that every task needs, such as `proxy.golang.org`, go into `RUNNER_ARGS` in `runner.env`:
 `RUNNER_ARGS=-hosts proxy.golang.org,sum.golang.org`.
 
+**The command line** needs a token of its own: `sudo -u constellation hubd token client -db
+/var/lib/constellation/hub.db NAME`. [`hub`](cli.md) takes it from `CONSTELLATION_CLIENT_TOKEN`, and
+the address from `CONSTELLATION_HUB`: `http://127.0.0.1:7717` on the Hub's machine, and the
+tailnet address elsewhere.
+
 ### A new version
 
-1. `hub drain start -for 2h "new version"`, and wait until `hub drain show` says that no task runs.
+1. `hub drain start -for 12h "new version"`. Go on when `hub drain show` says `draining` and that
+   no task runs. The length has to cover the tasks that run and the work below: when the drain
+   ends early, new tasks start and the next step stops them.
 2. Stop the runner in each VM and run `create.sh` again with the new programs. Settings, token
    and sign-ins stay.
 3. Run `install.sh` again and restart `constellation-hub`. Then start the runners, and end the
@@ -94,8 +106,8 @@ changed. So copy `/var/lib/constellation` while the Hub is stopped.
 ### Moving the Hub
 
 Two Hubs with the same App and the same projects would both start work for one label. So stop the
-old one for good first. Then copy `hub.db`, `hub.db-wal` and `hub.db-shm` together, and the folder
-`tailnet` when the new Hub takes over the address. Tokens, projects and deliveries move with the
+old one for good first. Then copy `hub.db`, with `hub.db-wal` and `hub.db-shm` if they are there, and
+the folder `tailnet` when the new Hub takes over the address. Tokens, projects and deliveries move with the
 database.
 
 ### What can go wrong
@@ -105,6 +117,8 @@ database.
 - **The runner does not reach the Hub:** on the VM's host, look at `constellation-hub-link.socket`,
   at `getent hosts` for the Hub's name, and at `tailscale status`. An error about the certificate
   means that something else answered.
+- **The Hub runs, but its tailnet address does not answer:** it goes on without the address after
+  a failure there, and the log says so. Restart `constellation-hub` when the cause is gone.
 - **A start of the Hub that fails** is tried again every 10 seconds. The log has the reason.
 
 ## References

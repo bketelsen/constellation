@@ -622,6 +622,51 @@ func TestAgentsKnowTheNumberOfThePullRequest(t *testing.T) {
 	}
 }
 
+// A commit that has passed a review is not read as if nobody had: only the steward's findings
+// brought it back. A commit that the last reviewer did not pass is no such commit.
+func TestAReviewerKnowsWhatHasPassed(t *testing.T) {
+	w, id := hard(t)
+	w.run(id, ready)
+	var last string // the commit of the last review
+	ok := false     // and whether it passed
+	told := 0
+	for i, a := range w.asked {
+		const title, blocks = "# What has passed a review before", "they block"
+		if before := i > 0 && (w.asked[i-1].Kind == review || w.asked[i-1].Kind == accept); strings.Contains(a.prompt, blocks) != (a.Kind == code && before) {
+			t.Errorf("step %d (%s) says what blocks: %t", i+1, a.Kind, !before)
+		}
+		if want := a.Kind == review && ok; strings.Contains(a.prompt, title) != want || want && !strings.Contains(a.prompt, "`git diff "+last+" HEAD`") {
+			t.Errorf("step %d (%s) after a review of %s, passed %t: %s", i+1, a.Kind, last, ok, a.prompt)
+		} else if want {
+			told++
+		}
+		if a.Kind == review {
+			last, ok = string(*a.Head), i+1 < len(w.asked) && w.asked[i+1].Kind == accept
+		}
+	}
+	if told != 1 {
+		t.Errorf("%d reviewers know of a commit that passed", told)
+	}
+}
+
+// CI passes a commit after its reviewer has sent it back. That is no pass of a review.
+func TestCIIsNoReview(t *testing.T) {
+	w := newWorld(t)
+	first := true
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if s.Kind == review && first {
+			first = false
+			return finds(s, "an error is dropped")
+		}
+		return w.good(n, s)
+	}
+	w.run(w.admit(), ready)
+	w.wantKinds(code, review, code, review)
+	if strings.Contains(w.asked[3].prompt, "has passed") {
+		t.Errorf("the second reviewer reads %s", w.asked[3].prompt)
+	}
+}
+
 // The Hub dies at each moment at which it acts: before and after each change at
 // GitHub, and after each task that it makes. The end is always the same.
 func TestKilledAtAnyMoment(t *testing.T) {

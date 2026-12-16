@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "What is at GitHub can belong to a delivery that has not stored its number yet, because GitHub answers before the Hub saves, and the Hub can stop in between. Code that asks whether a pull request is one of a delivery also compares the branch, which is made from the approval.",
+  "evidence": "bketelsen/constellation#131, cross-review of head b650850d308ff5f38f406a61a7f86c9bc39e4ef0",
+  "promoted_to": "internal/hub/home_test.go"
+}

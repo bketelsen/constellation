@@ -7,9 +7,9 @@ Living document. Rationale:
 Contracts: [api.schema.json](../../schema/api.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
-**Built so far:** steps 1 and 2: the [address](hub-core.md#the-address-on-the-tailnet), the
-[pairing](hub-core.md#browsers) and the [home page](hub-core.md#the-home-page), which is
-read-only. Each step of
+**Built so far:** steps 1 to 3: the [address](hub-core.md#the-address-on-the-tailnet), the
+[pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) and the page of a
+[delivery](hub-core.md#deliveries-in-the-api). Both pages are read-only. Each step of
 [the plan](#steps) updates this document.
 
 ## Overview
@@ -56,7 +56,8 @@ done, what did it cost.
 1. The state, the reason, and the actions that are possible now.
 2. The open findings, and the notes of the reviews that passed.
 3. The steps as a line of rounds: plan, code, checks, review, CI, the steward's check. Each
-   has its result, model and time, and opens to its findings or its transcript.
+   has its result, model, time and tokens, and opens to its findings and its transcript. A
+   task that failed or was tried again has a line too.
 4. The issue as it was approved, the plan, and the coder's text.
 5. Time, rounds and tokens, for each model. Tokens are the sum over all tasks of the delivery,
    also those that failed or were tried again, as the agent programs reported them. When a
@@ -64,8 +65,12 @@ done, what did it cost.
    ended without a report, for example since its runner was lost. It shows no price, because a
    plan has none.
 
+Its address is `/#delivery/<id>`, so the Hub serves the same file for it, and the way back is
+that of the browser.
+
 **A transcript** is the events of one task: what the agent wrote, and its tool calls, folded. It
-follows the end while the task runs, until the owner scrolls up.
+follows the end while the task runs, until the owner scrolls up. It says where an agent starts,
+because a task that was tried again has more than one.
 
 **Starting work:** a list of the open issues of the projects. The page shows the title and the
 text of the issue, and the owner starts exactly that:
@@ -118,7 +123,8 @@ shows answers, and events only tell it to ask.
 - **A transcript** is the stream `task/<id>` from its first event, like `hub tail`. It goes on
   after the last event that the page has, also when the stream was silent for 45 seconds. The
   answer for the delivery has the number of the last event of each task. Until the page has
-  that event, it says that the transcript is not complete. When the Hub does not know that
+  that event, it says that the transcript is not complete. It has a stream only while it is
+  open and not complete, or its task runs. When the Hub does not know that
   event any more, the page starts from the first one again and replaces what it had.
 
 ### Sign-in
@@ -152,8 +158,8 @@ rest is in
 - **Tests:** the rules for state are functions without a browser, tested with `node --test`.
   `make test-web`, which CI runs, drives the built app in a browser against a Hub whose deliveries
   do what the test says. It cuts the connection with and without a close, restarts the Hub, changes
-  deliveries while it is away, and ends the session. After each step it compares the page with what
-  the Hub has stored. With the actions come lost answers of a start and of a retry.
+  deliveries while it is away, follows a transcript over a restart, and ends the session. After
+  each step it compares the page with what the Hub has stored. With the actions come lost answers of a start and of a retry.
 
 ### Steps
 
@@ -162,7 +168,7 @@ Each is a pull request or a few, and leaves something that works.
 1. **The address** (built). The Hub on the tailnet, behind a setting.
 2. **The app, read-only** (built), on the tailnet address and on loopback. Pairing, home with the
    first, second and fourth group, and the bar for a lost connection.
-3. **A delivery's page,** with the transcript, time and tokens.
+3. **A delivery's page** (built), with the transcript, time and tokens.
 4. **Actions:** retry with a note, cancel, start an issue, change the order.
 5. **Other pull requests** on the home page.
 6. **On the phone:** installing, and notifications.

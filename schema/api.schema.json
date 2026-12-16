@@ -496,12 +496,17 @@
       "additionalProperties": false,
       "required": ["kind", "open"],
       "properties": {
-        "kind": { "enum": ["start", "cancel", "retry"] },
-        "project": { "$ref": "project.schema.json#/$defs/Name", "description": "With start: that of the issue." },
-        "number": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "With start: that of the issue." },
-        "delivery": { "$ref": "events.schema.json#/$defs/Ulid", "description": "The delivery to cancel or to let go on. With start: the one that the issue has got, which is left out before. It is in deliveries." },
+        "kind": { "enum": ["start", "cancel", "retry", "issue"] },
+        "id": { "$ref": "events.schema.json#/$defs/Ulid", "description": "With issue: that of the card, for NewIssue." },
+        "project": { "$ref": "project.schema.json#/$defs/Name", "description": "With start and issue: that of the issue." },
+        "repo": { "type": "string", "description": "With issue: the repository at GitHub where it opens, as owner/name." },
+        "title": { "type": "string", "description": "With issue: the words of the chief, which the owner can change." },
+        "text": { "type": "string", "description": "As title." },
+        "unsure": { "type": "boolean", "description": "With issue: true when the Hub has asked GitHub for it, and nobody knows whether it was opened. Left out otherwise." },
+        "number": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "With start: that of the issue. With issue: the one that it has got, which is left out before." },
+        "delivery": { "$ref": "events.schema.json#/$defs/Ulid", "description": "The delivery to cancel or to let go on. With start and issue: the one that the issue has got, which is left out before. It is in deliveries." },
         "note": { "type": "string", "maxLength": 10000, "description": "With retry: the words of the chief for the agent, which the owner can change. Left out when there are none." },
-        "open": { "type": "boolean", "description": "Whether the change can still be made. False for a start when the issue has a delivery, for a cancel when the delivery has ended, and for a retry when the delivery has changed since." }
+        "open": { "type": "boolean", "description": "Whether the change can still be made. False for a start when the issue has a delivery, for a cancel when the delivery has ended, and for a retry when the delivery has changed since. False for a new issue when it is there, or while the Hub asks GitHub for it." }
       }
     },
     "ChiefOrder": {
@@ -584,6 +589,19 @@
       "properties": {
         "digest": { "$ref": "#/$defs/IssueDigest", "description": "That of the issue that the owner read. The Hub refuses the start when the issue is another one now, also one in another repository." },
         "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
+      }
+    },
+    "NewIssue": {
+      "description": "Browser -> Hub, POST /v1/issues/{project}: the owner lets the Hub open this issue at GitHub, and starts a delivery of it with exactly this title and text. The answer is the DeliverySummary of the delivery.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offer", "repo", "title", "text", "changeId"],
+      "properties": {
+        "offer": { "$ref": "events.schema.json#/$defs/Ulid", "description": "The id of the card of the chief. The Hub opens one issue for each." },
+        "repo": { "type": "string", "minLength": 1, "description": "The repository that the card shows. The Hub refuses when the project has another one now." },
+        "title": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^\\r\\n]*[^\\s][^\\r\\n]*$", "description": "One line, and not only spaces." },
+        "text": { "type": "string", "maxLength": 60000 },
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery. The text of the issue ends with it, in a comment that GitHub does not show." }
       }
     },
     "NewSession": {

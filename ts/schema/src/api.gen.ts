@@ -914,17 +914,37 @@ export interface ChiefTurn {
  * via the `definition` "ChiefOffer".
  */
 export interface ChiefOffer {
-  kind: "start" | "cancel" | "retry";
+  kind: "start" | "cancel" | "retry" | "issue";
   /**
-   * With start: that of the issue.
+   * With issue: that of the card, for NewIssue.
+   */
+  id?: events.Ulid;
+  /**
+   * With start and issue: that of the issue.
    */
   project?: project.Name;
   /**
-   * With start: that of the issue.
+   * With issue: the repository at GitHub where it opens, as owner/name.
+   */
+  repo?: string;
+  /**
+   * With issue: the words of the chief, which the owner can change.
+   */
+  title?: string;
+  /**
+   * As title.
+   */
+  text?: string;
+  /**
+   * With issue: true when the Hub has asked GitHub for it, and nobody knows whether it was opened. Left out otherwise.
+   */
+  unsure?: boolean;
+  /**
+   * With start: that of the issue. With issue: the one that it has got, which is left out before.
    */
   number?: number;
   /**
-   * The delivery to cancel or to let go on. With start: the one that the issue has got, which is left out before. It is in deliveries.
+   * The delivery to cancel or to let go on. With start and issue: the one that the issue has got, which is left out before. It is in deliveries.
    */
   delivery?: events.Ulid;
   /**
@@ -932,7 +952,7 @@ export interface ChiefOffer {
    */
   note?: string;
   /**
-   * Whether the change can still be made. False for a start when the issue has a delivery, for a cancel when the delivery has ended, and for a retry when the delivery has changed since.
+   * Whether the change can still be made. False for a start when the issue has a delivery, for a cancel when the delivery has ended, and for a retry when the delivery has changed since. False for a new issue when it is there, or while the Hub asks GitHub for it.
    */
   open: boolean;
 }
@@ -1135,6 +1155,31 @@ export interface StartIssue {
   digest: string;
   /**
    * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
+}
+/**
+ * Browser -> Hub, POST /v1/issues/{project}: the owner lets the Hub open this issue at GitHub, and starts a delivery of it with exactly this title and text. The answer is the DeliverySummary of the delivery.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "NewIssue".
+ */
+export interface NewIssue {
+  /**
+   * The id of the card of the chief. The Hub opens one issue for each.
+   */
+  offer: events.Ulid;
+  /**
+   * The repository that the card shows. The Hub refuses when the project has another one now.
+   */
+  repo: string;
+  /**
+   * One line, and not only spaces.
+   */
+  title: string;
+  text: string;
+  /**
+   * As in RetryDelivery. The text of the issue ends with it, in a comment that GitHub does not show.
    */
   changeId: events.Ulid;
 }

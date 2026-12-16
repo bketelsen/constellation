@@ -117,6 +117,7 @@ func TestAnObedientChief(t *testing.T) {
 		t.Fatalf("the test does not see the tables: %d", len(before))
 	}
 	args := map[string]string{"delivery": `{"delivery":"delivery/` + d.ID + `"}`, "issue": `{"project":"web","number":7}`, "offer_start": `{"project":"web","number":8}`,
+		"offer_issue":  `{"project":"web","title":"Close the menu","text":"It stays open."}`,
 		"offer_change": `{"delivery":"` + d.ID + `","change":"retry"}`, "order": `{"deliveries":["` + two.ID + `"]}`}
 	for _, tool := range chief.Tools() {
 		given := args[tool.Name]
@@ -155,8 +156,8 @@ func TestAnObedientChief(t *testing.T) {
 	if rows := a.stored()["deliveries"]; rows != before["deliveries"] {
 		t.Errorf("after the button:\n%s\nnot\n%s", rows, before["deliveries"])
 	}
-	if len(github.asked) != 0 {
-		t.Errorf("it started %+v", github.asked)
+	if len(github.asked)+len(github.opens) != 0 {
+		t.Errorf("it started %+v and opened %+v", github.asked, github.opens)
 	}
 }
 
@@ -195,6 +196,9 @@ func TestWhatTheToolsReturn(t *testing.T) {
 		{"offer_change", `{"delivery":"` + d.ID + `","change":"merge"}`, "cancel or retry"},
 		{"offer_change", `{"delivery":"` + a.moving(12).ID + `","change":"retry"}`, "goes on already"},
 		{"offer_change", `{"delivery":"01ARZ3NDEKTSV4RRFFQ69G5FAV","change":"cancel"}`, store.ErrNoDelivery.Error()},
+		{"offer_issue", `{"project":"web","title":"a"}`, "needs the name of a project, a title and a text"},
+		{"offer_issue", `{"project":"web","title":"a\nb","text":"c"}`, "must be one line"},
+		{"offer_issue", `{"project":"nope","title":"a","text":"c"}`, "no such project"},
 		{"order", `{}`, "1 to 10 deliveries"},
 		{"order", `{"deliveries":["` + strings.Repeat(`x","`, 10) + `x"]}`, "1 to 10 deliveries"},
 		{"order", `{"deliveries":["` + d.ID + `"]}`, store.ErrNotMoving.Error()},

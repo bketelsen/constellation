@@ -19,6 +19,12 @@ type desk struct {
 	err   error
 	id    string
 	asked []delivery.Start
+	opens []delivery.NewIssue
+}
+
+func (d *desk) Open(_ context.Context, n delivery.NewIssue) (store.Delivery, error) {
+	d.opens = append(d.opens, n)
+	return store.Delivery{ID: d.id}, d.err
 }
 
 func (d *desk) Issues(context.Context) ([]delivery.ProjectIssues, error) {
@@ -33,6 +39,43 @@ func (d *desk) Issue(_ context.Context, _ string, number int) (string, delivery.
 func (d *desk) Start(_ context.Context, s delivery.Start) (store.Delivery, error) {
 	d.asked = append(d.asked, s)
 	return store.Delivery{ID: d.id}, d.err
+}
+
+// The words of the page reach the desk as they are, and each answer tells the page whether to ask again.
+func TestABrowserOpensAnIssue(t *testing.T) {
+	e := &desk{}
+	f := start(t, hub.Limits{}, withBrowsers, func(c *hub.Config) { c.Issues, c.Deliveries = e, &engine{} })
+	e.id = f.admit("Title", "why").ID
+	phone, id := with(f.pair("phone")), string(newID())
+	body := func(title, more string) string {
+		return `{"offer":"` + id + `","repo":"acme/web","title":"` + title + `","text":" a\n<b> ","changeId":"` + id + `"` + more + `}`
+	}
+	ask := func(body string) int {
+		t.Helper()
+		return f.fromPage("POST", "/v1/issues/web", body, phone).StatusCode
+	}
+	for _, bad := range []string{body("", ""), body("  ", ""), body(`a\nb`, ""), body(strings.Repeat("a", 257), ""), body("a", `,"more":1`), `{"title":"a","text":"b"}`} {
+		if got := ask(bad); got != 400 {
+			t.Errorf("%s: status %d", bad, got)
+		}
+	}
+	client := f.client("cli")
+	if got := f.fromPage("POST", "/v1/issues/web", body("a", ""), func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+client); r.Header.Del("Origin") }).StatusCode; got != 403 {
+		t.Errorf("a client token opens an issue: status %d", got)
+	}
+	if len(e.opens) != 0 {
+		t.Fatalf("%+v", e.opens)
+	}
+	if got, want := ask(body("Close it", "")), (delivery.NewIssue{Project: "web", Repo: "acme/web", Title: "Close it", Body: " a\n<b> ", Offer: id, Browser: "phone", ChangeID: id}); got != 200 || len(e.opens) != 1 || e.opens[0] != want {
+		t.Errorf("status %d, %+v", got, e.opens)
+	}
+	// With 409 and 502 the page stops, with 500 it asks again.
+	for err, want := range map[error]int{delivery.ErrNewRepo: 409, delivery.ErrOpened: 409, delivery.ErrOpening: 409, delivery.ErrNobodyKnows: 409, delivery.ErrOnlyOpened: 409,
+		store.ErrNoProject: 409, store.ErrOtherChange: 409, delivery.ErrUnsure: 500, errors.New("GitHub refuses the new issue"): 502} {
+		if e.err = err; ask(body("Close it", "")) != want {
+			t.Errorf("%v: not %d", err, want)
+		}
+	}
 }
 
 func TestABrowserStartsAnIssue(t *testing.T) {

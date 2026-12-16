@@ -60,15 +60,20 @@ type ChiefOffer struct {
 	Note     string `json:"note,omitempty"`
 	// Since is when the delivery had last changed.
 	Since time.Time `json:"since,omitzero"`
+	// ID is that of the card of a new issue, which has the rest too.
+	ID    string `json:"id,omitempty"`
+	Repo  string `json:"repo,omitempty"`
+	Title string `json:"title,omitempty"`
+	Text  string `json:"text,omitempty"`
 }
 
 // Offers returns what the calls have prepared whose results the runner has got. Of two for the same issue or
-// delivery the later one counts.
+// delivery the later one counts. A new issue is the same when it has the same title.
 func (r ChiefRefs) Offers() (all []ChiefOffer) {
 	for _, id := range r.Got {
 		if o := r.Calls[id].Offer; o != nil {
 			all = slices.DeleteFunc(all, func(b ChiefOffer) bool {
-				return b.Delivery == o.Delivery && b.Project == o.Project && b.Number == o.Number
+				return b.Delivery == o.Delivery && b.Project == o.Project && b.Number == o.Number && b.Title == o.Title
 			})
 			all = append(all, *o)
 		}

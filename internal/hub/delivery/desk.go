@@ -23,13 +23,19 @@ var (
 	ErrIssueChanged = errors.New("the issue or its repository has changed since you opened it, so nothing started: read it again")
 )
 
-// OpenIssues is what the Desk reads at GitHub.
+// OpenIssues is what the Desk needs of GitHub.
 type OpenIssues interface {
 	// OpenIssues returns the newest open issues of a repository without their texts, and
 	// whether there are more.
 	OpenIssues(ctx context.Context, repo string) (issues []OpenIssue, more bool, err error)
 	// OpenIssue returns an open issue, or ErrNoIssue.
 	OpenIssue(ctx context.Context, repo string, number int) (OpenIssue, error)
+	// NewIssue opens an issue and returns its number. It calls asked right before the one request that can do it,
+	// and an error of that stops it. After that, a Hindrance says that there is no issue, and with every other error
+	// nobody knows.
+	NewIssue(ctx context.Context, repo, title, body string, asked func() error) (number int, err error)
+	// MarkedIssue returns the number of the first issue among the newest ones, open or not, whose text ends with a mark, 0 when there is none.
+	MarkedIssue(ctx context.Context, repo, mark string) (number int, err error)
 }
 
 // OpenIssue is an issue that the owner can start.
@@ -61,7 +67,7 @@ type ProjectIssues struct {
 	Err     error // why they cannot be read
 }
 
-// Desk shows the owner the open issues, and starts the one that the owner picks. The Intake does
+// Desk shows the owner the open issues, and starts the one that the owner picks, or a new one. The Intake does
 // the same for a label.
 type Desk struct {
 	Engine *Engine

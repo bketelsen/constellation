@@ -130,9 +130,12 @@ type Chief struct {
 // A change that the chief has prepared. The card shows the record of the Hub or of
 // GitHub, and the tap goes to the same endpoint as the button of the other page.
 type ChiefOffer struct {
-	// The delivery to cancel or to let go on. With start: the one that the issue has
-	// got, which is left out before. It is in deliveries.
+	// The delivery to cancel or to let go on. With start and issue: the one that the
+	// issue has got, which is left out before. It is in deliveries.
 	Delivery *events.Ulid `json:"delivery,omitzero"`
+
+	// With issue: that of the card, for NewIssue.
+	ID *events.Ulid `json:"id,omitzero"`
 
 	// Kind corresponds to the JSON schema field "kind".
 	Kind ChiefOfferKind `json:"kind"`
@@ -141,21 +144,37 @@ type ChiefOffer struct {
 	// Left out when there are none.
 	Note *string `json:"note,omitzero"`
 
-	// With start: that of the issue.
+	// With start: that of the issue. With issue: the one that it has got, which is
+	// left out before.
 	Number *int `json:"number,omitzero"`
 
 	// Whether the change can still be made. False for a start when the issue has a
 	// delivery, for a cancel when the delivery has ended, and for a retry when the
-	// delivery has changed since.
+	// delivery has changed since. False for a new issue when it is there, or while
+	// the Hub asks GitHub for it.
 	Open bool `json:"open"`
 
-	// With start: that of the issue.
+	// With start and issue: that of the issue.
 	Project *project.Name `json:"project,omitzero"`
+
+	// With issue: the repository at GitHub where it opens, as owner/name.
+	Repo *string `json:"repo,omitzero"`
+
+	// As title.
+	Text *string `json:"text,omitzero"`
+
+	// With issue: the words of the chief, which the owner can change.
+	Title *string `json:"title,omitzero"`
+
+	// With issue: true when the Hub has asked GitHub for it, and nobody knows whether
+	// it was opened. Left out otherwise.
+	Unsure *bool `json:"unsure,omitzero"`
 }
 
 type ChiefOfferKind string
 
 const ChiefOfferKindCancel ChiefOfferKind = "cancel"
+const ChiefOfferKindIssue ChiefOfferKind = "issue"
 const ChiefOfferKindRetry ChiefOfferKind = "retry"
 const ChiefOfferKindStart ChiefOfferKind = "start"
 
@@ -163,6 +182,7 @@ var enumValues_ChiefOfferKind = []interface{}{
 	"start",
 	"cancel",
 	"retry",
+	"issue",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -1553,6 +1573,73 @@ func (j *MergeTry) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be >= %d", "refused", 1)
 	}
 	*j = MergeTry(plain)
+	return nil
+}
+
+// Browser -> Hub, POST /v1/issues/{project}: the owner lets the Hub open this
+// issue at GitHub, and starts a delivery of it with exactly this title and text.
+// The answer is the DeliverySummary of the delivery.
+type NewIssue struct {
+	// As in RetryDelivery. The text of the issue ends with it, in a comment that
+	// GitHub does not show.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// The id of the card of the chief. The Hub opens one issue for each.
+	Offer events.Ulid `json:"offer"`
+
+	// The repository that the card shows. The Hub refuses when the project has
+	// another one now.
+	Repo string `json:"repo"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text string `json:"text"`
+
+	// One line, and not only spaces.
+	Title string `json:"title"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *NewIssue) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in NewIssue: required")
+	}
+	if _, ok := raw["offer"]; raw != nil && !ok {
+		return fmt.Errorf("field offer in NewIssue: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in NewIssue: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in NewIssue: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in NewIssue: required")
+	}
+	type Plain NewIssue
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Text)) > 60000 {
+		return fmt.Errorf("field %s length: must be <= %d", "text", 60000)
+	}
+	if matched, _ := regexp.MatchString(`^[^\r\n]*[^\s][^\r\n]*$`, string(plain.Title)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Title", `^[^\r\n]*[^\s][^\r\n]*$`)
+	}
+	if utf8.RuneCountInString(string(plain.Title)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "title", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Title)) > 256 {
+		return fmt.Errorf("field %s length: must be <= %d", "title", 256)
+	}
+	*j = NewIssue(plain)
 	return nil
 }
 

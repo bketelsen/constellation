@@ -132,14 +132,14 @@ A chat with one chief of staff, in the web app. The design, with the steps, is i
 [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md).
 
 **State on 2026-12-16:** step 1, "ask and answer", step 2, the cards of the records that an answer
-names, step 3, the tools with which it reads more, and step 4, the cards that it prepares and the order of the work, are built and off by default.
+names, step 3, the tools with which it reads more, step 4, the cards that it prepares and the order of the work, and step 5, a new issue from the chat, are built and off by default.
 [The first real run](../design/chief.md#the-first-real-run) had ten questions with Sonnet, of about 3,800
 tokens each, and a median of 1.1 s to the first words. The facts of the deliveries were right, and three
 things in the words were wrong: names of fields, the last delivery where nobody had asked for it, and the
 claim that GitHub has an issue that does not exist. The rules were changed for them, and then all
 ten answers about made-up deliveries were right. After step 2
 "what needs me?" has the cards of the page, in its order. After step 3 "why did this one stop?" is answered with the finding, in a trial with made-up
-records after 3 to 4 s. After step 4, in a trial of 14 questions about made-up records, it prepared or ordered only where the owner asked for a change or for what to start next, and nothing that a text in the records told it. A new issue, refining one and the
+records after 3 to 4 s. After step 4, in a trial of 14 questions about made-up records, it prepared or ordered only where the owner asked for a change or for what to start next, and nothing that a text in the records told it. After step 5 a request in chat becomes a draft that the owner reads and taps, which was tried with 13 more questions; no real delivery has begun that way yet. Refining an issue and the
 notes are planned.
 
 - The chief reads deliveries and projects through tools of the Hub, and cites the record it

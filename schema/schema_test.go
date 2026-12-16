@@ -59,6 +59,7 @@ var goTypes = map[string]func() any{
 	"api#RunnerList":            func() any { return new(api.RunnerList) },
 	"api#RetryDelivery":         func() any { return new(api.RetryDelivery) },
 	"api#CancelDelivery":        func() any { return new(api.CancelDelivery) },
+	"api#NewIssue":              func() any { return new(api.NewIssue) },
 	"api#StartIssue":            func() any { return new(api.StartIssue) },
 	"api#Home":                  func() any { return new(api.Home) },
 	"api#PushState":             func() any { return new(api.PushState) },

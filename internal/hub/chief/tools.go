@@ -8,7 +8,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/bketelsen/constellation/internal/cleantext"
+	"github.com/bketelsen/constellation/internal/repourl"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -23,6 +26,9 @@ const (
 	// maxOrder is how many deliveries one call puts first, and maxNote as in RetryDelivery.
 	maxOrder = 10
 	maxNote  = 10_000
+	// maxTitle is GitHub's, and maxText keeps an issue as short as one that agents can work with.
+	maxTitle = 256
+	maxText  = 20_000
 )
 
 // Records is what the tools read. Nothing in it changes anything.
@@ -49,9 +55,11 @@ type Hub interface {
 // Offer is a change that a tool has prepared. Nothing makes it but the tap of the owner.
 type Offer struct {
 	Kind api.ChiefOfferKind
-	// Project and Number are those of the issue to start.
-	Project string
-	Number  int
+	// Project and Number are those of the issue to start. A new one has no number yet, but the repository, and the
+	// words of the chief.
+	Project           string
+	Number            int
+	Repo, Title, Text string
 	// Delivery is the one to cancel or to let go on, and Since when it had last changed.
 	Delivery, Note string
 	Since          time.Time
@@ -116,6 +124,8 @@ var tools = []tool{
 		[][3]string{{"project", "string", "the name of the project"}, {"number", "integer", "the number of the issue"}}, offerStart},
 	{"offer_change", "Prepares a change of one delivery: the owner gets its card below your answer with a button. With cancel its work stops for good. With retry, one that waits for the owner goes on with a full set of coding rounds. Nothing changes before they tap it.",
 		[][3]string{{"delivery", "string", "its ref or its id"}, {"change", "string", "cancel or retry"}, {"note?", "string", "only for retry: what the agent has to do, in the owner's words. The owner can change it. A delivery that is ready needs one"}}, offerChange},
+	{"offer_issue", "Prepares a new issue for work that has none yet: the owner gets a card below your answer with your title and text, which they can change, and a button that opens the issue at GitHub and starts it. Nothing is opened before they tap it. Only for what the owner asks for in this question.",
+		[][3]string{{"project", "string", "the name of the project"}, {"title", "string", "one line that says what has to be different after the work"}, {"text", "string", "for agents that have only this text and the code: what is wrong or missing and where it shows, what must be true when it is done, and what stays as it is. Markdown. Only what the owner has said or the records show: no file, cause or way to do it that you have not read somewhere"}}, offerIssue},
 	{"order", "Puts deliveries that are moving before all others, at once and without a tap. Their steps then start first, and no running task stops. One answer can do it once. The page tells the owner, with a button that puts the old order back.",
 		[][3]string{{"deliveries", "list", "the refs or ids of 1 to 10 deliveries, the first one first. All others follow in the order that they have"}}, order},
 }
@@ -418,6 +428,31 @@ func offerStart(ctx context.Context, h Hub, a arguments, _ *given) (any, error) 
 		return nil, Problem("this issue has an open delivery already: " + string(i.Delivery.ID))
 	}
 	return Offer{Kind: api.ChiefOfferKindStart, Project: string(i.Project), Number: i.Number}, nil
+}
+
+func offerIssue(ctx context.Context, h Hub, a arguments, _ *given) (any, error) {
+	o := Offer{Kind: api.ChiefOfferKindIssue, Project: a.text("project"), Title: strings.TrimSpace(cleantext.Clean(a.text("title"))), Text: strings.TrimSpace(cleantext.Clean(a.text("text")))}
+	switch {
+	case o.Project == "" || o.Title == "" || o.Text == "":
+		return nil, Problem("this needs the name of a project, a title and a text")
+	case strings.Contains(o.Title, "\n") || utf8.RuneCountInString(o.Title) > maxTitle:
+		return nil, Problem("the title must be one line of at most 256 characters")
+	case utf8.RuneCountInString(o.Text) > maxText:
+		return nil, Problem("the text must have at most 20000 characters")
+	}
+	all, _, err := h.Projects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range all {
+		if string(p.Spec.Project) == o.Project {
+			if o.Repo = repourl.GitHub(p.Spec.Repo); o.Repo == "" {
+				return nil, Problem("this project has no repository at GitHub, so it has no issues")
+			}
+			return o, nil
+		}
+	}
+	return nil, Problem("there is no such project that can be read: the tool projects has their names")
 }
 
 func offerChange(ctx context.Context, h Hub, a arguments, _ *given) (any, error) {

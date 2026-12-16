@@ -509,6 +509,62 @@ func (a *App) OpenIssue(ctx context.Context, repo string, number int) (delivery.
 	return data.Repository.Issue.read(a.owner), nil
 }
 
+// NewIssue opens an issue as the App. GitHub opens one for each request, so it is sent once: again only after
+// GitHub has said that it did not take the token.
+func (a *App) NewIssue(ctx context.Context, repo, title, body string, asked func() error) (int, error) {
+	// All that can fail before the request, so that what fails after it is about the issue.
+	if _, err := a.token(ctx, repo); err != nil {
+		return 0, err
+	}
+	if err := a.paused(repo); err != nil {
+		return 0, err
+	}
+	if err := asked(); err != nil {
+		return 0, err
+	}
+	var made struct {
+		Number int `json:"number"`
+	}
+	err := a.call(ctx, repo, "POST", "/repos/"+repo+"/issues", map[string]any{"title": title, "body": body}, &made)
+	// With 408 something on the way has lost its patience, and nobody knows what GitHub did.
+	if said, ok := errors.AsType[*Error](err); ok && said.Status/100 == 4 && said.Status != http.StatusRequestTimeout {
+		return 0, &delivery.Hindrance{Why: "GitHub refuses the new issue: " + said.Message}
+	}
+	if err == nil && made.Number < 1 {
+		err = errors.New("GitHub does not say which number the new issue has")
+	}
+	return made.Number, err
+}
+
+// MarkedIssue looks through the newest issues. Somebody can copy a mark into an issue of their own, but only after
+// the issue with it was there, so the first one is ours.
+func (a *App) MarkedIssue(ctx context.Context, repo, mark string) (number int, err error) {
+	vars, err := variables(repo, map[string]any{"first": openIssues})
+	if err != nil {
+		return 0, err
+	}
+	var data struct {
+		Repository *struct {
+			Issues struct {
+				Nodes []openIssue `json:"nodes"`
+			} `json:"issues"`
+		} `json:"repository"`
+	}
+	if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$first:Int!){repository(owner:$owner,name:$name,followRenames:false){
+		issues(first:$first,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number body}}}}`, vars, &data); err != nil {
+		return 0, err
+	}
+	if data.Repository == nil {
+		return 0, fmt.Errorf("GitHub shows no repository %s", repo)
+	}
+	for _, i := range data.Repository.Issues.Nodes {
+		if strings.HasSuffix(strings.TrimSpace(i.Body), mark) && (number == 0 || i.Number < number) {
+			number = i.Number
+		}
+	}
+	return number, nil
+}
+
 type openIssue struct {
 	Number    int       `json:"number"`
 	Title     string    `json:"title"`

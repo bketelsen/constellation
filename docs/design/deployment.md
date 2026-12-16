@@ -133,8 +133,8 @@ changes the setup of the VMs always needs the steps by hand.
 3. Run `install.sh` again and restart `constellation-hub`. Then start the runners, and end the
    drain.
 
-A step back to an older Hub needs the database from before: a Hub refuses one that a newer Hub has
-changed. So copy `/var/lib/constellation` while the Hub is stopped.
+A step back to an older Hub needs the database from before: a Hub refuses one whose schema a newer Hub
+has changed. So copy `/var/lib/constellation` while the Hub is stopped.
 
 ### Moving the Hub
 

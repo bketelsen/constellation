@@ -192,7 +192,7 @@ func (u *Updater) hasOldProgram(s state) (bool, error) {
 }
 
 // undo puts the old files back when the new program never ran, so the database is as the old
-// one left it. It does not need to stop the service.
+// one left it. The service may run.
 func (u *Updater) undo(ctx context.Context, s state) error {
 	if err := u.Disk.putBack(programs(s.Files)); err != nil {
 		return err
@@ -434,30 +434,23 @@ func (u *Updater) end(ctx context.Context) error {
 func (u *Updater) install(ctx context.Context, s state) error {
 	steps := context.WithoutCancel(ctx)
 	if err := u.place(steps); err != nil {
-		err = fmt.Errorf("release %s is not installed: %w", s.To, err)
-		if old, oldErr := u.hasOldProgram(s); oldErr != nil || !old {
-			s.Why = strings.ReplaceAll(err.Error(), "\n", " ")
-			return errors.Join(oldErr, u.goBack(steps, s))
-		}
-		return errors.Join(err, u.undo(steps, s))
+		// Nothing of the new version has run, whatever is in place.
+		return errors.Join(fmt.Errorf("release %s is not installed: %w", s.To, err), u.undo(steps, s))
 	}
 	return u.start(ctx, s)
 }
 
-// start starts the new version. When it does not work, the old one comes back.
+// start starts the new version, unless it runs. When it does not work, the old one comes back.
 func (u *Updater) start(ctx context.Context, s state) error {
 	steps := context.WithoutCancel(ctx)
-	err := u.Services.Reload(steps)
-	if err == nil {
-		err = u.Services.Start(steps, u.Role.unit())
-	}
-	if err == nil {
-		err = u.healthy(steps, s.Runners)
-	}
+	// Only the look at it decides: it may run and have work, also when systemd did not answer.
+	started := errors.Join(u.Services.Reload(steps), u.Services.Start(steps, u.Role.unit()))
+	err := u.healthy(ctx, s.Runners)
 	if err == nil {
 		u.Log.Info("updated", "from", s.From, "to", s.To)
 		return u.end(steps)
 	}
+	err = errors.Join(started, err)
 	if ctx.Err() != nil {
 		// The machine may be going down, where no service starts. The next start decides.
 		return fmt.Errorf("interrupted: %w", err)
@@ -518,6 +511,9 @@ func (u *Updater) healthy(ctx context.Context, runners int) error {
 	end := u.Clock.Now().Add(healthTime)
 	var since time.Time
 	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		err := u.look(ctx, runners)
 		now := u.Clock.Now()
 		switch {

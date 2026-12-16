@@ -1,7 +1,7 @@
 package updater
 
 import (
-	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -119,8 +119,7 @@ func (d *Disk) write(name string, content []byte) error {
 
 // copy copies a file with its owner, and with its mode when mode is 0.
 func (d *Disk) copy(from, to string, mode fs.FileMode) error {
-	// The database is in a folder of the Hub's user, who must not make root read another file.
-	source, err := os.OpenFile(d.path(from), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	source, err := d.open(from)
 	if err != nil {
 		return err
 	}
@@ -128,9 +127,6 @@ func (d *Disk) copy(from, to string, mode fs.FileMode) error {
 	info, err := source.Stat()
 	if err != nil {
 		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s is no regular file", from)
 	}
 	if mode == 0 {
 		mode = info.Mode().Perm()
@@ -215,12 +211,38 @@ func (d *Disk) missing(name string) (bool, error) {
 
 // same says whether two files have the same content. One that is missing is different.
 func (d *Disk) same(a, b string) (bool, error) {
-	one, errOne := d.read(a)
-	two, errTwo := d.read(b)
+	one, errOne := d.sum(a)
+	two, errTwo := d.sum(b)
 	if errors.Is(errOne, fs.ErrNotExist) || errors.Is(errTwo, fs.ErrNotExist) {
 		return false, nil
 	}
-	return bytes.Equal(one, two), errors.Join(errOne, errTwo)
+	return one == two, errors.Join(errOne, errTwo)
+}
+
+func (d *Disk) sum(name string) (sum [sha256.Size]byte, err error) {
+	f, err := d.open(name)
+	if err != nil {
+		return sum, err
+	}
+	defer f.Close() //nolint:errcheck // only read
+	hash := sha256.New()
+	_, err = io.Copy(hash, f)
+	return [sha256.Size]byte(hash.Sum(nil)), err
+}
+
+// open opens a regular file. The database is in a folder of the Hub's user, who must not make
+// root read another file.
+func (d *Disk) open(name string) (*os.File, error) {
+	f, err := os.OpenFile(d.path(name), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := f.Stat(); err != nil {
+		return nil, errors.Join(err, f.Close())
+	} else if !info.Mode().IsRegular() {
+		return nil, errors.Join(fmt.Errorf("%s is no regular file", name), f.Close())
+	}
+	return f, nil
 }
 
 // save copies the files into the folder dir.
@@ -239,41 +261,32 @@ func (d *Disk) save(targets []string, dir string) (all []Saved, err error) {
 
 // saveDatabase copies the database, which the Hub has closed, with the changes that are not in
 // it yet. A command such as hubd token may still write to it, and then the copies do not belong
-// together, so it tries again.
+// together. So it looks whether they are still the same as the files, and else tries again.
 func (d *Disk) saveDatabase(dir string) ([]Saved, error) {
-	names := []string{database, database + "-wal"}
 	for range 5 {
-		before, err := d.marks(names)
+		files, err := d.save([]string{database, database + "-wal"}, dir)
 		if err != nil {
 			return nil, err
 		}
-		files, err := d.save(names, dir)
-		if err != nil {
-			return nil, err
+		good := true
+		for _, f := range files {
+			same := false
+			if f.Copy == "" {
+				same, err = d.missing(f.Target)
+			} else {
+				same, err = d.same(f.Copy, f.Target)
+			}
+			if err != nil {
+				return nil, err
+			}
+			good = good && same
 		}
-		if after, err := d.marks(names); err != nil {
-			return nil, err
-		} else if after == before {
+		if good {
 			// SQLite makes the -shm again from the changes. One of a newer Hub must not stay.
 			return append(files, Saved{Target: database + "-shm"}), nil
 		}
 	}
 	return nil, errors.New("another program keeps writing to the database")
-}
-
-// marks is another text when one of the files has changed.
-func (d *Disk) marks(names []string) (marks string, err error) {
-	for _, name := range names {
-		info, err := os.Lstat(d.path(name))
-		if errors.Is(err, fs.ErrNotExist) {
-			marks += "none "
-			continue
-		} else if err != nil {
-			return "", err
-		}
-		marks += fmt.Sprint(info.Sys().(*syscall.Stat_t).Ino, info.Size(), info.ModTime().UnixNano(), " ")
-	}
-	return marks, nil
 }
 
 // putBack makes each file what it was, with the database first and the service's program, which

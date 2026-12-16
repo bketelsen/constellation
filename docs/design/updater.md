@@ -30,8 +30,9 @@ The program is [`cmd/updater`](../../cmd/updater/main.go), and its work is in
    until no task runs.
    - After `-wait` it gives up until the next time. It stops no task.
    - It waits for the drain of another updater to end. A drain of somebody else, or its own one that
-     somebody ends by hand, makes it give up until the next time. Another drain that starts in the same
-     moment as its own is replaced, or replaces it.
+     somebody ends by hand, makes it give up until the next time.
+   - The Hub keeps one drain and no owner of it. So one that starts in the moment in which the updater starts
+     or ends its own can be replaced, or ended with it.
    - The drain is 30 minutes longer than the wait, so an updater that is gone holds up no work for long.
 4. **Copy.** It stops the service, and copies the files that the release replaces, and on the
    Hub's machine the database.
@@ -96,13 +97,14 @@ kills the updater after it.
   gave up.
 - **A version in `refused`** is tried again when you remove the file
   `/var/lib/constellation-updater/refused`.
-- **The folder `old`** there has the files and the database from before the last update, until the next
-  one. What the Hub did since then is not in it.
+- **The folder `old`** there has the files and the database from before the last update. The
+  next update replaces them. What the Hub did since then is not in it.
 - **"Well" is not everything.** The updater asks the Hub at its own machine. It does not see that the Hub has no
   address on the tailnet, or that a delivery goes wrong.
 - **An update that is cut off while the machine is off** goes on when it is on again. If the new version
   then turns out not to work, the database is from before the update.
-- **A token or a browser's link** that somebody makes while the new version is tried is lost when the old one comes back.
+- **What the Hub takes in while the new version is tried,** such as a new task, a token or a browser's link, is
+  lost when the old one comes back. No task starts in that time, and an issue that got its label then is found again.
 
 ## References
 

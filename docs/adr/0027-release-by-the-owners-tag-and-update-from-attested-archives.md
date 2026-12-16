@@ -17,7 +17,7 @@
   prerelease.
 - The Hub is on one machine and each runner in a VM of its own
   ([ADR-0023](0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md)). An older Hub refuses a
-  database that a newer one has changed.
+  database whose schema a newer one has changed.
 - The sidecar holds the Node of the machine that builds it
   ([ADR-0004](0004-ship-the-sidecar-as-a-node-single-executable.md)), so each architecture needs a
   build of its own.
@@ -55,10 +55,11 @@
 - **An update** drains the Hub, waits until no task runs, stops the service, copies the database
   and the old files, installs, starts, and looks whether the new version works. If not, the old
   files and the copy come back, and that version is not tried again.
-- **Runners come first.** Each machine looks once a day. A runner's takes a release at once, and the
-  Hub's only when the release is 36 hours old. So a runner of one release works with the Hub of the release before, and
-  the other way around. A change that breaks this is made in two releases, or the version of
-  the runner protocol refuses the connection.
+- **Runners come first, as a rule.** Each machine looks once a day. A runner's takes a release at
+  once, and the Hub's only when the release is 36 hours old. Nothing checks that the runners have it
+  by then, so both orders must work: a runner of one release with the Hub of the release before or
+  after it. A change that breaks this is made in two releases, or the version of the runner protocol
+  refuses the connection.
 - **What an update does not change:** the setup of a runner's VM, such as the versions of the agent
   programs and the firewall. A release that changes it waits for the owner and `create.sh`.
 
@@ -66,7 +67,7 @@
 
 - A release costs the owner one command, one typed version and one approval.
 - The check of the attestation adds no Go module and no cryptography of ours. It adds a program of
-  about 15 MB to each archive, whose version and sums are in
+  about 14 MB to each archive, whose version and sums are in
   [`scripts/release.sh`](../../scripts/release.sh) and have to be raised by hand. It needs the
   internet for the roots of trust.
 - The attestation says which workflow built an archive, and not that its code is good. Who can

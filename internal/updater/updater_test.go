@@ -545,6 +545,32 @@ func TestFailureAtEachStep(t *testing.T) {
 	}
 }
 
+// The machine was off in the middle, the new version has work since, and systemd does not answer
+// once. That says nothing against the new version.
+func TestFailureAfterAKill(t *testing.T) {
+	for kill := 1; ; kill++ {
+		for fail := 1; ; fail++ {
+			w := newWorld(t, HubRole)
+			if _, dead := w.run(kill); !dead {
+				return
+			}
+			pauses["long off"](w)
+			runsNew := strings.HasPrefix(w.get("/usr/local/bin/hubd"), newVersion)
+			w.log = append(w.log, "--- killed")
+			w.failAt = fail
+			_, _ = w.run(0)
+			failed := w.step >= fail
+			for range 3 {
+				_, _ = w.run(0)
+			}
+			w.works(newVersion)
+			if !failed || !runsNew {
+				break
+			}
+		}
+	}
+}
+
 // failsThenKilled kills the updater at every second step after the one that fails, and at
 // last not at all. It returns false when an update has fewer steps.
 func failsThenKilled(t *testing.T, role Role, pause func(*world), fail int) bool {

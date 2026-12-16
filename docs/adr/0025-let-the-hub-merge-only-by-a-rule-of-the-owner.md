@@ -1,0 +1,113 @@
+# 0025 — Let the Hub merge only by a rule of the owner
+
+- **Status:** Accepted
+- **Date:** 2026-12-16
+
+## Context
+
+- [ADR-0018](0018-deliver-changes-through-a-state-machine-in-the-hub.md) says that the Hub merges
+  nothing by default, and that the owner can turn it on for a repository, a plan or a risk level.
+  The [vision](../design/vision.md#scope) says the same.
+- A merge cannot be taken back, only followed by another one. With a rule, nobody reads the change before.
+- The GitHub App can already write contents in each repository that it is installed on, because the runners push with
+  it ([ADR-0020](0020-give-a-runner-github-access-for-one-lease.md)). GitHub asks for this same
+  permission for a merge. The Hub's own token can only read code.
+- GitHub merges a pull request only at the commit that the request names, if it names one. An empty list of checks
+  looks like one in which nothing has failed.
+- A client token can be that of an agent, and so can an edit of a project. A paired browser is the
+  owner's ([ADR-0022](0022-pair-each-browser-and-let-events-only-signal.md)).
+
+## Decision
+
+**Without a rule the Hub merges nothing,** and there is none until the owner turns one on.
+
+**What a rule says.** One branch of one repository, and the strictest risk level that the Hub may
+merge into it: `L4`, or `L3` for both `L3` and `L4`. `L1` and `L2` are always the owner's, and no rule can name
+them. So no rule merges a change to a path that the repository or the floor of the organization
+counts as governance, secrets or a contract, and the list of these paths is one of them.
+
+**A plan comes later.** It means an approved plan of several issues, which is built in
+[Phase 6](../plans/roadmap.md), and does not exist yet.
+
+**Who changes a rule.** Only a paired browser, with the id of a change. Not a client token, a task, a
+label or the settings of a project. Rules are in the Hub's database, which keeps each one with the browser that
+turned it on and the one that ended it. A project that moves to another branch does not take its
+rule with it.
+
+**Which commits it counts for.** One that passes everything while the rule holds. What was ready
+before stays the owner's. The rule takes up each commit of a delivery once. After it has left one to the
+owner, only a new commit can be merged by a rule.
+
+**What must be true at the moment of the merge.** The engine looks at all of this again each time
+before it asks:
+
+- The rule is the same one as when it took up the commit.
+- The pull request is open, at exactly the commit that was checked, for the same base, with the title
+  and the text that were checked.
+- A coder has reported this commit, and its gates, the Hub's own checks and the reviews have passed it. A commit that
+  somebody else pushed had no gates, and is the owner's.
+- CI of this commit has passed and is not empty
+  ([when CI is over](../design/deliveries.md#github)).
+- The risk level is computed again, with the list that the base has now. The stricter one of both counts.
+- The issue was not marked as `L1` or `L2`, and no note for the agents came with a client token.
+- The pull request is no draft. Nobody asks for changes at GitHub, also nobody without the right to write. No
+  review of a person that a rule of GitHub requires is missing. GitHub itself says that it can be merged.
+
+**How.** A squash of exactly that commit, with the checked title and text as its message. The token for it has only the
+right to write contents in this repository. It is made for the one request and not kept. The App gets no new
+permission. Where it has less than the settings ask for, the delivery goes to the owner with this reason.
+
+**When it does not work.**
+
+- What only somebody else can change, such as a request for changes or a missing permission, leaves the commit
+  to the owner at once. What can pass by itself, such as a base that has just changed, is tried again for 15
+  minutes, and then the same happens. The delivery is then `ready` as without a rule, with its label, its
+  notification and the reason.
+- When GitHub does not answer for that long, or CI runs again and does not end, the delivery stops and needs
+  the owner, as everywhere else. A retry goes on with the merge.
+- After a lost answer, or a restart, the engine first looks whether the pull request is merged. If not, it looks
+  at everything again and asks again. GitHub merges a pull request only once.
+- A new commit starts the checks again, and a failed CI goes to the coder, as everywhere else.
+
+**How the owner stops it.** Turning the rule off ends it: when the page shows it as off, no merge by
+it is on its way and none will be asked for. The one exception is a request that GitHub never answered and may
+still do. For one change, the owner can make the pull request a draft, ask for changes at GitHub, or cancel
+the delivery.
+
+**How it shows.** The database keeps for each commit which rule took it up, when GitHub was asked, and why the owner
+has it after all. The page of the delivery and `hub delivery show` have it.
+
+## Consequences
+
+- With a rule, the gates, CI and the review of another vendor are all that stands before the base branch. Rules of
+  the branch at GitHub stay a second barrier, and the Hub does not go around them.
+- A paired browser could not merge before ([ADR-0022](0022-pair-each-browser-and-let-events-only-signal.md)). Now
+  who holds an unlocked one can turn on a rule. `hubd token revoke browser NAME` does not end the
+  rules of that browser: the page of the rules has to.
+- Who has a client token can still take a gate out of a project, and start a task by hand. The other
+  conditions stay.
+- The level is only as good as the repository's list of risky paths. Without a list each path is `L3` or what the floor
+  says, so a rule up to `L3` then merges nearly everything.
+- The base can have moved since CI ran, as with a merge by hand. Only a rule of GitHub that wants the
+  branch up to date prevents that. The Hub does not update the branch, so the owner gets such a pull request.
+- Notes of a passing review are read by nobody before the merge. They stay on the page of the delivery.
+- The label `ready-for-human` and the notification do not come for what the Hub merges.
+- A repository that allows no squash merges cannot be merged into by a rule.
+
+## Alternatives considered
+
+- **Auto-merge of GitHub:** it waits for the rules of the branch only. A repository without any merges at once,
+  it does not know the reviews of the Hub, and turning it off means a request for each pull request.
+- **Rules in the project spec:** there is a place for settings already, but a client token can change it, and so can an
+  agent that has one.
+- **Rules in the settings file of the Hub:** safe, but the owner could not stop it from a phone, and not without a restart.
+- **Rules for `L1` and `L2` too:** these are the changes that can weaken what a rule depends on.
+- **Merging what is ready already when a rule is turned on:** one click would merge several changes that the
+  owner may have left open on purpose.
+- **A wait before each merge, with a notification:** time to object, but a message for each change, which is what the
+  rule is to avoid. It can be added later.
+
+## References
+
+- Shapes: [Deliveries](../design/deliveries.md#merging-by-a-rule), [Web app](../design/web-app.md#merge-rules), [Hub core](../design/hub-core.md#merge-rules-in-the-api), [Product vision](../design/vision.md#scope), [Roadmap](../plans/roadmap.md#phase-4--what-needs-me)
+- Builds on: [ADR-0018](0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](0022-pair-each-browser-and-let-events-only-signal.md)

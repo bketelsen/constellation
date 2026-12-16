@@ -138,6 +138,11 @@
       "why": "auth: the guarded endpoints that show, start, retry and cancel deliveries, and what a paired browser gets"
     },
     {
+      "glob": "internal/hub/{merges.go,store/merges.go,store/merges.sql,delivery/merge.go}",
+      "level": "L1",
+      "why": "auth: who may let the Hub merge, and what it merges without the owner"
+    },
+    {
       "glob": "internal/hub/push/**",
       "level": "L1",
       "why": "secrets and credentials: the Hub's key for push services, what they learn, and which hosts the Hub sends to"

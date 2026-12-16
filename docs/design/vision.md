@@ -50,7 +50,8 @@ Agreed with the owner on 2026-12-15:
 - Vendor programs (Claude Code, Codex) with the owner's own plans, and pi for API
   keys and local models.
 - A change waits for the owner's merge by default. The owner can turn on automatic
-  merges for a repository, a plan or a risk level.
+  merges for a repository, a plan or a risk level
+  ([ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)).
 
 Left out:
 
@@ -65,5 +66,6 @@ Open questions are in the [roadmap](../plans/roadmap.md#open-questions).
 ## References
 
 - Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md),
-  [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md)
+  [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md),
+  [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)
 - Plan: [Roadmap](../plans/roadmap.md)

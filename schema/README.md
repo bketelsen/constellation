@@ -19,7 +19,7 @@ runner protocol is a versioned WebSocket with leases:
 | [plugin.schema.json](plugin.schema.json) | `Message` | Hub <-> plugin JSON-RPC on stdio, protocol version 1, and the `plugin.yaml` `Manifest` (experimental; [ADR-0017](../docs/adr/0017-run-approved-plugins-as-unsandboxed-child-processes.md)) |
 | [runner.schema.json](runner.schema.json) | `Message` | Runner <-> Hub JSON messages on a WebSocket that the runner opens, protocol versions 1 and 2 |
 | [snapshot.schema.json](snapshot.schema.json) | `Snapshot` | Hub -> client: open tasks and the event-log cursor at one consistent read, for `GET /v1/snapshot` ([ADR-0010](../docs/adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)) |
-| [api.schema.json](api.schema.json) | `ProjectVersion` | Client <-> Hub HTTP API: the bodies `ApplyProject`, `NewTask`, `TaskCreated`, `DeliveryList`, `DeliverySummary`, `Delivery` and `RetryDelivery`, and a version of a project ([ADR-0016](../docs/adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [Deliveries](../docs/design/deliveries.md)) |
+| [api.schema.json](api.schema.json) | `ProjectVersion` | Client <-> Hub HTTP API: the bodies `ApplyProject`, `NewTask`, `TaskCreated`, `DeliveryList`, `DeliverySummary`, `Delivery` and `RetryDelivery`, the merge rules `MergeRules` and `SetMergeRule` ([ADR-0025](../docs/adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)), and a version of a project ([ADR-0016](../docs/adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [Deliveries](../docs/design/deliveries.md)) |
 
 A "design section" that a schema or a comment names is a section of the
 [first build plan](https://github.com/bketelsen/constellation/blob/53bcbcc608f024941e8a0be75827b35054b97ec5/docs/plans/design-and-build-plan.md),

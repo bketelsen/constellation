@@ -56,6 +56,14 @@ test("a late answer does not bring an older state back", async () => {
   await p.settle();
   assert.equal(p.page.innerHTML, "merged");
   assert.equal(p.stale.hidden, false, "the warning stays");
+
+  p.show();
+  p.show();
+  p.asked[5].answer("merged");
+  await p.settle();
+  p.asked[4].fail();
+  await p.settle();
+  assert.equal(p.stale.hidden, true, "the newest question has an answer");
 });
 
 test("the status page says when the Hub gives no page", async () => {

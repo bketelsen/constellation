@@ -47,6 +47,11 @@ func Scripted(steps ...sidecar.ModelScriptElem) sidecar.Model {
 // Text is a step in which the model ends its turn with this answer.
 func Text(text string) sidecar.ModelScriptElem { return sidecar.ModelScriptElem{"text": text} }
 
+// Submit is a step in which the model hands over this JSON object as its result.
+func Submit(result string) sidecar.ModelScriptElem {
+	return sidecar.ModelScriptElem{"toolCalls": []map[string]any{{"name": "submit_result", "argsText": result}}}
+}
+
 // Reflect is a step in which the model answers with the tool results it got.
 func Reflect() sidecar.ModelScriptElem { return sidecar.ModelScriptElem{"reflect": true} }
 

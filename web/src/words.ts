@@ -38,7 +38,7 @@ export interface OtherPull extends PullLine {
 
 /** The open pull requests that no delivery has: first those that need a review, then the others, each oldest first. */
 export function others(home: Home): OtherPull[] {
-  const all = (home.otherPulls ?? []).flatMap((r) => r.pulls.map((p) => ({ ...p, repo: r.repo })));
+  const all = (home.otherPulls ?? []).flatMap((r) => r.pulls.map((p) => ({ ...p, repo: r.repo ?? "" })));
   const rank = (p: PullLine) => (!p.draft && p.review === "needed" ? 0 : 1);
   return all.sort((a, b) => rank(a) - rank(b) || Date.parse(a.createdAt) - Date.parse(b.createdAt));
 }

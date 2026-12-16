@@ -9,27 +9,8 @@ import (
 	"github.com/bketelsen/constellation/pkg/wire"
 )
 
-// answerFormat tells an agent how its last message must look for a step, for a runtime
-// that cannot force it.
-func answerFormat(kind runner.StepKind) string {
-	const findings = `{"verdict": "changes", "findings": [{"title": "…", "detail": "…", "path": "…", "line": 1}]}
-
-or, when nothing must change,
-
-{"verdict": "pass", "findings": []}
-
-A pass can have findings too, in the same form. They are only notes.`
-	example := map[runner.StepKind]string{
-		runner.StepKindPlan:   `{"plan": "…"}`,
-		runner.StepKindCode:   `{"title": "fix(api): …", "body": "…"}`,
-		runner.StepKindReview: findings,
-		runner.StepKindAccept: findings,
-	}[kind]
-	return fmt.Sprintf("\n# Your last message\n\nEnd with a message that is only this JSON object:\n\n%s\n\nor, when only the owner can decide how to go on,\n\n{\"blocked\": \"…\"}\n", example)
-}
-
-// answerSchema is the JSON Schema of the answer for a step, for a runtime that can force
-// it. Every field is required, because Codex takes no other schema: null stands for none.
+// answerSchema is the JSON Schema of the answer for a step, which every runtime forces.
+// Every field is required, because Codex takes no other schema: null stands for none.
 func answerSchema(kind runner.StepKind) string {
 	const (
 		findings = `"verdict": {"type": ["string", "null"], "enum": ["pass", "changes", null], "description": "changes when something must change, and null only with blocked."},
@@ -51,16 +32,22 @@ func answerSchema(kind runner.StepKind) string {
 
 // parseAnswer reads the last message of an agent as the result of a step.
 func parseAnswer(kind runner.StepKind, text string) (*runner.StepResult, error) {
-	bad := func(why error) (*runner.StepResult, error) {
-		return nil, fmt.Errorf("the agent's last message is no result of a %s step: %w\nit says: %s", kind, why, clip(text))
+	r, err := readAnswer(kind, text)
+	if err != nil {
+		return nil, fmt.Errorf("the agent's last message is no result of a %s step: %w\nit says: %s", kind, err, clip(text))
 	}
+	return r, nil
+}
+
+// readAnswer is parseAnswer with only the reason as its error.
+func readAnswer(kind runner.StepKind, text string) (*runner.StepResult, error) {
 	raw, err := object(text, string(kind))
 	if err != nil {
-		return bad(err)
+		return nil, err
 	}
 	var r runner.StepResult
 	if err := wire.Runner.Decode(raw, &r); err != nil {
-		return bad(err)
+		return nil, err
 	}
 	missing := ""
 	switch {
@@ -78,7 +65,7 @@ func parseAnswer(kind runner.StepKind, text string) (*runner.StepResult, error) 
 		missing = "findings"
 	}
 	if missing != "" {
-		return bad(errors.New("it has no " + missing))
+		return nil, errors.New("it has no " + missing)
 	}
 	return &r, nil
 }

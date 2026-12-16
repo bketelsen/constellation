@@ -298,19 +298,20 @@
         "movesDeliveries": { "type": "boolean", "description": "False when the Hub was started without -deliveries." },
         "runners": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "How many runners are connected." },
         "drain": { "$ref": "#/$defs/Drain" },
-        "otherPulls": { "type": "array", "items": { "$ref": "#/$defs/RepoPulls" }, "description": "The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out before the first read, and when the Hub was started without -deliveries." }
+        "otherPulls": { "type": "array", "items": { "$ref": "#/$defs/RepoPulls" }, "description": "The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out while the Hub waits for the first answer of GitHub, and when the Hub was started without -deliveries." }
       }
     },
     "RepoPulls": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["repo", "pulls", "more"],
+      "required": ["pulls", "more"],
       "properties": {
-        "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub." },
-        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When GitHub was asked for these. Left out when it has never answered." },
+        "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub. Left out only with project." },
+        "project": { "$ref": "project.schema.json#/$defs/Name", "description": "A project that the Hub cannot read, when what is stored does not say its repository either. Then there are no pull requests, and error says why." },
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When GitHub was asked for these. Left out when it has not answered yet." },
         "pulls": { "type": "array", "items": { "$ref": "#/$defs/PullLine" }, "description": "Newest first. They are among the newest 100 open ones of the repository." },
         "more": { "type": "boolean", "description": "GitHub has more open pull requests than the Hub reads." },
-        "error": { "type": "string", "minLength": 1, "description": "Why the last try to read them failed. The pull requests are those of the last answer then." }
+        "error": { "type": "string", "minLength": 1, "description": "Why these are not from the last try: it failed, or GitHub has not answered for the first time yet. The pull requests are those of the last answer, if there was one." }
       }
     },
     "PullLine": {
@@ -384,10 +385,10 @@
     "ProjectIssues": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["project", "repo", "issues", "more"],
+      "required": ["project", "issues", "more"],
       "properties": {
         "project": { "$ref": "project.schema.json#/$defs/Name" },
-        "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub." },
+        "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub. Left out when the Hub cannot read the project, and error says why." },
         "issues": { "type": "array", "items": { "$ref": "#/$defs/IssueLine" }, "description": "Newest first, at most 100." },
         "more": { "type": "boolean", "description": "GitHub has more open issues than these." },
         "error": { "type": "string", "minLength": 1, "description": "Why the issues cannot be read now." }
@@ -425,7 +426,7 @@
       }
     },
     "IssueDigest": {
-      "description": "SHA-256 of the title and the text of an issue, in hex.",
+      "description": "Stands for the repository, the title and the text of an issue: a SHA-256 in hex. Only the Hub makes one, and a page sends back the one that it got.",
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
     },
@@ -435,7 +436,7 @@
       "additionalProperties": false,
       "required": ["digest", "changeId"],
       "properties": {
-        "digest": { "$ref": "#/$defs/IssueDigest", "description": "That of the issue that the owner read. The Hub refuses the start when the issue is another one now." },
+        "digest": { "$ref": "#/$defs/IssueDigest", "description": "That of the issue that the owner read. The Hub refuses the start when the issue is another one now, also one in another repository." },
         "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
       }
     },

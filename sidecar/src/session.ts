@@ -15,6 +15,7 @@ import type * as wire from "@constellation/schema/sidecar";
 import { chooseModel, type ModelAuth } from "./auth.ts";
 import { EventMapper } from "./events.ts";
 import { gateExtension } from "./gate.ts";
+import { ResultCollector, resultPrompt, resultTool } from "./result.ts";
 import { errorCode, type Handlers, RpcError, type RpcPeer } from "./rpc.ts";
 import { textOf } from "./text.ts";
 
@@ -65,6 +66,7 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
   #events: EventMapper | undefined;
   #agentDir: string | undefined;
   #answer: AssistantMessage | undefined;
+  #result: ResultCollector | undefined;
 
   constructor(rpc: RpcPeer, modelAuth: ModelAuth) {
     this.#rpc = rpc;
@@ -74,7 +76,8 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
   async initialize(params: wire.InitializeParams): Promise<wire.InitializeResult> {
     if (this.#starting) throw new RpcError(errorCode.invalidRequest, "already initialized");
     this.#starting = true;
-    const tools = params.tools ?? defaultTools;
+    const result = params.resultSchema === undefined ? undefined : new ResultCollector(params.resultSchema);
+    const tools = [...(params.tools ?? defaultTools), ...(result ? [resultTool] : [])];
     const events = new EventMapper({ agentId: params.agentId, taskId: params.taskId }, (body) => this.#rpc.notify("event", body));
 
     // An empty directory instead of pi's own: the host's pi settings,
@@ -92,7 +95,10 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
       noPromptTemplates: true,
       noThemes: true,
       noContextFiles: true,
-      systemPrompt: "You are a coding agent. A Constellation runner checks each of your tool calls before it runs.",
+      // Without this, pi adds .pi/APPEND_SYSTEM.md of the checkout.
+      appendSystemPromptOverride: () => [],
+      // Not systemPrompt: pi reads that from a file when the checkout has one with this name.
+      systemPromptOverride: () => ["You are a coding agent. A Constellation runner checks each of your tool calls before it runs.", ...(result ? [resultPrompt] : [])].join("\n\n"),
       extensionFactories: [
         {
           name: "constellation-gate",
@@ -101,6 +107,7 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
             onBlocked: (callId) => events.markBlocked(callId),
           }),
         },
+        ...(result ? [{ name: "constellation-result", factory: result.extension() }] : []),
       ],
     });
     await resourceLoader.reload();
@@ -116,10 +123,10 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
       tools,
     });
     // pi goes on without an extension that fails to load, so a session without
-    // the gate must not start.
-    if (extensionsResult.extensions.length !== 1 || extensionsResult.errors.length > 0) {
+    // the gate, or without the tool that it needs, must not start.
+    if (extensionsResult.extensions.length !== (result ? 2 : 1) || extensionsResult.errors.length > 0) {
       session.dispose();
-      throw new Error(`the tool gate did not load: ${extensionsResult.errors.map((e) => e.error).join("; ")}`);
+      throw new Error(`the tool gate or the result tool did not load: ${extensionsResult.errors.map((e) => e.error).join("; ")}`);
     }
     const active = session.getActiveToolNames();
     const unknown = tools.filter((name) => !active.includes(name));
@@ -138,6 +145,7 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
       if (event.type === "agent_settled") events.finishTurn(event.aborted);
     });
     this.#events = events;
+    this.#result = result;
     this.#pi = session;
     return {
       protocolVersion: 1,
@@ -154,6 +162,7 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
     if (this.#busy) throw new RpcError(errorCode.promptBusy, "a prompt is already running");
     this.#busy = true;
     this.#answer = undefined;
+    this.#result?.start();
     try {
       this.#events.startTurn();
       let settled = false;
@@ -171,7 +180,8 @@ export class Session implements Pick<Handlers, "initialize" | "prompt"> {
     }
     const answer = this.#answer as AssistantMessage | undefined;
     if (answer?.stopReason === "error") throw new Error(`the model failed: ${answer.errorMessage ?? "no reason given"}`);
-    return { text: textOf(answer?.content.filter((block) => block.type === "text")) };
+    const said = { text: textOf(answer?.content.filter((block) => block.type === "text")) };
+    return this.#result ? { ...said, result: this.#result.take() } : said;
   }
 
   /** Stops the running turn, with the commands its tools started, and removes pi's directory. */

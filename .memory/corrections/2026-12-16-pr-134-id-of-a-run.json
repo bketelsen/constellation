@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "docs",
+  "correction": "A design in which work can be handed out twice gives each run an id of its own. The name of the runner and of the work is not enough: after a restart the same runner has the same work again, and a late message of its first run would change the second.",
+  "evidence": "bketelsen/constellation#134, cross-review of the first commit of docs/chief",
+  "promoted_to": "docs/design/chief.md"
+}

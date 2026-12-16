@@ -120,6 +120,20 @@ func TestALabelStartsADelivery(t *testing.T) {
 	}
 }
 
+// A project that cannot be read starts nothing, stops no other one, and still has its repository:
+// a label there says not which of two projects it is for.
+func TestLabelsBesideAnUnreadableProject(t *testing.T) {
+	w := newWorld(t)
+	w.project("same", "git@github.com:Acme/Web.git")
+	w.project("api", "https://github.com/acme/api.git")
+	w.broken("same", fromNewerHub)
+	gh := &issues{all: map[string][]delivery.Issue{"acme/web": {labelled(1, owner, "")}, "acme/api": {labelled(2, owner, "")}}}
+	(&delivery.Intake{Engine: w.engine, Issues: gh, Label: "go"}).Pass(ctx)
+	if got := w.open(); !slices.Equal(got, []string{"acme/api#2 Fix it"}) {
+		t.Errorf("deliveries %q", got)
+	}
+}
+
 // A refusal that fails is tried again, and nothing starts meanwhile.
 func TestARefusalThatFails(t *testing.T) {
 	w := newWorld(t)

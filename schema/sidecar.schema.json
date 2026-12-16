@@ -165,6 +165,11 @@
           "items": { "type": "string", "minLength": 1 },
           "description": "Default: read, bash, edit, write."
         },
+        "resultSchema": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "JSON Schema of an object: the result that each prompt must end with. The sidecar then offers the tool submit_result beside tools, with this schema as its parameters, and asks the model again until a call is valid. After some reminders the prompt fails."
+        },
         "gateTimeoutMs": {
           "type": "integer",
           "minimum": 1,
@@ -205,7 +210,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["text"],
-      "properties": { "text": { "type": "string", "description": "Final assistant text." } }
+      "properties": {
+        "text": { "type": "string", "description": "Final assistant text." },
+        "result": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "The arguments of the last submit_result call, valid for resultSchema. Present only, and always, when initialize had a resultSchema."
+        }
+      }
     },
     "ToolBeforeParams": {
       "type": "object",

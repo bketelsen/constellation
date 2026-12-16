@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "When what a digest covers changes, no digest of the old form may be a valid one of the new form: a page that is open during an update still sends the old one. Adding a part before the others is not enough, because the old text can begin with the same words.",
+  "evidence": "bketelsen/constellation#144, cross-review of the first commit",
+  "promoted_to": "internal/hub/delivery/desk_test.go"
+}

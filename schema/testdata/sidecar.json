@@ -4,6 +4,9 @@
     {"name": "initialize scripted, string id, no tools", "value": {"jsonrpc": "2.0", "id": "a", "method": "initialize", "params": {"protocolVersion": 1, "cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "scripted", "script": [{"text": "done"}]}, "tools": [], "gateTimeoutMs": 5000, "traceRaw": true}}},
     {"name": "initialize with a model of Claude Code", "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1, "cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "claude", "id": "opus"}}}},
     {"name": "initialize with a model of Codex", "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1, "cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "codex", "id": "gpt-5"}}}},
+    {"name": "initialize with the form of a result", "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1, "cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "pi", "provider": "deepseek", "id": "m"}, "resultSchema": {"type": "object", "properties": {"plan": {"type": "string"}}}}}},
+    {"name": "prompt result", "def": "PromptResult", "value": {"text": "done"}},
+    {"name": "prompt result with a result", "def": "PromptResult", "value": {"text": "", "result": {"plan": "x"}}},
     {"name": "prompt", "value": {"jsonrpc": "2.0", "id": 2, "method": "prompt", "params": {"text": "fix the test"}}},
     {"name": "shutdown", "value": {"jsonrpc": "2.0", "id": 3, "method": "shutdown", "params": {}}},
     {"name": "tool.before", "value": {"jsonrpc": "2.0", "id": 7, "method": "tool.before", "params": {"callId": "c1", "name": "bash", "args": {"command": "ls"}}}},
@@ -29,6 +32,8 @@
     {"name": "gateTimeoutMs written as 1E+3 and protocolVersion as 10e-1", "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 10e-1, "cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "pi", "provider": "anthropic", "id": "claude-sonnet-5-5"}, "gateTimeoutMs": 1E+3}}}
   ],
   "invalid": [
+    {"name": "initialize with a text as the form of a result", "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1, "cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "scripted", "script": []}, "resultSchema": "{}"}}},
+    {"name": "prompt result with a text as the result", "def": "PromptResult", "value": {"text": "", "result": "done"}},
     {"name": "initialize without protocolVersion", "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "scripted", "script": []}}}},
     {"name": "initialize protocolVersion 2", "value": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 2, "cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "scripted", "script": []}}}},
     {"name": "initialize as notification", "value": {"jsonrpc": "2.0", "method": "initialize", "params": {"protocolVersion": 1, "cwd": "/work", "taskId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3X", "agentId": "coder", "model": {"kind": "scripted", "script": []}}}},

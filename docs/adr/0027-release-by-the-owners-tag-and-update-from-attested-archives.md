@@ -67,7 +67,7 @@
 
 - A release costs the owner one command, one typed version and one approval.
 - The check of the attestation adds no Go module and no cryptography of ours. It adds a program of
-  about 14 MB to each archive, whose version and sums are in
+  about 15 MB to each archive, whose version and sums are in
   [`scripts/release.sh`](../../scripts/release.sh) and have to be raised by hand. It needs the
   internet for the roots of trust.
 - The attestation says which workflow built an archive, and not that its code is good. Who can

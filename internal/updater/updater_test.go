@@ -37,6 +37,7 @@ type world struct {
 	step int
 	// The steps before which the updater is killed or gets a signal to stop, and the one that fails.
 	killAt, stopAt, failAt int
+	failed                 string // what the step was
 	// meanwhile is what somebody else does at each step.
 	meanwhile func(what string)
 	stop      context.CancelFunc
@@ -125,6 +126,7 @@ func (w *world) does(what string) error {
 		w.cannotStart = w.goesDown
 	}
 	if w.step == w.failAt {
+		w.failed = what
 		return errors.New("it fails once")
 	}
 	return nil
@@ -587,6 +589,9 @@ func failsThenKilled(t *testing.T, role Role, pause func(*world), fail int) bool
 			_, _ = w.run(0)
 		}
 		if strings.HasPrefix(w.get(refusedFile), newVersion) {
+			if strings.Contains(w.failed, " /usr/local/") {
+				t.Errorf("the version is refused for %q", w.failed)
+			}
 			w.works(oldVersion)
 		} else {
 			w.works(newVersion)

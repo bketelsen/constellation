@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "web",
+  "correction": "A page that pairs tasks with their results must show the results that are left over too, and take the round from the task or the commit and not from the order of times. A number after 'at least' is rounded down.",
+  "evidence": "bketelsen/constellation#122, Codex review of aeec753, rule 6",
+  "promoted_to": "web/test/steps.test.ts"
+}

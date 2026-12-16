@@ -124,14 +124,32 @@ tailnet address elsewhere.
 
 [The chief](chief.md) is off until all of this is done. Update the Hub and the runner first. One runner is enough.
 
-1. **The token.** Trust is set when a runner is registered, so this runner needs a new token. Run the
-   command of step 7 above with `-chief` after `-isolation sandbox`, the other flags that this runner had, and a new `NAME`.
-2. **The runner.** Add `-chief` to `RUNNER_ARGS` in `runner.env`, and restart `constellation-runner` when
-   no task runs on it ([a new version](#a-new-version) says how to drain). End the old token with `sudo -u constellation
-   hubd token revoke -db /var/lib/constellation/hub.db runner OLDNAME`.
-3. **The Hub.** Add `"chief": [{ "runtime": "claude", "id": "sonnet" }]` to `models` in `deliveries.json`,
-   and restart `constellation-hub`. The home page then has the button "Ask the chief".
-4. Do [the first real run](chief.md#the-first-real-run).
+A runner that is there already keeps its VM and its sign-ins, and goes on with coding tasks.
+
+1. **The Hub.** Add `"chief": [{ "runtime": "claude", "id": "sonnet" }]` to `models` in `deliveries.json`,
+   beside the entries that are there, and restart `constellation-hub`. Its log then has `listening`. If it does not
+   start, `journalctl -u constellation-hub` says what is wrong with the file. The home page now has the
+   button "Ask the chief", and a question fails until the runner is ready too.
+2. **The token.** Trust is set when a runner is registered, so this runner needs a new token. Run the
+   command of step 7 above with `-chief` after `-isolation sandbox`, with the `-owners`, `-projects` and `-slots` that
+   this runner was registered with, if any, and a new `NAME`. The runner goes on with its old token until it starts again.
+3. **The runner.** Put `-chief` at the end of `RUNNER_ARGS` in `/etc/constellation/runner.env` in the VM, after what is
+   there, as in `RUNNER_ARGS=-hosts proxy.golang.org,sum.golang.org -chief`. Then, so that no task is lost:
+
+   ```
+   hub drain start -for 3h "the chief"
+   hub drain show      # go on when it says: 0 tasks run
+   incus exec constellation-runner -- systemctl restart constellation-runner
+   ```
+
+   The Hub's log has `runner connected` with the new name, and the runner's log no line `this runner gets no
+   questions for the chief`. Then `hub drain end`.
+4. **The old token.** Only after that, end it with `sudo -u constellation hubd token revoke -db
+   /var/lib/constellation/hub.db runner OLDNAME`.
+5. Do [the first real run](chief.md#the-first-real-run).
+
+If the runner does not connect, take `-chief` out of `RUNNER_ARGS` and start it again. The new token is good
+for coding tasks too.
 
 ### A new version
 

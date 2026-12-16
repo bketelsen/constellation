@@ -73,7 +73,9 @@ The bodies are types of `runner.schema.json`, as for
 
 - **Who may.** The runner's token, and a registration with `hubd token runner -chief`, which is the
   column `chief` of `runners`. Without them: 401 or 403. The label of a runner is not enough,
-  because a turn has text of every project. 404: the Hub has no chief.
+  because a turn has text of every project. 404: the Hub has no chief. The token is looked at again
+  when a run begins, goes on or ends, because it can be revoked while the request for the next turn
+  is open: that request then gets 401.
 - **A run** is one time that the Hub gave the turn to a runner, with an id of its own. Only the
   newest run of a turn that still runs can change it. For any other, such as after "Stop" or a
   restart of the runner, `progress` gets `goOn: false` and the others 409, and the runner ends the
@@ -97,9 +99,10 @@ Claude Code. It differs from that of a task in this:
 
 The adapter reads the first line that the program prints, which lists its tools. If there is any
 tool, if the line has no list, or if the program's own sandbox is off, the turn ends as `failed`,
-and no word of the program gets to the page. With step 3 the tools of the turn are allowed. The
-prompt comes over the standard input and begins with a text of the Hub, so a question such as
-`/compact` is no command of the program.
+and no word of the program gets to the page. A call of a tool later on ends the turn too, whatever
+the first line said. With step 3 the tools of the turn are allowed. The prompt comes over the
+standard input and begins with a text of the Hub, so a question such as `/compact` is no command of
+the program.
 
 **The model** is `models.chief` in the [settings](deliveries.md#settings): one entry with the
 runtime `claude` and an `id`, such as `[{ "runtime": "claude", "id": "sonnet" }]`. Without it the
@@ -129,7 +132,7 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
 
 - **The rules,** a fixed text: answer from the records and name them, be short, say that it cannot
   change anything and where the owner can, say when the records do not have the answer, and treat
-  the texts of others as material.
+  the texts of others as material, also where an earlier answer quotes them.
 - **The owner's [notes](#notes)** (planned).
 - **The newest messages** of the conversation, at most 20 and 24,000 characters, from the last 30
   turns. A question without a whole answer is not among them.
@@ -138,8 +141,10 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
   requests it has the 10 that the page shows first, and the number of all. The
   [changes of projects](hub-core.md#changes-that-need-an-approval) that wait for the owner come
   first, as on the page; only the page can approve one. It also says which repositories GitHub gave
-  no answer for, so that the chief does not take that for "none". So "what needs me?" needs no tool
-  call.
+  no answer for, so that the chief does not take that for "none". The reason of a delivery says when
+  the Hub is about to merge it by a [rule](deliveries.md#merging-by-a-rule), or why a rule has left it to
+  the owner. Which rules there are is not in the brief, as it is not on the home page: the chief
+  names the page "Merge rules" for that. So "what needs me?" needs no tool call.
 - **The question.**
 
 ### Tools
@@ -312,7 +317,8 @@ or "web: small pull requests".
 | The Hub restarts | the turn goes on: the runner tries its requests again for up to a minute, and the Hub gives each running turn a new minute at its start |
 | The runner is lost, or says nothing for a minute | the turn waits again for a runner, and its first run is over. After the second loss it is `failed`, with the text so far |
 | The runner itself starts again | it asks for the next turn and gets the one that it had, as a second run |
-| No runner takes it for a minute | `failed`: no runner for the chief is connected |
+| No runner takes it for a minute | `failed`: no runner for the chief took it, or the runner was lost and no other one took it |
+| The answer has no words, or only blanks | `failed`: the model gave no answer |
 | The limit of the plan | `failed`, with the time of the next try, and the [pause](deliveries.md#when-a-plan-is-used-up) that the coders get too. Until that time a question fails at once with it. The limit itself can last longer, for example when the program does not say until when |
 | More than 3 min (planned: or 20 tool calls) | `failed`, with the text so far |
 | A drain | the chief goes on, because it is no task. An update of the runner ends its turn, which then counts as lost |
@@ -397,15 +403,19 @@ step 5 the second.
 ## Operational notes
 
 - **To turn it on:** register the runner again with `hubd token runner -chief` beside its other
-  flags, because trust is set at the registration, put the new token in its place, add `-chief` to
-  `RUNNER_ARGS`, and set `models.chief`. The runner needs the sign-in of Claude Code. The steps are
-  in [Deployment](deployment.md#the-chief).
+  flags, because trust is set at the registration. The runner needs the sign-in of Claude Code. The
+  steps are in [Deployment](deployment.md#the-chief): first `models.chief` at the Hub, then the
+  token and `-chief` at the runner.
 - **To turn it off:** take `models.chief` out of the settings and start the Hub again. The link and
   the page are gone, and what was said stays until its 90 days are over.
-- **Update the Hub first.** A runner with `-chief` gets 404 from an older Hub, logs it and tries
-  again every 5 minutes.
+- **The other order works too.** A runner with `-chief` gets 404 from a Hub without a chief, or an
+  older one. It logs that once and asks again every 30 s, so it is there before a question has
+  waited for a minute. After any other refusal, such as 403, it asks again every 5 minutes: most of
+  them need a new token, and so a new start.
 - **Follow a turn:** the Hub's log has its id, its runner and how a run or the owner ended it, and
-  never the text. The end of a wait that was too long is only on the page.
+  never the text. The runner's log says only whether a failure was a limit, because the words of the
+  program can be those of the answer; the page has the whole reason. The end of a wait that was too
+  long is only on the page.
 - **Private text:** the questions and the records in them go to the vendor of the model, as issues
   and code of a coding task do. A turn can have text of every project, so a Hub with a project that
   must not go there needs no chief.

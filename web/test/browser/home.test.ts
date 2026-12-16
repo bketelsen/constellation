@@ -517,6 +517,8 @@ test("the owner asks the chief, and nothing that gets lost leaves them without a
   // The answer comes while it is written. The text of an agent does nothing in the page.
   await asks();
   await ask("What needs me?");
+  await tell({ chief: { say: "Two\u200b \u202e<b>need" } }); // hidden, and turned around
+  await has("Two\\u200b \\u202e<b>need");
   await tell({ chief: { say: "Two <b>need" } });
   await has("Two <b>need");
   await has("Still writing.");

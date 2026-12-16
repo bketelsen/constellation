@@ -13,7 +13,7 @@ export function RulesPage({ value: rules, now, actions }: { value: MergeRules; n
       <h1 class="summary" tabIndex={-1}>What may the Hub merge by itself?</h1>
       <p class="quiet">
         Without a rule, nothing. With one, the Hub merges what becomes ready from then on, after the gates, the checks, the review and CI, when
-        nobody at GitHub asks for changes. L1 and L2 are always yours. So is a commit that no coder made, and a change when a label on its issue or pull request asks for a stricter level than the rule.
+        nobody at GitHub asks for changes. L1 and L2 are always yours. So is a commit that no coder made, and a change when a label on its issue or pull request asks for a stricter level than the rule. The Hub cannot tell what a check tests, so let GitHub require the ones that matter.
       </p>
       {rules.branches.length === 0 && <p>No project has a repository at GitHub. Add one with <code>hub project apply</code>.</p>}
       {rules.branches.map((b) => <Branch key={`${b.repo} ${b.base}`} b={b} now={now} actions={actions} />)}

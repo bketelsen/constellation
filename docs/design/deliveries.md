@@ -274,7 +274,9 @@ review.
 - **Was anything tested?** Only when a check of a `pull_request` or `push` run, a check of another app or a commit status ended
   in success. A skipped or neutral one is no failure and no test. The Hub opens a draft, so a job that waits for its end is
   skipped, and no new run starts then unless the workflow asks for one. Such a commit becomes `ready` with a reason that
-  says so, and no [rule](#merging-by-a-rule) merges it.
+  says so, and no [rule](#merging-by-a-rule) merges it. The Hub cannot know what a check tests: the success of an app that tests nothing,
+  such as a bot that looks for a signed agreement, and of any commit status counts. Who uses a rule should let the rules of the branch at
+  GitHub require the checks that matter.
 - **One pull request for a branch.** With a second one for the same commit, nobody can tell
   whose CI it is, so the delivery waits and then needs the owner.
 - **Not CI:** the job `pr-triage` of frostyard/core, which judges CI.

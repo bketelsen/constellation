@@ -102,8 +102,9 @@ has it after all. The page of the delivery and `hub delivery show` have it.
   the change there, and the level does not show it.
 - GitHub makes sure of the commit only. Somebody who asks for changes, or sends the pull request to another branch, in
   the moment between the last look and the request comes too late, as with a merge by hand.
-- The Hub cannot know what a check tests. When one job passes and the one with the tests is skipped, that counts. Required
-  checks at GitHub name the ones that matter.
+- The Hub cannot know what a check tests. The success of another app that tests nothing, such as a bot that looks for a signed
+  agreement, counts as tested. So does that of any commit status, and that of one job when the one with the tests was skipped.
+  The protection against this is at GitHub: the rules of the branch have to require the checks that matter.
 - The text of the coder stays at the pull request and is not in the history of the base branch.
 - The base can have moved since CI ran, as with a merge by hand. Only a rule of GitHub that wants the
   branch up to date prevents that. The Hub does not update the branch, so the owner gets such a pull request.

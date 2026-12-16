@@ -315,6 +315,7 @@ type github struct {
 	down     bool
 	files    []delivery.File
 	message  string   // of the last merge
+	upTo     string   // of its rule
 	merges   []string // the commit and the title of each request for a merge
 	mayMerge func() error
 	// merging can answer a request for a merge. done says whether GitHub has merged.
@@ -453,6 +454,10 @@ func (g *github) Merge(_ context.Context, _ string, m delivery.Merge, ask func()
 	if g.down {
 		return errDown
 	}
+	if m.Issue != 7 || m.UpTo != "L3" && m.UpTo != "L4" {
+		g.w.t.Errorf("a merge for issue %d by a rule up to %q", m.Issue, m.UpTo)
+	}
+	g.upTo = m.UpTo
 	p := g.pull(m.Number)
 	if g.mayMerge != nil {
 		if err := g.mayMerge(); err != nil {

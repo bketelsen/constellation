@@ -23,6 +23,12 @@ type opinion struct {
 // mayMerge says whether a pull request is still what was checked, GitHub would let it be merged now, and
 // nobody asks for changes. It returns a Hindrance when not.
 func (a *App) mayMerge(ctx context.Context, repo string, m delivery.Merge) error {
+	stays := func(format string, args ...any) error {
+		return &delivery.Hindrance{Why: fmt.Sprintf(format, args...), Stays: true}
+	}
+	if m.Issue <= 0 || m.UpTo != "L3" && m.UpTo != "L4" { // then no label could hold it back
+		return stays("the Hub asked for a merge for issue %d by a rule up to %q, which cannot be", m.Issue, m.UpTo)
+	}
 	vars, err := variables(repo, map[string]any{"number": m.Number, "issue": m.Issue})
 	if err != nil {
 		return err
@@ -62,16 +68,15 @@ func (a *App) mayMerge(ctx context.Context, repo string, m delivery.Merge) error
 	}
 	if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$number:Int!,$issue:Int!){repository(owner:$owner,name:$name,followRenames:false){squashMergeAllowed
 		issue(number:$issue){labels(first:100){nodes{name}}} pullRequest(number:$number){labels(first:100){nodes{name}} state title body baseRefName baseRef{target{oid}} headRefOid isDraft mergeStateStatus reviewDecision
-		timelineItems(itemTypes:[CONVERT_TO_DRAFT_EVENT],first:1){nodes{__typename}} latestOpinionatedReviews(first:100){pageInfo{hasNextPage} nodes{state author`+who+`}}}}}`, vars, &data); err != nil {
+		timelineItems(itemTypes:[CONVERT_TO_DRAFT_EVENT],first:1){nodes{__typename}} latestOpinionatedReviews(first:100){pageInfo{hasNextPage} nodes{state author`+who+`}}}}}`, vars, &data); isStatus(err, http.StatusNotFound) {
+		return stays("GitHub does not show the issue or the pull request: %v", err)
+	} else if err != nil {
 		return err
 	}
 	if data.Repository == nil || data.Repository.PullRequest == nil || data.Repository.Issue == nil {
 		return fmt.Errorf("GitHub does not show pull request %d and issue %d of %s", m.Number, m.Issue, repo)
 	}
 	p := data.Repository.PullRequest
-	stays := func(format string, args ...any) error {
-		return &delivery.Hindrance{Why: fmt.Sprintf(format, args...), Stays: true}
-	}
 	waits := func(format string, args ...any) error {
 		return &delivery.Hindrance{Why: fmt.Sprintf(format, args...)}
 	}

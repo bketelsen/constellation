@@ -81,8 +81,8 @@ func TestARuleMerges(t *testing.T) {
 			if want := []string{d.Head + " fix: cache the page (#40)"}; !slices.Equal(w.gh.merges, want) {
 				t.Errorf("up to %s, %s: asked for %q, want %q", upTo, level, w.gh.merges, want)
 			}
-			if want := "Fixes #7\n\nPull request: https://github.com/acme/web/pull/40"; w.gh.message != want {
-				t.Errorf("the message is %q, want %q", w.gh.message, want)
+			if want := "Fixes #7\n\nPull request: https://github.com/acme/web/pull/40"; w.gh.message != want || w.gh.upTo != upTo {
+				t.Errorf("the message is %q, want %q, by a rule up to %s, want %s", w.gh.message, want, w.gh.upTo, upTo)
 			}
 			if len(w.gh.labelled) != 0 {
 				t.Error("the label calls the owner to something that the Hub merges")

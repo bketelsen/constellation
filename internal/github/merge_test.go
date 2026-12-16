@@ -101,6 +101,30 @@ func TestTheLookBeforeAMerge(t *testing.T) {
 		t.Errorf("no pull request: %v", err)
 	}
 
+	s.graph = func(string, obj) any {
+		return obj{"errors": []obj{{"type": "NOT_FOUND", "message": "Could not resolve to an Issue with the number of 7."}}}
+	}
+	asked, err := merge()
+	hindered(t, "the issue is gone", err, "an Issue with the number of 7", true)
+	if asked {
+		t.Error("the issue is gone, and it asked")
+	}
+
+	// Without one of these no label could hold it back.
+	s.graph = mergeable(nil)
+	for name, change := range map[string]func(*delivery.Merge){
+		"no level": func(m *delivery.Merge) { m.UpTo = "" }, "another level": func(m *delivery.Merge) { m.UpTo = "L2" }, "a level of later": func(m *delivery.Merge) { m.UpTo = "L5" },
+		"no issue": func(m *delivery.Merge) { m.Issue = 0 },
+	} {
+		m, before := checked, s.count(mergePath)
+		change(&m)
+		err := app.Merge(ctx, repo, m, func() error { t.Errorf("%s: asked", name); return nil })
+		hindered(t, name, err, "which cannot be", true)
+		if s.count(mergePath) != before {
+			t.Errorf("%s: a request", name)
+		}
+	}
+
 	// The rule has ended in the meantime.
 	s.graph = mergeable(nil)
 	before, ended := s.count(mergePath), errors.New("ended")

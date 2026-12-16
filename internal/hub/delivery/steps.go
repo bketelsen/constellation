@@ -258,10 +258,9 @@ func (e *Engine) coded(ctx context.Context, d store.Delivery) (*move, error) {
 }
 
 // retold says whether a coder that made no new commit has answered the checks with another
-// title or text. Once a reviewer has read the commit, only a new one can settle something.
+// title or text. Once the checks have passed the commit, only a new one can settle something.
 func retold(d store.Delivery, results []store.DeliveryResult, r *result) bool {
-	return !said(results, d.Head, store.ResultChecks).Pass && said(results, d.Head, string(runner.StepKindReview)) == nil &&
-		(*r.Title != d.PullTitle || *r.Body != d.PullBody)
+	return !said(results, d.Head, store.ResultChecks).Pass && (*r.Title != d.PullTitle || *r.Body != d.PullBody)
 }
 
 // gates returns a finding for each gate that the commit did not pass. When only gates failed

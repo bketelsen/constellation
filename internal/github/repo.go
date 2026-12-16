@@ -359,11 +359,7 @@ func (a *App) file(ctx context.Context, repo, commit, path string) ([]byte, erro
 	if answer.Type != "file" || answer.Encoding != "base64" {
 		return nil, fmt.Errorf("%s of %s is no file that can be read", path, commit) // a link, or more than 1 MB
 	}
-	raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(answer.Content, "\n", ""))
-	if raw == nil {
-		raw = []byte{} // an empty file is not the same as none
-	}
-	return raw, err
+	return base64.StdEncoding.DecodeString(strings.ReplaceAll(answer.Content, "\n", ""))
 }
 
 // Labelled returns the open issues that have a label now.

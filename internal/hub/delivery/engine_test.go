@@ -118,6 +118,10 @@ func TestEveryKindOfFindingGoesBackToTheCoder(t *testing.T) {
 			}
 		}
 	}
+	// What the checks ask for once, they must be able to find in here.
+	if want := []string{"", "the title is wrong", "the title is wrong", "the title is wrong"}; !slices.Equal(w.before, want) {
+		t.Errorf("the checks know of %q, want %q", w.before, want)
+	}
 	if strings.Contains(w.asked[7].prompt, "a test fails") {
 		t.Error("a settled finding comes back")
 	}
@@ -274,6 +278,27 @@ func TestWhatAReviewerKnows(t *testing.T) {
 	}
 	if body := w.gh.pulls[0].Body; !strings.HasSuffix(body, "Fixes #7\n\nRisk level: `level:L2`\n\n- `auth.go`: L2, auth: who may read\n") {
 		t.Errorf("the pull request does not say what is risky: %q", body)
+	}
+}
+
+// What a review that passed the change only remarked on is nothing to settle.
+func TestAPassLeavesNothingToSettle(t *testing.T) {
+	w := newWorld(t)
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		done := w.good(n, s)
+		if s.Kind == review {
+			done.Result.Findings = runner.Findings{{Title: "only a remark"}}
+		}
+		return done
+	}
+	id := w.admit()
+	w.run(id, ready)
+	_, err := w.engine.Retry(ctx, id, "Once more.")
+	w.ok(err)
+	w.run(id, ready)
+	w.wantKinds(code, review, code, review)
+	if strings.Contains(w.asked[3].prompt, "only a remark") {
+		t.Error("the next reviewer has to look at a remark")
 	}
 }
 
@@ -691,6 +716,7 @@ func TestACoderThatChangesNothingAsksTheOwner(t *testing.T) {
 	if d := w.run(id, needsOwner); !strings.Contains(d.Reason, "no new commit: The finding is wrong.") {
 		t.Errorf("reason: %s", d.Reason)
 	}
+	w.wantKinds(code, review, code) // another title settles nothing that a review has found
 }
 
 // A second try goes to the next model, and its reviewer still has another vendor.

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,6 +52,7 @@ type world struct {
 	level  string
 	wrong  map[string]runner.Findings
 	strict runner.Findings // what makes each change risky
+	before []string        // what each check was told that the ones before it found
 	// checks is called at the start of each check.
 	checks func(context.Context, store.Delivery)
 	// agents answers a task; nil means that no runner takes it yet.
@@ -114,7 +116,8 @@ func (w *world) boot() {
 func (w *world) config() delivery.Config {
 	return delivery.Config{Store: w.db, GitHub: w.gh, Clock: cmp.Or(w.ticks, clock.Clock(w.clock)), Owner: owner, Models: w.models, Limits: w.limits,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Wake: w.point,
-		Check: func(d store.Delivery, diff delivery.Diff, _ []string) delivery.Checked {
+		Check: func(d store.Delivery, diff delivery.Diff, asked []string) delivery.Checked {
+			w.before = append(w.before, strings.Join(asked, "; "))
 			if w.checks != nil {
 				w.checks(ctx, d)
 			}

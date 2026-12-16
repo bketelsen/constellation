@@ -28,6 +28,8 @@ type Trust struct {
 	Owners, Projects []string
 	// MaxSlots lowers what the runner's hello offers; 0 does not.
 	MaxSlots int
+	// Chief lets it run the chief, which sees text of every project.
+	Chief bool
 }
 
 // AddToken stores a new token and, for a runner, its trust.
@@ -39,6 +41,9 @@ func (s *Store) AddToken(ctx context.Context, t Token, trust *Trust) error {
 		}
 		_, err = update(ctx, tx, "INSERT INTO runners (id, isolation, allow_owners, allow_projects, max_slots) VALUES (?, ?, ?, ?, ?)",
 			t.ID, string(trust.Isolation), formatList(trust.Owners), formatList(trust.Projects), trust.MaxSlots)
+		if err == nil && trust.Chief {
+			_, err = update(ctx, tx, "UPDATE runners SET chief = 1 WHERE id = ?", t.ID)
+		}
 		return err
 	})
 }

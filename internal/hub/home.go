@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,14 +17,22 @@ const recentShown = 10
 
 // serveHome answers all that the home page of the web app shows.
 func (h *Hub) serveHome(w http.ResponseWriter, r *http.Request, token store.Token) {
+	home, err := h.home(r.Context())
+	if err != nil {
+		h.failed(w, token, "home", err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, token, home)
+}
+
+func (h *Hub) home(ctx context.Context) (api.Home, error) {
 	var pulls []delivery.RepoPulls
 	if h.Pulls != nil {
 		pulls = h.Pulls.Latest() // before the deliveries: what has changed since is in them
 	}
-	home, err := h.Store.Home(r.Context(), recentShown)
+	home, err := h.Store.Home(ctx, recentShown)
 	if err != nil {
-		h.failed(w, token, "home", err)
-		return
+		return api.Home{}, err
 	}
 	// Which runners are connected is not in the database.
 	h.mu.Lock()
@@ -34,8 +43,8 @@ func (h *Hub) serveHome(w http.ResponseWriter, r *http.Request, token store.Toke
 		}
 	}
 	h.mu.Unlock()
-	h.writeJSON(w, http.StatusOK, token, api.Home{At: home.At, App: h.app.Version(), Deliveries: home.Deliveries, OtherPulls: otherPulls(pulls, home.Deliveries),
-		MovesDeliveries: h.Deliveries != nil, Runners: runners, Drain: drainOf(home.Drain, home.Draining, home.Running)})
+	return api.Home{At: home.At, App: h.app.Version(), Deliveries: home.Deliveries, OtherPulls: otherPulls(pulls, home.Deliveries),
+		MovesDeliveries: h.Deliveries != nil, Runners: runners, Drain: drainOf(home.Drain, home.Draining, home.Running), Chief: h.Chief != ""}, nil
 }
 
 // otherPulls returns the pull requests without those of deliveries. One that has an ended delivery

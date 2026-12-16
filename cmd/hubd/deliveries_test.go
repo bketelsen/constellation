@@ -144,6 +144,38 @@ func TestModelsOfPrograms(t *testing.T) {
 	}
 }
 
+// The settings switch the chief on, with one model of Claude Code and no other.
+func TestModelOfTheChief(t *testing.T) {
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "hub.db"), clock.Real{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close() //nolint:errcheck // the test is over
+	for chief, want := range map[string]string{
+		"": "", // off
+		`[{"runtime": "claude", "id": "sonnet"}]`: "sonnet",
+		`[]`:                                  "exactly one model",
+		`[{"runtime": "claude"}]`:             "exactly one model",
+		`[{"runtime": "codex", "id": "gpt"}]`: "exactly one model",
+		`[{"vendor": "v", "provider": "p", "id": "m"}]`:                                       "exactly one model",
+		`[{"runtime": "claude", "id": "sonnet"}, {"runtime": "claude", "id": "opus"}]`:        "exactly one model",
+		`[{"runtime": "claude", "id": "sonnet", "vendor": "anthropic", "provider": "other"}]`: "exactly one model",
+	} {
+		settings := programs
+		if chief != "" {
+			settings = strings.Replace(programs, `"models": {`, `"models": {"chief": `+chief+`,`, 1)
+		}
+		d, err := newDeliveries(db, writeSettings(t, settings, 0o600), "", nil, slog.New(slog.DiscardHandler))
+		if err != nil {
+			if want != "exactly one model" || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: %v", chief, err)
+			}
+		} else if d.chief != want {
+			t.Errorf("%s: the model %q, want %q", chief, d.chief, want)
+		}
+	}
+}
+
 // The owner's label at GitHub becomes a task for the coder.
 func TestFromLabelToTask(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

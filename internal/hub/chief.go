@@ -1,0 +1,353 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/bketelsen/constellation/internal/hub/auth"
+	"github.com/bketelsen/constellation/internal/hub/chief"
+	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/api"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/wire"
+)
+
+const (
+	// chiefShown is how many turns the page has. The history of a question comes from them too.
+	chiefShown = 30
+	// chiefPoll is how long a runner's request for the next question stays open.
+	chiefPoll = 25 * time.Second
+	// chiefBody is more than the longest answer needs.
+	chiefBody = 256 << 10
+)
+
+// errNewerAsk ends a request for the next question when its runner has made another one.
+var errNewerAsk = errors.New("this runner has asked again since")
+
+// chiefRunners is what the Hub knows of the runners of the chief only while it runs.
+type chiefRunners struct {
+	mu   sync.Mutex
+	asks map[string]context.CancelCauseFunc // ends the open request of a runner
+	seen map[string]time.Time
+	news chan struct{} // closes with the next question
+}
+
+// ask makes this the one open request of a runner. The runner does not read the answer of an older
+// one any more, so that must not take a question.
+func (c *chiefRunners) ask(ctx context.Context, runnerID string) (context.Context, context.CancelCauseFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if older := c.asks[runnerID]; older != nil {
+		older(errNewerAsk)
+	}
+	if c.asks == nil {
+		c.asks, c.seen = map[string]context.CancelCauseFunc{}, map[string]time.Time{}
+	}
+	c.asks[runnerID] = cancel
+	return ctx, cancel
+}
+
+func (c *chiefRunners) saw(runnerID string, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.seen != nil {
+		c.seen[runnerID] = now
+	}
+}
+
+// there says whether a runner has asked for work lately.
+func (c *chiefRunners) there(now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, at := range c.seen {
+		if now.Sub(at) < store.ChiefPatience {
+			return true
+		}
+	}
+	return false
+}
+
+// next returns a channel that closes with the next question. Take it before looking for one.
+func (c *chiefRunners) next() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.news == nil {
+		c.news = make(chan struct{})
+	}
+	return c.news
+}
+
+func (c *chiefRunners) wake() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.news != nil {
+		close(c.news)
+		c.news = nil
+	}
+}
+
+const noChief = "this Hub has no chief: its settings name no model for it"
+
+// guardChief lets only a paired browser in. The answers have text of every project.
+func (h *Hub) guardChief(next func(http.ResponseWriter, *http.Request, store.Token)) http.HandlerFunc {
+	return h.guardBrowser(func(w http.ResponseWriter, r *http.Request, token store.Token) {
+		if h.Chief == "" {
+			http.Error(w, noChief, http.StatusNotFound)
+			return
+		}
+		next(w, r, token)
+	})
+}
+
+// guardChiefRunner lets only a runner in that the owner has registered for the chief.
+func (h *Hub) guardChiefRunner(next func(http.ResponseWriter, *http.Request, store.Token)) http.HandlerFunc {
+	return h.guard(auth.Runner, func(w http.ResponseWriter, r *http.Request, token store.Token) {
+		may, err := h.Store.MayRunChief(r.Context(), token.ID)
+		switch {
+		case err != nil:
+			h.failed(w, token, "chief", err)
+		case !may:
+			http.Error(w, "this runner may not run the chief: it was registered without -chief", http.StatusForbidden)
+		case h.Chief == "":
+			http.Error(w, noChief, http.StatusNotFound)
+		default:
+			next(w, r, token)
+		}
+	})
+}
+
+// serveChief answers with the conversation.
+func (h *Hub) serveChief(w http.ResponseWriter, r *http.Request, token store.Token) {
+	turns, err := h.Store.ChiefTurns(r.Context(), chiefShown)
+	if err != nil {
+		h.failed(w, token, "chief", err)
+		return
+	}
+	now := h.Clock.Now()
+	out := api.Chief{At: now.UTC(), App: h.app.Version(), Turns: []api.ChiefTurn{}, Runner: h.chief.there(now)}
+	for _, t := range turns {
+		out.Turns = append(out.Turns, chiefTurnOf(t))
+		out.Runner = out.Runner || t.State == api.ChiefTurnStateRunning
+	}
+	h.writeJSON(w, http.StatusOK, token, out)
+}
+
+func chiefTurnOf(t store.ChiefTurn) api.ChiefTurn {
+	out := api.ChiefTurn{ID: events.Ulid(t.ID), At: t.At, Question: t.Question, Fresh: t.Fresh, State: t.State, Text: t.Answer}
+	if t.Reason != "" {
+		out.Reason = &t.Reason
+	}
+	if t.Model != "" {
+		out.Model = &t.Model
+	}
+	if !t.Retry.IsZero() {
+		out.RetryAt = &t.Retry
+	}
+	after := func(at time.Time) *int { return new(int(max(0, at.Sub(t.At).Milliseconds()))) }
+	if !t.First.IsZero() {
+		out.FirstMs = after(t.First)
+	}
+	if !t.Ended.IsZero() {
+		out.TookMs = after(t.Ended)
+	}
+	if sum := t.Input + t.Output + t.CacheRead + t.CacheWrite; sum > 0 {
+		out.Tokens = &api.TaskTokens{Input: t.Input, Output: t.Output, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite, Total: sum}
+	}
+	return out
+}
+
+// serveAskChief takes a question. The same request again finds its turn.
+func (h *Hub) serveAskChief(w http.ResponseWriter, r *http.Request, token store.Token) {
+	var ask api.AskChief
+	if !readBody(w, r, wire.API, 64<<10, &ask) {
+		return
+	}
+	t, err := h.Store.AskChief(r.Context(), string(ask.ChangeID), token.Name, ask.Question, ask.Fresh)
+	switch {
+	case errors.Is(err, store.ErrChiefBusy), errors.Is(err, store.ErrChiefTime), errors.Is(err, store.ErrChiefOther):
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	case err != nil:
+		h.failed(w, token, "chief", err)
+		return
+	}
+	h.chief.wake()
+	h.Logger.Info("question for the chief", "browser", token.Name, "turn", t.ID, "state", t.State)
+	h.writeJSON(w, http.StatusOK, token, chiefTurnOf(t))
+}
+
+// serveStopChief ends a turn. One that has ended stays as it is.
+func (h *Hub) serveStopChief(w http.ResponseWriter, r *http.Request, token store.Token) {
+	t, stopped, err := h.Store.StopChief(r.Context(), r.PathValue("turn"))
+	switch {
+	case errors.Is(err, store.ErrNoTurn):
+		http.Error(w, err.Error(), http.StatusConflict) // it was there, so a page need not ask again
+		return
+	case err != nil:
+		h.failed(w, token, "chief", err)
+		return
+	}
+	if stopped {
+		h.Logger.Info("the chief was stopped", "browser", token.Name, "turn", t.ID)
+	}
+	h.writeJSON(w, http.StatusOK, token, chiefTurnOf(t))
+}
+
+// serveChiefNext answers with the next question as soon as there is one, or with 204 after a while.
+func (h *Hub) serveChiefNext(w http.ResponseWriter, r *http.Request, token store.Token) {
+	// The server sees that a runner has gone only after the body was read. One that is gone must
+	// not get a question.
+	if _, err := io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, 1<<10)); err != nil {
+		http.Error(w, "the request has a body that is too long, or no end", http.StatusBadRequest)
+		return
+	}
+	ctx, end := h.chief.ask(r.Context(), token.ID)
+	defer end(nil)
+	until := h.Clock.Now().Add(chiefPoll)
+	for {
+		news, wake := h.chief.next(), until
+		h.chief.saw(token.ID, h.Clock.Now())
+		turns, err := h.Store.ChiefTurns(ctx, chiefShown)
+		if err != nil && ctx.Err() == nil {
+			h.failed(w, token, "chief", err)
+			return
+		}
+		if len(turns) > 0 && turns[0].Open() {
+			// One that this runner has is one that it does not know of: it asks only when it is idle.
+			if turns[0].State == api.ChiefTurnStateWaiting || turns[0].RunnerID == token.ID {
+				given, ok, err := h.giveChief(ctx, token, turns)
+				if err != nil && ctx.Err() == nil {
+					h.failed(w, token, "chief", err)
+					return
+				}
+				if ok {
+					h.writeJSON(w, http.StatusOK, token, given)
+					return
+				}
+				if ctx.Err() == nil {
+					continue // another runner was faster, or the owner has stopped it
+				}
+			}
+			if turns[0].Until.Before(wake) {
+				wake = turns[0].Until // the runner that has it may be lost then
+			}
+		}
+		if !h.Clock.Now().Before(until) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		select {
+		case <-news:
+		case <-h.Clock.At(wake):
+		case <-ctx.Done():
+			status := http.StatusServiceUnavailable // the Hub ends, so the runner asks again soon
+			if errors.Is(context.Cause(ctx), errNewerAsk) {
+				status = http.StatusConflict
+			}
+			http.Error(w, context.Cause(ctx).Error(), status)
+			return
+		}
+	}
+}
+
+// giveChief makes a run of the newest turn. The records are those of this moment.
+func (h *Hub) giveChief(ctx context.Context, token store.Token, turns []store.ChiefTurn) (out runner.ChiefTurn, ok bool, err error) {
+	home, err := h.home(ctx)
+	if err != nil {
+		return out, false, err
+	}
+	prompt, err := chief.Prompt(home, saidBefore(turns), turns[0].Question)
+	if err != nil {
+		return out, false, err
+	}
+	t, ok, err := h.Store.TakeChief(ctx, turns[0].ID, token.ID, h.Chief)
+	if err != nil || !ok {
+		return out, false, err
+	}
+	h.Logger.Info("a runner has the question", "runner", token.Name, "turn", t.ID, "run", t.RunID, "model", t.Model)
+	return runner.ChiefTurn{Run: events.Ulid(t.RunID), Model: t.Model, System: chief.System, Prompt: prompt}, true, nil
+}
+
+// saidBefore is the conversation before the first one of these turns, which are the newest first. It
+// has only questions with a whole answer.
+func saidBefore(turns []store.ChiefTurn) (all []chief.Message) {
+	for i := 1; i < len(turns) && !turns[i-1].Fresh; i++ {
+		if t := turns[i]; t.State == api.ChiefTurnStateDone {
+			all = append([]chief.Message{{By: "owner", At: t.At, Text: t.Question}, {By: "chief", At: t.Ended, Text: t.Answer}}, all...)
+		}
+	}
+	return all
+}
+
+// serveChiefProgress takes what a run has written so far, and says whether it goes on.
+func (h *Hub) serveChiefProgress(w http.ResponseWriter, r *http.Request, token store.Token) {
+	var p runner.ChiefProgress
+	if !readBody(w, r, wire.Runner, chiefBody, &p) {
+		return
+	}
+	goOn, err := h.Store.SayChief(r.Context(), token.ID, r.PathValue("run"), p.Text)
+	if err != nil {
+		h.failed(w, token, "chief", err)
+		return
+	}
+	h.chief.saw(token.ID, h.Clock.Now())
+	h.writeJSON(w, http.StatusOK, token, runner.ChiefGoOn{GoOn: goOn})
+}
+
+// serveChiefDone ends a turn with the result of its run.
+func (h *Hub) serveChiefDone(w http.ResponseWriter, r *http.Request, token store.Token) {
+	var done runner.ChiefDone
+	if !readBody(w, r, wire.Runner, chiefBody, &done) {
+		return
+	}
+	end := store.ChiefEnd{Text: done.Text, Usage: done.Usage}
+	switch {
+	case done.Status == runner.ChiefDoneStatusFailed:
+		end.Reason = "The program failed."
+		if done.Reason != nil && *done.Reason != "" {
+			end.Reason = *done.Reason
+		}
+		if done.LimitedForMs != nil {
+			end.Limited = time.Duration(min(*done.LimitedForMs, int(24*time.Hour/time.Millisecond))) * time.Millisecond
+		}
+	case done.Text == "":
+		end.Reason = "The model gave no answer."
+	}
+	t, ok, err := h.Store.EndChief(r.Context(), token.ID, r.PathValue("run"), end)
+	switch {
+	case err != nil:
+		h.failed(w, token, "chief", err)
+		return
+	case !ok:
+		http.Error(w, "this run is over", http.StatusConflict)
+		return
+	}
+	// Never the text: a log is kept and read in other ways than the conversation.
+	h.Logger.Info("the chief has answered", "runner", token.Name, "turn", t.ID, "state", t.State, "limit", !t.Retry.IsZero(),
+		"took", t.Ended.Sub(t.At), "input", t.Input+t.CacheRead+t.CacheWrite, "output", t.Output)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ForgetChief deletes each turn after so many days, until ctx ends. It counts them as Prune does, so no
+// wrong time of day deletes what is recent. It does so also without a chief: the owner may have
+// turned it off.
+func (h *Hub) ForgetChief(ctx context.Context) {
+	due, err := h.Store.NextChiefDay(ctx)
+	if err != nil && ctx.Err() == nil {
+		h.Logger.Error("old turns of the chief are not deleted today", "error", err)
+	}
+	h.eachDay(ctx, due, err != nil, func() {
+		switch n, err := h.Store.ChiefDay(ctx); {
+		case err != nil && ctx.Err() == nil:
+			h.Logger.Error("old turns of the chief are not deleted today", "error", err)
+		case n > 0:
+			h.Logger.Info("old turns of the chief are deleted", "turns", n)
+		}
+	})
+}

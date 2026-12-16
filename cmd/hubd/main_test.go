@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,6 +16,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/hub/store"
 )
 
 func TestMain(m *testing.M) {
@@ -131,6 +135,26 @@ func TestRunnerTokenOutput(t *testing.T) {
 	}
 	if lines := strings.Split(out.String(), "\n"); len(lines) != 3 || lines[0] == "" || lines[1] == "" || lines[2] != "" {
 		t.Errorf("stdout %q, want the id, the token and a newline", out.String())
+	}
+}
+
+// Only a runner that was registered for it runs the chief, which sees text of every project.
+func TestRunnerTokenForTheChief(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	for name, more := range map[string][]string{"plain": nil, "trusted": {"-chief"}} {
+		var out bytes.Buffer
+		if err := run(t.Context(), append(append([]string{"token", "runner", "-db", path, "-isolation", "sandbox"}, more...), name), &out, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		db, err := store.Open(t.Context(), path, clock.Real{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _, _ := strings.Cut(out.String(), "\n")
+		may, err := db.MayRunChief(t.Context(), id)
+		if err := errors.Join(err, db.Close()); err != nil || may != (more != nil) {
+			t.Errorf("%s: %t, %v", name, may, err)
+		}
 	}
 }
 

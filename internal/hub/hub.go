@@ -60,6 +60,9 @@ type Config struct {
 	Issues Issues
 	// Pulls has the open pull requests, nil and settable like GitAccess.
 	Pulls Pulls
+	// Chief is the model of Claude Code that answers the owner's questions, "" for a Hub without a
+	// chief and settable like GitAccess.
+	Chief string
 	// Push is the channel for notifications to browsers, nil and settable like GitAccess.
 	Push *push.Channel
 	// Browsers says in which ways a browser may come, settable like GitAccess.
@@ -91,6 +94,8 @@ type Hub struct {
 	ttl  time.Duration
 	wake chan struct{}
 	app  webapp.App
+
+	chief chiefRunners
 
 	// offerMu orders task.cancel and lease.offer messages, so a cancellation
 	// cannot pass a resend between its store snapshot and its send.
@@ -128,6 +133,9 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if err := cfg.Store.ExtendLeases(ctx, cfg.Clock.Now().Add(ttl)); err != nil {
 		return nil, errors.Join(err, cfg.Store.Unlock())
 	}
+	if err := cfg.Store.ExtendChief(ctx); err != nil {
+		return nil, errors.Join(err, cfg.Store.Unlock())
+	}
 	return &Hub{Config: cfg, ttl: ttl, wake: make(chan struct{}, 1), app: webapp.New(), limits: cfg.Limits, conns: map[string]*conn{}}, nil
 }
 
@@ -137,6 +145,9 @@ func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+runnerproto.Path, h.guard(auth.Runner, h.serveRunner))
 	mux.HandleFunc("POST "+runnerproto.GitAccessPath, h.guard(auth.Runner, h.serveGitAccess))
+	mux.HandleFunc("POST "+runnerproto.ChiefPath+"/next", h.guardChiefRunner(h.serveChiefNext))
+	mux.HandleFunc("POST "+runnerproto.ChiefPath+"/{run}/progress", h.guardChiefRunner(h.serveChiefProgress))
+	mux.HandleFunc("POST "+runnerproto.ChiefPath+"/{run}/done", h.guardChiefRunner(h.serveChiefDone))
 	mux.HandleFunc("POST /v1/session", h.servePair)
 	mux.HandleFunc("GET /v1/events", h.guardOwner(h.serveEvents))
 	mux.HandleFunc("GET /v1/snapshot", h.guard(auth.Client, h.serveSnapshot))
@@ -157,6 +168,9 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/drain", h.guard(auth.Client, h.serveStartDrain))
 	mux.HandleFunc("DELETE /v1/drain", h.guard(auth.Client, h.serveEndDrain))
 	mux.HandleFunc("GET /v1/home", h.guardOwner(h.serveHome))
+	mux.HandleFunc("GET /v1/chief", h.guardChief(h.serveChief))
+	mux.HandleFunc("POST /v1/chief/turns", h.guardChief(h.serveAskChief))
+	mux.HandleFunc("POST /v1/chief/turns/{turn}/stop", h.guardChief(h.serveStopChief))
 	mux.HandleFunc("GET /v1/push", h.guardBrowser(h.servePush))
 	mux.HandleFunc("POST /v1/push", h.guardBrowser(h.serveSubscribe))
 	mux.HandleFunc("DELETE /v1/push", h.guardBrowser(h.serveUnsubscribe))

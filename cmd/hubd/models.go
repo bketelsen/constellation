@@ -72,6 +72,22 @@ func (m modelSettings) model() (delivery.Model, error) {
 	return delivery.Model{Vendor: m.Vendor, Model: sidecar.Model{Kind: kind, Provider: &m.Provider, ID: &m.ID}}, nil
 }
 
+// chiefModels is the name in models for the chief, which is no step of a delivery.
+const chiefModels = "chief"
+
+// chiefModel returns the model of the chief, "" when the settings have none. It is always one of
+// Claude Code (ADR-0030), and has an id: no default of a step takes its place.
+func chiefModel(models map[string][]modelSettings) (string, error) {
+	list, ok := models[chiefModels]
+	if !ok {
+		return "", nil
+	}
+	if len(list) != 1 || list[0].Runtime != string(sidecar.ModelKindClaude) || list[0].ID == "" || list[0].Vendor != "" || list[0].Provider != "" {
+		return "", errors.New(`the chief has exactly one model, such as {"runtime": "claude", "id": "sonnet"}`)
+	}
+	return list[0].ID, nil
+}
+
 // checkProviders refuses a vendor for a program, whose vendor is known, and a provider of pi
 // without one.
 func checkProviders(providers map[string]providerSettings) error {

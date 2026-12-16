@@ -22,6 +22,7 @@ type deliveries struct {
 	intake *delivery.Intake
 	pulls  *delivery.PullWatch
 	users  []string // the owner's on the tailnet
+	chief  string   // the model of the chief, "" for none
 }
 
 // newDeliveries reads the settings. api is the address of GitHub's API, "" for github.com.
@@ -41,7 +42,7 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 	models := map[runner.StepKind][]delivery.Model{}
 	kinds := []runner.StepKind{runner.StepKindPlan, runner.StepKindCode, runner.StepKindReview, runner.StepKindAccept}
 	for kind := range s.Models {
-		if !slices.Contains(kinds, runner.StepKind(kind)) {
+		if kind != chiefModels && !slices.Contains(kinds, runner.StepKind(kind)) {
 			return nil, fmt.Errorf("%s: there is no step %q", path, kind)
 		}
 	}
@@ -60,12 +61,16 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 			models[runner.StepKind(kind)] = append(models[runner.StepKind(kind)], model)
 		}
 	}
+	chief, err := chiefModel(s.Models)
+	if err != nil {
+		return nil, fmt.Errorf("%s: models for %s: %w", path, chiefModels, err)
+	}
 	engine, err := delivery.New(delivery.Config{Store: db, GitHub: app, Clock: clock.Real{}, Logger: logger, Owner: s.Owner.Login, Check: checks.Change, Models: models, Wake: wake})
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &deliveries{app, engine, &delivery.Intake{Engine: engine, Issues: app, Label: s.Label},
-		delivery.NewPullWatch(db, app, clock.Real{}, logger), s.Owner.Tailnet}, nil
+		delivery.NewPullWatch(db, app, clock.Real{}, logger), s.Owner.Tailnet, chief}, nil
 }
 
 func (d *deliveries) run(ctx context.Context, wg *sync.WaitGroup) {

@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"time"
 
 	"github.com/bketelsen/constellation/pkg/schema/api"
@@ -13,19 +12,42 @@ import (
 	"github.com/bketelsen/constellation/pkg/wire"
 )
 
+// newest is the place of the newest event of the delivery d in the log.
+const newest = "(SELECT pos FROM events WHERE stream = 'delivery/' || d.id ORDER BY seq DESC LIMIT 1)"
+
 // DeliverySummaries returns the deliveries that wait for the owner, then the other open ones,
 // each oldest first, and then up to ended of those that have ended, the newest end first. All
 // are from one moment.
 func (s *Store) DeliverySummaries(ctx context.Context, ended int) ([]api.DeliverySummary, error) {
-	return s.summaries(ctx, `WHERE d.waits_for <> 'nothing' OR d.id IN (
-			SELECT o.id FROM deliveries o WHERE o.waits_for = 'nothing'
-			ORDER BY (SELECT max(pos) FROM events WHERE stream = 'delivery/' || o.id) DESC LIMIT ?)
+	return summaries(ctx, s.read, `WHERE d.waits_for <> 'nothing' OR d.id IN (
+			SELECT d.id FROM deliveries d WHERE d.waits_for = 'nothing' ORDER BY `+newest+` DESC LIMIT ?)
 		ORDER BY CASE d.waits_for WHEN 'owner' THEN 0 WHEN 'nothing' THEN 2 ELSE 1 END, CASE d.waits_for WHEN 'nothing' THEN -e.pos ELSE d.ord END`, ended)
 }
 
 // DeliverySummary returns where one delivery is.
 func (s *Store) DeliverySummary(ctx context.Context, id string) (api.DeliverySummary, error) {
-	list, err := s.summaries(ctx, "WHERE d.id = ?", id)
+	return summary(ctx, s.read, id)
+}
+
+// WholeDelivery returns a delivery with its summary and its evidence, all from one moment.
+func (s *Store) WholeDelivery(ctx context.Context, id string) (sum api.DeliverySummary, d Delivery, results []DeliveryResult, err error) {
+	tx, err := s.read.BeginTx(ctx, nil)
+	if err != nil {
+		return sum, d, nil, err
+	}
+	defer tx.Rollback() //nolint:errcheck // a read has nothing to undo
+	if sum, err = summary(ctx, tx, id); err != nil {
+		return sum, d, nil, err
+	}
+	if d, err = delivery(ctx, tx, id); err != nil {
+		return sum, d, nil, err
+	}
+	results, err = deliveryResults(ctx, tx, id)
+	return sum, d, results, err
+}
+
+func summary(ctx context.Context, db querier, id string) (api.DeliverySummary, error) {
+	list, err := summaries(ctx, db, "WHERE d.id = ?", id)
 	if err == nil && len(list) == 0 {
 		err = ErrNoDelivery
 	}
@@ -35,13 +57,14 @@ func (s *Store) DeliverySummary(ctx context.Context, id string) (api.DeliverySum
 	return list[0], nil
 }
 
-// summaries reads the state of a delivery from its newest event, which is stored with each
-// change and never changes itself.
-func (s *Store) summaries(ctx context.Context, where string, args ...any) ([]api.DeliverySummary, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT d.id, d.project_id, d.repo, d.issue, d.issue_title, d.created_at, e.ts, e.data,
+// summaries decodes nothing that can fail, so a delivery that the engine cannot read is in the
+// list too, and hides no other.
+func summaries(ctx context.Context, db querier, where string, args ...any) ([]api.DeliverySummary, error) {
+	rows, err := db.QueryContext(ctx, `SELECT d.id, d.project_id, d.repo, d.issue, d.issue_title, d.created_at, coalesce(e.ts, ''),
+			d.state, d.waits_for, coalesce(d.until, 0), d.reason, d.round, d.level, d.head, coalesce(d.pull, 0),
 			t.id, coalesce(t.state, ''), coalesce(t.reason, ''), CASE WHEN json_valid(t.spec) THEN coalesce(t.spec ->> '$.model', '') ELSE '' END
 		FROM deliveries d
-		JOIN events e ON e.pos = (SELECT max(pos) FROM events WHERE stream = 'delivery/' || d.id)
+		LEFT JOIN events e ON e.pos = `+newest+`
 		LEFT JOIN tasks t ON t.id = d.task_id `+where, args...)
 	if err != nil {
 		return nil, err
@@ -49,27 +72,31 @@ func (s *Store) summaries(ctx context.Context, where string, args ...any) ([]api
 	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
 	out := []api.DeliverySummary{}
 	for rows.Next() {
-		var d api.DeliverySummary
-		var id, projectID, updated, status, state, reason, model string
+		var s api.DeliverySummary
+		var d Delivery
+		var id, projectID, updated, state, reason, model string
 		var task sql.NullString
-		var created int64
-		if err := rows.Scan(&id, &projectID, &d.Repo, &d.Issue, &d.Title, &created, &updated, &status, &task, &state, &reason, &model); err != nil {
+		var created, until int64
+		if err := rows.Scan(&id, &projectID, &s.Repo, &s.Issue, &s.Title, &created, &updated,
+			&d.State, &d.WaitsFor, &until, &d.Reason, &d.Round, &d.Level, &d.Head, &d.Pull, &task, &state, &reason, &model); err != nil {
 			return nil, err
 		}
-		d.ID, d.Project, d.CreatedAt = events.Ulid(id), project.Name(projectID), time.UnixMilli(created).UTC()
-		if d.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated); err != nil {
-			return nil, fmt.Errorf("delivery %s: %w", id, err)
+		s.ID, s.Project, s.CreatedAt = events.Ulid(id), project.Name(projectID), time.UnixMilli(created).UTC()
+		if s.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated); err != nil {
+			s.UpdatedAt = s.CreatedAt
 		}
-		if err := wire.Events.Decode([]byte(status), &d.Status); err != nil {
-			return nil, fmt.Errorf("delivery %s: %w", id, err)
+		if until > 0 {
+			d.Until = time.UnixMilli(until)
 		}
 		if task.Valid {
-			d.Task = &api.DeliveryTask{ID: events.Ulid(task.String), State: events.TaskState(state), Model: modelName(model)}
+			d.TaskID = task.String
+			s.Task = &api.DeliveryTask{ID: events.Ulid(task.String), State: events.TaskState(state), Model: modelName(model)}
 			if reason != "" {
-				d.Task.Reason = &reason
+				s.Task.Reason = &reason
 			}
 		}
-		out = append(out, d)
+		s.Status = d.status()
+		out = append(out, s)
 	}
 	return out, rows.Err()
 }

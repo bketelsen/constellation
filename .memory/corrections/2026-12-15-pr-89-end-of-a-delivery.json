@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub deliveries",
+  "correction": "Order what has ended by its end, and not by its last change: the label can go much later.",
+  "evidence": "bketelsen/constellation#89, cross-vendor review by Codex, finding 2: web#57 could mean an older delivery of the same issue.",
+  "promoted_to": "internal/hub/store/summaries_test.go: TestDeliverySummaries"
+}

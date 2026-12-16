@@ -338,7 +338,7 @@ each step. Each ends the same, with one pull request.
 - **Follow one delivery:** `hub delivery show` prints its state, its plan, its open findings and
   all evidence. Its `delivery.state` events are in the stream `delivery/<id>`, with the state,
   what it waits for and until when, the reason, the round, the level, the commit and the pull
-  request.
+  request. The last one is its end: when the label goes later, there is no event.
 - **GitHub is down:** each delivery tries again every 30 s, and needs the owner after the
   limit. The reason has GitHub's last error. A retry goes on at the same place.
 - **One broken delivery** does not hold up the others. The Hub's log has its id, with

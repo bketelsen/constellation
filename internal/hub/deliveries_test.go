@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ import (
 // engine stands in for the delivery engine.
 type engine struct {
 	err   error
+	done  func() // after a cancel
 	asked []string
 }
 
@@ -34,6 +36,9 @@ func (e *engine) Retry(_ context.Context, id, note string) (store.Delivery, erro
 
 func (e *engine) Cancel(_ context.Context, id string) (store.Delivery, error) {
 	e.asked = append(e.asked, "cancel "+id)
+	if e.done != nil {
+		e.done()
+	}
 	return store.Delivery{}, e.err
 }
 
@@ -126,6 +131,24 @@ func TestDeliveries(t *testing.T) {
 
 	f.hub.Deliveries = nil
 	f.refuses(path+"/cancel", map[string]badRequest{"no engine": {client, "", 404, "without -deliveries"}})
+}
+
+// A change that is stored is told as one, also when the request ends at that moment, such as
+// with the Hub.
+func TestADoneChangeIsNoError(t *testing.T) {
+	e := &engine{}
+	f := start(t, hub.Limits{}, func(c *hub.Config) { c.Deliveries = e })
+	d := f.admit("Title", "why")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.done = cancel
+	req := httptest.NewRequestWithContext(ctx, "POST", "/v1/deliveries/"+d.ID+"/cancel", http.NoBody)
+	req.Header.Set("Authorization", "Bearer "+f.client("laptop"))
+	answer := httptest.NewRecorder()
+	f.hub.Handler().ServeHTTP(answer, req)
+	if answer.Code != http.StatusOK || !strings.Contains(answer.Body.String(), d.ID) {
+		t.Errorf("status %d: %s", answer.Code, answer.Body)
+	}
 }
 
 // browse asks as a browser does that has a password for the Hub.

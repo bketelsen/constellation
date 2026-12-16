@@ -19,6 +19,9 @@ import (
 
 // delivery is one of the commands for deliveries. name is the user's word for one.
 func delivery(ctx context.Context, c *client.Client, command, name, note string, out io.Writer) error {
+	if tokens.MatchString(note) {
+		return errors.New("the note has a token of the Hub in it, and it would go to an agent")
+	}
 	if command == "list" {
 		list, err := c.Deliveries(ctx)
 		if err != nil {
@@ -49,7 +52,12 @@ func delivery(ctx context.Context, c *client.Client, command, name, note string,
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "%s: %s\n", issue(d), next(d))
+	return write(out, fmt.Sprintf("%s: %s\n", issue(d), next(d)))
+}
+
+// write prints a text without a token, which a text of an issue or an agent can have.
+func write(out io.Writer, text string) error {
+	_, err := io.WriteString(out, redact(text))
 	return err
 }
 
@@ -117,8 +125,7 @@ func stamp(at time.Time) string { return at.UTC().Format("2006-01-02 15:04 UTC")
 
 func printDeliveries(out io.Writer, list []api.DeliverySummary) error {
 	if len(list) == 0 {
-		_, err := fmt.Fprintln(out, "no deliveries")
-		return err
+		return write(out, "no deliveries\n")
 	}
 	var text strings.Builder
 	for _, d := range list {
@@ -128,8 +135,7 @@ func printDeliveries(out io.Writer, list []api.DeliverySummary) error {
 		}
 		fmt.Fprintf(&text, "  %s, changed %s%s\n", d.ID, stamp(d.UpdatedAt), pull(d))
 	}
-	_, err := io.WriteString(out, text.String())
-	return err
+	return write(out, text.String())
 }
 
 func pull(d api.DeliverySummary) string {
@@ -199,8 +205,7 @@ func printDelivery(out io.Writer, d api.Delivery) error {
 		}
 		text.WriteString("\n" + findings(r.Findings))
 	}
-	_, err := io.WriteString(out, text.String())
-	return err
+	return write(out, text.String())
 }
 
 func findings(list []runner.Finding) string {

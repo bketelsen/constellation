@@ -106,7 +106,8 @@ as `hub delivery list`, so an older one needs its id.
 
 - [What a retry and a cancel do](deliveries.md#who-may-start-retry-and-cancel) is decided by the
   Hub. It refuses a retry of a delivery that does not wait for you, and one of a ready delivery
-  without a note.
+  without a note. The command itself refuses a note with a token of the Hub in it, because the
+  note goes to an agent.
 - They wait up to 3 minutes for the answer. When none comes, the Hub may have done it:
   `hub delivery show` says so.
 - In the output of `show`, each line of a text that a person or an agent wrote starts with

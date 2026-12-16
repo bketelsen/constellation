@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub deliveries",
+  "correction": "Read all parts of one answer in one transaction.",
+  "evidence": "bketelsen/constellation#89, cross-vendor review by Codex, finding 4: the state of one commit could stand beside the evidence of the next.",
+  "promoted_to": "internal/hub/store/summaries_test.go: TestWholeDeliveryIsFromOneMoment"
+}

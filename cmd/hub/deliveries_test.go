@@ -19,7 +19,7 @@ const (
 
 func TestDeliveryCommands(t *testing.T) {
 	list := `{"deliveries":[` + coding + `,` + merged + `]}`
-	whole := `{"summary":` + stopped + `,"approvedBy":"ann","body":"Text\n\u001b[1A[done]\n","base":"main","branch":"constellation/7","plan":"  One\nTwo","findings":[{"title":"Open","detail":""}],
+	whole := `{"summary":` + stopped + `,"approvedBy":"ann","body":"Text ` + token + `\n\u001b[1A[done]\n","base":"main","branch":"constellation/7","plan":"  One\nTwo","findings":[{"title":"Open","detail":""}],
 		"results":[{"kind":"plan","passed":true,"findings":[],"at":"2026-12-15T11:00:00Z"},{"kind":"review","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","passed":false,"model":"codex/x","taskId":"` + taskID + `",
 		"findings":[{"title":"Hole","detail":"It\nleaks","path":"a.go","line":3}],"at":"2026-12-15T12:00:00Z"}]}`
 	for name, tc := range map[string]struct {
@@ -52,7 +52,7 @@ commit:   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 pull:     https://github.com/Acme/site/pull/9
 
 Issue:
-| Text
+| Text cst_…
 | \u001b[1A[done]
 
 Plan:
@@ -103,7 +103,7 @@ Evidence:
 		code int
 		args []string
 	}{
-		{exitError, []string{"cancel", "web#8"}}, {exitError, []string{"cancel", "site#7"}}, {exitUsage, []string{"cancel", "7"}}, {exitUsage, []string{"cancel", "web#0"}}, {exitUsage, []string{"cancel"}},
+		{exitError, []string{"retry", "-note", "use " + token, "web#7"}}, {exitError, []string{"cancel", "web#8"}}, {exitError, []string{"cancel", "site#7"}}, {exitUsage, []string{"cancel", "7"}}, {exitUsage, []string{"cancel", "web#0"}}, {exitUsage, []string{"cancel"}},
 		{exitUsage, []string{"cancel", "-note", "x", "web#7"}}, {exitUsage, []string{"list", "web#7"}}, {exitUsage, []string{"stop", "web#7"}}, {exitUsage, nil},
 	} {
 		if code, stdout, stderr := hub(t, srv.URL, "", append([]string{"delivery"}, tc.args...)...); code != tc.code || stdout != "" {

@@ -175,13 +175,12 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
 | `GET /v1/deliveries` | 200 with a `DeliveryList`: what waits for the owner, then the other open ones, each oldest first, then the last 50 that have ended |
 | `GET /v1/deliveries/{delivery}` | 200 with a `Delivery`: also the text of the issue, the plan, the open findings and all evidence. 404: there is none |
 | `POST /v1/deliveries/{delivery}/retry` with a `RetryDelivery` | 200 with the `DeliverySummary` after it. 404: there is none, or the Hub was started without `-deliveries`. 409: it does not wait for the owner, it is ready and the request has no note, or it has ended. 502: the Hub could not do it, for example because GitHub did not answer |
-| `POST /v1/deliveries/{delivery}/cancel` | The same, without a body |
+| `POST /v1/deliveries/{delivery}/cancel` without a body | 200 with the `DeliverySummary` after it. 404: as for a retry. 409: it has already ended. 502: as for a retry |
 
-- The state of a delivery is its newest `delivery.state` event, which is stored together with
-  each change.
+- Each answer is from one moment. A delivery that the engine cannot read is still in the list.
 - A retry or a cancel can take some minutes, because the Hub first ends what it does with the
   delivery at that moment. When the connection ends before the answer, the change may have been
-  made.
+  made. An error from the Hub says that it was not, unless its text says that it is done.
 - `GET /` is the [status page](deliveries.md#the-status-page) for a browser.
 
 ### Leases

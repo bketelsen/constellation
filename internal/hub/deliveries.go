@@ -29,17 +29,7 @@ func (h *Hub) serveDeliveries(w http.ResponseWriter, r *http.Request, token stor
 
 // serveDelivery returns one delivery with its plan, its findings and its evidence.
 func (h *Hub) serveDelivery(w http.ResponseWriter, r *http.Request, token store.Token) {
-	id := r.PathValue("delivery")
-	// The evidence last: what the delivery says about itself is then never without it.
-	summary, err := h.Store.DeliverySummary(r.Context(), id)
-	var d store.Delivery
-	if err == nil {
-		d, err = h.Store.Delivery(r.Context(), id)
-	}
-	var results []store.DeliveryResult
-	if err == nil {
-		results, err = h.Store.DeliveryResults(r.Context(), id)
-	}
+	summary, d, results, err := h.Store.WholeDelivery(r.Context(), r.PathValue("delivery"))
 	if err != nil {
 		h.failed(w, token, "delivery", err)
 		return
@@ -99,18 +89,21 @@ func (h *Hub) changeDelivery(w http.ResponseWriter, r *http.Request, token store
 	case errors.Is(err, delivery.ErrNotWaiting), errors.Is(err, delivery.ErrNoNote), errors.Is(err, delivery.ErrEnded), errors.Is(err, store.ErrStale):
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
-	case err != nil && !errors.Is(err, store.ErrNoDelivery):
+	case errors.Is(err, store.ErrNoDelivery):
+		h.failed(w, token, "delivery", err)
+		return
+	case err != nil:
 		// Such as GitHub, which a retry can need.
 		h.Logger.Error(what+" of a delivery", "client", token.Name, "delivery", id, "error", err)
 		http.Error(w, "the Hub cannot do this at the moment: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	if err == nil {
-		h.Logger.Info(what+" of a delivery", "client", token.Name, "delivery", id)
-	}
-	summary, err := h.Store.DeliverySummary(r.Context(), id)
+	h.Logger.Info(what+" of a delivery", "client", token.Name, "delivery", id)
+	// It is done, so the end of the request must not make an error of it.
+	summary, err := h.Store.DeliverySummary(context.WithoutCancel(r.Context()), id)
 	if err != nil {
-		h.failed(w, token, "delivery", err)
+		h.Logger.Error("delivery", "client", token.Name, "delivery", id, "error", err)
+		http.Error(w, "this is done, but the Hub cannot read where the delivery is now", http.StatusInternalServerError)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, token, summary)

@@ -33,6 +33,8 @@ Docs are split by the question they answer:
 - [0018 — Deliver changes through a state machine in the Hub](adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md)
 - [0019 — Run vendor agent programs beside pi, each task in a sandbox](adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md)
 - [0020 — Give a runner GitHub access for one lease, over HTTP](adr/0020-give-a-runner-github-access-for-one-lease.md)
+- [0021 — Serve the Hub on a tailnet address of its own](adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md)
+- [0022 — Pair each browser with the Hub, and let events only signal](adr/0022-pair-each-browser-and-let-events-only-signal.md)
 
 ### Org-wide decisions
 
@@ -50,6 +52,7 @@ Docs are split by the question they answer:
 - [Deliveries](design/deliveries.md) — how an approved issue becomes a pull request that is ready: its states, limits and restarts
 - [Runner and sidecar](design/runner-sidecar.md) — the runner program, its checkouts, the agent session and its limits
 - [Task sandbox](design/task-sandbox.md) — what a task sees and can reach, its tools, and how its commits get to GitHub
+- [Web app](design/web-app.md) — the page that says what needs the owner: what it shows, how it stays right, and how a browser signs in
 - [Command-line client](design/cli.md) — the `hub` commands, how it follows a task, its output and exit codes
 - [Plugin host](design/plugin-host.md) — how a plugin is approved, started, watched and stopped, and what it may ask the Hub for
 

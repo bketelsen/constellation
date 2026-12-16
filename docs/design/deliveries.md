@@ -144,6 +144,7 @@ Each delivery has a place, which is stored, and a new one goes to the end. When 
 deliveries wait for a runner, the one whose delivery comes first starts first
 ([the queue](hub-core.md#scheduler)). The owner changes it on the
 [home page](web-app.md#what-the-owner-sees) with "Do this first". Any order can be reached with that.
+A step that the Hub starts in the same moment can still be the one of the old order.
 The limits stay as they are, a running task is never stopped for another, and a first step that no
 runner can take does not hold up the others.
 

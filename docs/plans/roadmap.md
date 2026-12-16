@@ -39,7 +39,7 @@ sign-ins. The results decided
 | 2 | Can a command of the agent be kept from reading the program's sign-in, and from reaching hosts that the task does not need? | Yes for Claude Code and Codex, with the vendor's own sandbox inside ours and an allow list of hosts. Data can still leave through an allowed host. Not tried with pi, whose keys the sidecar holds |
 | 3 | Can two tasks use one sign-in at the same time, also when it is refreshed? | Yes, with four at once on one machine, in three rounds for each vendor |
 | 4 | Can the adapter tell a plan limit, with its reset time, from other errors? | Yes, with a simulated limit. Both also report the share of the plan that is used before a limit is reached. Codex gives the reset time as a number only in its session file |
-| 5 | Does each program return a result in a given JSON shape, reliably? | Claude Code and Codex 5 of 5 each, with their schema option. pi has no such option: 4 of 5, and the fifth when asked once more |
+| 5 | Does each program return a result in a given JSON shape, reliably? | Claude Code and Codex 5 of 5 each, with their schema option. pi has no such option: 4 of 5, and the fifth when asked once more. Since 2026-12-16 it has [a tool for it](../design/runner-sidecar.md#a-result-in-a-fixed-form) |
 
 What else the trials showed, for Phase 3:
 

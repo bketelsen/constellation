@@ -57,6 +57,8 @@ a session are socket pairs, which `/proc` does not open (ADR-0015).
   gates with `when: tool.after` do not exist yet, and the Hub gives no project that
   has some to a runner. Its other gates are
   [commands after a coding step](task-sandbox.md#the-projects-gates).
+- **A result in a fixed form** is the arguments of one tool call, see
+  [below](#a-result-in-a-fixed-form).
 - **Arguments that cannot be sent.** The model can write arguments that the
   wire does not allow, at any depth: a number that the schema package refuses,
   such as `1e300`, or a key that is not valid Unicode. Nesting has a limit of
@@ -115,6 +117,37 @@ a session are socket pairs, which `/proc` does not open (ADR-0015).
   be tried again on this host before somebody has looked.
 - **Scripted model.** `model.kind: "scripted"` replays steps through pi's fake
   provider. The tests use it, with no network and no credentials.
+
+### A result in a fixed form
+
+pi has no option for the form of an answer. With `Config.ResultSchema`, a JSON Schema, the
+sidecar makes one ([`result.ts`](../../sidecar/src/result.ts)), and only then:
+
+- **A tool,** `submit_result`, has the schema as its parameters. pi checks the arguments as
+  for every tool, so a wrong shape goes back to the model as an error. Like pi's other tools, it
+  accepts `"5"` for a number. A valid call ends the session, unless the model called another tool
+  in the same message. Then the model goes on, and its last call counts: when that one is refused,
+  there is no result.
+- **The gate** gets the call like every other one. For a step of a delivery, the runner refuses a
+  result that has the right shape but lacks what its kind needs, such as a review that asks for
+  changes and names none. The model sees the reason.
+- **A hook** asks the model again when it ends its turn without a valid call. A result in text
+  never counts: `Prompt` returns the arguments of the call, or fails.
+- **A limit:** after 5 reminders in a prompt, the prompt fails and says what was wrong last. Each
+  refused call and each turn without the call uses one. A model that fails, for example because
+  its provider does not answer, is not asked again.
+
+The steps of a delivery use it with the same schema that Claude Code and Codex get
+([Task sandbox](task-sandbox.md#a-task)).
+
+**To try a real model,** run this with bubblewrap on the machine. It builds the sidecar, asks the
+model for 20 reviews of a small change, each in a sandbox, and says how many of them gave a valid
+result and how many calls were refused. It fails unless all did. It costs money, and no other
+target runs it. `KEYS` is pi's `auth.json` with an entry of the type `api_key` for the provider:
+
+```
+make test-pi-result MODEL=<provider>/<model> KEYS=<file>
+```
 
 ### A task
 
@@ -216,6 +249,16 @@ This does not cover:
   tests against it. `SIDECAR_CMD` selects any other command.
 
 ## Installing the sidecar
+
+**Platforms.** The executable is built and tested for Linux with glibc, on x64 and arm64.
+macOS, Windows and Linux with musl, such as Alpine, are not supported: `make sidecar` stops on
+macOS and Windows, and nothing tests it on musl. The
+runner program needs Linux too, for the supervisor and the sandbox (ADR-0004).
+
+**Files beside it.** The executable needs none. pi's image library, a WebAssembly file, is in
+the bundle. pi would otherwise look for it in the checkout, where the agent can write, and run it
+in the process that has the model keys. Code mode, pi's other WebAssembly file, is not in it
+and stays off.
 
 Sessions with model keys need a runner that is not root, also in a container,
 and an executable that its user can run, but neither read nor change:

@@ -50,7 +50,7 @@ The client in this repository is [`hub`](cli.md).
   connections and the endpoints for clients. `CancelTask` is behind
   `POST /v1/tasks/{task}/cancel` for client tokens, and `GET /v1/tasks` lists
   the tasks that have not ended. `GET`, `POST` and `DELETE /v1/drain` are for client
-  tokens too: they [drain](#draining-the-hub) the Hub.
+  tokens too, and for the tokens of [updaters](updater.md#the-token): they [drain](#draining-the-hub) the Hub.
 - **[`internal/runner/hubclient`](../../internal/runner/hubclient/hubclient.go)**
   is the runner's side. It hands each leased task to an `Executor`, which is
   [`internal/runner/executor`](runner-sidecar.md) in the runner program. It is
@@ -156,7 +156,7 @@ the [updater](updater.md) for a new release, starts it and ends it, or its time 
 - **It is stored** in the table `drain` (at most one row), so a restarted Hub is still draining.
 
 The bodies are types of [`api.schema.json`](../../schema/api.schema.json). The requests need a
-client token: a runner's token gets 403 and no token gets 401.
+client token or an [updater's](updater.md#the-token): a runner's token gets 403 and no token gets 401.
 
 | Request | Answer |
 | --- | --- |
@@ -581,8 +581,9 @@ repository of a delivery, for a step that it holds the lease of
 
 ### Tokens
 
-`Authorization: Bearer`, never in the URL. A paired [browser](#browsers) has a cookie instead. A token is for clients or for one
-runner, and each endpoint takes one kind: 401 for a missing, wrong or revoked
+`Authorization: Bearer`, never in the URL. A paired [browser](#browsers) has a cookie instead. A token is for clients, for one
+runner or for one [updater](updater.md#the-token). Each endpoint takes one kind, and only the
+[drain](#draining-the-hub) takes two, a client's and an updater's, which opens nothing else: 401 for a missing, wrong or revoked
 token, 403 for the wrong kind. The Hub stores a SHA-256 hash and compares it in
 constant time. A runner connection checks for a revoked token at each message, and a runner's request for a
 question of the [chief](chief.md#a-turn) again before it gets one.
@@ -631,8 +632,9 @@ A browser of the owner has a session instead of a token
 - `hubd token client NAME` and `hubd token runner -isolation sandbox NAME` print
   a token once. The runner command prints the runner id and token on standard
   output; its usage and flag help say that trust is stored on the Hub at
-  registration and that runner labels are not trust. `hubd token revoke
-  client|runner NAME` ends the token.
+  registration and that runner labels are not trust. `hubd token updater NAME`
+  prints a token for [the drain alone](updater.md#the-token). `hubd token revoke
+  client|runner|updater NAME` ends the token.
 - `hubd serve` listens on `127.0.0.1:8484`, without TLS. For other machines, give it
   [an address on the tailnet](#the-address-on-the-tailnet), or put a proxy with TLS in
   front of another address. `-limits FILE` reads the slot

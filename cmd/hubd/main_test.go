@@ -19,6 +19,7 @@ import (
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/internal/huburl"
 )
 
 func TestMain(m *testing.M) {
@@ -217,9 +218,42 @@ func TestKeepDays(t *testing.T) {
 	}
 }
 
+// The token for the updater is of its own kind, and is revoked by that kind and its name.
+func TestUpdaterTokenCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	hubd := func(args ...string) (string, error) {
+		var out strings.Builder
+		err := run(t.Context(), append(args[:2:2], append([]string{"-db", path}, args[2:]...)...), &out, io.Discard)
+		return out.String(), err
+	}
+	var tokens []string
+	for _, args := range [][]string{{"token", "updater", "box"}, {"token", "client", "box"}, {"token", "revoke", "updater", "box"}, {"token", "updater", "box"}} {
+		out, err := hubd(args...)
+		if err != nil {
+			t.Fatalf("%q: %v", args, err)
+		}
+		tokens = append(tokens, out)
+	}
+	if _, err := hubd("token", "updater", "box"); err == nil {
+		t.Error("two updaters have one name")
+	}
+	db, err := store.Open(t.Context(), path, clock.Real{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close() //nolint:errcheck // the test is over
+	for i, want := range map[int]store.Token{0: {Kind: "updater", Revoked: true}, 1: {Kind: "client"}, 3: {Kind: "updater"}} {
+		id, ok := huburl.TokenID(strings.TrimSpace(tokens[i]), want.Kind)
+		got, err := db.Token(t.Context(), id)
+		if !ok || err != nil || got.Kind != want.Kind || got.Name != "box" || got.Revoked != want.Revoked {
+			t.Errorf("token %d is %s %q, revoked %v, %v", i, got.Kind, got.Name, got.Revoked, err)
+		}
+	}
+}
+
 func TestWrongCommands(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "hub.db")
-	for _, args := range [][]string{nil, {"token"}, {"run"}, {"token", "client", "-db", db}, {"serve", "-db", db, "x"},
+	for _, args := range [][]string{nil, {"token"}, {"run"}, {"token", "client", "-db", db}, {"token", "updater", "-db", db}, {"serve", "-db", db, "x"},
 		{"token", "runner", "-db", db, "box"}, {"token", "runner", "-db", db, "-isolation", "vm", "box"}, {"token", "revoke", "-db", db, "client", "nobody"},
 		{"serve", "-db", db, "-keep-transcripts", "6"}} {
 		if err := run(context.Background(), args, nil, &strings.Builder{}); err == nil {

@@ -40,7 +40,8 @@ const usage = `usage:
       [-heartbeat TIME] [-deliveries FILE] [-keep-transcripts DAYS]
   hubd token client [-db FILE] NAME
   hubd token runner [-db FILE] -isolation sandbox|host [-owners A,B] [-projects A,B] [-slots N] [-chief] NAME
-  hubd token revoke [-db FILE] client|runner|browser NAME
+  hubd token updater [-db FILE] NAME
+  hubd token revoke [-db FILE] client|runner|updater|browser NAME
   hubd browser [-db FILE] [-local] NAME
   hubd project proposals [-db FILE]
   hubd project approve [-db FILE] ID
@@ -52,6 +53,9 @@ const usage = `usage:
 A runner's trust (isolation, owners, projects and slot limit) is stored on the
 Hub at registration. A runner's labels, such as sandbox or isolation:sandbox,
 are hints for matching and are not trust.
+
+hubd token updater prints a token that can only show, start and end a drain, for the
+program updater on one machine.
 
 hubd browser prints a link that pairs a browser with the Hub, once and within 10
 minutes. The session that a browser of this name had before ends.
@@ -117,9 +121,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			node.Dir = filepath.Join(filepath.Dir(file), "tailnet")
 			return serve(ctx, db, *listen, node, *limits, *deliveries, *heartbeat, keep, stderr)
 		})
-	case "token client":
+	case "token client", "token updater":
+		issue := auth.NewClient
+		if command == "token updater" {
+			issue = auth.NewUpdater
+		}
 		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error {
-			token, err := auth.NewClient(ctx, db, flags.Arg(0))
+			token, err := issue(ctx, db, flags.Arg(0))
 			if err == nil {
 				_, err = fmt.Fprintln(stdout, token)
 			}

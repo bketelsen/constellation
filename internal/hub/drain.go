@@ -47,7 +47,7 @@ func drainOf(d store.Drain, on bool, running int) api.Drain {
 	return answer
 }
 
-// serveDrain tells whether a drain is on. Client tokens only.
+// serveDrain tells whether a drain is on. The drain is for client and updater tokens only.
 func (h *Hub) serveDrain(w http.ResponseWriter, r *http.Request, token store.Token) {
 	answer, err := h.drainAnswer(r.Context())
 	if err != nil {

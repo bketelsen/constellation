@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "docs",
+  "correction": "A doc that says what a token opens names the endpoints that refuse it and those that look at no token, and says of a drain that it keeps waiting tasks from starting, not that it stops all new work. The Updater document said 403 everywhere else and all new work.",
+  "evidence": "bketelsen/constellation#156, cross-vendor review of head e92caf8, before the pull request was opened",
+  "promoted_to": ""
+}

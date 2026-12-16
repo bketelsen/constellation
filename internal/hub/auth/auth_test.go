@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -25,9 +26,12 @@ func TestCheck(t *testing.T) {
 	issue := func(kind, name string) string {
 		t.Helper()
 		token, err := "", error(nil)
-		if kind == auth.Client {
+		switch kind {
+		case auth.Client:
 			token, err = auth.NewClient(ctx, db, name)
-		} else {
+		case auth.Updater:
+			token, err = auth.NewUpdater(ctx, db, name)
+		default:
 			_, token, err = auth.NewRunner(ctx, db, name, store.Trust{Isolation: "sandbox"})
 		}
 		if err != nil {
@@ -37,7 +41,8 @@ func TestCheck(t *testing.T) {
 	}
 	client, spare, runner := issue(auth.Client, "laptop"), issue(auth.Client, "phone"), issue(auth.Runner, "a")
 	oldClient, oldRunner := issue(auth.Client, "old"), issue(auth.Runner, "old")
-	for _, kind := range []string{auth.Client, auth.Runner} {
+	updater, oldUpdater := issue(auth.Updater, "laptop"), issue(auth.Updater, "old")
+	for _, kind := range []string{auth.Client, auth.Runner, auth.Updater} {
 		if err := db.Revoke(ctx, kind, "old"); err != nil {
 			t.Fatal(err)
 		}
@@ -52,6 +57,7 @@ func TestCheck(t *testing.T) {
 	}{
 		{"client token", "Bearer " + client, wrongKind, nil},
 		{"runner token", "Bearer " + runner, nil, wrongKind},
+		{"updater token", "Bearer " + updater, wrongKind, wrongKind},
 		{"missing", "", bad, bad},
 		{"empty", "Bearer ", bad, bad},
 		{"another scheme", "Basic " + client, bad, bad},
@@ -61,6 +67,8 @@ func TestCheck(t *testing.T) {
 		{"secret of another token", "Bearer " + strings.Replace(spare, id(spare), id(client), 1), bad, bad},
 		{"unknown id", "Bearer " + strings.Replace(client, id(client), ulid.Make().String(), 1), bad, bad},
 		{"kind changed to runner", "Bearer " + strings.Replace(client, "client", "runner", 1), bad, bad},
+		{"updater token as a client's", "Bearer " + strings.Replace(updater, "updater", "client", 1), bad, bad},
+		{"revoked updater token", "Bearer " + oldUpdater, bad, bad},
 		{"revoked client token", "Bearer " + oldClient, bad, bad},
 		{"revoked runner token", "Bearer " + oldRunner, bad, bad},
 	} {
@@ -73,6 +81,16 @@ func TestCheck(t *testing.T) {
 				}
 			}
 		})
+	}
+
+	// The session of a browser is in a cookie, and an updater's token is none.
+	r := httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(&http.Cookie{Name: "c", Value: updater})
+	if _, err := auth.CheckSession(ctx, db, r, "c"); !errors.Is(err, wrongKind) {
+		t.Errorf("an updater's token as a session: %v", err)
+	}
+	if _, err := auth.NewUpdater(ctx, db, "laptop"); err == nil {
+		t.Error("two updaters have one name")
 	}
 
 	row, err := db.Token(ctx, id(client))

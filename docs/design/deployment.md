@@ -30,7 +30,7 @@ service `constellation-hub` and these places:
 | `/usr/local/bin/hubd`, `hub` | the programs | everybody |
 | `/etc/constellation/hub.env` | `HUB_ARGS`, more flags for `hubd serve` | root |
 | `/usr/local/lib/constellation` | the [updater](updater.md), `gh`, which checks releases for it, and the installed `VERSION` | everybody |
-| `/etc/constellation/updater.env` | the updater's flags and its client token, empty at first | root |
+| `/etc/constellation/updater.env` | the updater's flags and [its token](updater.md#the-token), empty at first | root |
 | `/etc/constellation/deliveries.json` | the [settings for deliveries](deliveries.md#settings) | the Hub's user |
 | `/etc/constellation/app.private-key.pem` | the key of the GitHub App | only the Hub's user, who owns it |
 | `/var/lib/constellation` | the database, and the node's key for the tailnet | only the Hub's user |

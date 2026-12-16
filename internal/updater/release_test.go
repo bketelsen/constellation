@@ -214,7 +214,7 @@ func TestHubAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close() //nolint:errcheck // the test is over
-	token, err := auth.NewClient(ctx, db, "updater")
+	token, err := auth.NewUpdater(ctx, db, "updater")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,6 +250,25 @@ func TestHubAPI(t *testing.T) {
 	}
 	if d, err := api.Drain(ctx); err != nil || d.On {
 		t.Errorf("the drain is %+v, %v", d, err)
+	}
+	// A client's token, from before there was one for the updater, does the same.
+	if _, err := other.Drain(ctx); err != nil {
+		t.Error(err)
+	}
+	if err := db.Revoke(ctx, auth.Updater, "updater"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Drain(ctx); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Errorf("with a revoked token: %v", err)
+	}
+	_, runner, err := auth.NewRunner(ctx, db, "box", store.Trust{Isolation: "sandbox"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, wrong := range []string{runner, ""} {
+		if _, err := NewHubAPI(server.URL, wrong, nil); err == nil || !strings.Contains(err.Error(), "hubd token updater") {
+			t.Errorf("a token that is none for the updater: %v", err)
+		}
 	}
 }
 

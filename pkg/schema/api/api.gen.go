@@ -64,6 +64,10 @@ type Delivery struct {
 	// What the next coding round has to settle.
 	Findings []runner.Finding `json:"findings"`
 
+	// What the reviews and the steward's check named while they passed the current
+	// commit. Notes about an older commit are only in the evidence.
+	Notes []runner.Finding `json:"notes"`
+
 	// Plan corresponds to the JSON schema field "plan".
 	Plan *string `json:"plan,omitzero"`
 
@@ -213,6 +217,10 @@ type DeliverySummary struct {
 	// Issue corresponds to the JSON schema field "issue".
 	Issue int `json:"issue"`
 
+	// How many notes the delivery has: see Delivery.notes. Only a delivery that is
+	// ready has it, and only with at least one.
+	Notes *int `json:"notes,omitzero"`
+
 	// Project corresponds to the JSON schema field "project".
 	Project project.Name `json:"project"`
 
@@ -272,6 +280,12 @@ func (j *DeliverySummary) UnmarshalJSON(value []byte) error {
 	}
 	if 1 > plain.Issue {
 		return fmt.Errorf("field %s: must be >= %v", "issue", 1)
+	}
+	if plain.Notes != nil && 9007199254740991 < *plain.Notes {
+		return fmt.Errorf("field %s: must be <= %v", "notes", 9007199254740991)
+	}
+	if plain.Notes != nil && 1 > *plain.Notes {
+		return fmt.Errorf("field %s: must be >= %v", "notes", 1)
 	}
 	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
@@ -341,6 +355,9 @@ func (j *Delivery) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["findings"]; raw != nil && !ok {
 		return fmt.Errorf("field findings in Delivery: required")
+	}
+	if _, ok := raw["notes"]; raw != nil && !ok {
+		return fmt.Errorf("field notes in Delivery: required")
 	}
 	if _, ok := raw["results"]; raw != nil && !ok {
 		return fmt.Errorf("field results in Delivery: required")

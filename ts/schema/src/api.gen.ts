@@ -129,6 +129,10 @@ export interface DeliverySummary {
   updatedAt: string;
   status: events.DeliveryState;
   task?: DeliveryTask;
+  /**
+   * How many notes the delivery has: see Delivery.notes. Only a delivery that is ready has it, and only with at least one.
+   */
+  notes?: number;
 }
 /**
  * The task that it waits for.
@@ -195,6 +199,10 @@ export interface Delivery {
    * What the next coding round has to settle.
    */
   findings: runner.Finding[];
+  /**
+   * What the reviews and the steward's check named while they passed the current commit. Notes about an older commit are only in the evidence.
+   */
+  notes: runner.Finding[];
   /**
    * The evidence, oldest first.
    */

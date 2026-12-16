@@ -64,6 +64,17 @@ type card struct {
 	now time.Time
 }
 
+// NoteCount says how many notes a delivery has, such as "2 notes"; it is empty without any.
+func (c card) NoteCount() string {
+	switch {
+	case c.Notes == nil || *c.Notes < 1:
+		return ""
+	case *c.Notes == 1:
+		return "1 note"
+	}
+	return fmt.Sprintf("%d notes", *c.Notes)
+}
+
 // From says how far a time is from now, because the Hub does not know the browser's zone.
 func (c card) From(at time.Time) string { return relative(at.Sub(c.now)) }
 

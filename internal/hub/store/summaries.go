@@ -71,6 +71,7 @@ func summaries(ctx context.Context, db querier, where string, args ...any) ([]ap
 	}
 	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
 	out := []api.DeliverySummary{}
+	heads := map[int]string{}
 	for rows.Next() {
 		var s api.DeliverySummary
 		var d Delivery
@@ -96,9 +97,28 @@ func summaries(ctx context.Context, db querier, where string, args ...any) ([]ap
 			}
 		}
 		s.Status = d.status()
+		if d.State == events.DeliveryStateStateReady {
+			heads[len(out)] = d.Head
+		}
 		out = append(out, s)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	// Only a delivery that waits for the owner has notes to show.
+	for i, head := range heads {
+		results, err := deliveryResults(ctx, db, string(out[i].ID))
+		if err != nil {
+			return nil, err
+		}
+		if n := len(Notes(head, results)); n > 0 {
+			out[i].Notes = &n
+		}
+	}
+	return out, nil
 }
 
 // modelName returns provider/id of a model, or "" when it cannot be read.

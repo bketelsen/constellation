@@ -47,6 +47,9 @@
 {{- with .Task}}
 <p class="task">Task {{.State}}{{with .Model}} with {{clean .}}{{end}}{{with .Reason}}: {{clean .}}{{end}}</p>
 {{- end}}
+{{- with .NoteCount}}
+<p class="task">{{.}}, see <code>hub delivery show {{$.Project}}#{{$.Issue}}</code></p>
+{{- end}}
 {{- if eq .Status.State "needs_owner"}}
 <p class="task">To try again: <code>hub delivery retry {{.Project}}#{{.Issue}}</code><br>
 To answer, or to have it changed: <code>hub delivery retry -note "…" {{.Project}}#{{.Issue}}</code></p>

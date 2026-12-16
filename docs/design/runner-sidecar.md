@@ -251,9 +251,9 @@ This does not cover:
 ## Installing the sidecar
 
 **Platforms.** The executable is built and tested for Linux with glibc, on x64 and arm64.
-macOS, Windows and Linux with musl, such as Alpine, are not supported: `make sidecar` stops on
-macOS and Windows, and nothing tests it on musl. The
-runner program needs Linux too, for the supervisor and the sandbox (ADR-0004).
+macOS, Windows and Linux with musl, such as Alpine, are not supported (ADR-0004): `make sidecar`
+stops on macOS and Windows, and nothing tests it on musl. The runner program needs Linux too, for
+the supervisor and the sandbox.
 
 **Files beside it.** The executable needs none. pi's image library, a WebAssembly file, is in
 the bundle. pi would otherwise look for it in the checkout, where the agent can write, and run it

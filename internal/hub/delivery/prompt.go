@@ -65,8 +65,12 @@ func prompt(d store.Delivery, kind runner.StepKind, results []store.DeliveryResu
 				fmt.Fprintf(&b, "- %s: %s\n", f.Title, f.Detail)
 			}
 		}
-		if head := passed(d, results); head != "" && kind == runner.StepKindReview {
-			fmt.Fprintf(&b, "\n# What has passed a review before\n\nA reviewer has passed the commit %s. This counts only when `git merge-base --is-ancestor %s HEAD` succeeds:\nthen `git diff %s HEAD` shows what is new. If not, somebody has set the branch back, so ignore this part.\nStill read the whole change. But ask for a change in the older part only when it does real harm, such as lost work,\na security problem or a wrong result that nobody notices.\n", head, head, head)
+		if head, pass := reviewed(d, results); head != "" && kind == runner.StepKindReview {
+			how := "has passed"
+			if !pass {
+				how = "has read"
+			}
+			fmt.Fprintf(&b, "\n# What a reviewer has read before\n\nA reviewer %s the commit %s. This counts only when `git merge-base --is-ancestor %s HEAD` succeeds:\nthen `git diff %s HEAD` shows what is new. If not, somebody has set the branch back, so ignore this part.\nStill read the whole change. But for something in the older part that the last review did not ask for, ask for a change\nonly when it does real harm, such as lost work, a security problem or a wrong result that nobody notices. Return the\nrest as findings too: when nothing else must change, pass the commit with them, and the owner can read them.\n", how, head, head, head)
 		}
 		if before := earlier(d, results); len(before) > 0 {
 			b.WriteString("\n# What the last review asked for\n\nLook at first whether each of these is settled. Then read the whole change again.\n")
@@ -134,17 +138,14 @@ func blocked(results []store.DeliveryResult) (out []store.DeliveryResult) {
 	return out
 }
 
-// passed returns the commit of the last review of another commit, when that one passed, or "".
-func passed(d store.Delivery, results []store.DeliveryResult) string {
+// reviewed returns the commit of the last review of another commit, and whether it passed.
+func reviewed(d store.Delivery, results []store.DeliveryResult) (head string, pass bool) {
 	for _, r := range slices.Backward(results) {
 		if r.Kind == string(runner.StepKindReview) && r.Head != d.Head {
-			if r.Pass {
-				return r.Head
-			}
-			return ""
+			return r.Head, r.Pass
 		}
 	}
-	return ""
+	return "", false
 }
 
 // earlier returns what the last review of an older commit asked for.

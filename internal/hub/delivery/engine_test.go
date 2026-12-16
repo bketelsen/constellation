@@ -622,27 +622,32 @@ func TestAgentsKnowTheNumberOfThePullRequest(t *testing.T) {
 	}
 }
 
-// A commit that has passed a review is not read as if nobody had: only the steward's findings
-// brought it back. A commit that the last reviewer did not pass is no such commit.
-func TestAReviewerKnowsWhatHasPassed(t *testing.T) {
+// A commit that a reviewer has read is not read as if nobody had, so that a later round does not
+// start on something small that was there from the first one. The next reviewer knows which commit
+// that was, and whether it passed.
+func TestAReviewerKnowsWhatWasRead(t *testing.T) {
 	w, id := hard(t)
 	w.run(id, ready)
 	var last string // the commit of the last review
 	ok := false     // and whether it passed
-	told := 0
+	told := map[bool]int{}
 	for i, a := range w.asked {
-		const title = "# What has passed a review before"
-		if want := a.Kind == review && ok; strings.Contains(a.prompt, title) != want || want && !strings.Contains(a.prompt, "`git diff "+last+" HEAD`") {
+		const title = "# What a reviewer has read before"
+		says := "A reviewer has read the commit " + last + "."
+		if ok {
+			says = "A reviewer has passed the commit " + last + "."
+		}
+		if want := a.Kind == review && last != ""; strings.Contains(a.prompt, title) != want || want && (!strings.Contains(a.prompt, says) || !strings.Contains(a.prompt, "`git diff "+last+" HEAD`")) {
 			t.Errorf("step %d (%s) after a review of %s, passed %t: %s", i+1, a.Kind, last, ok, a.prompt)
 		} else if want {
-			told++
+			told[ok]++
 		}
 		if a.Kind == review {
 			last, ok = string(*a.Head), i+1 < len(w.asked) && w.asked[i+1].Kind == accept
 		}
 	}
-	if told != 1 {
-		t.Errorf("%d reviewers know of a commit that passed", told)
+	if told[true] != 1 || told[false] != 1 {
+		t.Errorf("reviewers that know of a commit, by whether it passed: %v", told)
 	}
 }
 

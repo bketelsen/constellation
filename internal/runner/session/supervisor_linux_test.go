@@ -367,6 +367,7 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 		})
 	}
 	running.Wait()
+	late := errors.Is(ctx.Err(), context.DeadlineExceeded)
 	if err := os.WriteFile(filepath.Join(dir, "stop"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -383,6 +384,8 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 	}
 	if inTime < enough {
 		t.Errorf("the command was in time for fewer than %d supervisors, so this proves nothing", enough)
+	} else if late {
+		t.Error("a session did not end")
 	}
 }
 

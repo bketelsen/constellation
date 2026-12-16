@@ -104,6 +104,7 @@ type Session struct {
 
 	stdin     io.Closer
 	stop      context.CancelFunc // ends the session, see supervisor.stop
+	giveUp    func()             // is stop for a sidecar that did not exit in time
 	closeOnce sync.Once
 	closeErr  error
 	done      chan struct{} // closed when all processes of the session are gone
@@ -116,6 +117,9 @@ var ErrLeftover = errors.New("processes of the session may still run")
 
 // errStartTimeout is the cause of a cancelled handshake when StartTimeout ends.
 var errStartTimeout = errors.New("the sidecar handshake timed out")
+
+// errSlow is why a sidecar was stopped that did not exit within the grace.
+var errSlow = errors.New("the sidecar did not exit in time")
 
 // Start starts the sidecar and its pi session. Ending ctx kills both, with all
 // that they started, and gives them no time to finish anything; otherwise Close
@@ -183,9 +187,10 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		return nil, fmt.Errorf("session: start the sidecar: %w", err)
 	}
 	parent := ctx
-	ctx, stop := context.WithCancel(parent)
+	ctx, cancel := context.WithCancelCause(parent)
 	context.AfterFunc(ctx, cmd.stop)
-	s := &Session{cfg: cfg, stdin: stdin, stop: stop, done: make(chan struct{})}
+	stop := func() { cancel(nil) }
+	s := &Session{cfg: cfg, stdin: stdin, stop: stop, giveUp: func() { cancel(errSlow) }, done: make(chan struct{})}
 	s.peer = newPeer(stdin, s.serve(ctx))
 	go s.run(ctx, cmd, stdout)
 
@@ -306,14 +311,22 @@ func (s *Session) Prompt(text string) (string, error) {
 }
 
 // Close stops the session and waits until all its processes are gone. It
-// returns an error when the sidecar failed, before or during the shutdown.
+// returns an error when the sidecar failed, before or during the shutdown. A sidecar
+// that is only slow to exit, as on a busy machine, is killed. That is no error: each
+// answer and each event from before is complete.
 func (s *Session) Close() error {
 	s.closeOnce.Do(func() {
-		force := time.AfterFunc(s.cfg.grace, s.stop)
+		force := time.AfterFunc(s.cfg.grace, s.giveUp)
 		defer force.Stop()
 		err := s.peer.call(sidecar.MethodShutdown, sidecar.EmptyParams{}, new(sidecar.EmptyParams))
 		_ = s.stdin.Close()
 		<-s.done
+		if errors.Is(s.exit, errSlow) && !errors.Is(s.exit, ErrLeftover) {
+			if s.cfg.Stderr != nil {
+				_, _ = fmt.Fprintf(s.cfg.Stderr, "%v after %s, and was killed\n", errSlow, s.cfg.grace)
+			}
+			return
+		}
 		if err != nil || !errors.Is(s.exit, errExited) {
 			s.closeErr = fmt.Errorf("session: %w", s.exit)
 		}

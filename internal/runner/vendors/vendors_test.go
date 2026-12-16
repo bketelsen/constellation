@@ -405,6 +405,18 @@ func TestCheck(t *testing.T) {
 			t.Errorf("%s: %q, %v", tc.name, version, err)
 		}
 	}
+	// A git that is not the runner's could start a command that reads the sign-in.
+	r := program(t, "codex")
+	if err := errors.Join(os.WriteFile(filepath.Join(r.SignIn, "version"), []byte("codex-cli 1.22.333\n"), 0o600),
+		os.WriteFile(filepath.Join(r.SignIn, "git"), []byte("#!/bin/sh\nexec /run/constellation/git \"$@\"\n"), 0o700)); err != nil { //nolint:gosec // it is a program
+		t.Fatal(err)
+	}
+	was := codex.env
+	defer func() { codex.env = was }()
+	codex.env = []string{"PATH=" + sandbox.SignIn + ":/usr/bin"}
+	if _, err := r.Check(t.Context(), []string{r.Program}); err == nil || !strings.Contains(err.Error(), "does not keep what git runs from the sign-in") {
+		t.Errorf("a git that shows the sign-in: %v", err)
+	}
 	if _, err := (Runtime{Kind: "pi"}).Check(t.Context(), nil); err == nil {
 		t.Error("pi is no program of a vendor")
 	}

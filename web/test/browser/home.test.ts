@@ -650,7 +650,7 @@ test("an answer has the cards of the home page, with the state of now", async ()
 });
 
 /** The Hub does what it is asked, and its first answer gets lost. Returns how often the page has asked. */
-async function losing(path: string, tap: () => Promise<void>): Promise<void> {
+async function losing(path: string, tap: () => Promise<void>): Promise<string> {
   const bodies: (string | null)[] = [];
   await page.route(path, async (route) => {
     bodies.push(route.request().postData());
@@ -664,6 +664,7 @@ async function losing(path: string, tap: () => Promise<void>): Promise<void> {
   await newest().getByText("The Hub has not answered yet.").waitFor({ state: "detached", timeout: 5_000 });
   await page.unroute(path);
   assert.deepEqual([bodies.length, bodies[0]], [2, bodies[1]], path);
+  return bodies[0] ?? "";
 }
 
 test("a card that the chief prepared does what the button of the other page does", async () => {
@@ -700,7 +701,8 @@ test("a card that the chief prepared does what the button of the other page does
   const note = newest().getByLabel("What the agent gets from you.");
   assert.equal(await note.inputValue(), "Use the other menu.");
   await note.fill("Use the old menu.");
-  await losing("**/v1/deliveries/*/retry", () => button("Let it go on").click());
+  const retry = JSON.parse(await losing("**/v1/deliveries/*/retry", () => button("Let it go on").click()));
+  assert.ok(retry.updatedAt, "the retry does not say what the owner has seen");
   await card("Waits with a note").getByText("Next: asked for: Use the old menu.").waitFor({ timeout: 5_000 });
   assert.equal(await button("Let it go on").count(), 0);
   await losing("**/v1/issues/web/23/start", () => button("Start this").click());

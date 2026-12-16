@@ -590,6 +590,10 @@ export interface RetryDelivery {
    */
   note?: string;
   /**
+   * The updatedAt of the DeliverySummary that the owner sees. When the delivery has changed since, the retry is refused, because its note is about where the delivery stopped then. From a browser only.
+   */
+  updatedAt?: string;
+  /**
    * Made by the page for this change. Once the change is made, the same request again changes nothing and is answered with where the delivery is now, so a page that lost the answer can ask again. A refused one was not made, and can be asked for again. Refused when the Hub does not know it and its time is more than a day from the Hub's. A browser must send one.
    */
   changeId?: events.Ulid;

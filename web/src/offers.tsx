@@ -51,7 +51,7 @@ function Change({ o, d, about, name, fresh, actions }: { o: ChiefOffer; d: Deliv
             <label for={name}>{o.note ? "What the agent gets from you. The chief wrote it, and you can change it" : "A note for the agent, if it needs one"}</label>
             <textarea id={name} rows={3} maxLength={10_000} value={note} disabled={waits} onInput={(e) => actions.write(name, e.currentTarget.value)} />
             <p class="quiet">This starts a full set of coding rounds.</p>
-            <p><button type="button" disabled={!fresh || waits || (ready && note.trim() === "")} aria-describedby={about} onClick={() => void actions.ask(name, `/v1/deliveries/${d.id}/retry`, { note })}>{ready ? "Send it back" : "Let it go on"}</button></p>
+            <p><button type="button" disabled={!fresh || waits || (ready && note.trim() === "")} aria-describedby={about} onClick={() => void actions.ask(name, `/v1/deliveries/${d.id}/retry`, { note, updatedAt: d.updatedAt })}>{ready ? "Send it back" : "Let it go on"}</button></p>
           </>
         )}
       <Said action={action} />

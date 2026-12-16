@@ -34,6 +34,12 @@ func (e *engine) Retry(_ context.Context, id, note, changeID string) (store.Deli
 	return store.Delivery{}, e.err
 }
 
+func (e *engine) RetryShown(_ context.Context, id, note, changeID string, shown time.Time) (store.Delivery, error) {
+	e.ids = append(e.ids, changeID)
+	e.asked = append(e.asked, "retry "+id+" as of "+shown.Format(time.RFC3339)+" "+note)
+	return store.Delivery{}, e.err
+}
+
 func (e *engine) RetryByClient(_ context.Context, id, note, changeID string) (store.Delivery, error) {
 	e.ids = append(e.ids, changeID)
 	e.asked = append(e.asked, "retry by client "+id+" "+note)
@@ -115,6 +121,7 @@ func TestDeliveries(t *testing.T) {
 		"a runner's token": {m.token, `{}`, 403, "cannot use this endpoint"},
 		"no body":          {client, ``, 400, "invalid"},
 		"another field":    {client, `{"by":"me"}`, 400, "by"},
+		"a shown time":     {client, `{"updatedAt":"2026-12-16T12:00:00Z"}`, 400, "only a browser"},
 	})
 	f.refuses(path+"/cancel", map[string]badRequest{"no token": {"", "", 401, "token"}, "a runner's token": {m.token, "", 403, "cannot use this endpoint"}})
 	for _, p := range []string{"/v1/deliveries", path} {
@@ -200,6 +207,15 @@ func TestABrowserChangesADelivery(t *testing.T) {
 	if got := f.fromPage("POST", path+"/retry", `{"note":"Do it.","changeId":"`+id+`"}`, phone).StatusCode; got != 200 {
 		t.Errorf("retry: status %d", got)
 	}
+	shown := `{"note":"Do it.","changeId":"` + id + `","updatedAt":"2026-12-16T12:00:00Z"}`
+	if got := f.fromPage("POST", path+"/retry", shown, phone).StatusCode; got != 200 || !strings.HasSuffix(e.asked[1], " as of 2026-12-16T12:00:00Z Do it.") {
+		t.Errorf("retry of what was shown: status %d, %q", got, e.asked)
+	}
+	e.err = delivery.ErrMovedOn
+	if got := f.fromPage("POST", path+"/retry", shown, phone).StatusCode; got != 409 {
+		t.Errorf("retry of what has changed: status %d", got)
+	}
+	e.err = nil
 	unknown := func(r *http.Request) { r.ContentLength = -1 }
 	if got := f.fromPage("POST", path+"/cancel", "", unknown, phone).StatusCode; got != 400 {
 		t.Errorf("a browser's cancel without a body: status %d", got)

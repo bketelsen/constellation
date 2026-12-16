@@ -347,10 +347,12 @@ func (s *Store) MoveFirst(ctx context.Context, id string, c Change) error {
 		if err != nil {
 			return err
 		}
-		if n, err := res.RowsAffected(); err != nil || n == 1 {
+		if n, err := res.RowsAffected(); err != nil {
 			return err
+		} else if n == 0 {
+			return ErrStale
 		}
-		return ErrStale
+		return orderChanged(ctx, tx)
 	})
 }
 

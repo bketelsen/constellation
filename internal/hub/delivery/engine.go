@@ -29,6 +29,8 @@ var (
 	// ErrNotWaiting is returned for a retry of a delivery that does not wait for
 	// the owner.
 	ErrNotWaiting = errors.New("the delivery does not wait for the owner")
+	// ErrMovedOn is returned for a retry of a delivery that has changed since the owner saw it.
+	ErrMovedOn = errors.New("the delivery has changed since, so this retry is not for where it has stopped now")
 	// ErrNoNote is returned for a retry of a ready delivery that does not say what
 	// must change.
 	ErrNoNote = errors.New("the delivery is ready: say what must change")
@@ -433,19 +435,33 @@ func (e *Engine) Admit(ctx context.Context, a store.Approval) (store.Delivery, b
 // With the id of a change that was made already, Retry and Cancel change nothing and return where
 // the delivery is now. One that could not be made is not stored, and can be asked for again.
 func (e *Engine) Retry(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
-	return e.retry(ctx, id, note, changeID, false)
+	return e.retry(ctx, id, note, changeID, time.Time{}, false)
+}
+
+// RetryShown is a Retry of a delivery as the owner saw it, which had changed at the time shown for the last
+// time. One that has changed since then stays as it is, also when it has stopped again.
+func (e *Engine) RetryShown(ctx context.Context, id, note, changeID string, shown time.Time) (store.Delivery, error) {
+	return e.retry(ctx, id, note, changeID, shown, false)
 }
 
 // RetryByClient is a Retry with a client token. Whoever has one need not be the owner, so after a
 // note from there no rule merges the delivery.
 func (e *Engine) RetryByClient(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
-	return e.retry(ctx, id, note, changeID, note != "")
+	return e.retry(ctx, id, note, changeID, time.Time{}, note != "")
 }
 
-func (e *Engine) retry(ctx context.Context, id, note, changeID string, steered bool) (store.Delivery, error) {
+func (e *Engine) retry(ctx context.Context, id, note, changeID string, shown time.Time, steered bool) (store.Delivery, error) {
 	return e.change(ctx, id, store.Change{ID: changeID, Request: "retry " + id + " " + note}, func(d store.Delivery) (*move, error) {
 		if d.WaitsFor != events.DeliveryStateWaitsForOwner {
 			return nil, ErrNotWaiting
+		}
+		if !shown.IsZero() {
+			// A change after this look makes d stale, and then the move is not stored.
+			if now, err := e.Store.DeliverySummary(ctx, id); err != nil {
+				return nil, err
+			} else if !now.UpdatedAt.Equal(shown) {
+				return nil, ErrMovedOn
+			}
 		}
 		if d.State == events.DeliveryStateStateReady && note == "" {
 			return nil, ErrNoNote

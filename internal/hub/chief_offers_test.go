@@ -184,16 +184,30 @@ func TestTheOrderOfTheChief(t *testing.T) {
 		t.Errorf("the older one: status %d", status)
 	}
 	a.oldOrder(newer)
-	if status := a.oldOrder(older); status != http.StatusOK {
+	if status := a.oldOrder(older); status != http.StatusConflict {
 		t.Errorf("the older one, after the newer: status %d", status)
 	}
-	is("after both", one, two, three, four)
+	is("after the newer", two, one, three, four)
+	// What was put before it has ended, so the places are those that the chief gave. The order was changed all the same.
+	covered, five := again(`"`+three+`"`), a.moving(15)
+	again(`"` + five.ID + `"`)
+	a.save(&five, events.DeliveryStateStateCancelled, events.DeliveryStateWaitsForNothing, "")
+	if status := a.oldOrder(covered); status != http.StatusConflict || a.home().ChiefOrder != nil {
+		t.Errorf("after the end of what came before it: status %d", status)
+	}
+	first, six := again(`"`+one+`"`), a.moving(16)
+	a.ok(a.db.MoveFirst(context.Background(), six.ID, store.Change{}))
+	a.save(&six, events.DeliveryStateStateCancelled, events.DeliveryStateWaitsForNothing, "")
+	if status := a.oldOrder(first); status != http.StatusConflict || a.home().ChiefOrder != nil {
+		t.Errorf("after the end of what the owner put before it: status %d", status)
+	}
+	is("after all of these", one, three, two, four)
 	moved := again(`"` + four + `"`)
 	a.ok(a.db.MoveFirst(context.Background(), one, store.Change{}))
 	if status := a.oldOrder(moved); status != http.StatusConflict {
 		t.Errorf("after the owner's own: status %d", status)
 	}
-	is("after the owner's own", one, four, two, three)
+	is("after the owner's own", one, four, three, two)
 	late := again(`"` + two + `"`)
 	a.clock.Advance(24 * time.Hour)
 	if status := a.oldOrder(late); status != http.StatusConflict || a.home().ChiefOrder != nil {

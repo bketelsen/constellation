@@ -218,7 +218,8 @@ answer that failed or was stopped has none. What a tap does:
   shows where the issue or the delivery is now, so after the tap, or after the same change
   elsewhere, its button is gone. The Hub says which card still has one (`open` in a `ChiefOffer`): a start, until the
   issue has a delivery that is open or began after the question; a cancel, until the delivery has ended; a retry,
-  as long as the delivery has not changed since the chief prepared it, because its note is about where it stopped then.
+  as long as the delivery has not changed since the chief prepared it, because its note is about where it stopped then. The tap says what was on the screen (`updatedAt`), and the Hub
+  refuses a retry of a delivery that has changed since, also when it has stopped again.
 - **A new issue** (planned) is made by the App. The owner approves the title and the text in the request, and
   the delivery stores exactly these. At GitHub the text also ends with a comment, which GitHub does
   not show, with the id of the change.
@@ -246,7 +247,7 @@ limits, checks and reviews stay as they are. These keep also that small:
   changed the order of the work", with the deliveries that came first, also when the turn then failed. The home page has the
   notice of the newest order above "Moving", as long as the old one can come back.
 - **One tap puts it back.** The notice has the button "Put the old order back". It is there for a day,
-  as long as nobody has changed the order since and one of the deliveries is open. It gives each delivery that the chief moved
+  as long as nobody has changed the order since, which the Hub notes with each change, and one of the deliveries is open. It gives each delivery that the chief moved
   the place that it had. Deliveries that came later stay at the end, and those that have ended stay out of it.
 - **Who did it** is in the table `chief_orders`: the turn, the time, the moved deliveries with their places before and after,
   and when and in which browser it was put back. With the turn it has the question and the browser

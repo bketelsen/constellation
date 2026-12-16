@@ -2236,6 +2236,11 @@ type RetryDelivery struct {
 	// What the coder has to do, or the steward when there is no plan yet. A ready
 	// delivery needs one.
 	Note string `json:"note,omitzero"`
+
+	// The updatedAt of the DeliverySummary that the owner sees. When the delivery has
+	// changed since, the retry is refused, because its note is about where the
+	// delivery stopped then. From a browser only.
+	UpdatedAt *time.Time `json:"updatedAt,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

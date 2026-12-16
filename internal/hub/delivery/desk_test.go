@@ -18,7 +18,6 @@ import (
 
 // shelf plays the open issues at GitHub.
 type shelf struct {
-	mu    sync.Mutex
 	all   map[string]delivery.OpenIssue // by owner/name#number
 	down  map[string]bool
 	reads int

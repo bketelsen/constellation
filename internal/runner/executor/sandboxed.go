@@ -192,12 +192,12 @@ func (e *Executor) session(ctx context.Context, task hubclient.Task, box sandbox
 		return "", err
 	}
 	defer proxy.Close()
+	schema := ""
+	if step != nil {
+		schema = answerSchema(step.Kind)
+	}
 	var answer string
 	if vendor {
-		schema := ""
-		if step != nil {
-			schema = answerSchema(step.Kind)
-		}
 		answer, err = program.Run(ctx, vendors.Task{Box: box, Dir: dir, Hosts: hosts, ID: task.ID, AgentID: task.Spec.AgentID, Model: *model.ID,
 			Prompt: prompt, Schema: schema, Emit: emit, Stderr: e.cfg.Stderr, Clock: e.cfg.Clock})
 	} else {
@@ -205,11 +205,8 @@ func (e *Executor) session(ctx context.Context, task hubclient.Task, box sandbox
 		if commandErr != nil {
 			return "", commandErr
 		}
-		if step != nil {
-			prompt += answerFormat(step.Kind)
-		}
 		answer, err = converse(ctx, session.Config{Command: command, Boxed: true, ModelAuth: keys, Dir: dir, Cwd: sandbox.Work, Stderr: e.cfg.Stderr,
-			TaskID: task.ID, AgentID: task.Spec.AgentID, Model: model, Gate: gate(task), OnEvent: emit}, prompt)
+			TaskID: task.ID, AgentID: task.Spec.AgentID, Model: model, ResultSchema: schema, Gate: gate(task), OnEvent: emit}, prompt)
 	}
 	if denied := proxy.Denied(); err != nil && len(denied) > 0 {
 		err = fmt.Errorf("%w\nthe task asked for hosts that it may not reach: %s", err, strings.Join(denied, ", "))

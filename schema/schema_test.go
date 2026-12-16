@@ -34,6 +34,7 @@ var goTypes = map[string]func() any{
 	"sidecar#":                  func() any { return new(sidecar.Message) },
 	"sidecar#Response":          func() any { return new(sidecar.Response) },
 	"sidecar#Verdict":           func() any { return new(sidecar.Verdict) },
+	"sidecar#PromptResult":      func() any { return new(sidecar.PromptResult) },
 	"sidecar#InitializeResult":  func() any { return new(sidecar.InitializeResult) },
 	"project#":                  func() any { return new(project.ProjectSpec) },
 	"plugin#":                   func() any { return new(plugin.Message) },

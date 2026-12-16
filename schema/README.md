@@ -59,6 +59,9 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
   `args`). The sidecar validates modified args like model args and blocks the
   call when they fail; the gate fails closed on a runner error, an invalid
   verdict or no answer within `gateTimeoutMs` (default 30000).
+- With a `resultSchema` in `initialize`, each prompt ends with a `result` that is valid for
+  it, or fails. The sidecar never returns a text in its place
+  ([Runner and sidecar](../docs/design/runner-sidecar.md#a-result-in-a-fixed-form)).
 - One prompt at a time: a second `prompt` fails with error `-32001`
   (PromptBusy).
 - `initialize` carries `protocolVersion`; an unknown version fails with

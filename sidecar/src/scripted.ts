@@ -8,6 +8,7 @@ import {
   fauxProvider,
   fauxText,
   fauxToolCall,
+  getSystemMessageText,
   parseToolCallArguments,
 } from "@earendil-works/pi-ai";
 import { textOf } from "./text.ts";
@@ -20,11 +21,13 @@ import { textOf } from "./text.ts";
  *   can hold what the runner could not send as args, such as 1e300.
  * - { reflect: true }: an answer that quotes the tool results of the last
  *   request, which shows what the model saw.
+ * - { system: true }: an answer that quotes the system messages of the request.
  */
 interface Step {
   text?: string;
   toolCalls?: { name: string; args: Parameters<typeof fauxToolCall>[1]; argsText?: string }[];
   reflect?: boolean;
+  system?: boolean;
 }
 
 export function scriptedModel(script: Step[]) {
@@ -39,9 +42,15 @@ export function scriptedModel(script: Step[]) {
 
 function response(step: Step): FauxResponseStep {
   if (step.reflect) return reflect;
+  if (step.system) return quoteSystem;
   if (!step.toolCalls) return fauxAssistantMessage(step.text ?? "");
   const calls = step.toolCalls.map((call) => fauxToolCall(call.name, call.argsText === undefined ? call.args : parseToolCallArguments(call.argsText).arguments));
   return fauxAssistantMessage([...(step.text ? [fauxText(step.text)] : []), ...calls], { stopReason: "toolUse" });
+}
+
+function quoteSystem({ messages }: Pick<Context, "messages">): AssistantMessage {
+  const system = messages.filter((m) => m.role === "system");
+  return fauxAssistantMessage(system.map(getSystemMessageText).join("\n"));
 }
 
 function reflect({ messages }: Pick<Context, "messages">): AssistantMessage {

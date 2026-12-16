@@ -145,7 +145,7 @@ func TestSandboxFlags(t *testing.T) {
 
 // The runner offers what it has a sign-in and a program for, and no more.
 func TestAgents(t *testing.T) {
-	sandboxtest.Need(t)
+	sandboxtest.Need(t, "socat") // Claude Code's own sandbox uses it
 	dir := t.TempDir()
 	write := func(name, text string, mode os.FileMode) string {
 		t.Helper()

@@ -314,7 +314,8 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 		attackSupervisors(t)
 		return
 	}
-	const sessions = 100
+	// A busy machine lets the command be late for many of them, so their number depends on it.
+	const enough, most = 50, 2000
 	dir := checkout(t)
 	marker := "constellation-attack-" + rand.Text()
 	attack, _ := start(t, Config{Dir: dir, Env: []string{"TZ=" + marker}, Model: scripted(
@@ -336,7 +337,8 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 	var failed atomic.Int32
 	var running sync.WaitGroup
 	free := make(chan struct{}, 4) // sessions at a time
-	for range sessions {
+	sessions := 0
+	for ; sessions < most && size(t, filepath.Join(dir, "in-time")) < enough; sessions++ {
 		free <- struct{}{}
 		running.Go(func() {
 			defer func() { <-free }()
@@ -365,16 +367,35 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 	if taken > 0 || sockets > 0 || protocol > 0 {
 		t.Error("the command got keys, sockets or protocol files of other sessions")
 	}
-	if inTime < sessions/2 {
-		t.Error("the command was too late for most supervisors, so this proves nothing")
+	if inTime < enough {
+		t.Errorf("the command was in time for fewer than %d supervisors, so this proves nothing", enough)
 	}
+}
+
+// size is that of a file, and 0 without one.
+func size(t *testing.T, path string) int64 {
+	t.Helper()
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Size()
 }
 
 // attackSupervisors tries to open the model keys of each new supervisor, until
 // the file stop exists. An attempt is in time when the supervisor was still
 // open: the kernel then gives the file, or says that it is of a kind that it
 // cannot open (ENXIO). Once the supervisor has hidden itself, it says EACCES.
+// The file in-time gets one byte for each attempt that was in time.
 func attackSupervisors(t *testing.T) {
+	progress, err := os.Create("in-time")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = progress.Close() }()
 	inTime, taken, sockets, protocol := 0, 0, openSockets(t), 0
 	done := map[string]bool{}
 	for first := true; !exists(t, "stop"); first = false {
@@ -402,6 +423,9 @@ func attackSupervisors(t *testing.T) {
 			file, err := os.Open(fmt.Sprintf("%s/fd/%d", process, modelAuthFD))
 			if err == nil || errors.Is(err, syscall.ENXIO) {
 				inTime++
+				if _, err := progress.Write([]byte{'.'}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err == nil {
 				if keys, _ := io.ReadAll(file); bytes.Contains(keys, []byte("canary-")) {

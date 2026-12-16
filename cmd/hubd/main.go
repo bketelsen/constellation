@@ -27,6 +27,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
+	"github.com/bketelsen/constellation/internal/hub/notify"
 	"github.com/bketelsen/constellation/internal/hub/push"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/hub/tailnet"
@@ -219,7 +220,7 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 		h.GitAccess, h.Deliveries, h.Browsers.Users = work.app.Access, work.engine, work.users
 		h.Issues = &delivery.Desk{Engine: work.engine, GitHub: work.app}
 		h.Pulls = work.pulls
-		if h.Push, err = push.New(ctx, db, clock.Real{}, logger, nil); err != nil {
+		if h.Push, err = push.New(ctx, db, clock.Real{}, nil); err != nil {
 			return err
 		}
 	}
@@ -299,7 +300,9 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 	plugins.Go(func() { h.Prune(ctx, keep) })
 	if work != nil {
 		work.run(ctx, &plugins)
-		plugins.Go(func() { h.Push.Run(ctx) })
+		for _, c := range []notify.Channel{h.Push} {
+			plugins.Go(func() { notify.New(db, clock.Real{}, logger, c).Run(ctx) })
+		}
 	}
 	err = h.Run(ctx)
 

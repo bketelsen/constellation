@@ -60,8 +60,8 @@ type Config struct {
 	Issues Issues
 	// Pulls has the open pull requests, nil and settable like GitAccess.
 	Pulls Pulls
-	// Push sends notifications to browsers, nil and settable like GitAccess.
-	Push *push.Notifier
+	// Push is the channel for notifications to browsers, nil and settable like GitAccess.
+	Push *push.Channel
 	// Browsers says in which ways a browser may come, settable like GitAccess.
 	Browsers Browsers
 }

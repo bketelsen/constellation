@@ -292,11 +292,11 @@ func (s *scripted) start(ctx context.Context) error {
 	pulls := delivery.NewPullWatch(db, s.issues, clock.Real{}, logger)
 	pulls.Least = time.Millisecond
 	// The messages go nowhere: the test gives them to the browser itself.
-	notifier, err := push.New(ctx, db, clock.Real{}, logger, taken{})
+	browsers, err := push.New(ctx, db, clock.Real{}, taken{})
 	if err != nil {
 		return err
 	}
-	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls, Push: notifier,
+	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls, Push: browsers,
 		Match: hub.MatchProject, Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Browsers: hub.Browsers{Local: []string{s.address}}})
 	if err != nil {
 		return err

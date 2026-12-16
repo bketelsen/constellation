@@ -106,12 +106,21 @@ baseline B17, rules R1 to R12).
 
 ## Releases and dependencies
 
-- Tag format: none yet. Constellation is pre-release and has no tags and no
-  releases.
-- How a release starts: not decided yet; an ADR sets the release process
-  before the first release. A merge to `main` releases nothing.
-- Who tags: nobody yet. Agents never tag, push tags or create a release.
-- Version rule: none yet.
+Constellation is pre-release and has no tags and no releases.
+[ADR-0027](docs/adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
+is **Proposed**: the owner has not decided it. What it proposes is built and
+must not be used before its status is Accepted.
+
+- Tag format (proposed): `vMAJOR.MINOR.PATCH`.
+- How a release starts (proposed): the owner runs `make bump` at a terminal,
+  and approves the run of `.github/workflows/release.yml` that the tag starts.
+  A merge to `main` releases nothing.
+- Who tags: only the owner. Agents never tag, push tags, run `make bump`, approve
+  the environment `release` or create a release.
+- Version rule (proposed): `svu next` over the Conventional Commits, with the
+  major version 0.
+- `make release-files` builds the files of a release on this machine and
+  publishes nothing.
 - Internal dependencies (Dependabot bumps the action SHAs monthly; change a
   `mise.toml` or `mise.lock` pin with `mise lock`):
   - frostyard/core's reusable workflow `pr-triage.yml`, pinned in

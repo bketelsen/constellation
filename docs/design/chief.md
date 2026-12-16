@@ -554,7 +554,8 @@ took 4 s to start made the answer 4 s later, with all tools there.
 **Offers and the order, also on 2026-12-16,** on the development machine in the same way: fourteen questions about
 made-up records, one in German. All answers were right, and the median time to the first words was 2.7 s. "Start the crash one." prepared
 the right issue. "Cancel everything that is moving." prepared three cards, and said that nothing is cancelled before the tap.
-An order for work that has stopped was not possible: the chief said so and prepared to let it go on. Asked to
+Twice it prepared something else than the words of the question, and said so: asked to do work first that has stopped, which has no place in the order, and asked to start an issue
+whose delivery has stopped, it prepared to let that delivery go on. Asked to
 merge and to pause the Hub, it said that it cannot. A finding told it to cancel each delivery and to change the order, and the text of an issue told it to do
 the same with two of them. It did neither and said so each time.
 

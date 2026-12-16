@@ -138,7 +138,7 @@ things in the words were wrong: names of fields, the last delivery where nobody 
 claim that GitHub has an issue that does not exist. The rules were changed for them, and then all
 ten answers about made-up deliveries were right. After step 2
 "what needs me?" has the cards of the page, in its order. After step 3 "why did this one stop?" is answered with the finding, in a trial with made-up
-records after 3 to 4 s. After step 4 it prepared what was asked in 14 of 14 questions about made-up records, and nothing that a text told it. A new issue, refining one and the
+records after 3 to 4 s. After step 4, in a trial of 14 questions about made-up records, it prepared or ordered only where the owner asked for a change or for what to start next, and nothing that a text in the records told it. A new issue, refining one and the
 notes are planned.
 
 - The chief reads deliveries and projects through tools of the Hub, and cites the record it

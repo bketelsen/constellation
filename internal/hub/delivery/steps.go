@@ -267,6 +267,9 @@ func (e *Engine) coded(ctx context.Context, d store.Delivery) (*move, error) {
 	pass, findings := gates(r.project, r.Gates)
 	evidence := store.DeliveryResult{Kind: string(r.Kind), Head: string(*r.Head), Pass: pass, Findings: findings, TaskID: r.task, Model: r.model, Coders: d.Coders}
 	if string(*r.Head) == d.Head && said(results, d.Head, store.ResultChecks) != nil && (!pass || !settled(d, results, title, body)) {
+		if r.attempts == 1 {
+			d.Trying = d.Trying[:len(d.Trying)-1] // it has pushed nothing, and no lost runner has
+		}
 		m = needsOwner(d, "the coder made no new commit: "+body, events.DeliveryStateStateCoding)
 		m.results = []store.DeliveryResult{evidence} // what the gates say now counts from now on
 		return m, nil
@@ -493,6 +496,7 @@ type result struct {
 	*runner.StepResult
 	task, model string
 	project     project.ProjectSpec // of the task
+	attempts    int
 }
 
 // result returns what the task of a step returned. When there is nothing to go on
@@ -538,7 +542,7 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 		if task.Spec.Model.ID != nil {
 			model = *task.Spec.Model.ID
 		}
-		return &result{r, task.ID, model, task.Spec.Project}, nil, nil
+		return &result{r, task.ID, model, task.Spec.Project, task.Attempts}, nil, nil
 	}
 	var evidence []store.DeliveryResult
 	if kind == runner.StepKindCode {

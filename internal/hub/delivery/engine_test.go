@@ -313,6 +313,31 @@ func TestANewTextKeepsTheAuthorOfTheCommit(t *testing.T) {
 	}
 }
 
+// A coder that made no new commit is no author of the next one, so it can review that.
+func TestACoderWithoutACommitIsNoAuthor(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = []delivery.Model{model("one", "coder"), model("two", "other coder")}
+	w.models[review] = []delivery.Model{model("two", "second"), model("one", "first")}
+	w.boot()
+	id := w.admit()
+	w.run(id, ready)
+	w.agents = func(_ int, s runner.Step) *runner.TaskDone {
+		return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: x"), Body: new("Nothing to do.")})
+	}
+	_, err := w.engine.Retry(ctx, id, "Look again.")
+	w.ok(err)
+	w.run(id, needsOwner)
+	w.agents = w.good
+	w.models[code] = w.models[code][1:]
+	w.boot()
+	_, err = w.engine.Retry(ctx, id, "Do it.")
+	w.ok(err)
+	w.run(id, ready)
+	if n := len(w.asked); w.asked[n-2].model != "other coder" || w.asked[n-1].model != "first" {
+		t.Errorf("coded by %s, reviewed by %s", w.asked[n-2].model, w.asked[n-1].model)
+	}
+}
+
 // A gate that failed counts also when the step then ends without a usable result.
 func TestAGateFailsBeforeTheStepDoes(t *testing.T) {
 	w := newWorld(t)

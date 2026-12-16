@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "web",
+  "correction": "Where text of a client is shown beside signs or words of the Hub, these have a place of their own, also where a line wraps. Padding in a long line could make an added line look like a removed one.",
+  "evidence": "bketelsen/constellation#147, independent review of 01552e5",
+  "promoted_to": "web/test/browser/home.test.ts"
+}

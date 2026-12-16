@@ -35,7 +35,10 @@ const MaxProjectBytes = 64 << 10
 // ApplyProject saves a spec as the next version of its project, which the first
 // one creates, and moves the project's tasks that never had a lease to it. A
 // spec equal to the current version changes nothing: the answer is then that
-// version, and created is false.
+// version, and created is false. One that weakens the project (see
+// weaken.Weakens) is stored as a proposal instead, and the error is a
+// *WaitsError; only DecideProposal makes a version of it. Whatever the author asked
+// for before does not wait any more.
 func (s *Store) ApplyProject(ctx context.Context, spec project.ProjectSpec, author, reason string) (v api.ProjectVersion, created bool, err error) {
 	raw, err := json.Marshal(spec)
 	if err != nil {
@@ -53,7 +56,7 @@ func (s *Store) ApplyProject(ctx context.Context, spec project.ProjectSpec, auth
 		return v, false, fmt.Errorf("%w: %d bytes, the most is %d", ErrProjectTooLarge, len(raw), MaxProjectBytes)
 	}
 	id, owner := string(spec.Project), string(spec.Owner)
-	var previous json.RawMessage // the spec before, nil for the first version
+	var waits *WaitsError
 	err = s.tx(ctx, func(tx *tx) error {
 		current, err := currentProject(ctx, tx, id)
 		if err != nil && !errors.Is(err, ErrNoProject) {
@@ -64,38 +67,68 @@ func (s *Store) ApplyProject(ctx context.Context, spec project.ProjectSpec, auth
 			return fmt.Errorf("%w: %s", ErrOtherOwner, id)
 		case err == nil && current.raw == string(raw):
 			v = current.ProjectVersion
-			return nil
+			return withdraw(ctx, tx, id, author)
 		}
-		if err == nil && current.Spec.Repo != spec.Repo {
-			var open bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM deliveries WHERE project_id = ? AND waits_for <> 'nothing')", id).Scan(&open); err != nil {
-				return err
-			}
-			if open {
-				return fmt.Errorf("%w: %s", ErrRepoInUse, id)
-			}
+		var before *project.ProjectSpec
+		if current.raw != "" {
+			before = &current.Spec
+		}
+		weakens, err := weakenings(ctx, tx, before, spec)
+		if err != nil {
+			return err
+		}
+		if len(weakens) > 0 {
+			p, err := s.propose(ctx, tx, api.ProjectProposal{Project: spec.Project, BaseVersion: current.Version, Author: author, Reason: reason, Weakens: weakens}, spec, string(raw), current.raw)
+			waits = &WaitsError{p}
+			return err
 		}
 		created = true
-		previous = nil
-		if err == nil {
-			previous = json.RawMessage(current.raw)
-		}
-		now := s.clock.Now().UnixMilli()
-		v = api.ProjectVersion{Version: current.Version + 1, Author: author, Reason: reason, CreatedAt: time.UnixMilli(now).UTC(), Spec: spec}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO projects (id, owner, version, created_at) VALUES (?, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET version = excluded.version`, id, owner, v.Version, now); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO project_versions (project_id, version, spec, author, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-			id, v.Version, string(raw), author, reason, now); err != nil {
-			return err
-		}
-		if err := s.follow(ctx, tx, v); err != nil {
-			return err
-		}
-		return s.announce(ctx, tx, v, previous)
+		v, err = s.saveVersion(ctx, tx, api.ProjectVersion{Version: current.Version + 1, Author: author, Reason: reason, Spec: spec}, string(raw), optionalSpec(current.raw))
+		return err
 	})
+	if err == nil && waits != nil {
+		err = waits
+	}
 	return v, created && err == nil, err
+}
+
+// repoMayChange refuses another repository while the project has an open delivery. raw is the
+// current spec, empty for a new project.
+func repoMayChange(ctx context.Context, tx *tx, raw string, spec project.ProjectSpec) error {
+	if raw == "" {
+		return nil
+	}
+	var current project.ProjectSpec
+	if err := wire.Project.Decode([]byte(raw), &current); err != nil || current.Repo == spec.Repo {
+		return err
+	}
+	var open bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM deliveries WHERE project_id = ? AND waits_for <> 'nothing')", string(spec.Project)).Scan(&open); err != nil {
+		return err
+	}
+	if open {
+		return fmt.Errorf("%w: %s", ErrRepoInUse, spec.Project)
+	}
+	return nil
+}
+
+// saveVersion stores the next version of a project, whose number v has. raw is its spec, and
+// previous the one before, nil for the first version.
+func (s *Store) saveVersion(ctx context.Context, tx *tx, v api.ProjectVersion, raw string, previous json.RawMessage) (api.ProjectVersion, error) {
+	id, now := string(v.Spec.Project), s.clock.Now().UnixMilli()
+	v.CreatedAt = time.UnixMilli(now).UTC()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO projects (id, owner, version, created_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET version = excluded.version`, id, string(v.Spec.Owner), v.Version, now); err != nil {
+		return v, err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO project_versions (project_id, version, spec, author, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+		id, v.Version, raw, v.Author, v.Reason, now); err != nil {
+		return v, err
+	}
+	if err := s.follow(ctx, tx, v); err != nil {
+		return v, err
+	}
+	return v, s.announce(ctx, tx, v, previous)
 }
 
 // announce writes the project.changed event of a new version, in the transaction
@@ -105,14 +138,17 @@ func (s *Store) announce(ctx context.Context, tx *tx, v api.ProjectVersion, prev
 	if err != nil {
 		return err
 	}
-	reason := v.Reason
-	if reason == "" {
-		reason = "no reason given"
-	}
 	_, err = s.append(ctx, tx, ProjectStream(string(v.Spec.Project)), events.EventTypeProjectChanged, events.ProjectChanged{
-		ProjectID: string(v.Spec.Project), Version: v.Version, Author: v.Author, Reason: reason, Diff: diff,
+		ProjectID: string(v.Spec.Project), Version: v.Version, Author: v.Author, Reason: reasonOf(v.Reason), Diff: diff,
 	})
 	return err
+}
+
+func reasonOf(given string) string {
+	if given == "" {
+		return "no reason given"
+	}
+	return given
 }
 
 // follow moves the tasks of a project that are not pinned to its new version.

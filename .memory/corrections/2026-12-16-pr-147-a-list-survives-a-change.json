@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A list that reads each item once more goes on when an item is gone meanwhile.",
+  "evidence": "bketelsen/constellation#147, cross-review of 2fe7098",
+  "promoted_to": "cmd/hubd/project_test.go"
+}

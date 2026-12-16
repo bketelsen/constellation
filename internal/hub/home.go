@@ -36,7 +36,7 @@ func (h *Hub) serveHome(w http.ResponseWriter, r *http.Request, token store.Toke
 	}
 	h.mu.Unlock()
 	h.writeJSON(w, http.StatusOK, token, api.Home{At: home.At, App: h.app.Version(), Deliveries: home.Deliveries, OtherPulls: otherPulls(pulls, home.Deliveries),
-		MovesDeliveries: h.Deliveries != nil, Runners: runners, Drain: drainOf(home.Drain, home.Draining, home.Running)})
+		Proposals: home.Proposals, MovesDeliveries: h.Deliveries != nil, Runners: runners, Drain: drainOf(home.Drain, home.Draining, home.Running)})
 }
 
 // otherPulls returns the pull requests without those of deliveries. One that has an ended delivery

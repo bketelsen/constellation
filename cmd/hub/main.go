@@ -52,6 +52,9 @@ ready needs one. A cancelled delivery is over, and its pull request stays open.
 hub drain start stops the Hub from giving out new work: running tasks go on, and new
 tasks wait. DURATION is such as 90m or 2h and is 1h without -for, at most 24h; a second
 start replaces the first. The drain ends at its time or with hub drain end.
+hub project apply saves a change at once, unless it weakens the project, such as its
+isolation, hosts or gates. Such a change waits until the owner approves it in the web
+app or on the Hub's machine.
 hub task list shows the tasks that have not ended. hub task cancel does not take a task
 that is a step of a delivery: use hub delivery cancel for it.
 
@@ -64,8 +67,8 @@ Hub's URL comes from -hub or ` + hubVariable + `, else it is
 ` + defaultHub + `.
 
 hub tail exits with 0 when the task is done, 3 when it failed and 4 when it was
-cancelled. Each command exits with 1 on an error, 2 on wrong usage and 130 on an
-interrupt.`
+cancelled. hub project apply exits with 5 when the change waits for the owner. Each
+command exits with 1 on an error, 2 on wrong usage and 130 on an interrupt.`
 )
 
 // The exit codes, which usage explains.
@@ -74,6 +77,7 @@ const (
 	exitUsage     = 2
 	exitFailed    = 3
 	exitCancelled = 4
+	exitWaits     = 5
 	exitInterrupt = 130
 )
 
@@ -101,6 +105,8 @@ func run(ctx context.Context, args []string, env func(string) string, stdin io.R
 		return exitCancelled
 	case ended:
 		return exitFailed
+	case errors.Is(err, errWaits):
+		return exitWaits
 	case ctx.Err() != nil:
 		return exitInterrupt
 	}
@@ -116,6 +122,9 @@ func run(ctx context.Context, args []string, env func(string) string, stdin io.R
 type taskEnded events.TaskState
 
 func (s taskEnded) Error() string { return "the task is " + string(s) }
+
+// errWaits ends hub project apply when the change waits for the owner, which is printed already.
+var errWaits = errors.New("the change waits for the owner's approval")
 
 // usageError is a mistake in the arguments.
 type usageError struct{ error }
@@ -259,9 +268,15 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 		if err != nil {
 			return fmt.Errorf("%s: %w", file, err)
 		}
-		v, created, err := c.ApplyProject(ctx, spec, reason)
+		v, created, waits, err := c.ApplyProject(ctx, spec, reason)
 		if err != nil {
 			return err
+		}
+		if waits != nil {
+			if _, err := io.WriteString(stdout, waiting(*waits)); err != nil {
+				return err
+			}
+			return errWaits
 		}
 		result := "saved as version"
 		if !created {
@@ -305,4 +320,13 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 func flagSet(flags *flag.FlagSet, name string) (set bool) {
 	flags.Visit(func(f *flag.Flag) { set = set || f.Name == name })
 	return set
+}
+
+// waiting says why a change of a project waits, and for what.
+func waiting(p api.ProjectProposal) string {
+	text := fmt.Sprintf("%s: not changed yet. This waits for the owner's approval, because it weakens the project:\n", p.Project)
+	for _, w := range p.Weakens {
+		text += fmt.Sprintf("  %s: %s\n", w.Field, strings.ReplaceAll(cleantext.Clean(w.Why), "\n", " "))
+	}
+	return text + fmt.Sprintf("The owner approves it in the web app, or on the Hub's machine, with the -db of its Hub:\n  hubd project proposals\n  hubd project approve %s\n", p.ID)
 }

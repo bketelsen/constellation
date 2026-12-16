@@ -28,7 +28,7 @@ const (
 
 // Errors of a change with an id.
 var (
-	ErrChangeTime  = errors.New("the id of this change is from more than a day ago or ahead, by the Hub's clock: look where the delivery is, and ask anew")
+	ErrChangeTime  = errors.New("the id of this change is from more than a day ago or ahead, by the Hub's clock: look what has become of it, and ask anew")
 	ErrOtherChange = errors.New("the id of this change was used for another one")
 )
 
@@ -39,8 +39,12 @@ type Change struct {
 	Request string
 }
 
-// ChangeMade says whether a change was made, and of which delivery.
-func (s *Store) ChangeMade(ctx context.Context, c Change) (deliveryID string, done bool, err error) {
+// ChangeMade says whether a change was made, and of which delivery or project proposal.
+func (s *Store) ChangeMade(ctx context.Context, c Change) (subject string, done bool, err error) {
+	return s.changeMade(ctx, s.read, c)
+}
+
+func (s *Store) changeMade(ctx context.Context, q rowQuerier, c Change) (subject string, done bool, err error) {
 	if c.ID == "" {
 		return "", false, nil
 	}
@@ -49,7 +53,7 @@ func (s *Store) ChangeMade(ctx context.Context, c Change) (deliveryID string, do
 		return "", false, err
 	}
 	var request string
-	err = s.read.QueryRowContext(ctx, "SELECT request, delivery_id FROM changes WHERE id = ?", c.ID).Scan(&request, &deliveryID)
+	err = q.QueryRowContext(ctx, "SELECT request, delivery_id FROM changes WHERE id = ?", c.ID).Scan(&request, &subject)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		if off := s.clock.Now().Sub(id.Timestamp()).Abs(); off > changeAge {
@@ -61,11 +65,12 @@ func (s *Store) ChangeMade(ctx context.Context, c Change) (deliveryID string, do
 	case request != c.Request:
 		return "", false, ErrOtherChange
 	}
-	return deliveryID, true, nil
+	return subject, true, nil
 }
 
 // keepChange stores the id with what it changes, in the same transaction, and removes old ones.
-func (s *Store) keepChange(ctx context.Context, tx *tx, c Change, deliveryID string) error {
+// The column delivery_id has the proposal when that is what changes.
+func (s *Store) keepChange(ctx context.Context, tx *tx, c Change, subject string) error {
 	if c.ID == "" {
 		return nil
 	}
@@ -73,12 +78,12 @@ func (s *Store) keepChange(ctx context.Context, tx *tx, c Change, deliveryID str
 	if _, err := tx.ExecContext(ctx, "DELETE FROM changes WHERE at <= ?", now.Add(-changeKept).UnixMilli()); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, "INSERT INTO changes (id, request, delivery_id, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", c.ID, c.Request, deliveryID, now.UnixMilli())
+	res, err := tx.ExecContext(ctx, "INSERT INTO changes (id, request, delivery_id, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", c.ID, c.Request, subject, now.UnixMilli())
 	if err != nil {
 		return err
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 1 {
 		return err
 	}
-	return ErrOtherChange // a change of another delivery came in between
+	return ErrOtherChange // another change came in between
 }

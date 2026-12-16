@@ -60,16 +60,28 @@ func ToJSON(raw []byte) (json.RawMessage, error) {
 // ToYAML shows a spec as a file that hub project apply takes, with a comment on
 // its first line.
 func ToYAML(comment string, spec json.RawMessage) (string, error) {
+	return toYAML(comment, spec, cleantext.Clean)
+}
+
+// ToASCII is ToYAML without a comment for a spec that somebody approves: two specs that differ
+// also look different.
+func ToASCII(spec json.RawMessage) (string, error) {
+	text, err := toYAML("", spec, cleantext.ASCII)
+	_, text, _ = strings.Cut(text, "\n")
+	return text, err
+}
+
+func toYAML(comment string, spec json.RawMessage, clean func(string) string) (string, error) {
 	// JSON is YAML, once the characters that YAML allows only as escapes are ones.
 	// Only its style changes, so the fields keep their order.
 	var document yaml.Node
-	if err := yaml.Unmarshal([]byte(cleantext.Clean(string(spec))), &document); err != nil {
+	if err := yaml.Unmarshal([]byte(clean(string(spec))), &document); err != nil {
 		return "", err
 	}
 	each(&document, func(n *yaml.Node) {
 		n.Style = 0
-		if cleantext.Clean(n.Value) != n.Value {
-			n.Style = yaml.DoubleQuotedStyle // where the escapes of Clean have a meaning
+		if clean(n.Value) != n.Value {
+			n.Style = yaml.DoubleQuotedStyle // where the escapes have a meaning
 		}
 	})
 	var text strings.Builder
@@ -78,7 +90,7 @@ func ToYAML(comment string, spec json.RawMessage) (string, error) {
 	if err := errors.Join(out.Encode(&document), out.Close()); err != nil {
 		return "", err
 	}
-	return "# " + strings.ReplaceAll(cleantext.Clean(comment), "\n", " ") + "\n" + cleantext.Clean(text.String()), nil
+	return "# " + strings.ReplaceAll(clean(comment), "\n", " ") + "\n" + clean(text.String()), nil
 }
 
 // each calls f for a node and all below it. An alias has no nodes of its own.

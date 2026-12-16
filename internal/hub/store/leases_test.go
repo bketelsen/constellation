@@ -192,7 +192,7 @@ func delta(stream string, seq int) events.Event {
 // The scheduler can be faster than the engine, which ends a step when its time is over.
 func TestNoLeaseAfterTheTimeOfAStep(t *testing.T) {
 	l := lease(t)
-	_, _, err := l.ApplyProject(ctx, project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git"}, "test", "test")
+	_, _, err := save(l.Store, project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git"}, "test", "test")
 	l.ok(err)
 	d, _, err := l.Admit(ctx, store.Approval{Key: "1", By: "me", Project: "web", Repo: "acme/web", Issue: 7, Title: "Slow", Body: "Fast."}, l.until())
 	l.ok(err)

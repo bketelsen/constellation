@@ -141,6 +141,20 @@ func TestRequests(t *testing.T) {
 	}
 }
 
+// A change that waits for the owner is not made, and a script can tell.
+func TestApplyThatWaits(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `{"id":"`+taskID+`","project":"web","baseVersion":2,"author":"cli","reason":"","createdAt":"2026-01-02T03:04:05Z","weakens":[{"field":"sandbox.hosts","why":"its tasks can reach a\u001b\nb"}]}`)
+	}))
+	defer srv.Close()
+	const want = "web: not changed yet. This waits for the owner's approval, because it weakens the project:\n  sandbox.hosts: its tasks can reach a\\u001b b\n" +
+		"The owner approves it in the web app, or on the Hub's machine, with the -db of its Hub:\n  hubd project proposals\n  hubd project approve " + taskID + "\n"
+	if code, stdout, stderr := hub(t, srv.URL, "{}", "project", "apply", "-f", "-"); code != exitWaits || stdout != want || stderr != "" {
+		t.Errorf("exit code %d, %q, %q", code, stdout, stderr)
+	}
+}
+
 func TestPrinter(t *testing.T) {
 	var out strings.Builder
 	p := newPrinter(&out)

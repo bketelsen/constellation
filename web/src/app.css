@@ -8,6 +8,8 @@
   --link: light-dark(#0b5cad, #7db7f5);
   --owner: light-dark(#a33d00, #ffab70);
   --good: light-dark(#1a6b3a, #7ad69a);
+  --added: light-dark(#ddf3e4, #14301f);
+  --removed: light-dark(#fbe3da, #40200f);
 }
 * { box-sizing: border-box; }
 body { margin: 0 auto; max-width: 46rem; padding: max(1rem, env(safe-area-inset-top) + .75rem) max(1rem, env(safe-area-inset-right)) calc(6.5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); background: var(--back); color: var(--text); font: 1rem/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
@@ -50,6 +52,20 @@ button.bad { background: var(--owner); color: var(--back); }
 button.plain { background: none; border-color: var(--line); color: var(--text); }
 button:disabled { background: none; border: 1px dashed var(--quiet); color: var(--quiet); }
 textarea { display: block; width: 100%; margin: .3rem 0; padding: .6rem; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; }
+.proposal { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--owner); border-radius: .6rem; padding: .8rem 1rem; margin: 0 0 .7rem; }
+/* The words of a client, apart from those of the page. */
+figure { margin: .6rem 0; }
+blockquote { margin: .3rem 0; border-left: 3px solid var(--line); padding-left: .8rem; }
+.diff { border: 1px solid var(--line); font-size: .9rem; }
+.diff > div { display: flex; }
+.diff > p { margin: 0; padding: .3rem .6rem; border-block: 1px solid var(--line); }
+.diff .sign { flex: none; width: 1.6rem; text-align: center; font-family: monospace; border-right: 1px solid var(--line); }
+.diff code { flex: 1; min-width: 0; white-space: pre-wrap; margin-left: .4rem; }
+.diff .added { background: var(--added); }
+.diff .removed { background: var(--removed); }
+mark { background: none; color: var(--quiet); border: 1px dashed var(--quiet); border-radius: .2rem; padding: 0 .3em; font: italic .85em system-ui, sans-serif; white-space: nowrap; }
+/* For screen readers only. */
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .notice { margin: 0 0 .8rem; border: 1px solid var(--owner); border-radius: .5rem; padding: .6rem 1rem; background: var(--card); }
 /* Over the page, so that nothing moves under a finger when it comes or goes. */
 .bar { position: fixed; z-index: 1; bottom: max(.75rem, env(safe-area-inset-bottom)); left: max(1rem, env(safe-area-inset-left)); right: max(1rem, env(safe-area-inset-right)); max-width: 44rem; margin: 0 auto; }

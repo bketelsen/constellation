@@ -193,9 +193,9 @@
       "why": "destructive operations: deletes old transcripts for good, and decides which are old"
     },
     {
-      "glob": "internal/hub/{chief.go,store/chief.go}",
+      "glob": "internal/hub/{chief.go,store/chief.go,store/chief_orders.go,store/orders.sql}",
       "level": "L1",
-      "why": "auth and destructive operations: who may ask the chief and which runner may answer, and the deletion of old conversations for good"
+      "why": "auth and destructive operations: who may ask the chief and which runner may answer, the one thing that the chief changes without a tap, and the deletion of old conversations for good"
     },
     {
       "glob": "internal/hub/store/chief.sql",

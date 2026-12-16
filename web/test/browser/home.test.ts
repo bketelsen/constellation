@@ -504,7 +504,7 @@ async function toChief(): Promise<void> {
 }
 
 async function ask(question: string, meanwhile = async () => {}): Promise<void> {
-  await page.getByLabel("It knows what the home page shows").fill(question);
+  await page.getByLabel("It reads what the Hub has.").fill(question);
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   await meanwhile();
   await newest().getByRole("heading", { name: question, exact: true }).waitFor({ timeout: 5_000 });
@@ -646,6 +646,152 @@ test("an answer has the cards of the home page, with the state of now", async ()
   assert.equal(await newest().getByRole("link").count(), 0);
   await page.unroute("**/v1/chief");
   await toHome();
+  await same();
+});
+
+/** The Hub does what it is asked, and its first answer gets lost. Returns how often the page has asked. */
+async function losing(path: string, tap: () => Promise<void>): Promise<string> {
+  const bodies: (string | null)[] = [];
+  await page.route(path, async (route) => {
+    bodies.push(route.request().postData());
+    if (bodies.length > 1) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await tap();
+  await newest().getByText("The Hub has not answered yet.").waitFor({ timeout: 5_000 });
+  await page.clock.runFor(6_000);
+  await newest().getByText("The Hub has not answered yet.").waitFor({ state: "detached", timeout: 5_000 });
+  await page.unroute(path);
+  assert.deepEqual([bodies.length, bodies[0]], [2, bodies[1]], path);
+  return bodies[0] ?? "";
+}
+
+test("a card that the chief prepared does what the button of the other page does", async () => {
+  const card = (title: string) => newest().locator("article", { has: page.getByRole("link", { name: title, exact: true }) });
+  const button = (name: string) => newest().getByRole("button", { name, exact: true });
+  const offers = [
+    { name: "offer_start", args: { project: "web", number: 23 } },
+    { name: "offer_change", args: { delivery: "#17", change: "retry", note: "Use the other menu." } },
+    { name: "offer_change", args: { delivery: "#18", change: "cancel" } },
+  ];
+  const prepare = async (question: string) => {
+    await ask(question);
+    await tell({ chief: { done: "Tap what you want.", calls: offers } });
+    await has("Tap what you want.");
+  };
+  await deliver(17, "Waits with a note", "needs_owner", "Which menu?");
+  await deliver(18, "Goes on", "verifying");
+  await tell({ issue: { number: 23, title: "Ninth", body: "All of\n<b>the text</b>." } });
+  await toChief();
+  await prepare("Start 23, send 17 back, and cancel 18.");
+
+  // The issue is there with its whole text, as on its own page.
+  await newest().getByText("All of\n<b>the text</b>.").waitFor({ timeout: 5_000 });
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await fits("the cards that the chief prepared");
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await devtools.detach();
+
+  // Each tap works once, also when the answer to it gets lost. Then the card shows where the record is.
+  await losing("**/v1/deliveries/*/cancel", () => button("Yes, cancel it").click());
+  await card("Goes on").getByText("Cancelled", { exact: true }).waitFor({ timeout: 5_000 });
+  assert.equal(await button("Yes, cancel it").count(), 0);
+  const note = newest().getByLabel("What the agent gets from you.");
+  assert.equal(await note.inputValue(), "Use the other menu.");
+  await note.fill("Use the old menu.");
+  const retry = JSON.parse(await losing("**/v1/deliveries/*/retry", () => button("Let it go on").click()));
+  assert.ok(retry.updatedAt, "the retry does not say what the owner has seen");
+  await card("Waits with a note").getByText("Next: asked for: Use the old menu.").waitFor({ timeout: 5_000 });
+  assert.equal(await button("Let it go on").count(), 0);
+  await losing("**/v1/issues/web/23/start", () => button("Start this").click());
+  await card("Ninth").getByText("This issue has a delivery now.").waitFor({ timeout: 5_000 });
+  assert.equal(await button("Start this").count(), 0);
+  for (const [issue, title, state] of [[17, "Waits with a note", "checking"], [18, "Goes on", "cancelled"], [23, "Ninth", "admitted"]] as const) stored.set(issue, { title, state });
+  await toHome();
+  await same();
+
+  // The same changes, made elsewhere: no card has a button any more.
+  await deliver(17, "Waits with a note", "needs_owner", "Which one now?");
+  await deliver(18, "Goes on", "cancelled");
+  await deliver(19, "Goes on too", "verifying");
+  await tell({ issue: { number: 24, title: "Write a guide", body: "More." } });
+  offers[0]!.args.number = 24;
+  offers[2]!.args.delivery = "#19";
+  await toChief();
+  await prepare("And these?");
+  await button("Start this").waitFor({ timeout: 5_000 });
+  assert.deepEqual([await button("Let it go on").count(), await button("Yes, cancel it").count()], [1, 1]);
+  await deliver(17, "Waits with a note", "checking");
+  await deliver(17, "Waits with a note", "needs_owner", "Something else?");
+  await deliver(19, "Goes on too", "merged");
+  await deliver(24, "Write a guide", "verifying");
+  await page.clock.runFor(31_000);
+  await card("Write a guide").getByText("This issue has a delivery now.").waitFor({ timeout: 5_000 });
+  await card("Goes on too").getByText("What the chief has prepared for it does not fit any more.").waitFor({ timeout: 5_000 });
+  await card("Waits with a note").getByText("What the chief has prepared for it does not fit any more.").waitFor({ timeout: 5_000 });
+  assert.equal(await newest().getByRole("button").count(), 0);
+
+  // Of an older answer GitHub is asked for an issue only when the owner wants to read it.
+  await tell({ issue: { number: 25, title: "Eleventh", body: "Even more." } });
+  offers.length = 1;
+  offers[0]!.args.number = 25;
+  await prepare("And this one?");
+  await button("Start this").waitFor({ timeout: 5_000 });
+  await ask("Nothing else.");
+  await tell({ chief: { done: "Fine." } });
+  await has("Fine.");
+  const older = page.locator("article.turn").nth(1);
+  await page.reload();
+  await older.getByRole("button", { name: "Show the issue" }).waitFor({ timeout: 5_000 });
+  assert.equal(await page.getByText("Even more.").count(), 0);
+  await older.getByRole("button", { name: "Show the issue" }).click();
+  await older.getByText("Even more.").waitFor({ timeout: 5_000 });
+  await older.getByRole("button", { name: "Start this" }).waitFor({ timeout: 5_000 });
+  await toHome();
+  await same();
+});
+
+test("the owner sees an order that the chief made, and puts the old one back", async () => {
+  const order = () => page.locator("section", { hasText: "Moving" }).locator("h3").allInnerTexts();
+  const before = await order();
+  const issues = await page.locator("section", { hasText: "Moving" }).locator(".top a:first-of-type").allInnerTexts();
+  assert.ok(before.length >= 3, before.join());
+  const last = [2, 1].map((i) => `#${issues[i]!.split("#")[1]}`);
+  const wanted = [before[2], before[1], before[0], ...before.slice(3)];
+  const reorder = async (question: string) => {
+    await toChief();
+    await ask(question);
+    await tell({ chief: { done: "They come first now.", calls: [{ name: "order", args: { deliveries: last } }] } });
+    await has("They come first now.");
+  };
+  const notice = page.locator(".order");
+  const named = () => notice.first().locator("li").allInnerTexts();
+
+  // In the chat. The first answer to the button gets lost.
+  await reorder("Put these first.");
+  await newest().getByText("The chief changed the order of the work, now. It put these first:").waitFor({ timeout: 5_000 });
+  const names = await named();
+  assert.ok(names.length === 2 && names[0]!.endsWith(before[2]!) && names[1]!.endsWith(before[1]!), names.join());
+  await toHome();
+  assert.deepEqual(await order(), wanted);
+  assert.deepEqual(await named(), names);
+  await toChief();
+  await losing("**/old-order", () => notice.first().getByRole("button", { name: "Put the old order back" }).click());
+  await newest().getByText("The old order is back, now.").waitFor({ timeout: 5_000 });
+  assert.equal(await notice.first().getByRole("button").count(), 0);
+  await toHome();
+  assert.deepEqual(await order(), before);
+  assert.equal(await notice.count(), 0);
+
+  // On the home page.
+  await reorder("Once more.");
+  await toHome();
+  assert.deepEqual(await order(), wanted);
+  await notice.getByRole("button", { name: "Put the old order back" }).click();
+  await notice.waitFor({ state: "detached", timeout: 5_000 });
+  assert.deepEqual(await order(), before);
   await same();
 });
 

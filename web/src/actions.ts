@@ -121,7 +121,12 @@ export class Actions {
 
   /** What the owner has typed and not sent. */
   note(key: string): string {
-    return this.#tab.getItem(`note ${key}`) ?? "";
+    return this.written(key) ?? "";
+  }
+
+  /** The same, and undefined before they have typed anything. What they have cleared is empty. */
+  written(key: string): string | undefined {
+    return this.#tab.getItem(`note ${key}`) ?? undefined;
   }
 
   write(key: string, note: string): void {

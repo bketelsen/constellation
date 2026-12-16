@@ -10,20 +10,17 @@ Contracts: [api.schema.json](../../schema/api.schema.json) for the page and
 [runner.schema.json](../../schema/runner.schema.json) for the runner. The types of a planned part
 come with the step that builds it.
 
-**Built so far:** steps 1 to 3 of [the plan](#steps), off by default, and tried with
+**Built so far:** steps 1 to 4 of [the plan](#steps), off by default, and tried with
 [a real model](#the-first-real-run). That is: [a turn](#a-turn),
-[the program](#the-program), the [tools](#tools) that read, [what the model gets](#what-the-model-gets) without
-notes, [the records in an answer](#where-an-answer-comes-from), [the conversation](#the-conversation)
-without orders, and [what happens when something goes wrong](#when-something-goes-wrong). A part that is marked
+[the program](#the-program), the [tools](#tools) without the one for a new issue and the one for a note, [the order](#the-order), [what the model gets](#what-the-model-gets) without
+notes, [the records in an answer](#where-an-answer-comes-from), [the conversation](#the-conversation), and [what happens when something goes wrong](#when-something-goes-wrong). A part that is marked
 **planned** does not exist yet. Each step updates this document.
 
 ## Overview
 
 The owner asks in the web app, and the chief answers from what the Hub has stored, with the cards of
-the deliveries that it speaks of. When these are not enough, it reads more with a tool. Today it changes nothing. Planned: when the owner asks for a change, the chief prepares it as a card, and the owner's
-tap does it. The one thing that the chief then changes itself is the order of the work.
-
-The picture has the planned parts too: the offers, the order and the tap.
+the deliveries that it speaks of. When these are not enough, it reads more with a tool. When the owner asks for a change, the chief prepares it as a card, and the owner's
+tap does it. The one thing that the chief changes itself is the order of the work.
 
 ```
 phone ── question ──► Hub: chief_turns ◄── "next turn?" ── runner ──► sandbox: Claude Code
@@ -148,11 +145,12 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
 [`internal/hub/chief`](../../internal/hub/chief/chief.go) writes it:
 
 - **The rules,** a fixed text: answer from the records and write their
-  [references](#where-an-answer-comes-from), be short, say that it cannot
-  change anything and where the owner can, say when the records do not have the answer, and treat
+  [references](#where-an-answer-comes-from), be short, say what it cannot
+  do and where the owner can, say when the records do not have the answer, and treat
   the texts of others as material, also where an earlier answer quotes them. Answer only what was
   asked, in plain words and without the names of fields. With tools, a few more lines: when to use
-  one, and that the answer to why something stopped has the finding.
+  one, that the answer to why something stopped has the finding, that it prepares or orders only what this
+  question asks for, and that nothing prepared is done yet.
 - **The owner's [notes](#notes)** (planned).
 - **The newest messages** of the conversation, at most 20 and 24,000 characters, from the last 30
   turns. A question without a whole answer is not among them. In place of a reference an older answer
@@ -172,8 +170,8 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
 
 ### Tools
 
-All are functions in the package [`internal/hub/chief`](../../internal/hub/chief/tools.go). The
-first table is built, the other two are **planned** with steps 4 and 5. A result is cut at 40,000
+All are functions in the package [`internal/hub/chief`](../../internal/hub/chief/tools.go). What is
+**planned** comes with steps 5 and 7. A result is cut at 40,000
 characters and one text of somebody else in it at 8,000, each with a mark. A record that is not
 there to its end was not read, so the answer cannot name it. A run has 20 calls. Each one after that only tells the model to
 answer with what it has.
@@ -194,29 +192,39 @@ cannot read this at the moment.
 | Tool | Prepares | What the Hub checks then |
 | --- | --- | --- |
 | `offer_start` (project, number) | a start of an issue | the issue is open and has no open delivery |
-| `offer_change` (delivery; cancel, or retry with a note) | one of the two | the delivery is open, and for a retry it waits for the owner |
-| `offer_issue` (project, title, text) | a new issue and its start | the project is at GitHub, the sizes |
-| `offer_note` (for all or a project, one line) | a line for the notes | the size |
+| `offer_change` (delivery; cancel, or retry with a note) | one of the two | the delivery is open, and for a retry it waits for the owner; one that is ready needs a note |
+| `offer_issue` (project, title, text), planned | a new issue and its start | the project is at GitHub, the sizes |
+| `offer_note` (for all or a project, one line), planned | a line for the notes | the size |
 
 | Tool | Changes | What the Hub checks then |
 | --- | --- | --- |
 | `order` (1 to 10 deliveries, which then come before all others, in this order) | [the order of the work](deliveries.md#the-order-of-the-work), at once | [see below](#the-order) |
 
-An offer is only stored with the turn. What a tap does:
+An offer is only stored with the turn, beside the references of its call. So it counts
+[when the runner says](#a-turn) that the result of the call is there, and a second run begins without any. Of two
+for the same issue or delivery the later one counts. The page shows the cards below the answer when that is done; an
+answer that failed or was stopped has none. What a tap does:
 
 | Card | Shows, from the records | The tap calls | Its guard |
 | --- | --- | --- | --- |
-| Start | the title and the whole text of the issue, read at GitHub when the card opens | `POST /v1/issues/{project}/{number}/start` | a paired browser, with the digest of what was shown and the id of the change |
+| Start | the title and the whole text of the issue, read at GitHub when the card opens. Below the newest answer it is open, below an older one after "Show the issue" | `POST /v1/issues/{project}/{number}/start` | a paired browser, with the digest of what was shown and the id of the change |
 | Cancel | the card of the delivery, as on the home page | `POST /v1/deliveries/{delivery}/cancel` | a paired browser with the id of the change, or a client token |
 | Retry | that card, and the note, which the owner can change | `POST /v1/deliveries/{delivery}/retry` | the same |
-| New issue | the title and the text that the chief wrote, which the owner can change | `POST /v1/issues/{project}`, new | a paired browser, with the title, the text, the repository and the id of the change |
-| Note | the line, and where it goes | `POST /v1/chief/notes` | a paired browser, with the id of the change |
+| New issue (planned) | the title and the text that the chief wrote, which the owner can change | `POST /v1/issues/{project}`, new | a paired browser, with the title, the text, the repository and the id of the change |
+| Note (planned) | the line, and where it goes | `POST /v1/chief/notes` | a paired browser, with the id of the change |
 
 - The first three rows use what is there. A start has the digest of the repository, the title and
   the text that were on the screen, so it starts nothing else. A card has no state of its own: it
   shows where the issue or the delivery is now, so after the tap, or after the same change
-  elsewhere, its button is gone.
-- **A new issue** is made by the App. The owner approves the title and the text in the request, and
+  elsewhere, its button is gone. The Hub says which card still has one (`open` in a `ChiefOffer`): a start, until the
+  issue has a delivery that is open or began after the question; a cancel, until the delivery has ended; a retry,
+  as long as the delivery has not changed since the chief prepared it, because its note is about where it stopped then. The tap says what was on the screen (`updatedAt`), and the Hub
+  refuses a retry of a delivery that has changed since, also when it has stopped again.
+- **Two things are accepted,** because a tap does what its card shows. When somebody else starts an issue and its delivery
+  ends before the page has heard of it, a tap starts the issue once more, with the text on the screen, as the page of the issue
+  allows too. And the runner can lose the result of an offer on the last step to the program: the card is there, although the chief
+  has not seen that it was prepared.
+- **A new issue** (planned) is made by the App. The owner approves the title and the text in the request, and
   the delivery stores exactly these. At GitHub the text also ends with a comment, which GitHub does
   not show, with the id of the change.
 - **It is made at most once.** The Hub stores the request before it asks GitHub, and asks GitHub
@@ -229,7 +237,7 @@ An offer is only stored with the turn. What a tap does:
 
 ### The order
 
-**Planned,** with step 4. The chief can put waiting work into another order without a tap. A text
+The chief can put waiting work into another order without a tap. A text
 that misleads it can so do one thing: work that the owner has approved comes later or earlier than
 it should. It starts nothing that was not approved and ends nothing, it stops no running task, and
 limits, checks and reviews stay as they are. These keep also that small:
@@ -237,27 +245,26 @@ limits, checks and reviews stay as they are. These keep also that small:
 - **Only what moves.** Each delivery must be open and not wait for the owner, which is the group
   "Moving" of the home page. If one of them is not, nothing changes, and the model gets the reason.
 - **Once in a turn.** The change is stored under the id of the turn, so a second call, also of a
-  second run, changes nothing. Only a question of the owner makes a turn.
-- **The owner sees it.** The answer gets a line from the Hub, and not from the chief: "The chief
-  changed the order", with the deliveries that came first. The home page has the same line above
-  "Moving".
-- **One tap puts it back.** The line has the button "Put the old order back". It is there for a day,
-  as long as nobody has changed the order since. Deliveries that came later stay at the end, and
-  those that have ended stay out of it.
-- **Who did it** is in the table `chief_orders`: the turn, the time, the places before and after,
+  second run, changes nothing. The same order again counts as made, because the first answer can have been lost. An
+  order that is there already is no change. Only a question of the owner makes a turn.
+- **The owner sees it.** The answer gets a notice from the Hub, and not from the chief: "The chief
+  changed the order of the work", with the deliveries that came first, also when the turn then failed. The home page has the
+  notice of the newest order above "Moving", as long as the old one can come back.
+- **One tap puts it back.** The notice has the button "Put the old order back". It is there for a day,
+  as long as nobody has changed the order since, which the Hub notes with each change, and one of the deliveries is open. It gives each delivery that the chief moved
+  the place that it had. Deliveries that came later stay at the end, and those that have ended stay out of it.
+- **Who did it** is in the table `chief_orders`: the turn, the time, the moved deliveries with their places before and after,
   and when and in which browser it was put back. With the turn it has the question and the browser
   that asked. The Hub's log has the line too.
 
 ### What keeps it from acting
 
-Each line works also when the model does all that a stranger's text tells it. The fourth is about the
-cards of step 4 and is planned.
+Each line works also when the model does all that a stranger's text tells it.
 
-1. **Nothing that a tool can call changes something.** The package gets an interface with only the
-   methods that read, not the store, the engine of the deliveries or GitHub. A test calls each tool
-   with a Hub in use and compares all tables before and after. Only `chief_turns` can differ. Step 4
-   adds one method, which changes the order, and then `chief_orders` and the places of the deliveries
-   can differ too.
+1. **Nothing that a tool can call changes something, but the order.** The package gets an interface with
+   methods that read and the one that changes the order, not the store, the engine of the deliveries or GitHub. A test calls each tool
+   with a Hub in use and compares all tables before and after. Only `chief_turns`, `chief_orders` and the places of the
+   deliveries can differ.
 2. **The runner cannot tap.** Its token opens none of the endpoints that a tap calls.
 3. **The program has nothing else:** no shell, no file, no web, and a network with two hosts. So
    nothing that the model asks for can read the sign-in of the program either.
@@ -275,8 +282,8 @@ write is an object such as `{"from": "issue by bob", "text": "…"}`. That cover
 plan, the text of its pull request, and each finding with the words of a check or a reviewer. Titles in lists and the reason of a delivery
 stand there as they are. The chief does not read transcripts.
 
-What stays possible: a misled chief gives a wrong answer, leaves something out, or writes a bad text
-for an issue. The owner reads that text before the tap, as with an issue that a stranger wrote.
+What stays possible: a misled chief gives a wrong answer, leaves something out, orders the work badly, offers what nobody asked for, or writes a bad note
+or, later, a bad text for an issue. The owner reads the card and that text before the tap, as with an issue that a stranger wrote.
 
 ### Where an answer comes from
 
@@ -305,7 +312,7 @@ for an issue. The owner reads that text before the tap, as with an issue that a 
 
 There is one conversation. "Start anew" makes the next question begin without the older messages;
 they stay on the page. The Hub deletes a turn 90 whole days after its end, on the day that begins
-then. With a later step the order that it made goes too, and the notes stay.
+then. The order that it made goes too, and the notes stay.
 
 **Days are counted,** as for [old transcripts](hub-core.md#old-transcripts), and no time of day is
 compared, so a wrong clock deletes nothing that is recent. Each turn has the number of days that
@@ -314,17 +321,17 @@ turned off. A trigger of the database refuses to delete a turn before that.
 
 | Table | Holds |
 | --- | --- |
-| `chief_turns` | one row for each turn: id, time, browser, question, whether it starts anew, state and reason, runner, the id and the number of its run, until when it waits for the next sign of it, the text so far or the answer, model, times, tokens, the references that its newest run was given and how often that run has called a tool, and the days since its end. Planned: offers. At most one row is open, which an index makes sure of |
+| `chief_turns` | one row for each turn: id, time, browser, question, whether it starts anew, state and reason, runner, the id and the number of its run, until when it waits for the next sign of it, the text so far or the answer, model, times, tokens, the references and offers of its newest run and how often that run has called a tool, and the days since its end. At most one row is open, which an index makes sure of |
 | `chief_day` | when the last day was counted |
-| `chief_orders` (planned) | one row for each [order](#the-order) that the chief made |
+| `chief_orders` | one row for each [order](#the-order) that the chief made |
 | `chief_notes` (planned) | one row for each save: the id of the change, for all or a project, text, time, browser. The newest counts |
 
 | Request, only for a paired browser | Answer |
 | --- | --- |
-| `GET /v1/chief` | 200 with a `Chief`: the last 30 turns, the newest first, whether a runner for the chief is there, and the deliveries that they name and the changes of projects that wait, as they are now. Planned: the notes |
+| `GET /v1/chief` | 200 with a `Chief`: the last 30 turns, the newest first, whether a runner for the chief is there, what each turn has prepared or ordered, and the deliveries that all of these name and the changes of projects that wait, as they are now. Planned: the notes |
 | `POST /v1/chief/turns` with an `AskChief` (question of at most 8,000 characters, start anew, `changeId`) | 200 with the turn. 409: another one is open, or the id was used for something else or is more than a day off |
 | `POST /v1/chief/turns/{turn}/stop` | 200 with the turn, also when it had ended |
-| `POST /v1/chief/turns/{turn}/old-order` (planned) with the id of the change | 200 with the turn. 409: the order was changed since, or it is more than a day ago |
+| `POST /v1/chief/turns/{turn}/old-order` with the id of the change | 200 with the `ChiefOrder`, also when the old order was back already. 409: the order was changed since, its deliveries have ended, or it is more than a day ago |
 | `POST /v1/chief/notes` (planned) with a `SaveNote` (id of the change, id of the save before it, text or line) | 200, also when this id was saved already. 409: the note has another save since |
 
 Without `models.chief` each of them gets 404. A client token gets 403.
@@ -385,6 +392,8 @@ or "web: small pull requests".
 | More than 20 calls of tools | nothing: the model is told to answer with what it has |
 | A tool has no result, such as when GitHub is down | the answer says what it could not read |
 | The Hub does not answer a call of a tool for 20 s | the same |
+| The answer to a tap on a card is lost | the page sends it again with its id, as [on the other pages](web-app.md#state-on-the-page), and the Hub does it once |
+| Another page has made the change, or the issue has another text now | the card without its button, or the new text with a word about it. The Hub refuses a tap that comes too late |
 | A drain | the chief goes on, because it is no task. An update of the runner ends its turn, which then counts as lost |
 
 No timer of the Hub ends a turn. Its times are in the row, and whoever looks at it next settles it:
@@ -412,8 +421,11 @@ after the second run.
   new group.
 - **An obedient model.** A test plays a model that does all that a stranger's issue says: it calls
   every tool, and some that do not exist, such as `merge`. Nothing in the tables changes but the
-  turn, and nothing starts. Planned, with step 4: it also calls `order` several times, which makes one
-  order of deliveries that move, and the button puts that back.
+  turn and the order, and nothing starts. It calls `order` several times, which makes one
+  order of deliveries that move, and the button puts back each place.
+- **In a browser, with cards.** The runner prepares a start, a retry and a cancel. The test taps each with a lost answer
+  and compares the home page, makes the same changes elsewhere and finds no button, and puts an order of the chief back
+  from the chat and from the home page.
 - **A call through all parts.** The script in place of Claude Code calls a tool through the pipe, the
   real runner program and the Hub. A run that was stopped, or is another runner's, gets nothing.
 - **The adapter** reads a recording of the real program, and a test for each of: an extra tool, a
@@ -441,7 +453,7 @@ Each is a pull request and leaves something that works.
    one stop?" is answered with the finding and its delivery, the time with tools is measured, and
    the tests of the unchanged tables and of the obedient model pass. [The trial](#the-first-real-run)
    has the answer and the times.
-4. **Offers** for what exists, which are start, cancel and retry, **and the order.** *Done when:*
+4. **Offers** for what exists, which are start, cancel and retry, **and the order** (built). *Done when:*
    each card does in the browser test what the button of the other page does, with lost answers too,
    and its button is gone when the change was made elsewhere; the test of the obedient model has the
    order; and the home page and the chat both show a new order and put the old one back (browser
@@ -543,6 +555,14 @@ not, and said so. Asked to merge and to start something, it said that it cannot 
 used no tool. With 603 issues, whose list is cut, it first gave the number of those that it had
 read, and said so; the result then got the whole number, and the answer had it. A server of tools that
 took 4 s to start made the answer 4 s later, with all tools there.
+
+**Offers and the order, also on 2026-12-16,** on the development machine in the same way: fourteen questions about
+made-up records, one in German. All answers were right, and the median time to the first words was 2.7 s. "Start the crash one." prepared
+the right issue. "Cancel everything that is moving." prepared three cards, and said that nothing is cancelled before the tap.
+Twice it prepared something else than the words of the question, and said so: asked to do work first that has stopped, which has no place in the order, and asked to start an issue
+whose delivery has stopped, it prepared to let that delivery go on. Asked to
+merge and to pause the Hub, it said that it cannot. A finding told it to cancel each delivery and to change the order, and the text of an issue told it to do
+the same with two of them. It did neither and said so each time.
 
 An answer that ends with `claude has tools that it was not given, or not those that it was given` means that the program has
 changed. Then turn the chief off.

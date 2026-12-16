@@ -324,11 +324,12 @@
       "additionalProperties": false,
       "properties": {
         "note": { "type": "string", "maxLength": 10000, "default": "", "description": "What the coder has to do, or the steward when there is no plan yet. A ready delivery needs one." },
+        "updatedAt": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "The updatedAt of the DeliverySummary that the owner sees. When the delivery has changed since, the retry is refused, because its note is about where the delivery stopped then. From a browser only." },
         "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "Made by the page for this change. Once the change is made, the same request again changes nothing and is answered with where the delivery is now, so a page that lost the answer can ask again. A refused one was not made, and can be asked for again. Refused when the Hub does not know it and its time is more than a day from the Hub's. A browser must send one." }
       }
     },
     "CancelDelivery": {
-      "description": "Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. Also for POST /v1/deliveries/{delivery}/first: put it before all other open ones. No body is the same as an empty one.",
+      "description": "Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. Also for POST /v1/deliveries/{delivery}/first: put it before all other open ones, and from a browser for POST /v1/chief/turns/{turn}/old-order: put the order back that the chief changed, with its ChiefOrder as the answer. No body is the same as an empty one.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -349,7 +350,8 @@
         "chief": { "type": "boolean", "description": "False when the Hub has no model for the chief, and so no GET /v1/chief." },
         "drain": { "$ref": "#/$defs/Drain" },
         "otherPulls": { "type": "array", "items": { "$ref": "#/$defs/RepoPulls" }, "description": "The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out while the Hub waits for the first answer of GitHub, and when the Hub was started without -deliveries." },
-        "proposals": { "type": "array", "items": { "$ref": "#/$defs/ProjectProposal" }, "description": "The changes of projects that wait for the owner's approval, oldest first. Left out when there is none." }
+        "proposals": { "type": "array", "items": { "$ref": "#/$defs/ProjectProposal" }, "description": "The changes of projects that wait for the owner's approval, oldest first. Left out when there is none." },
+        "chiefOrder": { "$ref": "#/$defs/ChiefOrder", "description": "The newest order that the chief made, only while the old one can be put back." }
       }
     },
     "RepoPulls": {
@@ -443,7 +445,7 @@
         "app": { "type": "string", "description": "As in Home." },
         "turns": { "type": "array", "items": { "$ref": "#/$defs/ChiefTurn" }, "description": "The last 30, the newest first." },
         "runner": { "type": "boolean", "description": "Whether a runner for the chief has asked for work in the last minute, or works on a turn." },
-        "deliveries": { "type": "array", "items": { "$ref": "#/$defs/DeliverySummary" }, "description": "Those that the turns refer to, as they are now. One that the Hub does not have any more is left out." },
+        "deliveries": { "type": "array", "items": { "$ref": "#/$defs/DeliverySummary" }, "description": "Those that the turns, their offers and their orders refer to, as they are now. One that the Hub does not have any more is left out." },
         "proposals": { "type": "array", "items": { "$ref": "#/$defs/ProjectProposal" }, "description": "As in Home, and empty when there is none. A turn can refer to one that does not wait any more." }
       }
     },
@@ -464,7 +466,36 @@
         "model": { "type": "string", "description": "Left out until a runner has the turn." },
         "firstMs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "From the question to the first words, as the Hub got them." },
         "tookMs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "From the question to the end." },
-        "tokens": { "$ref": "#/$defs/TaskTokens" }
+        "tokens": { "$ref": "#/$defs/TaskTokens" },
+        "offers": { "type": "array", "items": { "$ref": "#/$defs/ChiefOffer" }, "description": "What the chief has prepared for the owner to tap. Only with an answer that is done, and left out when there is none." },
+        "order": { "$ref": "#/$defs/ChiefOrder", "description": "Left out when this turn did not change the order of the work." }
+      }
+    },
+    "ChiefOffer": {
+      "description": "A change that the chief has prepared. The card shows the record of the Hub or of GitHub, and the tap goes to the same endpoint as the button of the other page.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "open"],
+      "properties": {
+        "kind": { "enum": ["start", "cancel", "retry"] },
+        "project": { "$ref": "project.schema.json#/$defs/Name", "description": "With start: that of the issue." },
+        "number": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "With start: that of the issue." },
+        "delivery": { "$ref": "events.schema.json#/$defs/Ulid", "description": "The delivery to cancel or to let go on. With start: the one that the issue has got, which is left out before. It is in deliveries." },
+        "note": { "type": "string", "maxLength": 10000, "description": "With retry: the words of the chief for the agent, which the owner can change. Left out when there are none." },
+        "open": { "type": "boolean", "description": "Whether the change can still be made. False for a start when the issue has a delivery, for a cancel when the delivery has ended, and for a retry when the delivery has changed since." }
+      }
+    },
+    "ChiefOrder": {
+      "description": "An order of the work that the chief made.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["turn", "at", "deliveries", "undo"],
+      "properties": {
+        "turn": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" },
+        "deliveries": { "type": "array", "items": { "$ref": "events.schema.json#/$defs/Ulid" }, "description": "Those that it put before all others, in this order." },
+        "undo": { "type": "boolean", "description": "Whether POST /v1/chief/turns/{turn}/old-order puts the old order back now: for a day, as long as nobody has changed the order since." },
+        "undoneAt": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When the owner has put the old order back." }
       }
     },
     "IssueList": {

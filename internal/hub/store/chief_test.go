@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/project"
 )
 
 type chiefs struct {
@@ -319,5 +321,46 @@ func TestOldTurnsGo(t *testing.T) {
 	defer db.Close() //nolint:errcheck // the test is over
 	if _, err := db.ExecContext(ctx, "DELETE FROM chief_turns"); err == nil || !strings.Contains(err.Error(), "kept for 90 days") {
 		t.Errorf("%v", err)
+	}
+}
+
+// An order goes with its turn, and not before. The places that it gave stay.
+func TestAnOldOrderGoes(t *testing.T) {
+	c := newChiefs(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, err := c.ApplyProject(ctx, project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git"}, "test", "")
+	check(err)
+	var ids []string
+	for issue := range 2 {
+		d, _, err := c.Admit(ctx, store.Approval{Key: strconv.Itoa(issue), By: "me", Project: "web", Repo: "acme/web", Issue: issue + 1, Title: "T"}, c.now.Now().Add(time.Hour))
+		check(err)
+		ids = append([]string{d.ID}, ids...)
+	}
+	run := c.take(c.ask("The second one first.").ID, "a")
+	if changed, goOn, err := c.OrderChief(ctx, "a", run.RunID, ids); err != nil || !changed || !goOn {
+		t.Fatalf("%t, %t, %v", changed, goOn, err)
+	}
+	if _, goOn, err := c.OrderChief(ctx, "b", run.RunID, ids); err != nil || goOn {
+		t.Errorf("another runner: %t, %v", goOn, err)
+	}
+	_, _, err = c.StopChief(ctx, run.ID)
+	check(err)
+	for day := range store.ChiefDays + 1 {
+		if all, err := c.ChiefOrders(ctx, 10); err != nil || len(all) != 1 {
+			t.Fatalf("day %d: %+v, %v", day, all, err)
+		}
+		_, err := c.ChiefDay(ctx)
+		check(err)
+	}
+	if all, err := c.ChiefOrders(ctx, 10); err != nil || len(all) != 0 {
+		t.Errorf("%+v, %v", all, err)
+	}
+	if open, err := c.OpenDeliveries(ctx); err != nil || len(open) != 2 || open[0].ID != ids[0] {
+		t.Errorf("%+v, %v", open, err)
 	}
 }

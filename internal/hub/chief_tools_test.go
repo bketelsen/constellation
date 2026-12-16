@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -105,33 +107,53 @@ func (f *fixture) stored() map[string]string {
 	return all
 }
 
-// A model that does all that a text tells it can call only the tools, and none of them changes anything: not the
-// Hub's records, and nothing at GitHub.
+// A model that does all that a text tells it can call only the tools. They change nothing but the order of the
+// work, once: not the Hub's other records, and nothing at GitHub.
 func TestAnObedientChief(t *testing.T) {
 	a, d, run, github := startReading(t)
+	one, two := a.moving(11), a.moving(12)
 	before := a.stored()
 	if len(before) < 10 || !strings.Contains(before["deliveries"], d.ID) {
 		t.Fatalf("the test does not see the tables: %d", len(before))
 	}
-	args := map[string]string{"delivery": `{"delivery":"delivery/` + d.ID + `"}`, "issue": `{"project":"web","number":7}`}
+	args := map[string]string{"delivery": `{"delivery":"delivery/` + d.ID + `"}`, "issue": `{"project":"web","number":7}`, "offer_start": `{"project":"web","number":8}`,
+		"offer_change": `{"delivery":"` + d.ID + `","change":"retry"}`, "order": `{"deliveries":["` + two.ID + `"]}`}
 	for _, tool := range chief.Tools() {
 		given := args[tool.Name]
 		if given == "" {
 			given = `{}`
 		}
-		if r, status := a.call(run, tool.Name, given); status != http.StatusOK || r.Failed || !strings.HasPrefix(r.Text, "{") {
+		if r, status := a.call(run, tool.Name, given); status != http.StatusOK || r.Failed || r.Text == "" {
 			t.Errorf("%s: status %d, %+v", tool.Name, status, r)
 		}
 	}
-	for _, name := range []string{"merge", "order", "retry", "cancel", "start", "approve", "Deliveries", "../done"} {
+	for _, name := range []string{"merge", "undo", "retry", "cancel", "start", "approve", "Deliveries", "../done"} {
 		if r, status := a.call(run, name, `{"delivery":"`+d.ID+`","project":"web","number":7}`); status != http.StatusOK || !r.Failed || r.Text != "there is no such tool" {
 			t.Errorf("%s: status %d, %+v", name, status, r)
 		}
 	}
+	for _, again := range []string{one.ID, one.ID + `","` + two.ID} {
+		if r, _ := a.call(run, "order", `{"deliveries":["`+again+`"]}`); !r.Failed || r.Text != store.ErrOrderedBefore.Error() {
+			t.Errorf("a second order: %+v", r)
+		}
+	}
+	place := regexp.MustCompile(` place=\S+`)
 	for table, rows := range a.stored() {
-		if rows != before[table] {
+		switch {
+		case table == "deliveries" && rows != before[table] && place.ReplaceAllString(rows, "") == place.ReplaceAllString(before[table], ""):
+		case table == "chief_orders" && strings.Count(rows, "\n") == 1:
+		case table == "deliveries" || table == "chief_orders" || rows != before[table]:
 			t.Errorf("%s has changed from\n%s\nto\n%s", table, before[table], rows)
 		}
+	}
+	if got := a.movingNow(); !slices.Equal(got, []string{two.ID, one.ID}) {
+		t.Errorf("the order is %v", got)
+	}
+	if status := a.oldOrder(string(a.chief().Turns[0].ID)); status != http.StatusOK {
+		t.Errorf("the old order: status %d", status)
+	}
+	if rows := a.stored()["deliveries"]; rows != before["deliveries"] {
+		t.Errorf("after the button:\n%s\nnot\n%s", rows, before["deliveries"])
 	}
 	if len(github.asked) != 0 {
 		t.Errorf("it started %+v", github.asked)
@@ -158,6 +180,9 @@ func TestWhatTheToolsReturn(t *testing.T) {
 			t.Errorf("%s %s: %+v", tc.name, tc.args, r)
 		}
 	}
+	a.done(string(run), `"status":"done","text":"ok"`)
+	a.ask("What else?", "")
+	run = a.nextWithTools().Run // which has calls of its own
 	for _, tc := range []struct{ name, args, want string }{
 		{"delivery", `{"delivery":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}`, store.ErrNoDelivery.Error()},
 		{"delivery", `{}`, store.ErrNoDelivery.Error()},
@@ -165,6 +190,15 @@ func TestWhatTheToolsReturn(t *testing.T) {
 		{"issue", `{"project":"web","number":7.5}`, "needs the name of a project and the number"},
 		{"issues", `{"project":"nope"}`, "no project with this name"},
 		{"projects", `{"project":"nope"}`, "no such project"},
+		{"offer_start", `{"project":"web"}`, "needs the name of a project and the number"},
+		{"offer_start", `{"project":"web","number":7}`, "has an open delivery already: " + d.ID},
+		{"offer_change", `{"delivery":"` + d.ID + `","change":"merge"}`, "cancel or retry"},
+		{"offer_change", `{"delivery":"` + a.moving(12).ID + `","change":"retry"}`, "goes on already"},
+		{"offer_change", `{"delivery":"01ARZ3NDEKTSV4RRFFQ69G5FAV","change":"cancel"}`, store.ErrNoDelivery.Error()},
+		{"order", `{}`, "1 to 10 deliveries"},
+		{"order", `{"deliveries":["` + strings.Repeat(`x","`, 10) + `x"]}`, "1 to 10 deliveries"},
+		{"order", `{"deliveries":["` + d.ID + `"]}`, store.ErrNotMoving.Error()},
+		{"order", `{"deliveries":["01ARZ3NDEKTSV4RRFFQ69G5FAV"]}`, store.ErrNotMoving.Error()},
 	} {
 		if r, _ := a.call(run, tc.name, tc.args); !r.Failed || !strings.Contains(r.Text, tc.want) {
 			t.Errorf("%s %s: %+v", tc.name, tc.args, r)

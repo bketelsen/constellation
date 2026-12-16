@@ -76,6 +76,7 @@ type Config struct {
 // Deliveries is what a client can ask of the engine, see delivery.Engine.
 type Deliveries interface {
 	Retry(ctx context.Context, id, note, changeID string) (store.Delivery, error)
+	RetryShown(ctx context.Context, id, note, changeID string, shown time.Time) (store.Delivery, error)
 	RetryByClient(ctx context.Context, id, note, changeID string) (store.Delivery, error)
 	Cancel(ctx context.Context, id, changeID string) (store.Delivery, error)
 	First(ctx context.Context, id, changeID string) (store.Delivery, error)
@@ -194,6 +195,7 @@ func (h *Hub) routes(mux interface {
 	mux.HandleFunc("GET /v1/chief", h.guardChief(h.serveChief))
 	mux.HandleFunc("POST /v1/chief/turns", h.guardChief(h.serveAskChief))
 	mux.HandleFunc("POST /v1/chief/turns/{turn}/stop", h.guardChief(h.serveStopChief))
+	mux.HandleFunc("POST /v1/chief/turns/{turn}/old-order", h.guardChief(h.serveOldOrder))
 	mux.HandleFunc("GET /v1/push", h.guardBrowser(h.servePush))
 	mux.HandleFunc("POST /v1/push", h.guardBrowser(h.serveSubscribe))
 	mux.HandleFunc("DELETE /v1/push", h.guardBrowser(h.serveUnsubscribe))

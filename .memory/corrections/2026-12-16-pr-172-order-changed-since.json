@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "Whether something was changed since cannot be read from the present places: what came first can end, and the places look untouched again. Each change of the order is noted in the same transaction (chief_orders.over).",
+  "evidence": "bketelsen/constellation#172, cross-review of head 40397b7c4c4efda833afda5cfc4827f458489348",
+  "promoted_to": "internal/hub/chief_offers_test.go"
+}

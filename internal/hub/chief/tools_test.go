@@ -9,7 +9,7 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/api"
 )
 
-type many struct{ Records }
+type many struct{ Hub }
 
 func (many) Issues(context.Context) (api.IssueList, error) {
 	p := api.ProjectIssues{Project: "web"}
@@ -25,7 +25,8 @@ func (many) Issue(context.Context, string, int) (api.Issue, error) {
 
 // A result that is too long is cut, and the model has not read what is cut off, so it cannot name it.
 func TestLongResults(t *testing.T) {
-	text, refs, err := Call(t.Context(), many{}, "issues", nil)
+	got, err := Call(t.Context(), many{}, "issues", nil)
+	text, refs := got.Text, got.Refs
 	if err != nil || utf8.RuneCountInString(text) > maxResult+100 || !strings.HasSuffix(text, "[cut here, because the text is longer]") {
 		t.Errorf("%d characters, %v", utf8.RuneCountInString(text), err)
 	}
@@ -39,7 +40,8 @@ func TestLongResults(t *testing.T) {
 	if begun := strings.Count(text, `{"ref":`); begun != len(refs)+1 {
 		t.Errorf("the cut is not in a record, so this test shows nothing: %d begun, %d references", begun, len(refs))
 	}
-	text, _, err = Call(t.Context(), many{}, "issue", map[string]any{"project": "web", "number": 1.0})
+	got, err = Call(t.Context(), many{}, "issue", map[string]any{"project": "web", "number": 1.0})
+	text = got.Text
 	if err != nil || strings.Count(text, "ä") != maxPart || !strings.Contains(text, "[cut here") {
 		t.Errorf("%d characters, %v", utf8.RuneCountInString(text), err)
 	}

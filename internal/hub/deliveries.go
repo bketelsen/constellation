@@ -78,13 +78,20 @@ func (h *Hub) serveRetry(w http.ResponseWriter, r *http.Request, token store.Tok
 	if !readBody(w, r, wire.API, 128<<10, &retry) {
 		return
 	}
-	h.changeDelivery(w, r, token, "retry", retry.ChangeID, func(ctx context.Context, changeID string) (string, error) {
-		id := r.PathValue("delivery")
-		ask := h.Deliveries.Retry
-		if token.Kind != auth.Browser {
-			ask = h.Deliveries.RetryByClient
+	if retry.UpdatedAt != nil && token.Kind != auth.Browser {
+		http.Error(w, "only a browser can say with updatedAt what it has shown", http.StatusBadRequest)
+		return
+	}
+	h.changeDelivery(w, r, token, "retry", retry.ChangeID, func(ctx context.Context, changeID string) (_ string, err error) {
+		id, note := r.PathValue("delivery"), strings.TrimSpace(retry.Note)
+		switch {
+		case token.Kind != auth.Browser:
+			_, err = h.Deliveries.RetryByClient(ctx, id, note, changeID)
+		case retry.UpdatedAt != nil:
+			_, err = h.Deliveries.RetryShown(ctx, id, note, changeID, *retry.UpdatedAt)
+		default:
+			_, err = h.Deliveries.Retry(ctx, id, note, changeID)
 		}
-		_, err := ask(ctx, id, strings.TrimSpace(retry.Note), changeID)
 		return id, err
 	})
 }
@@ -145,7 +152,7 @@ func (h *Hub) changeDelivery(w http.ResponseWriter, r *http.Request, token store
 	}
 	id, err := change(ctx, once)
 	switch {
-	case errors.Is(err, delivery.ErrNotWaiting), errors.Is(err, delivery.ErrNoNote), errors.Is(err, delivery.ErrEnded),
+	case errors.Is(err, delivery.ErrNotWaiting), errors.Is(err, delivery.ErrMovedOn), errors.Is(err, delivery.ErrNoNote), errors.Is(err, delivery.ErrEnded),
 		errors.Is(err, store.ErrStale), errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange), errors.Is(err, delivery.ErrIssueChanged):
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

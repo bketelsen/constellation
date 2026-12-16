@@ -1,6 +1,7 @@
 import type { DeliverySummary, Home } from "@constellation/schema/api";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Actions } from "./actions.ts";
+import { Order } from "./offers.tsx";
 import { Notifications } from "./push.tsx";
 import { Proposals } from "./proposals.tsx";
 import { Card, Link, type Now, Time } from "./card.tsx";
@@ -26,6 +27,7 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
           {home.movesDeliveries && <a href="#rules">Merge rules</a>}
         </p>
       )}
+      {home.chiefOrder && <Order order={home.chiefOrder} deliveries={home.deliveries} now={now} actions={actions} />}
       <Group title="Moving" list={all.moving} now={now} actions={home.movesDeliveries ? actions : undefined} />
       {home.movesDeliveries && <OtherPulls home={home} now={now} />}
       <Group title="Recent" list={all.recent} now={now} />

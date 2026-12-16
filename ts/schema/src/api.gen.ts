@@ -590,12 +590,16 @@ export interface RetryDelivery {
    */
   note?: string;
   /**
+   * The updatedAt of the DeliverySummary that the owner sees. When the delivery has changed since, the retry is refused, because its note is about where the delivery stopped then. From a browser only.
+   */
+  updatedAt?: string;
+  /**
    * Made by the page for this change. Once the change is made, the same request again changes nothing and is answered with where the delivery is now, so a page that lost the answer can ask again. A refused one was not made, and can be asked for again. Refused when the Hub does not know it and its time is more than a day from the Hub's. A browser must send one.
    */
   changeId?: events.Ulid;
 }
 /**
- * Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. Also for POST /v1/deliveries/{delivery}/first: put it before all other open ones. No body is the same as an empty one.
+ * Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. Also for POST /v1/deliveries/{delivery}/first: put it before all other open ones, and from a browser for POST /v1/chief/turns/{turn}/old-order: put the order back that the chief changed, with its ChiefOrder as the answer. No body is the same as an empty one.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "CancelDelivery".
@@ -646,6 +650,7 @@ export interface Home {
    * The changes of projects that wait for the owner's approval, oldest first. Left out when there is none.
    */
   proposals?: ProjectProposal[];
+  chiefOrder?: ChiefOrder;
 }
 /**
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
@@ -698,6 +703,25 @@ export interface PullLine {
    * Of the newest commit. Left out when it has no checks.
    */
   checks?: "passed" | "failed" | "running";
+}
+/**
+ * The newest order that the chief made, only while the old one can be put back.
+ */
+export interface ChiefOrder {
+  turn: events.Ulid;
+  at: string;
+  /**
+   * Those that it put before all others, in this order.
+   */
+  deliveries: events.Ulid[];
+  /**
+   * Whether POST /v1/chief/turns/{turn}/old-order puts the old order back now: for a day, as long as nobody has changed the order since.
+   */
+  undo: boolean;
+  /**
+   * When the owner has put the old order back.
+   */
+  undoneAt?: string;
 }
 /**
  * Hub -> browser, the answer of GET /v1/push: what a browser needs to turn its notifications on, and whether they are.
@@ -804,7 +828,7 @@ export interface Chief {
    */
   runner: boolean;
   /**
-   * Those that the turns refer to, as they are now. One that the Hub does not have any more is left out.
+   * Those that the turns, their offers and their orders refer to, as they are now. One that the Hub does not have any more is left out.
    */
   deliveries: DeliverySummary[];
   /**
@@ -852,6 +876,81 @@ export interface ChiefTurn {
    */
   tookMs?: number;
   tokens?: TaskTokens;
+  /**
+   * What the chief has prepared for the owner to tap. Only with an answer that is done, and left out when there is none.
+   */
+  offers?: ChiefOffer[];
+  order?: ChiefOrder1;
+}
+/**
+ * A change that the chief has prepared. The card shows the record of the Hub or of GitHub, and the tap goes to the same endpoint as the button of the other page.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ChiefOffer".
+ */
+export interface ChiefOffer {
+  kind: "start" | "cancel" | "retry";
+  /**
+   * With start: that of the issue.
+   */
+  project?: project.Name;
+  /**
+   * With start: that of the issue.
+   */
+  number?: number;
+  /**
+   * The delivery to cancel or to let go on. With start: the one that the issue has got, which is left out before. It is in deliveries.
+   */
+  delivery?: events.Ulid;
+  /**
+   * With retry: the words of the chief for the agent, which the owner can change. Left out when there are none.
+   */
+  note?: string;
+  /**
+   * Whether the change can still be made. False for a start when the issue has a delivery, for a cancel when the delivery has ended, and for a retry when the delivery has changed since.
+   */
+  open: boolean;
+}
+/**
+ * Left out when this turn did not change the order of the work.
+ */
+export interface ChiefOrder1 {
+  turn: events.Ulid;
+  at: string;
+  /**
+   * Those that it put before all others, in this order.
+   */
+  deliveries: events.Ulid[];
+  /**
+   * Whether POST /v1/chief/turns/{turn}/old-order puts the old order back now: for a day, as long as nobody has changed the order since.
+   */
+  undo: boolean;
+  /**
+   * When the owner has put the old order back.
+   */
+  undoneAt?: string;
+}
+/**
+ * An order of the work that the chief made.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ChiefOrder".
+ */
+export interface ChiefOrder2 {
+  turn: events.Ulid;
+  at: string;
+  /**
+   * Those that it put before all others, in this order.
+   */
+  deliveries: events.Ulid[];
+  /**
+   * Whether POST /v1/chief/turns/{turn}/old-order puts the old order back now: for a day, as long as nobody has changed the order since.
+   */
+  undo: boolean;
+  /**
+   * When the owner has put the old order back.
+   */
+  undoneAt?: string;
 }
 /**
  * Hub -> browser, the answer of GET /v1/issues: the open issues of each project with a repository at GitHub.

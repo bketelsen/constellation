@@ -15,7 +15,7 @@ Contracts: [api.schema.json](../../schema/api.schema.json),
 [pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) with all other open pull requests, the page of a
 [delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it, and the
 [open issues](hub-core.md#issues-in-the-api), where the owner starts one, [notifications](#notifications) and the [merge rules](#merge-rules). Beside the steps, the owner
-[approves changes of projects](#what-the-owner-sees), and there are the first three steps of [the chief](chief.md), which is
+[approves changes of projects](#what-the-owner-sees), and there are the first four steps of [the chief](chief.md), which is
 off by default.
 
 ## Overview
@@ -67,6 +67,8 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
 - **When the app is not connected,** a bar says since when, and each time on the page is the
   time of what it shows. Actions are off. The bar is over the lower end of the screen, so it
   moves nothing under a finger when it comes or goes.
+- **When the chief has changed [the order](chief.md#the-order),** a notice above "Moving" says so, with a button that puts
+  the old one back.
 - The button for a new issue comes after what needs the owner.
 - **When no runner is connected, or the Hub drains** ([issue
   104](https://github.com/bketelsen/constellation/issues/104)), the page says it at the top,
@@ -75,7 +77,8 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
 **The chief's page,** `/#chief`, is there when [the Hub has a chief](chief.md#the-program). The owner asks a
 question and reads the answer while it is written. A delivery or a waiting change of a project
 that has a line of its own in the answer is there as the card of the home page, with its state now, and any other record as
-[a link](chief.md#where-an-answer-comes-from). The page says when the question waits, when no
+[a link](chief.md#where-an-answer-comes-from). Below the answer are [the cards](chief.md#tools) of what the chief has prepared, each with
+the button of the other page and the text of an issue or a note, and the notice of a new order. The page says when the question waits, when no
 runner is there, and why there is no answer, and it can stop one. [Chief](chief.md#when-something-goes-wrong)
 has each case.
 

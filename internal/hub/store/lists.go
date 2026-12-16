@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"slices"
+	"time"
 )
 
 // Lists of plain strings are stored as JSON, also two in one object. They are not wire input, and this
@@ -46,6 +47,50 @@ type ChiefRefs struct {
 type ChiefGiven struct {
 	Try  int      `json:"try"`
 	Refs []string `json:"refs,omitempty"`
+	// Offer is what the call prepared for the owner.
+	Offer *ChiefOffer `json:"offer,omitempty"`
+}
+
+// ChiefOffer is a change that the chief has prepared, as chief.Offer. Only the owner makes it.
+type ChiefOffer struct {
+	Kind     string `json:"kind"`
+	Project  string `json:"project,omitempty"`
+	Number   int    `json:"number,omitempty"`
+	Delivery string `json:"delivery,omitempty"`
+	Note     string `json:"note,omitempty"`
+	// Since is when the delivery had last changed.
+	Since time.Time `json:"since,omitzero"`
+}
+
+// Offers returns what the calls have prepared whose results the runner has got. Of two for the same issue or
+// delivery the later one counts.
+func (r ChiefRefs) Offers() (all []ChiefOffer) {
+	for _, id := range r.Got {
+		if o := r.Calls[id].Offer; o != nil {
+			all = slices.DeleteFunc(all, func(b ChiefOffer) bool {
+				return b.Delivery == o.Delivery && b.Project == o.Project && b.Number == o.Number
+			})
+			all = append(all, *o)
+		}
+	}
+	return all
+}
+
+// chiefMove is a delivery that the chief has moved, with its place before and after.
+type chiefMove struct {
+	ID     string `json:"id"`
+	Before int64  `json:"before"`
+	After  int64  `json:"after"`
+}
+
+func formatMoves(moves []chiefMove) string {
+	raw, _ := json.Marshal(moves) // strings and numbers always encode
+	return string(raw)
+}
+
+func parseMoves(raw string) (moves []chiefMove, err error) {
+	err = json.Unmarshal([]byte(raw), &moves)
+	return moves, err
 }
 
 // Read returns the references of all that the runner has got. What the Hub has only sent can be lost.

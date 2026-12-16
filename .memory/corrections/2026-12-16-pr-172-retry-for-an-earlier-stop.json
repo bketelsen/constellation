@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A check that only decides whether a page shows a button does not protect the change behind it: the state can move on before the tap. The request has to say what was on the screen (updatedAt), and the endpoint has to refuse when that has changed.",
+  "evidence": "bketelsen/constellation#172, cross-review of head 40397b7c4c4efda833afda5cfc4827f458489348",
+  "promoted_to": "internal/hub/delivery/engine_test.go"
+}

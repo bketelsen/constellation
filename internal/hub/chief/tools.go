@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bketelsen/constellation/pkg/schema/api"
+	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 )
 
@@ -19,9 +20,12 @@ const (
 	// maxResult and maxPart are in characters, of the result of a call and of one text of others in it.
 	maxResult = 40_000
 	maxPart   = 8_000
+	// maxOrder is how many deliveries one call puts first, and maxNote as in RetryDelivery.
+	maxOrder = 10
+	maxNote  = 10_000
 )
 
-// Records is what the tools read. Nothing in it changes anything, and that is why no tool can.
+// Records is what the tools read. Nothing in it changes anything.
 type Records interface {
 	// Home is what the home page shows, as in the brief.
 	Home(ctx context.Context) (api.Home, error)
@@ -33,6 +37,31 @@ type Records interface {
 	Issue(ctx context.Context, project string, number int) (api.Issue, error)
 	// Projects also returns a text for each project that cannot be read.
 	Projects(ctx context.Context) (all []api.ProjectVersion, unreadable []string, err error)
+}
+
+// Hub is what the tools have. Order is the one thing in it that changes something.
+type Hub interface {
+	Records
+	// Order puts these deliveries before all others, in this order. It returns false when they come first already.
+	Order(ctx context.Context, deliveries []string) (changed bool, err error)
+}
+
+// Offer is a change that a tool has prepared. Nothing makes it but the tap of the owner.
+type Offer struct {
+	Kind api.ChiefOfferKind
+	// Project and Number are those of the issue to start.
+	Project string
+	Number  int
+	// Delivery is the one to cancel or to let go on, and Since when it had last changed.
+	Delivery, Note string
+	Since          time.Time
+}
+
+// Result is what a call returns: the text for the model, the references that the text has, and what it has prepared.
+type Result struct {
+	Text  string
+	Refs  []string
+	Offer *Offer
 }
 
 // Problem is an error that the model gets to read, such as about a delivery that is not there.
@@ -63,9 +92,10 @@ func clip(text string, most int) string {
 
 type tool struct {
 	name, about string
-	// takes are the arguments: the name, the type and what it is. A name that ends with ? can be left out.
+	// takes are the arguments: the name, the type and what it is. A name that ends with ? can be left out. The type
+	// list is one of texts.
 	takes [][3]string
-	run   func(ctx context.Context, r Records, a arguments, refs *given) (any, error)
+	run   func(ctx context.Context, h Hub, a arguments, refs *given) (any, error)
 }
 
 // tools are all that the chief has. A test calls each, and compares all that the Hub has stored.
@@ -82,6 +112,12 @@ var tools = []tool{
 		nil, pulls},
 	{"projects", "The projects that the Hub knows, or with a name all settings of one: its repository, checks, limits, and what its tasks can reach.",
 		[][3]string{{"project?", "string", "the name of one"}}, projects},
+	{"offer_start", "Prepares the start of an open issue: the owner gets a card below your answer with the whole text of the issue and a button that starts it. Nothing starts before they tap it.",
+		[][3]string{{"project", "string", "the name of the project"}, {"number", "integer", "the number of the issue"}}, offerStart},
+	{"offer_change", "Prepares a change of one delivery: the owner gets its card below your answer with a button. With cancel its work stops for good. With retry, one that waits for the owner goes on with a full set of coding rounds. Nothing changes before they tap it.",
+		[][3]string{{"delivery", "string", "its ref or its id"}, {"change", "string", "cancel or retry"}, {"note?", "string", "only for retry: what the agent has to do, in the owner's words. The owner can change it. A delivery that is ready needs one"}}, offerChange},
+	{"order", "Puts deliveries that are moving before all others, at once and without a tap. Their steps then start first, and no running task stops. One answer can do it once. The page tells the owner, with a button that puts the old order back.",
+		[][3]string{{"deliveries", "list", "the refs or ids of 1 to 10 deliveries, the first one first. All others follow in the order that they have"}}, order},
 }
 
 // Tools are for the runner, which passes the calls of them to the Hub.
@@ -92,6 +128,9 @@ func Tools() []runner.ChiefTool {
 		for _, a := range t.takes {
 			name, optional := strings.CutSuffix(a[0], "?")
 			properties[name] = map[string]any{"type": a[1], "description": a[2]}
+			if a[1] == "list" {
+				properties[name] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxOrder, "description": a[2]}
+			}
 			if !optional {
 				required = append(required, name)
 			}
@@ -102,32 +141,34 @@ func Tools() []runner.ChiefTool {
 	return all
 }
 
-// Call runs a tool. It returns the text for the model, and the references that the text has. The error is a
-// Problem when the model can read it.
-func Call(ctx context.Context, r Records, name string, args map[string]any) (text string, refs []string, err error) {
+// Call runs a tool. The error is a Problem when the model can read it.
+func Call(ctx context.Context, h Hub, name string, args map[string]any) (out Result, err error) {
 	at := slices.IndexFunc(tools, func(t tool) bool { return t.name == name })
 	if at < 0 {
-		return "", nil, Problem("there is no such tool")
+		return out, Problem("there is no such tool")
 	}
 	var has given
-	result, err := tools[at].run(ctx, r, args, &has)
+	result, err := tools[at].run(ctx, h, args, &has)
 	if err != nil {
-		return "", nil, err
+		return out, err
+	}
+	if prepared, ok := result.(Offer); ok {
+		out.Offer, result = &prepared, isPrepared
 	}
 	raw, err := json.Marshal(result)
 	if err != nil {
-		return "", nil, err
+		return out, err
 	}
-	text = clip(string(raw), maxResult)
+	out.Text = clip(string(raw), maxResult)
 	// What was cut off was not read, also when only the end of a record is missing.
 	for _, one := range has {
 		if whole, err := json.Marshal(one.in); err != nil {
-			return "", nil, err
-		} else if strings.Contains(text, string(whole)) && !slices.Contains(refs, one.ref) {
-			refs = append(refs, one.ref)
+			return Result{}, err
+		} else if strings.Contains(out.Text, string(whole)) && !slices.Contains(out.Refs, one.ref) {
+			out.Refs = append(out.Refs, one.ref)
 		}
 	}
-	return text, refs, nil
+	return out, nil
 }
 
 // given are the references of a result, each with the part of it that has to be there for the reference to count.
@@ -162,6 +203,11 @@ func (a arguments) number(name string) int {
 	return int(n)
 }
 
+// idOf returns the id of a delivery that the model names by its id or its reference.
+func idOf(named string) string {
+	return strings.TrimPrefix(strings.Trim(named, "[] "), "delivery/")
+}
+
 func ofIssue(project string, number int) string {
 	return "issue/" + project + "/" + strconv.Itoa(number)
 }
@@ -173,7 +219,7 @@ func give[T any](refs *given, ref string, record T) withRef[T] {
 	return one
 }
 
-func deliveries(ctx context.Context, r Records, a arguments, refs *given) (any, error) {
+func deliveries(ctx context.Context, r Hub, a arguments, refs *given) (any, error) {
 	all, err := r.Deliveries(ctx)
 	if err != nil {
 		return nil, err
@@ -204,8 +250,8 @@ func findings(from string, all []runner.Finding) []found {
 	return out
 }
 
-func delivery(ctx context.Context, r Records, a arguments, refs *given) (any, error) {
-	d, err := r.Delivery(ctx, strings.TrimPrefix(strings.Trim(a.text("delivery"), "[] "), "delivery/"))
+func delivery(ctx context.Context, r Hub, a arguments, refs *given) (any, error) {
+	d, err := r.Delivery(ctx, idOf(a.text("delivery")))
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +288,7 @@ func delivery(ctx context.Context, r Records, a arguments, refs *given) (any, er
 	return out, nil
 }
 
-func issues(ctx context.Context, r Records, a arguments, refs *given) (any, error) {
+func issues(ctx context.Context, r Hub, a arguments, refs *given) (any, error) {
 	list, err := r.Issues(ctx)
 	if err != nil {
 		return nil, err
@@ -287,7 +333,7 @@ func issues(ctx context.Context, r Records, a arguments, refs *given) (any, erro
 	return out, nil
 }
 
-func issue(ctx context.Context, r Records, a arguments, refs *given) (any, error) {
+func issue(ctx context.Context, r Hub, a arguments, refs *given) (any, error) {
 	name, number := a.text("project"), a.number("number")
 	if name == "" || number == 0 {
 		return nil, Problem("this needs the name of a project and the number of an issue")
@@ -314,7 +360,7 @@ func issue(ctx context.Context, r Records, a arguments, refs *given) (any, error
 	return give(refs, ofIssue(string(i.Project), i.Number), out), nil
 }
 
-func pulls(ctx context.Context, r Records, _ arguments, refs *given) (any, error) {
+func pulls(ctx context.Context, r Hub, _ arguments, refs *given) (any, error) {
 	home, err := r.Home(ctx)
 	if err != nil {
 		return nil, err
@@ -329,7 +375,7 @@ func pulls(ctx context.Context, r Records, _ arguments, refs *given) (any, error
 	return out, nil
 }
 
-func projects(ctx context.Context, r Records, a arguments, refs *given) (any, error) {
+func projects(ctx context.Context, r Hub, a arguments, refs *given) (any, error) {
 	all, unreadable, err := r.Projects(ctx)
 	if err != nil {
 		return nil, err
@@ -354,6 +400,73 @@ func projects(ctx context.Context, r Records, a arguments, refs *given) (any, er
 		return nil, Problem(strings.Join(append([]string{"there is no such project that can be read"}, unreadable...), "\n"))
 	}
 	return out, nil
+}
+
+// isPrepared is what the model reads of an offer.
+const isPrepared = "Prepared. The owner sees the card with its button below your answer. Nothing has happened yet, and only their tap does it."
+
+func offerStart(ctx context.Context, h Hub, a arguments, _ *given) (any, error) {
+	name, number := a.text("project"), a.number("number")
+	if name == "" || number == 0 {
+		return nil, Problem("this needs the name of a project and the number of an issue")
+	}
+	i, err := h.Issue(ctx, name, number)
+	if err != nil {
+		return nil, err
+	}
+	if i.Delivery != nil {
+		return nil, Problem("this issue has an open delivery already: " + string(i.Delivery.ID))
+	}
+	return Offer{Kind: api.ChiefOfferKindStart, Project: string(i.Project), Number: i.Number}, nil
+}
+
+func offerChange(ctx context.Context, h Hub, a arguments, _ *given) (any, error) {
+	d, err := h.Delivery(ctx, idOf(a.text("delivery")))
+	if err != nil {
+		return nil, err
+	}
+	o := Offer{Kind: api.ChiefOfferKind(a.text("change")), Delivery: string(d.Summary.ID), Since: d.Summary.UpdatedAt}
+	waitsFor := d.Summary.Status.WaitsFor
+	switch {
+	case o.Kind != api.ChiefOfferKindCancel && o.Kind != api.ChiefOfferKindRetry:
+		return nil, Problem("change must be cancel or retry")
+	case waitsFor == events.DeliveryStateWaitsForNothing:
+		return nil, Problem("this delivery has ended")
+	case o.Kind == api.ChiefOfferKindCancel:
+		return o, nil
+	case waitsFor != events.DeliveryStateWaitsForOwner:
+		return nil, Problem("this delivery goes on already: only one that waits for the owner can be retried")
+	}
+	o.Note = a.text("note")
+	switch {
+	case len([]rune(o.Note)) > maxNote:
+		return nil, Problem("the note is too long")
+	case o.Note == "" && d.Summary.Status.State == events.DeliveryStateStateReady:
+		return nil, Problem("this delivery is ready, so it needs a note that says what must change")
+	}
+	return o, nil
+}
+
+func order(ctx context.Context, h Hub, a arguments, _ *given) (any, error) {
+	var ids []string
+	named, _ := a["deliveries"].([]any)
+	for _, one := range named {
+		id, _ := one.(string)
+		if id = idOf(id); id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 || len(named) > maxOrder {
+		return nil, Problem("this needs 1 to 10 deliveries")
+	}
+	changed, err := h.Order(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	if !changed {
+		return "These come first already, so nothing has changed.", nil
+	}
+	return "Done: they come first now, in this order. The page tells the owner, with a button that puts the old order back.", nil
 }
 
 // Explain is what the model gets for an error. Of one that is no Problem it hears only that there is one.

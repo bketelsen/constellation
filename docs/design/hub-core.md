@@ -278,7 +278,7 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
 | --- | --- |
 | `GET /v1/deliveries` | 200 with a `DeliveryList`: what waits for the owner, then the other open ones, each in [the order of the work](deliveries.md#the-order-of-the-work), then the last 50 that have ended |
 | `GET /v1/deliveries/{delivery}` | 200 with a `Delivery`: also the text of the issue, the plan, the open findings, the notes of the passing reviews, all evidence and `tasks`: every task that the delivery has made, with its time and tokens (see below). 404: there is none |
-| `POST /v1/deliveries/{delivery}/retry` with a `RetryDelivery` | 200 with the `DeliverySummary` after it. 404: there is none, or the Hub was started without `-deliveries`. 409: it does not wait for the owner, it is ready and the request has no note, it has ended, or the id of the change is refused (see below). 502: the Hub could not do it, for example because GitHub did not answer |
+| `POST /v1/deliveries/{delivery}/retry` with a `RetryDelivery` | 200 with the `DeliverySummary` after it. 404: there is none, or the Hub was started without `-deliveries`. 400: a client token with `updatedAt`. 409: it does not wait for the owner, it has changed since the `updatedAt` that a browser sends, it is ready and the request has no note, it has ended, or the id of the change is refused (see below). 502: the Hub could not do it, for example because GitHub did not answer |
 | `POST /v1/deliveries/{delivery}/cancel` with a `CancelDelivery`, or without a body | 200 with the `DeliverySummary` after it. 404: as for a retry. 409: it has already ended, or the id of the change is refused. 502: as for a retry |
 | `POST /v1/deliveries/{delivery}/first` with a `CancelDelivery`, or without a body | 200 with the `DeliverySummary`. The delivery comes before all other open ones. 404, 409, 500 and 502: as for a cancel |
 
@@ -401,7 +401,8 @@ that says who can read its messages on the way, and joins the list of channels i
 the order of `GET /v1/deliveries`, the last 10 that have ended, the [drain](#draining-the-hub),
 whether the Hub moves deliveries, whether it has [a chief](#the-chief), how many runners are connected, the version of the app's
 files, and in `proposals` the [changes of projects that wait for an
-approval](#changes-that-need-an-approval), which is left out when there is none. The deliveries, the drain and the proposals are from one moment of the database, whose time is in the answer.
+approval](#changes-that-need-an-approval), which is left out when there is none. `chiefOrder` is there while an
+[order of the chief](chief.md#the-order) can be put back. The deliveries, the drain, the proposals and that order are from one moment of the database, whose time is in the answer.
 
 `otherPulls` has the open pull requests that belong to no open delivery, for the repository of each
 project at GitHub, at most the newest 100 of each:
@@ -435,9 +436,9 @@ The endpoints below `/v1/chief` are for a paired browser, and those below `/v1/r
 that was registered with `-chief`. [Chief](chief.md#a-turn) has them all, with their answers. The Hub gives each question to one
 runner at a time, beside the scheduler: it is no task, takes no slot, and goes on during a drain. Without
 `models.chief` in the [settings](deliveries.md#settings) each of them answers 404. The [tools](chief.md#tools) of the
-chief read what other endpoints of this page read, and change nothing.
+chief read what other endpoints of this page read, and change nothing but [the order of the work](chief.md#the-order).
 
-The questions and answers are in the table `chief_turns`, not in the event log, and go
+The questions and answers are in the table `chief_turns`, and the orders that the chief made in `chief_orders`, not in the event log. They go
 [90 days later](chief.md#the-conversation).
 
 ### Leases

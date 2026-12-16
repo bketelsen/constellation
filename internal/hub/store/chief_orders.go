@@ -81,6 +81,9 @@ func (s *Store) OrderChief(ctx context.Context, runnerID, runID string, ids []st
 				return err
 			}
 		}
+		if err := orderChanged(ctx, tx); err != nil {
+			return err
+		}
 		changed = true
 		_, err = tx.ExecContext(ctx, "INSERT INTO chief_orders (turn_id, at, moves) VALUES (?, ?, ?)", t.ID, now, formatMoves(moves))
 		return err
@@ -128,7 +131,7 @@ func (s *Store) ChiefOrders(ctx context.Context, turns int) ([]ChiefOrder, error
 }
 
 func chiefOrders(ctx context.Context, db querier, now int64, where string, args ...any) (all []ChiefOrder, err error) {
-	rows, err := db.QueryContext(ctx, "SELECT o.turn_id, o.at, o.moves, o.undone_at FROM chief_orders o JOIN chief_turns t ON t.id = o.turn_id "+where+" ORDER BY t.ord DESC", args...)
+	rows, err := db.QueryContext(ctx, "SELECT o.turn_id, o.at, o.moves, o.undone_at, o.over FROM chief_orders o JOIN chief_turns t ON t.id = o.turn_id "+where+" ORDER BY t.ord DESC", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -136,8 +139,9 @@ func chiefOrders(ctx context.Context, db querier, now int64, where string, args 
 	for rows.Next() {
 		var o ChiefOrder
 		var at, undone int64
+		var over bool
 		var moves string
-		if err := rows.Scan(&o.TurnID, &at, &moves, &undone); err != nil {
+		if err := rows.Scan(&o.TurnID, &at, &moves, &undone, &over); err != nil {
 			return nil, err
 		}
 		if o.moves, err = parseMoves(moves); err != nil {
@@ -147,6 +151,7 @@ func chiefOrders(ctx context.Context, db querier, now int64, where string, args 
 			o.Deliveries = append(o.Deliveries, m.ID)
 		}
 		o.At = time.UnixMilli(at).UTC()
+		o.Undo = !over && undone == 0 && now-at < Day.Milliseconds()
 		if undone != 0 {
 			o.Undone = time.UnixMilli(undone).UTC()
 		}
@@ -160,29 +165,16 @@ func chiefOrders(ctx context.Context, db querier, now int64, where string, args 
 	}
 	open, err := places(ctx, db)
 	for i, o := range all {
-		all[i].Undo = o.Undone.IsZero() && now-o.At.UnixMilli() < Day.Milliseconds() && stands(o.moves, open)
+		all[i].Undo = o.Undo && slices.ContainsFunc(open, func(p place) bool { return slices.Contains(o.Deliveries, p.id) })
 	}
 	return all, err
 }
 
-// stands says whether an order is still the one that the chief made: the deliveries that it moved and
-// that are open have their places, and no other one was put before them.
-func stands(moves []chiefMove, open []place) bool {
-	left := false
-	for i, p := range open {
-		at := slices.IndexFunc(moves, func(m chiefMove) bool { return m.ID == p.id })
-		switch {
-		case at < 0 && slices.ContainsFunc(open[i+1:], func(p place) bool {
-			return slices.ContainsFunc(moves, func(m chiefMove) bool { return m.ID == p.id })
-		}):
-			return false
-		case at >= 0 && moves[at].After != p.place:
-			return false
-		case at >= 0:
-			left = true
-		}
-	}
-	return left
+// orderChanged notes a change of the order of the work, whoever makes it: from then on no order that the
+// chief made before can be taken back. The places alone do not say it, because what came first can end.
+func orderChanged(ctx context.Context, tx *tx) error {
+	_, err := tx.ExecContext(ctx, "UPDATE chief_orders SET over = 1 WHERE over = 0")
+	return err
 }
 
 type place struct {

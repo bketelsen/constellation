@@ -2362,3 +2362,34 @@ func TestAFailedGateIsKeptWhileGitHubIsDown(t *testing.T) {
 		t.Errorf("the pushed commit is not taken over: the delivery is at %q", got)
 	}
 }
+
+// The button of a page that is behind is for where the delivery stopped then.
+func TestARetryForAnEarlierStop(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	w.run(id, ready)
+	stopped := func() time.Time {
+		d, err := w.db.DeliverySummary(ctx, id)
+		w.ok(err)
+		return d.UpdatedAt
+	}
+	newID := func() string { return ulid.MustNew(ulid.Timestamp(w.clock.Now()), rand.Reader).String() }
+	first, change := stopped(), newID()
+	for range 2 { // the second one is asked because the answer was lost
+		_, err := w.engine.RetryShown(ctx, id, "Less.", change, first)
+		w.ok(err)
+	}
+	w.clock.Advance(time.Minute)
+	w.run(id, ready)
+	before, err := w.db.Delivery(ctx, id)
+	w.ok(err)
+	if _, err := w.engine.RetryShown(ctx, id, "Less.", newID(), first); !errors.Is(err, delivery.ErrMovedOn) {
+		t.Errorf("it stopped again since: %v", err)
+	}
+	if now, err := w.db.Delivery(ctx, id); err != nil || now.Rev != before.Rev {
+		t.Errorf("revision %d after %d, %v", now.Rev, before.Rev, err)
+	}
+	if _, err := w.engine.RetryShown(ctx, id, "Less.", newID(), stopped()); err != nil {
+		t.Errorf("the stop that is there: %v", err)
+	}
+}

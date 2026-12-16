@@ -4,5 +4,6 @@ CREATE TABLE chief_orders (
   at        INTEGER NOT NULL,
   moves     TEXT NOT NULL, -- JSON: each delivery that came first, in order, with its place before and after
   undone_at INTEGER NOT NULL DEFAULT 0,
-  undone_by TEXT NOT NULL DEFAULT '' -- the browser
+  undone_by TEXT NOT NULL DEFAULT '', -- the browser
+  over      INTEGER NOT NULL DEFAULT 0 -- 1: somebody has changed the order since, so the old one stays away
 ) STRICT;

@@ -401,6 +401,17 @@ func (e deliveries) Retry(ctx context.Context, id, note, changeID string) (store
 	})
 }
 
+func (e deliveries) RetryShown(ctx context.Context, id, note, changeID string, shown time.Time) (store.Delivery, error) {
+	// As the engine does it: the same change again is not asked what it has shown.
+	if _, done, err := e.db.ChangeMade(ctx, store.Change{ID: changeID, Request: "retry " + id + " " + note}); err != nil || done {
+		return store.Delivery{}, err
+	}
+	if now, err := e.db.DeliverySummary(ctx, id); err != nil || !now.UpdatedAt.Equal(shown) {
+		return store.Delivery{}, errors.Join(err, delivery.ErrMovedOn)
+	}
+	return e.Retry(ctx, id, note, changeID)
+}
+
 func (e deliveries) RetryByClient(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
 	return e.Retry(ctx, id, note, changeID)
 }

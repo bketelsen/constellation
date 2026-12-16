@@ -13,7 +13,9 @@ import (
 var claude = vendor{
 	signIn: ".credentials.json",
 	home:   "CLAUDE_CONFIG_DIR",
-	env:    []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"},
+	// A command goes on in the background after 2 minutes unless the agent names another time, and
+	// the whole check of a project takes longer. 10 minutes is the most that an agent can name.
+	env: []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "BASH_DEFAULT_TIMEOUT_MS=600000"},
 	// Every sub-agent that its Task tool starts uses the model of the task. The variable alone
 	// is only a default, which a model named at the start of a sub-agent or in an agent
 	// definition overrides; the FORCE variable (Claude Code 2.1.257 and later) ends that.

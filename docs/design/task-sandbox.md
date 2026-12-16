@@ -282,6 +282,9 @@ when the project has a newer one and its last task is over.
 - **Time.** `-task-time` is the most that a task may take, from its fetch to the agent's
   answer, 2 hours by default. Reading the commits, pushing them and each gate have limits of
   their own.
+- **A long command of Claude Code** runs in the foreground for up to 10 minutes. Its own default is 2
+  minutes, and then the command goes on in the background. An agent that waits for such a command in
+  a loop can leave the loop behind, and the program then ends only some minutes after the answer.
 - **Update the runners first.** One from before this design stops when it gets a project with
   a `sandbox` block. The Hub gives such a project only to a runner with the label `sandbox`.
 - **A failed preparation** fails the task, with the end of what it printed. The next task tries

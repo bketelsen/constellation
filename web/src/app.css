@@ -51,6 +51,8 @@ button { font: inherit; font-weight: 600; padding: .65rem 1rem; border: 1px soli
 button.bad { background: var(--owner); color: var(--back); }
 button.plain { background: none; border-color: var(--line); color: var(--text); }
 button:disabled { background: none; border: 1px dashed var(--quiet); color: var(--quiet); }
+.turn h2 { font-size: 1rem; }
+.turn .answer { margin: .6rem 0; }
 textarea { display: block; width: 100%; margin: .3rem 0; padding: .6rem; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; }
 .proposal { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--owner); border-radius: .6rem; padding: .8rem 1rem; margin: 0 0 .7rem; }
 /* The words of a client, apart from those of the page. */
@@ -79,4 +81,5 @@ mark { background: none; color: var(--quiet); border: 1px dashed var(--quiet); b
   .steps > li > a { display: block; padding: .85rem 0 .45rem; margin-top: -.6rem; }
   section > details > summary { padding: .7rem 0; }
   .tool summary { padding: .75rem 0; }
+  .choice { display: inline-block; padding: .7rem 0; }
 }

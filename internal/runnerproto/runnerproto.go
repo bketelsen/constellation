@@ -21,6 +21,8 @@ const (
 	Path = "/v1/runner"
 	// GitAccessPath is where a runner asks for access to the repository of a step.
 	GitAccessPath = Path + "/git-access"
+	// ChiefPath is where a runner asks for the questions for the chief, and answers them.
+	ChiefPath = Path + "/chief"
 	// SubprotocolV1 is the first WebSocket subprotocol version.
 	SubprotocolV1 = string(runner.SubprotocolConstellationRunnerV1)
 	// SubprotocolV2 resends a still-leased offer after a reconnect; its runner

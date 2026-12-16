@@ -157,9 +157,19 @@ func (s *Store) pauses(ctx context.Context, q interface {
 // pause keeps the provider of a task from new tasks. It returns false for a task without
 // one.
 func (s *Store) pause(ctx context.Context, tx *tx, taskID string, length time.Duration) (bool, error) {
-	until := s.clock.Now().Add(min(max(length, minPause), maxPause))
-	return update(ctx, tx, `INSERT INTO provider_pauses SELECT provider, ? FROM tasks WHERE id = ? AND provider <> ''
-		ON CONFLICT (provider) DO UPDATE SET until = max(until, excluded.until)`, until.UnixMilli(), taskID)
+	var provider string
+	if err := tx.QueryRowContext(ctx, "SELECT provider FROM tasks WHERE id = ?", taskID).Scan(&provider); err != nil || provider == "" {
+		return false, err
+	}
+	_, err := s.pauseProvider(ctx, tx, provider, length)
+	return err == nil, err
+}
+
+// pauseProvider keeps a provider from new tasks and returns until when, in milliseconds.
+func (s *Store) pauseProvider(ctx context.Context, tx *tx, provider string, length time.Duration) (until int64, err error) {
+	err = tx.QueryRowContext(ctx, `INSERT INTO provider_pauses VALUES (?, ?)
+		ON CONFLICT (provider) DO UPDATE SET until = max(until, excluded.until) RETURNING until`, provider, s.clock.Now().Add(min(max(length, minPause), maxPause)).UnixMilli()).Scan(&until)
+	return until, err
 }
 
 // Take counts one more running task.

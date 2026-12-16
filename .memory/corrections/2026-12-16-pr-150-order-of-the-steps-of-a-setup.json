@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "docs",
+  "correction": "Steps that turn something on are gone through as the owner would do them: here the runner came before the Hub's setting, so it waited 5 minutes and the first question failed. A part that asks before the other one is ready asks again sooner than the owner gives up.",
+  "evidence": "bketelsen/constellation#150, independent review, blocking point 3",
+  "promoted_to": "internal/runner/hubclient/chief_test.go"
+}

@@ -61,6 +61,14 @@ var claude = vendor{
 		return args
 	},
 
+	// With its sandbox as in a task, although there is no command that would run in it: what the
+	// settings ask for is then the same, and the program says whether it has read them.
+	chat: func(program, model, system string) []string {
+		return []string{program, "-p", "--model", model, "--effort", "low", "--permission-mode", "bypassPermissions", "--setting-sources", "", "--strict-mcp-config",
+			"--system-prompt", system, "--settings", sandbox.Config + "/" + settingsFile, "--tools", "", "--no-session-persistence",
+			"--output-format", "stream-json", "--include-partial-messages", "--verbose"}
+	},
+
 	read: readClaude,
 }
 
@@ -74,6 +82,13 @@ type claudeLine struct {
 	Subtype string
 	// system init
 	SandboxEnabled *bool `json:"sandbox_enabled"`
+	Tools          *[]string
+	// stream_event
+	Event struct {
+		Type         string
+		Delta        struct{ Type, Text string }
+		ContentBlock struct{ Type string } `json:"content_block"`
+	}
 	// assistant and user
 	Message struct {
 		ID         string
@@ -111,6 +126,8 @@ type claudeBlock struct {
 
 var errNoSandbox = errors.New("claude runs without its sandbox, or does not say that it has one, so the agent could read its sign-in")
 
+var errTools = errors.New("claude has tools that it was not given, or does not say that it has none, so it does not answer here")
+
 func readClaude(t *turn, raw []byte) {
 	var line claudeLine
 	if json.Unmarshal(raw, &line) != nil {
@@ -123,7 +140,20 @@ func readClaude(t *turn, raw []byte) {
 			t.boxed = line.SandboxEnabled != nil && *line.SandboxEnabled
 			if !t.boxed {
 				t.stop(errNoSandbox)
+			} else if t.task.bare && (line.Tools == nil || len(*line.Tools) > 0) {
+				t.stop(errTools)
 			}
+		}
+	case "stream_event":
+		switch {
+		case !t.task.bare || !t.boxed || t.refused != nil:
+		case isCall(line.Event.ContentBlock.Type):
+			t.stop(errTools)
+		case line.Event.Type == "message_start":
+			t.soFar = "" // the last message is the answer
+		case line.Event.Delta.Type == "text_delta" && line.Event.Delta.Text != "":
+			t.soFar += line.Event.Delta.Text
+			t.task.say(t.soFar)
 		}
 	case "assistant", "user":
 		var blocks []claudeBlock
@@ -131,6 +161,10 @@ func readClaude(t *turn, raw []byte) {
 			return // a text of the user, which is our own prompt
 		}
 		for _, b := range blocks {
+			if t.task.bare && isCall(b.Type) {
+				t.stop(errTools) // whatever its first line said
+				return
+			}
 			switch b.Type {
 			case "text":
 				if line.Type == "assistant" { // and not what the program itself tells the model
@@ -172,6 +206,9 @@ func readClaude(t *turn, raw []byte) {
 		}
 	}
 }
+
+// isCall says whether a block is a call of a tool, also of one that runs at the vendor.
+func isCall(block string) bool { return strings.HasSuffix(block, "tool_use") }
 
 // claudeText returns the text of a tool's result: a string, or a list of blocks.
 func claudeText(raw json.RawMessage) string {

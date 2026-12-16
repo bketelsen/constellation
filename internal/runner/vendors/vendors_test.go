@@ -206,6 +206,74 @@ func TestHowATurnEnds(t *testing.T) {
 	}
 }
 
+// What Claude Code 2.1.346 really prints without tools, against a server that plays the model.
+func TestRecordedChat(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "claude-chat.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	turn := newTurn(Task{Emit: func(events.Body) error { return nil }, Clock: clock.NewFake(noon), bare: true, say: func(text string) { said = append(said, text) }}, func(err error) { t.Error(err) })
+	for line := range strings.Lines(string(raw)) {
+		readClaude(turn, []byte(line))
+	}
+	if !turn.complete || turn.answer != "Two need you." || !slices.Equal(said, []string{"Two ", "Two need ", "Two need you."}) || turn.spent.Input != 10 || turn.spent.Output != 5 {
+		t.Errorf("complete %t, %q, %q, %+v", turn.complete, turn.answer, said, turn.spent)
+	}
+}
+
+// A question is answered only by a program that says that it has no tools and that its sandbox is on.
+func TestAnswer(t *testing.T) {
+	sandboxtest.Need(t)
+	const (
+		starts = `{"type":"system","subtype":"init","sandbox_enabled":true,"tools":[]}` + "\n"
+		words  = `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"fi"}}}` + "\n"
+		anew   = `{"type":"stream_event","event":{"type":"message_start"}}` + "\n"
+		done   = `{"type":"result","subtype":"success","result":"fine","usage":{"input_tokens":3}}` + "\n"
+		// The program would go on for ever.
+		stays = "!exec tail -f /dev/null\n"
+	)
+	for name, tc := range map[string]struct {
+		prompt, answer, err string
+		said                []string
+		limit               bool
+	}{
+		"an answer":                       {prompt: starts + words + words + done, answer: "fine", said: []string{"fi", "fifi"}},
+		"only the last message counts":    {prompt: starts + words + anew + words + done, answer: "fine", said: []string{"fi", "fi"}},
+		"a tool":                          {prompt: strings.Replace(starts, "[]", `["Bash"]`, 1) + words + stays, err: "claude has tools"},
+		"a tool of a server":              {prompt: strings.Replace(starts, "[]", `["mcp__x__y"]`, 1) + words + stays, err: "claude has tools"},
+		"nothing said about tools":        {prompt: strings.Replace(starts, `,"tools":[]`, "", 1) + words + stays, err: "claude has tools"},
+		"no sandbox":                      {prompt: strings.Replace(starts, "true", "false", 1) + words + stays, err: "without its sandbox"},
+		"words before it has said either": {prompt: words + done + stays, err: "without its sandbox"},
+		"a call after it said none":       {prompt: starts + words + `{"type":"assistant","message":{"content":[{"type":"text","text":"fi"},{"type":"tool_use","id":"a","name":"Bash","input":{}}]}}` + "\n" + words + stays, err: "claude has tools", said: []string{"fi"}},
+		"a call that begins":              {prompt: starts + words + `{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"server_tool_use","id":"a","name":"web_search"}}}` + "\n" + words + done, err: "claude has tools", said: []string{"fi"}},
+		"the limit of the plan":           {prompt: starts + words + claudeLimit, err: "reached its limit", said: []string{"fi"}, limit: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := program(t, "claude")
+			b, dir := box(t, r)
+			var said []string
+			answer, spent, err := r.Answer(t.Context(), Question{Box: b, Dir: dir, Model: "sonnet", System: "Be short.", Prompt: tc.prompt,
+				Say: func(text string) { said = append(said, text) }, Clock: clock.NewFake(noon)})
+			if answer != tc.answer || (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) || !slices.Equal(said, tc.said) {
+				t.Errorf("%q, %v, on the way %q", answer, err, said)
+			}
+			if _, limit := errors.AsType[*LimitError](err); limit != tc.limit || tc.answer != "" && spent.Input != 3 {
+				t.Errorf("a limit: %t, used %+v", limit, spent)
+			}
+		})
+	}
+	if _, _, err := program(t, "codex").Answer(t.Context(), Question{}); err == nil || !strings.Contains(err.Error(), "cannot run without tools") {
+		t.Errorf("codex: %v", err)
+	}
+	command := strings.Join(claude.chat("claude", "sonnet", "Be short."), "|")
+	for _, want := range []string{"|--model|sonnet|", "|--setting-sources||", "|--strict-mcp-config|", "|--tools||", "|--effort|low|", "|--system-prompt|Be short.|", "|--settings|/run/constellation/config/settings.json|", "|--no-session-persistence|"} {
+		if !strings.Contains(command, want) {
+			t.Errorf("no %q in %s", want, command)
+		}
+	}
+}
+
 // The task's record must be whole, and each call in it has an end.
 func TestRecordOfATurn(t *testing.T) {
 	sandboxtest.Need(t)

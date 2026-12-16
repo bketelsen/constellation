@@ -61,6 +61,9 @@ type vendor struct {
 	// command runs one prompt, which comes from the standard input. schema is the JSON
 	// Schema of the answer, "" for a text.
 	command func(program, model, schema string) []string
+	// chat is like command, for a question to a program that has no tools, with rules of its own.
+	// It is nil for a program that cannot do that.
+	chat func(program, model, system string) []string
 	// clutter are names that its sandbox adds to the checkout while a command runs. Git must
 	// not see them there: it cannot add them, and no check would find a clean checkout.
 	clutter []string
@@ -110,6 +113,21 @@ type Task struct {
 	Emit               func(events.Body) error
 	Stderr             io.Writer
 	Clock              clock.Clock
+
+	// bare stops a program that has a tool, and say gets the whole text so far. See Answer.
+	bare bool
+	say  func(text string)
+}
+
+// Question is one prompt for a program that knows only what the prompt says. It gets no tools.
+type Question struct {
+	Box    sandbox.Sandbox // as in Task, with an empty Work
+	Dir    string          // as in Task
+	Model  string
+	System string // the rules, instead of those of the program
+	Prompt string
+	Say    func(text string) // gets the whole answer so far, each time that there is more
+	Clock  clock.Clock
 }
 
 // LimitError says that the plan or the key of a program has reached its limit.
@@ -131,33 +149,54 @@ func (r Runtime) Run(ctx context.Context, task Task) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if len(v.clutter) > 0 {
+		if err := exclude(task.Box.Work, v.clutter); err != nil {
+			return "", err
+		}
+	}
+	answer, _, err := r.run(ctx, v, task, v.command(r.Program, task.Model, task.Schema))
+	return answer, err
+}
+
+// Answer asks a question. It returns an error when the program says that it has any tool, or does
+// not say that it has none, and what it has used also with an error.
+func (r Runtime) Answer(ctx context.Context, q Question) (string, events.Usage, error) {
+	v, err := r.vendor()
+	if err == nil && v.chat == nil {
+		err = fmt.Errorf("%s cannot run without tools", r.Kind)
+	}
+	if err != nil {
+		return "", events.Usage{}, err
+	}
+	// There is no record of it: the Hub keeps the answer. What the program writes beside it is in an
+	// error, and in no log, because it can have words of the answer.
+	task := Task{Box: q.Box, Dir: q.Dir, Model: q.Model, Prompt: q.Prompt, Emit: func(events.Body) error { return nil }, Stderr: io.Discard, Clock: q.Clock, bare: true, say: q.Say}
+	return r.run(ctx, v, task, v.chat(r.Program, q.Model, q.System))
+}
+
+func (r Runtime) run(ctx context.Context, v vendor, task Task, program []string) (answer string, spent events.Usage, err error) {
 	config := filepath.Join(task.Dir, "config")
 	if err := os.Mkdir(config, 0o700); err != nil {
-		return "", err
+		return "", spent, err
 	}
 	if v.settings != nil {
 		raw, err := v.settings(task.Hosts)
 		if err != nil {
-			return "", err
+			return "", spent, err
 		}
 		if err := os.WriteFile(filepath.Join(config, settingsFile), raw, 0o600); err != nil {
-			return "", err
+			return "", spent, err
 		}
 	}
 	if v.commandsEnv != "" {
 		text := "export '" + strings.Join(sandbox.CommandEnv, "' '") + "'\n"
 		if err := os.WriteFile(filepath.Join(config, commandsFile), []byte(text), 0o600); err != nil {
-			return "", err
+			return "", spent, err
 		}
 	}
 	if task.Schema != "" {
 		if err := os.WriteFile(filepath.Join(config, schemaFile), []byte(task.Schema), 0o600); err != nil {
-			return "", err
-		}
-	}
-	if len(v.clutter) > 0 {
-		if err := exclude(task.Box.Work, v.clutter); err != nil {
-			return "", err
+			return "", spent, err
 		}
 	}
 	box := task.Box
@@ -166,9 +205,9 @@ func (r Runtime) Run(ctx context.Context, task Task) (string, error) {
 	if v.perModel != nil {
 		box.Env = append(box.Env, v.perModel(task.Model)...)
 	}
-	command, err := box.Command(v.command(r.Program, task.Model, task.Schema)...)
+	command, err := box.Command(program...)
 	if err != nil {
-		return "", err
+		return "", spent, err
 	}
 
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -182,22 +221,22 @@ func (r Runtime) Run(ctx context.Context, task Task) (string, error) {
 	t.finish(ctx.Err() != nil)
 	switch {
 	case errors.Is(err, session.ErrLeftover):
-		return "", err
+		return "", t.spent, err
 	case t.refused != nil:
-		return "", t.refused
+		return "", t.spent, t.refused
 	case ctx.Err() != nil:
 		// The program can have ended by itself in the same moment, without an error.
-		return "", cmp.Or(err, context.Cause(ctx))
+		return "", t.spent, cmp.Or(err, context.Cause(ctx))
 	case t.limit != nil:
-		return "", t.limit
+		return "", t.spent, t.limit
 	case t.failure != "":
-		return "", fmt.Errorf("%s failed: %s", r.Kind, t.failure)
+		return "", t.spent, fmt.Errorf("%s failed: %s", r.Kind, t.failure)
 	case err != nil:
-		return "", fmt.Errorf("%s failed: %w\n%s", r.Kind, err, last.text())
+		return "", t.spent, fmt.Errorf("%s failed: %w\n%s", r.Kind, err, last.text())
 	case !t.complete:
-		return "", fmt.Errorf("%s ended without an answer\n%s", r.Kind, last.text())
+		return "", t.spent, fmt.Errorf("%s ended without an answer\n%s", r.Kind, last.text())
 	}
-	return t.answer, nil
+	return t.answer, t.spent, nil
 }
 
 // exclude hides names at the top of a checkout from git, for this checkout alone. A file

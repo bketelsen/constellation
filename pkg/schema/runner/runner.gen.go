@@ -12,6 +12,198 @@ import "reflect"
 import "regexp"
 import "unicode/utf8"
 
+// Runner -> Hub, POST /v1/runner/chief/{run}/done: how a run ended.
+type ChiefDone struct {
+	// The plan has reached its limit, for this long as far as the runner knows. Only
+	// with failed.
+	LimitedForMs *int `json:"limitedForMs,omitzero"`
+
+	// Why it failed.
+	Reason *string `json:"reason,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status ChiefDoneStatus `json:"status"`
+
+	// The answer, or as much of it as there was.
+	Text string `json:"text"`
+
+	// Usage corresponds to the JSON schema field "usage".
+	Usage events.Usage `json:"usage"`
+}
+
+type ChiefDoneStatus string
+
+const ChiefDoneStatusDone ChiefDoneStatus = "done"
+const ChiefDoneStatusFailed ChiefDoneStatus = "failed"
+
+var enumValues_ChiefDoneStatus = []interface{}{
+	"done",
+	"failed",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefDoneStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ChiefDoneStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ChiefDoneStatus, v)
+	}
+	*j = ChiefDoneStatus(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefDone) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in ChiefDone: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in ChiefDone: required")
+	}
+	if _, ok := raw["usage"]; raw != nil && !ok {
+		return fmt.Errorf("field usage in ChiefDone: required")
+	}
+	type Plain ChiefDone
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.LimitedForMs != nil && 9007199254740991 < *plain.LimitedForMs {
+		return fmt.Errorf("field %s: must be <= %v", "limitedForMs", 9007199254740991)
+	}
+	if plain.LimitedForMs != nil && 1 > *plain.LimitedForMs {
+		return fmt.Errorf("field %s: must be >= %v", "limitedForMs", 1)
+	}
+	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) > 2000 {
+		return fmt.Errorf("field %s length: must be <= %d", "reason", 2000)
+	}
+	if utf8.RuneCountInString(string(plain.Text)) > 16000 {
+		return fmt.Errorf("field %s length: must be <= %d", "text", 16000)
+	}
+	*j = ChiefDone(plain)
+	return nil
+}
+
+// Hub -> runner, the answer of POST /v1/runner/chief/{run}/progress.
+type ChiefGoOn struct {
+	// False when this run is over, such as after a stop. The runner then ends the
+	// program and sends nothing more.
+	GoOn bool `json:"goOn"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefGoOn) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["goOn"]; raw != nil && !ok {
+		return fmt.Errorf("field goOn in ChiefGoOn: required")
+	}
+	type Plain ChiefGoOn
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ChiefGoOn(plain)
+	return nil
+}
+
+// Runner -> Hub, POST /v1/runner/chief/{run}/progress, once a second while the
+// text grows and every 5 seconds otherwise.
+type ChiefProgress struct {
+	// All of the answer so far.
+	Text string `json:"text"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefProgress) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in ChiefProgress: required")
+	}
+	type Plain ChiefProgress
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Text)) > 16000 {
+		return fmt.Errorf("field %s length: must be <= %d", "text", 16000)
+	}
+	*j = ChiefProgress(plain)
+	return nil
+}
+
+// Hub -> runner, the answer of POST /v1/runner/chief/next: one question of the
+// owner for the chief (ADR-0030). It is no task and takes no slot. Not a message
+// of the WebSocket, like the other Chief types.
+type ChiefTurn struct {
+	// A model of Claude Code.
+	Model string `json:"model"`
+
+	// Prompt corresponds to the JSON schema field "prompt".
+	Prompt string `json:"prompt"`
+
+	// Names this run in the later requests. A turn that is given out again gets
+	// another one, and nothing with the older one counts.
+	Run events.Ulid `json:"run"`
+
+	// The rules, instead of those that the program has for coding.
+	System string `json:"system"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefTurn) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["model"]; raw != nil && !ok {
+		return fmt.Errorf("field model in ChiefTurn: required")
+	}
+	if _, ok := raw["prompt"]; raw != nil && !ok {
+		return fmt.Errorf("field prompt in ChiefTurn: required")
+	}
+	if _, ok := raw["run"]; raw != nil && !ok {
+		return fmt.Errorf("field run in ChiefTurn: required")
+	}
+	if _, ok := raw["system"]; raw != nil && !ok {
+		return fmt.Errorf("field system in ChiefTurn: required")
+	}
+	type Plain ChiefTurn
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Model)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "model", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Prompt)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "prompt", 1)
+	}
+	if utf8.RuneCountInString(string(plain.System)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "system", 1)
+	}
+	*j = ChiefTurn(plain)
+	return nil
+}
+
 type Commit string
 
 // UnmarshalJSON implements json.Unmarshaler.

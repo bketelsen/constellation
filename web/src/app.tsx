@@ -1,6 +1,7 @@
 import { type ComponentChild, render } from "preact";
-import type { Delivery, Home, Issue, IssueList, MergeRules, ProjectProposalPage } from "@constellation/schema/api";
+import type { Chief, Delivery, Home, Issue, IssueList, MergeRules, ProjectProposalPage } from "@constellation/schema/api";
 import { Actions } from "./actions.ts";
+import { ChiefPage } from "./chief.tsx";
 import { DeliveryPage } from "./delivery.tsx";
 import { Frame } from "./frame.tsx";
 import { HomePage } from "./home.tsx";
@@ -8,9 +9,9 @@ import { IssuePage, IssuesPage } from "./issues.tsx";
 import { ProposalPage, proposal, proposalIn } from "./proposals.tsx";
 import { RulesPage } from "./rules.tsx";
 import { type Answer, type Env, type Shown, View } from "./view.ts";
-import { Signals, change, delivery, home, issue, issues, pair, rules } from "./hub.ts";
+import { Signals, change, chief, delivery, home, issue, issues, pair, rules } from "./hub.ts";
 import { badge, opened } from "./push.tsx";
-import { clean, deliveryIn, groups, issueIn, pairingCode } from "./words.ts";
+import { clean, deliveryIn, groups, issueIn, opens, pairingCode } from "./words.ts";
 
 const root = document.getElementById("app")!;
 const env: Env = {
@@ -24,14 +25,14 @@ let notice: string | undefined;
 const version = document.querySelector<HTMLMetaElement>("meta[name=version]")!.content;
 let view: Pick<View<unknown>, "open" | "close" | "signal" | "ask"> | undefined;
 let draw = () => {};
-/** Each answer about issues is a question to GitHub, so their pages ask only at intervals. */
+/** Each answer about issues is a question to GitHub, and no event tells of the chief, so these pages ask only at intervals. */
 let signalled = true;
 /** Another page was opened, and the focus is not on it yet. */
 let moved = false;
 const actions = new Actions(env, sessionStorage, change, () => draw(), () => view?.ask());
 
-/** Makes the view of a page, which then gets the answers and the signals. */
-function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<Answer<T>>, page: (shown: Shown<T>) => ComponentChild, title: (value: T) => string): void {
+/** Makes the view of a page, which then gets the answers and the signals. While moves says so, it asks again after a second. */
+function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<Answer<T>>, page: (shown: Shown<T>) => ComponentChild, title: (value: T) => string, moves?: (value: T) => boolean): void {
   view?.close();
   let shown: Shown<T> = { fresh: false };
   const turns = new WeakMap<T, number>();
@@ -52,6 +53,7 @@ function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<A
     if (next.value) actions.answered(turns.get(next.value)!);
     if (next.refused && next.refused.code !== 404 && next.refused.code !== 502) signals.close();
     else if (next.fresh && !document.hidden) signals.open(); // also after a browser gave up on the stream
+    if (next.value && next.fresh && moves?.(next.value)) mine.signal();
     draw();
   });
   view = mine;
@@ -70,7 +72,7 @@ function open(): void {
   const id = deliveryIn(location.hash);
   const one = issueIn(location.hash);
   const change = proposalIn(location.hash);
-  signalled = !one && location.hash !== "#issues";
+  signalled = !one && location.hash !== "#issues" && location.hash !== "#chief";
   if (id) {
     show<Delivery>(
       (signal) => delivery(id, signal),
@@ -106,6 +108,17 @@ function open(): void {
       issues,
       (shown) => <Frame key="issues" shown={shown} notice={notice} back={{ to: "#", text: "All deliveries" }}>{(value, now) => <IssuesPage value={value} now={now} />}</Frame>,
       () => "Open issues",
+    );
+  } else if (location.hash === "#chief") {
+    show<Chief>(
+      chief,
+      (shown) => (
+        <Frame key="chief" shown={shown} notice={notice} back={{ to: "#", text: "All deliveries" }} missing="This Hub has no chief: its settings name no model for it">
+          {(value, now) => <ChiefPage value={value} now={now} actions={actions} />}
+        </Frame>
+      ),
+      () => "Chief",
+      (value) => value.turns.some(opens),
     );
   } else if (location.hash === "#rules") {
     show<MergeRules>(

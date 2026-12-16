@@ -5,8 +5,8 @@ The order in which Constellation is built, to reach the
 something that the owner can run and judge.
 
 **What is built:** Phase 1, as its design docs describe. Phase 2 was trials and left no
-code. Phase 3 is done, and Phase 4 is being built. Everything in
-a later phase is planned. A choice there that has no ADR is tentative,
+code. Phase 3 is done, and Phase 4 is being built. Of Phase 5 the first step is there, off by
+default. Everything else in a later phase is planned. A choice there that has no ADR is tentative,
 and the phase that builds it writes the ADR first.
 
 ## Phase 1 — Hub, one runner, one agent
@@ -128,6 +128,10 @@ the steps, is in [Web app](../design/web-app.md), and follows
 A chat with one chief of staff, in the web app. The design, with the steps, is in
 [Chief](../design/chief.md), and follows
 [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md).
+
+**State on 2026-12-16:** step 1, "ask and answer", is built and off by default. It has run only with
+programs that play the model. [The first real run](../design/chief.md#the-first-real-run) and the time to the
+first words are open. Everything below that needs tools, cards or notes is planned.
 
 - The chief reads deliveries and projects through tools of the Hub, and cites the record it
   answers from. Proposals come with Phase 6.

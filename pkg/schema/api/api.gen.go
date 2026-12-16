@@ -48,12 +48,222 @@ func (j *ApplyProject) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Browser -> Hub, POST /v1/chief/turns: a question for the chief. The answer is
+// its ChiefTurn. Refused while another turn is open.
+type AskChief struct {
+	// Made by the page. It becomes the id of the turn, so the same request again asks
+	// nothing a second time. Refused when its time is more than a day from the Hub's
+	// and the Hub does not know it.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// Begin anew: the chief does not get the messages before this one.
+	Fresh bool `json:"fresh,omitzero"`
+
+	// Question corresponds to the JSON schema field "question".
+	Question string `json:"question"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AskChief) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in AskChief: required")
+	}
+	if _, ok := raw["question"]; raw != nil && !ok {
+		return fmt.Errorf("field question in AskChief: required")
+	}
+	type Plain AskChief
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if v, ok := raw["fresh"]; !ok || v == nil {
+		plain.Fresh = false
+	}
+	if matched, _ := regexp.MatchString(`\S`, string(plain.Question)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Question", `\S`)
+	}
+	if utf8.RuneCountInString(string(plain.Question)) > 8000 {
+		return fmt.Errorf("field %s length: must be <= %d", "question", 8000)
+	}
+	*j = AskChief(plain)
+	return nil
+}
+
 // Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. Also for
 // POST /v1/deliveries/{delivery}/first: put it before all other open ones. No body
 // is the same as an empty one.
 type CancelDelivery struct {
 	// As in RetryDelivery.
 	ChangeID *events.Ulid `json:"changeId,omitzero"`
+}
+
+// Hub -> browser, the answer of GET /v1/chief: the conversation with the chief.
+type Chief struct {
+	// As in Home.
+	App string `json:"app"`
+
+	// The time of the answer, by the Hub's clock.
+	At time.Time `json:"at"`
+
+	// Whether a runner for the chief has asked for work in the last minute, or works
+	// on a turn.
+	Runner bool `json:"runner"`
+
+	// The last 30, the newest first.
+	Turns []ChiefTurn `json:"turns"`
+}
+
+// One question and its answer. waiting and running are open, and at most one turn
+// is.
+type ChiefTurn struct {
+	// When the Hub got the question.
+	At time.Time `json:"at"`
+
+	// From the question to the first words, as the Hub got them.
+	FirstMs *int `json:"firstMs,omitzero"`
+
+	// Fresh corresponds to the JSON schema field "fresh".
+	Fresh bool `json:"fresh"`
+
+	// ID corresponds to the JSON schema field "id".
+	ID events.Ulid `json:"id"`
+
+	// Left out until a runner has the turn.
+	Model *string `json:"model,omitzero"`
+
+	// Question corresponds to the JSON schema field "question".
+	Question string `json:"question"`
+
+	// Why it failed.
+	Reason *string `json:"reason,omitzero"`
+
+	// With a limit of the plan: when the Hub asks the program again. Until then each
+	// question fails at once.
+	RetryAt *time.Time `json:"retryAt,omitzero"`
+
+	// State corresponds to the JSON schema field "state".
+	State ChiefTurnState `json:"state"`
+
+	// The answer, or as much of it as there is.
+	Text string `json:"text"`
+
+	// Tokens corresponds to the JSON schema field "tokens".
+	Tokens *TaskTokens `json:"tokens,omitzero"`
+
+	// From the question to the end.
+	TookMs *int `json:"tookMs,omitzero"`
+}
+
+type ChiefTurnState string
+
+const ChiefTurnStateDone ChiefTurnState = "done"
+const ChiefTurnStateFailed ChiefTurnState = "failed"
+const ChiefTurnStateRunning ChiefTurnState = "running"
+const ChiefTurnStateStopped ChiefTurnState = "stopped"
+const ChiefTurnStateWaiting ChiefTurnState = "waiting"
+
+var enumValues_ChiefTurnState = []interface{}{
+	"waiting",
+	"running",
+	"done",
+	"failed",
+	"stopped",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefTurnState) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ChiefTurnState {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ChiefTurnState, v)
+	}
+	*j = ChiefTurnState(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefTurn) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in ChiefTurn: required")
+	}
+	if _, ok := raw["fresh"]; raw != nil && !ok {
+		return fmt.Errorf("field fresh in ChiefTurn: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in ChiefTurn: required")
+	}
+	if _, ok := raw["question"]; raw != nil && !ok {
+		return fmt.Errorf("field question in ChiefTurn: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in ChiefTurn: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in ChiefTurn: required")
+	}
+	type Plain ChiefTurn
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.FirstMs != nil && 9007199254740991 < *plain.FirstMs {
+		return fmt.Errorf("field %s: must be <= %v", "firstMs", 9007199254740991)
+	}
+	if plain.FirstMs != nil && 0 > *plain.FirstMs {
+		return fmt.Errorf("field %s: must be >= %v", "firstMs", 0)
+	}
+	if plain.TookMs != nil && 9007199254740991 < *plain.TookMs {
+		return fmt.Errorf("field %s: must be <= %v", "tookMs", 9007199254740991)
+	}
+	if plain.TookMs != nil && 0 > *plain.TookMs {
+		return fmt.Errorf("field %s: must be >= %v", "tookMs", 0)
+	}
+	*j = ChiefTurn(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Chief) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in Chief: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in Chief: required")
+	}
+	if _, ok := raw["runner"]; raw != nil && !ok {
+		return fmt.Errorf("field runner in Chief: required")
+	}
+	if _, ok := raw["turns"]; raw != nil && !ok {
+		return fmt.Errorf("field turns in Chief: required")
+	}
+	type Plain Chief
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = Chief(plain)
+	return nil
 }
 
 // Browser -> Hub, POST /v1/project-proposals/{proposal}/approve and /reject: the
@@ -640,6 +850,9 @@ type Home struct {
 	// The time of the answer, by the Hub's clock.
 	At time.Time `json:"at"`
 
+	// False when the Hub has no model for the chief, and so no GET /v1/chief.
+	Chief bool `json:"chief"`
+
 	// As in a DeliveryList, with the last 10 that have ended.
 	Deliveries []DeliverySummary `json:"deliveries"`
 
@@ -675,6 +888,9 @@ func (j *Home) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["at"]; raw != nil && !ok {
 		return fmt.Errorf("field at in Home: required")
+	}
+	if _, ok := raw["chief"]; raw != nil && !ok {
+		return fmt.Errorf("field chief in Home: required")
 	}
 	if _, ok := raw["deliveries"]; raw != nil && !ok {
 		return fmt.Errorf("field deliveries in Home: required")

@@ -39,7 +39,7 @@ const usage = `usage:
   hubd serve [-db FILE] [-listen ADDR] [-tailnet NAME [-tailnet-key FILE]] [-limits FILE]
       [-heartbeat TIME] [-deliveries FILE] [-keep-transcripts DAYS]
   hubd token client [-db FILE] NAME
-  hubd token runner [-db FILE] -isolation sandbox|host [-owners A,B] [-projects A,B] [-slots N] NAME
+  hubd token runner [-db FILE] -isolation sandbox|host [-owners A,B] [-projects A,B] [-slots N] [-chief] NAME
   hubd token revoke [-db FILE] client|runner|browser NAME
   hubd browser [-db FILE] [-local] NAME
   hubd project proposals [-db FILE]
@@ -130,9 +130,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		owners := flags.String("owners", "", "comma-separated owners whose tasks it may run, default all")
 		projects := flags.String("projects", "", "comma-separated projects whose tasks it may run, default all")
 		slots := flags.Int("slots", 0, "most tasks at once, 0 = what the runner offers")
+		chief := flags.Bool("chief", false, "also let it run the chief, which sees text of every project")
 		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error {
 			id, token, err := auth.NewRunner(ctx, db, flags.Arg(0), store.Trust{
-				Isolation: project.RunnerIsolation(*isolation), Owners: list(*owners), Projects: list(*projects), MaxSlots: *slots})
+				Isolation: project.RunnerIsolation(*isolation), Owners: list(*owners), Projects: list(*projects), MaxSlots: *slots, Chief: *chief})
 			if err == nil {
 				_, err = fmt.Fprintf(stdout, "%s\n%s\n", id, token)
 			}
@@ -234,6 +235,7 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 		h.GitAccess, h.Deliveries, h.Browsers.Users = work.app.Access, work.engine, work.users
 		h.Issues = &delivery.Desk{Engine: work.engine, GitHub: work.app}
 		h.Pulls = work.pulls
+		h.Chief = work.chief
 		h.Merges = work.engine
 		if h.Push, err = push.New(ctx, db, clock.Real{}, nil); err != nil {
 			return err
@@ -313,6 +315,7 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 	}
 	plugins.Go(func() { host.Run(ctx) })
 	plugins.Go(func() { h.Prune(ctx, keep) })
+	plugins.Go(func() { h.ForgetChief(ctx) })
 	if work != nil {
 		work.run(ctx, &plugins)
 		for _, c := range []notify.Channel{h.Push} {

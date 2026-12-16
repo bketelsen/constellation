@@ -25,6 +25,12 @@ type command struct {
 		Title, By string
 		Closed    bool
 	}
+	Chief *struct { // the runner of the chief, and what its program does with the question that it has
+		Runner    *bool // connect it, or let it vanish
+		Say, Done string
+		Fail      string
+		Used      bool // with Fail: the plan has reached its limit
+	}
 	Try *struct { // a merge rule takes up the commit of the delivery, and leaves it to the owner or not
 		Issue   int
 		Refused string

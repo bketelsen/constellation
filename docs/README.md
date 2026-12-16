@@ -62,7 +62,7 @@ Docs are split by the question they answer:
 - [Runner and sidecar](design/runner-sidecar.md) — the runner program, its checkouts, the agent session and its limits
 - [Task sandbox](design/task-sandbox.md) — what a task sees and can reach, its tools, and how its commits get to GitHub
 - [Web app](design/web-app.md) — the page that says what needs the owner: what it shows, how it stays right, and how a browser signs in
-- [Chief](design/chief.md) — planned: the chat with one chief of staff, what it can read and prepare, and what only the owner's tap does
+- [Chief](design/chief.md) — the chat with one chief of staff: how a question gets to a runner and back (built, off by default), and what it will read and prepare (planned)
 - [Deployment](design/deployment.md) — the Hub as a service, runners in VMs, the first start, and a new version
 - [Updater](design/updater.md) — how a machine takes a new release by itself, goes back from a bad one, and survives being killed
 - [Command-line client](design/cli.md) — the `hub` commands, how it follows a task, its output and exit codes

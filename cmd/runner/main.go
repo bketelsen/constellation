@@ -43,7 +43,7 @@ const (
 
 	usage = `usage:
   runner -hub URL -work DIR [-slots N] [-labels A,B] [-task-time TIME]
-         [-sandbox [-hosts A,B] [-programs DIR,DIR] [-signin DIR [-claude FILE] [-codex FILE]]]
+         [-sandbox [-hosts A,B] [-programs DIR,DIR] [-signin DIR [-claude FILE [-chief]] [-codex FILE]]]
          SIDECAR [ARG...]
 
 SIDECAR is the command that starts the pi sidecar. The runner's token, from
@@ -97,6 +97,7 @@ func run(ctx context.Context, token string, args []string, stderr io.Writer) err
 	signIn := flags.String("signin", "", "with -sandbox, `directory` with the sign-ins of the agent programs, see above")
 	claude := flags.String("claude", "", "with -signin, `file` that starts Claude Code")
 	codex := flags.String("codex", "", "with -signin, `file` that starts Codex")
+	chief := flags.Bool("chief", false, "with -claude, also answer the owner's questions in the web app, beside the slots; the Hub must have this runner registered for it")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -133,6 +134,9 @@ func run(ctx context.Context, token string, args []string, stderr io.Writer) err
 	if *signIn == "" && (*claude != "" || *codex != "") {
 		return errors.New("-claude and -codex need -signin")
 	}
+	if *chief && *claude == "" {
+		return errors.New("-chief needs -claude")
+	}
 	tasks, err := executor.New(cfg)
 	if err != nil {
 		return err
@@ -148,7 +152,19 @@ func run(ctx context.Context, token string, args []string, stderr io.Writer) err
 	if err != nil {
 		return err
 	}
-	return client.Run(ctx)
+	if !*chief {
+		return client.Run(ctx)
+	}
+	questions := hubclient.Chief{URL: *hub, Token: token, Clock: clock.Real{}, Logger: logger, Answer: tasks.Chief}
+	ctx, stop := context.WithCancel(ctx)
+	ended := make(chan error, 1)
+	go func() {
+		defer stop()
+		ended <- questions.Run(ctx)
+	}()
+	err = client.Run(ctx)
+	stop()
+	return errors.Join(err, <-ended)
 }
 
 // tell returns a function that tells systemd, at its socket, whether the Hub has this runner.

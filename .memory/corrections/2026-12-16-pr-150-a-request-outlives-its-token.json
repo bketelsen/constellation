@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A request that waits for a long time before it gets something looks at its token again in the same transaction that gives it out. The check at its start is not enough: the token can be revoked while it waits, and here the answer had the records of every project.",
+  "evidence": "bketelsen/constellation#150, independent review, blocking point 2",
+  "promoted_to": "internal/hub/chief_test.go"
+}

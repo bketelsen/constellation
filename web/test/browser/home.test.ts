@@ -51,7 +51,7 @@ async function focused(what: string, text: string): Promise<void> {
 async function fits(where: string): Promise<void> {
   const wrong = await page.evaluate(() => {
     const found = document.documentElement.scrollWidth > innerWidth ? [`the page is ${document.documentElement.scrollWidth} px wide`] : [];
-    for (const e of document.querySelectorAll("a, button, summary, textarea")) {
+    for (const e of document.querySelectorAll("a, button, summary, textarea, .choice")) {
       e.scrollIntoView({ block: "center" });
       const { left, top, bottom, height } = e.getBoundingClientRect();
       const over = [top + 1, bottom - 1].map((y) => document.elementFromPoint(left + 5, y)).find((there) => !e.contains(there));
@@ -260,7 +260,7 @@ test("the owner decides, and lost answers change nothing", async () => {
   const sent: string[] = [];
   await page.route("**/retry", async (route) => {
     sent.push(route.request().postData()!);
-    if (sent.length === 3) return route.continue();
+    if (sent.length >= 3) return route.continue();
     await route.fetch();
     await route.abort();
   });
@@ -494,6 +494,79 @@ test("no text of a client looks like a sign or a word of the page", async () => 
   await same();
 });
 
+test("the owner asks the chief, and nothing that gets lost leaves them without an answer", async () => {
+  const asks = () => tell({ chief: { runner: true } });
+  const turn = page.locator("article.turn").first();
+  const has = (text: string) => turn.getByText(text, { exact: true }).waitFor({ timeout: 10_000 });
+  const ask = async (question: string, meanwhile = async () => {}) => {
+    await page.getByLabel("It knows what the home page shows").fill(question);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await meanwhile();
+    await turn.getByRole("heading", { name: question, exact: true }).waitFor({ timeout: 5_000 });
+  };
+
+  // No runner is there, the owner stops, and the next question is free.
+  await page.getByRole("link", { name: "Ask the chief" }).click();
+  await focused("h1", "Ask the chief");
+  await ask("Is anybody there?");
+  await has("No runner for the chief is connected. The question waits for one, but not for long.");
+  assert.ok(await page.getByRole("button", { name: "Ask", exact: true }).isDisabled());
+  await turn.getByRole("button", { name: "Stop" }).click();
+  await has("Stopped.");
+
+  // The answer comes while it is written. The text of an agent does nothing in the page.
+  await asks();
+  await ask("What needs me?");
+  await tell({ chief: { say: "Two\u200b \u202e<b>need" } }); // hidden, and turned around
+  await has("Two\\u200b \\u202e<b>need");
+  await tell({ chief: { say: "Two <b>need" } });
+  await has("Two <b>need");
+  await has("Still writing.");
+
+  // The Hub restarts in the middle, and the page was loaded again meanwhile.
+  await tell({ stop: true });
+  await page.clock.runFor(46_000);
+  await shows("Not connected to the Hub");
+  await tell({ start: true });
+  await page.reload();
+  await has("Two <b>need");
+  await tell({ chief: { done: "Two <b>need</b> you." } });
+  await has("Two <b>need</b> you.");
+  await turn.getByText(/^sonnet, first words after .* s in all, 12 tokens$/).waitFor({ timeout: 5_000 });
+  assert.equal(await turn.getByRole("button").count(), 0);
+
+  // The answer to a question gets lost, so the page sends it again. The Hub asks it once.
+  const before = await page.locator("article.turn").count();
+  let lost = 0;
+  await page.route("**/v1/chief/turns", async (route) => {
+    if (lost++ > 0) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await ask("And now?", async () => {
+    await shows("The Hub has not answered yet.");
+    await page.clock.runFor(6_000);
+  });
+  await tell({ chief: { fail: "claude failed: no such model" } });
+  await has("claude failed: no such model");
+  await page.unroute("**/v1/chief/turns");
+  assert.equal(lost, 2);
+  assert.equal(await page.locator("article.turn").count(), before + 1);
+
+  // The owner asks it again, and the plan is used up.
+  await turn.getByRole("button", { name: "Ask again" }).click();
+  await turn.getByRole("button", { name: "Stop" }).waitFor({ timeout: 5_000 });
+  await tell({ chief: { fail: "429", used: true } });
+  await has("The plan of Claude Code has reached its limit.");
+  await shows("Try again in 2 h");
+  await ask("Still?");
+  await has("The plan of Claude Code has reached its limit.");
+  await tell({ chief: { runner: false } });
+  await page.getByRole("link", { name: "All deliveries" }).click();
+  await shows("Start an issue");
+  await same();
+});
+
 test("each page fits a phone, and the focus goes with it", async () => {
   const long = `Keep the order of the deliveries ${"when_the_Hub_starts_again_".repeat(6)}`;
   await deliver(14, long, "needs_owner", `The reviewer and the coder do not agree.\n\n${"internal/hub/store/".repeat(10)}`);
@@ -515,6 +588,11 @@ test("each page fits a phone, and the focus goes with it", async () => {
   await fits("a transcript with 2 calls that are closed");
   await page.locator(".tool summary", { hasText: "error" }).click();
   await fits("a delivery with a transcript");
+  await page.goBack();
+
+  await page.getByRole("link", { name: "Ask the chief" }).click();
+  await focused("h1", "Ask the chief");
+  await fits("the chief");
   await page.goBack();
 
   await page.getByRole("link", { name: "Start an issue" }).click();

@@ -84,7 +84,8 @@ queued ──► leased ──► running ──► done | failed | cancelled
 ### Scheduler
 
 Runner trust is stored on the Hub at registration, from the `-isolation`,
-`-owners`, `-projects` and `-slots` of `hubd token runner`. A runner's labels
+`-owners`, `-projects` and `-slots` of `hubd token runner`, and from its `-chief`, which lets the runner
+answer for [the chief](chief.md) and changes nothing about tasks. A runner's labels
 are hints for matching only: a label such as `sandbox` or `isolation:sandbox`
 is never proof of trust and cannot change what the Hub stored.
 
@@ -398,7 +399,7 @@ that says who can read its messages on the way, and joins the list of channels i
 
 `GET /v1/home` answers a paired browser or a client token with a `Home`: the open deliveries in
 the order of `GET /v1/deliveries`, the last 10 that have ended, the [drain](#draining-the-hub),
-whether the Hub moves deliveries, how many runners are connected, the version of the app's
+whether the Hub moves deliveries, whether it has [a chief](#the-chief), how many runners are connected, the version of the app's
 files, and in `proposals` the [changes of projects that wait for an
 approval](#changes-that-need-an-approval), which is left out when there is none. The deliveries, the drain and the proposals are from one moment of the database, whose time is in the answer.
 
@@ -427,6 +428,16 @@ project at GitHub, at most the newest 100 of each:
 [a browser](#browsers) may use. They are the same for everybody, so they need no session. 403: the
 web app is not at this address. 404: there is no such file, or this `hubd` was built without
 `make web`.
+
+### The chief
+
+The endpoints below `/v1/chief` are for a paired browser, and those below `/v1/runner/chief` for a runner
+that was registered with `-chief`. [Chief](chief.md#a-turn) has them all, with their answers. The Hub gives each question to one
+runner at a time, beside the scheduler: it is no task, takes no slot, and goes on during a drain. Without
+`models.chief` in the [settings](deliveries.md#settings) each of them answers 404.
+
+The questions and answers are in the table `chief_turns`, not in the event log, and go
+[90 days later](chief.md#the-conversation).
 
 ### Leases
 
@@ -573,7 +584,8 @@ repository of a delivery, for a step that it holds the lease of
 `Authorization: Bearer`, never in the URL. A paired [browser](#browsers) has a cookie instead. A token is for clients or for one
 runner, and each endpoint takes one kind: 401 for a missing, wrong or revoked
 token, 403 for the wrong kind. The Hub stores a SHA-256 hash and compares it in
-constant time. A runner connection checks for a revoked token at each message.
+constant time. A runner connection checks for a revoked token at each message, and a runner's request for a
+question of the [chief](chief.md#a-turn) again before it gets one.
 An event stream checks before each event, so after a revocation at most the
 event that is being written still goes out, and the stream ends.
 
@@ -676,6 +688,6 @@ an address of this machine.
 
 - Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
-- Beside it: [Plugin host](plugin-host.md), and [Deployment](deployment.md), which puts the Hub on a machine, and the [Updater](updater.md) ([ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md))
+- Beside it: [Plugin host](plugin-host.md), [Chief](chief.md), and [Deployment](deployment.md), which puts the Hub on a machine, and the [Updater](updater.md) ([ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md))
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
 - Built on it: [Deliveries](deliveries.md), from [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), in [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

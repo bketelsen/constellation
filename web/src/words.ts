@@ -1,5 +1,5 @@
 // What the page says, without a browser.
-import type { DeliverySummary, Home, PullLine } from "@constellation/schema/api";
+import type { ChiefTurn, DeliverySummary, Home, PullLine } from "@constellation/schema/api";
 
 export const states: Record<DeliverySummary["status"]["state"], string> = {
   admitted: "Starting",
@@ -80,6 +80,36 @@ export function deliveryIn(hash: string): string | undefined {
 export function issueIn(hash: string): { project: string; number: number } | undefined {
   const found = /^#issue\/([\w.-]+)\/([1-9][0-9]{0,14})$/.exec(hash);
   return found ? { project: found[1]!, number: Number(found[2]) } : undefined;
+}
+
+/** Whether a question has no end yet. */
+export const opens = (turn: ChiefTurn): boolean => turn.state === "waiting" || turn.state === "running";
+
+/** Where a question for the chief is, beside its text. An answer that is there needs no word. */
+export function turnState(turn: ChiefTurn, runner: boolean): string {
+  switch (turn.state) {
+    case "waiting":
+      return runner ? "Waiting for a runner." : "No runner for the chief is connected. The question waits for one, but not for long.";
+    case "running":
+      return turn.text === "" ? "Thinking." : "Still writing.";
+    case "stopped":
+      return "Stopped.";
+    case "failed":
+      return turn.reason ?? "It failed.";
+    default:
+      return "";
+  }
+}
+
+/** What an answer took, such as "sonnet, first words after 3.1 s, 5 s in all, 12 tokens". */
+export function turnCost(turn: ChiefTurn): string {
+  const seconds = (ms: number) => `${Math.round(ms / 100) / 10} s`;
+  return [
+    turn.model,
+    turn.firstMs !== undefined && `first words after ${seconds(turn.firstMs)}`,
+    turn.tookMs !== undefined && turn.model !== undefined && `${seconds(turn.tookMs)} in all`,
+    turn.tokens && `${turn.tokens.total} tokens`,
+  ].filter(Boolean).join(", ");
 }
 
 /** Why work stands still for a reason that no card explains. */

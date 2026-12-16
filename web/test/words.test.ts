@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { DeliverySummary, Home, PullLine } from "@constellation/schema/api";
-import { clean, deliveryIn, distance, groups, others, pairingCode, pullState, sentence, standstill } from "../src/words.ts";
+import type { ChiefTurn, DeliverySummary, Home, PullLine } from "@constellation/schema/api";
+import { clean, deliveryIn, distance, groups, others, pairingCode, pullState, sentence, standstill, turnCost, turnState } from "../src/words.ts";
 
 const at = "2026-12-16T12:00:00Z";
 const delivery = (id: string, waitsFor: DeliverySummary["status"]["waitsFor"], updatedAt = at): DeliverySummary => ({
@@ -9,7 +10,7 @@ const delivery = (id: string, waitsFor: DeliverySummary["status"]["waitsFor"], u
   status: { state: waitsFor === "owner" ? "ready" : waitsFor === "nothing" ? "merged" : "coding", waitsFor, round: 1 },
 });
 const home = (deliveries: DeliverySummary[], more: Partial<Home> = {}): Home => ({
-  at, app: "1", deliveries, movesDeliveries: true, runners: 1, drain: { on: false, running: 0 }, ...more,
+  at, app: "1", deliveries, movesDeliveries: true, runners: 1, chief: false, drain: { on: false, running: 0 }, ...more,
 });
 
 test("each delivery is in one group, and the longest wait for the owner comes first", () => {
@@ -62,6 +63,33 @@ test("only a whole link has a code", () => {
 test("the page says why work stands still", () => {
   assert.deepEqual(standstill(home([])), []);
   assert.equal(standstill(home([], { runners: 0, movesDeliveries: false })).length, 2);
+});
+
+// The Hub's brief for the chief is held against the same cases, so the chief says what the page shows.
+test("the page and the chief have the same groups and order", () => {
+  type Case = { name: string; home: Home; changes: string[]; sentence: string; needsYou: number[]; moving: number[]; recent: number[]; others: string[]; standstill: number };
+  const cases = JSON.parse(readFileSync(new URL("../../internal/hub/chief/testdata/home.json", import.meta.url), "utf8")) as Case[];
+  assert.ok(cases.length > 0);
+  for (const { name, home, ...want } of cases) {
+    const all = groups(home);
+    const issues = (list: DeliverySummary[]) => list.map((d) => d.issue);
+    assert.deepEqual(
+      { changes: (home.proposals ?? []).map((p) => p.project), sentence: sentence(all, home.proposals?.length), needsYou: issues(all.needsYou), moving: issues(all.moving), recent: issues(all.recent), others: others(home).map((p) => `${p.repo}#${p.number}`), standstill: standstill(home).length },
+      want, name);
+  }
+});
+
+test("where a question for the chief is", () => {
+  const turn = (state: ChiefTurn["state"], more: Partial<ChiefTurn> = {}): ChiefTurn => ({ id: "a", at, question: "q", fresh: false, state, text: "", ...more });
+  assert.match(turnState(turn("waiting"), false), /No runner/);
+  assert.equal(turnState(turn("waiting"), true), "Waiting for a runner.");
+  assert.equal(turnState(turn("running"), true), "Thinking.");
+  assert.equal(turnState(turn("running", { text: "x" }), true), "Still writing.");
+  assert.equal(turnState(turn("failed", { reason: "why" }), true), "why");
+  assert.equal(turnState(turn("done", { text: "x" }), true), "");
+  assert.equal(turnCost(turn("waiting")), "");
+  assert.equal(turnCost(turn("failed", { tookMs: 60_000 })), ""); // no runner ever had it
+  assert.equal(turnCost(turn("done", { model: "sonnet", firstMs: 3140, tookMs: 5000, tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, total: 10 } })), "sonnet, first words after 3.1 s, 5 s in all, 10 tokens");
 });
 
 // The cases of internal/cleantext, which the command line uses.

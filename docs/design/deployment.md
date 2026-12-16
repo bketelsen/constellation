@@ -120,6 +120,44 @@ the tailnet.
 the address from `CONSTELLATION_HUB`: `http://127.0.0.1:7717` on the Hub's machine, and the
 tailnet address elsewhere.
 
+### The chief
+
+[The chief](chief.md) is off until all of this is done. Update the Hub and the runner first. One runner is enough.
+
+A runner that is there already keeps its VM and its sign-ins, and goes on with coding tasks.
+
+1. **The Hub.** Add `"chief": [{ "runtime": "claude", "id": "sonnet" }]` to `models` in `deliveries.json`,
+   beside the entries that are there, and restart `constellation-hub`. Its log then has `listening`. If it does not
+   start, `journalctl -u constellation-hub` says what is wrong with the file. The home page now has the
+   button "Ask the chief", and a question fails until the runner is ready too.
+2. **No task runs.** Otherwise one is lost and tried again when the runner starts under its new name:
+
+   ```
+   hub drain start -for 3h "the chief"
+   hub drain show      # go on when it says: 0 tasks run
+   ```
+3. **The token.** Trust is set when a runner is registered, so this runner needs a new token. Run the
+   command of step 7 above with `-chief` after `-isolation sandbox`, with the `-owners`, `-projects` and `-slots` that
+   this runner was registered with, if any, and a new `NAME`. The runner goes on with its old token until it starts again.
+4. **The runner.** Put `-chief` at the end of `RUNNER_ARGS` in `/etc/constellation/runner.env` in the VM, after what is
+   there, as in `RUNNER_ARGS=-hosts proxy.golang.org,sum.golang.org -chief`. Then start it again:
+
+   ```
+   incus exec constellation-runner -- systemctl restart constellation-runner
+   ```
+
+   The Hub's log has `runner connected` with the new name, and the runner's log no line `this runner gets no
+   questions for the chief`. Then `hub drain end`.
+5. **The old token.** Only after that, end it with `sudo -u constellation hubd token revoke -db
+   /var/lib/constellation/hub.db runner OLDNAME`.
+6. Do [the first real run](chief.md#the-first-real-run).
+
+If the runner does not connect, take `-chief` out of `RUNNER_ARGS` and start it again. The new token is good
+for coding tasks too.
+
+**Before a step back to a version without the chief,** take both settings out: a runner of such a version does not
+start with `-chief` in `RUNNER_ARGS`, and a Hub does not start with `chief` in `models`.
+
 ### A new version
 
 By hand, as below, or by the [updater](updater.md), which is installed and not turned on. A release that
@@ -161,5 +199,5 @@ database.
 ## References
 
 - Rationale: [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md), [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
-- Related: [Updater](updater.md), [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Deliveries](deliveries.md)
+- Related: [Updater](updater.md), [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Deliveries](deliveries.md), [Chief](chief.md)
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

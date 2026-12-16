@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"time"
 
 	"github.com/bketelsen/constellation/internal/hub/store"
 )
@@ -31,11 +32,22 @@ func (h *Hub) Prune(ctx context.Context, days int) {
 		return
 	}
 	days = max(days, MinKeepDays)
-	now, wait := h.Clock.Now(), store.Day
 	due, err := h.Store.NextDay(ctx)
 	if err != nil {
 		h.Logger.Error("old transcripts are not removed today", "error", err)
-	} else {
+	}
+	h.eachDay(ctx, due, err != nil, func() {
+		if err := h.prune(ctx, days); err != nil && ctx.Err() == nil {
+			h.Logger.Error("old transcripts are not all removed today", "error", err)
+		}
+	})
+}
+
+// eachDay calls f once a day until ctx ends, the first time when due says, at the latest in a day. A day is 24 hours of
+// the steady clock. With unknown, nobody knows when the last one was.
+func (h *Hub) eachDay(ctx context.Context, due time.Time, unknown bool, f func()) {
+	now, wait := h.Clock.Now(), store.Day
+	if !unknown {
 		wait = min(wait, due.Sub(now)) // the last day can be from the future
 	}
 	for {
@@ -48,9 +60,7 @@ func (h *Hub) Prune(ctx context.Context, days int) {
 			case <-h.Clock.At(now.Add(due.Sub(now))):
 			}
 		}
-		if err := h.prune(ctx, days); err != nil && ctx.Err() == nil {
-			h.Logger.Error("old transcripts are not all removed today", "error", err)
-		}
+		f()
 		if ctx.Err() != nil {
 			return
 		}

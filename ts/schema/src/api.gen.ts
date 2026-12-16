@@ -633,6 +633,10 @@ export interface Home {
    * How many runners are connected.
    */
   runners: number;
+  /**
+   * False when the Hub has no model for the chief, and so no GET /v1/chief.
+   */
+  chief: boolean;
   drain: Drain;
   /**
    * The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out while the Hub waits for the first answer of GitHub, and when the Hub was started without -deliveries.
@@ -758,6 +762,88 @@ export interface PushMessage {
    * How many deliveries wait for the owner, for the app's icon.
    */
   count: number;
+}
+/**
+ * Browser -> Hub, POST /v1/chief/turns: a question for the chief. The answer is its ChiefTurn. Refused while another turn is open.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "AskChief".
+ */
+export interface AskChief {
+  question: string;
+  /**
+   * Begin anew: the chief does not get the messages before this one.
+   */
+  fresh?: boolean;
+  /**
+   * Made by the page. It becomes the id of the turn, so the same request again asks nothing a second time. Refused when its time is more than a day from the Hub's and the Hub does not know it.
+   */
+  changeId: events.Ulid;
+}
+/**
+ * Hub -> browser, the answer of GET /v1/chief: the conversation with the chief.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Chief".
+ */
+export interface Chief {
+  /**
+   * The time of the answer, by the Hub's clock.
+   */
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
+  /**
+   * The last 30, the newest first.
+   */
+  turns: ChiefTurn[];
+  /**
+   * Whether a runner for the chief has asked for work in the last minute, or works on a turn.
+   */
+  runner: boolean;
+}
+/**
+ * One question and its answer. waiting and running are open, and at most one turn is.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ChiefTurn".
+ */
+export interface ChiefTurn {
+  id: events.Ulid;
+  /**
+   * When the Hub got the question.
+   */
+  at: string;
+  question: string;
+  fresh: boolean;
+  state: "waiting" | "running" | "done" | "failed" | "stopped";
+  /**
+   * The answer, or as much of it as there is.
+   */
+  text: string;
+  /**
+   * Why it failed.
+   */
+  reason?: string;
+  /**
+   * With a limit of the plan: when the Hub asks the program again. Until then each question fails at once.
+   */
+  retryAt?: string;
+  /**
+   * Left out until a runner has the turn.
+   */
+  model?: string;
+  /**
+   * From the question to the first words, as the Hub got them.
+   */
+  firstMs?: number;
+  /**
+   * From the question to the end.
+   */
+  tookMs?: number;
+  tokens?: TaskTokens;
 }
 /**
  * Hub -> browser, the answer of GET /v1/issues: the open issues of each project with a repository at GitHub.

@@ -68,6 +68,12 @@ var goTypes = map[string]func() any{
 	"api#MergeRules":            func() any { return new(api.MergeRules) },
 	"api#SetMergeRule":          func() any { return new(api.SetMergeRule) },
 	"api#Issue":                 func() any { return new(api.Issue) },
+	"runner#ChiefTurn":          func() any { return new(runner.ChiefTurn) },
+	"runner#ChiefProgress":      func() any { return new(runner.ChiefProgress) },
+	"runner#ChiefGoOn":          func() any { return new(runner.ChiefGoOn) },
+	"runner#ChiefDone":          func() any { return new(runner.ChiefDone) },
+	"api#AskChief":              func() any { return new(api.AskChief) },
+	"api#Chief":                 func() any { return new(api.Chief) },
 }
 
 // payloads names, per schema, the tag and payload fields of the root union

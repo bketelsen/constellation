@@ -2,6 +2,6 @@
   "date": "2026-12-16",
   "scope": "hub, web",
   "correction": "Two programs that put the same list in order need the same precision and a shared case for it. A check that the Hub makes is not there for a page that talks to an older Hub. A name that replaces a reference must still tell two records apart. What a model writes must not multiply when it is written out. What the rules of a model say about the page must be what the page does, for each kind of record.",
-  "evidence": "bketelsen/constellation#165, review of the first commit: nanoseconds in Go against milliseconds on the page, links from an unchecked answer, one phrase for every change of a project, work that grows with repeated references, and web-app.md promised a card for each record; review at 8503efb: a change that was decided lost its id, and the rules promised a card for a pull request",
-  "promoted_to": "internal/hub/chief/testdata/home.json, internal/hub/chief/references_test.go and web/test/browser/home.test.ts"
+  "evidence": "bketelsen/constellation#165, review of the first commit: nanoseconds in Go against milliseconds on the page, links from an unchecked answer, one phrase for every change of a project, work that grows with repeated references, and web-app.md promised a card for each record; review at 8503efb: a change that was decided lost its id, and the rules promised a card for a pull request; review at 9195404: a repeated reference made a card each time",
+  "promoted_to": "internal/hub/chief/testdata/home.json, internal/hub/chief/references_test.go, web/test/words.test.ts and web/test/browser/home.test.ts"
 }

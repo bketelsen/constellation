@@ -270,7 +270,7 @@ for an issue. The owner reads that text before the tap, as with an issue that a 
   it on a line of its own. A second one in the same answer becomes "what needs you".
 - **While the answer is written,** a reference that has only begun is left out.
 - **The page** shows a delivery or a waiting change that has a line of its own as the card of the home page,
-  with its state now and not that of the answer. Inside of a sentence it is a link with its name, and for a
+  with its state now and not that of the answer. Inside of a sentence, or the second time in an answer, it is a link with its name, and for a
   delivery the state now. A pull request is always a link to GitHub with its
   repository and number, so the rules tell the chief to write the title beside it. A change that does not wait any more
   is a link that says so. An answer without any reference has a line that says so, because then nothing

@@ -113,14 +113,16 @@ const refs = /\[\[(?:(delivery|proposal)\/([0-9A-Z]{26})|pull\/([\w.-]+\/[\w.-]+
 const ref = ([, kind, id, repo, number]: RegExpMatchArray): Ref =>
   kind ? { kind: kind as "delivery" | "proposal", id: id! } : { kind: "pull", repo: repo!, number: Number(number) };
 
-/** An answer of the chief with the records that it refers to. */
+/** An answer of the chief with the records that it refers to. Each has one card, however often the answer names it. */
 export function answerParts(answer: string): Part[] {
   const parts: Part[] = [];
+  const cards = new Set<string>();
   let text: (string | Ref)[] | undefined;
   for (const line of answer.split("\n")) {
     const found = [...line.matchAll(refs)];
     // A pull request that no delivery has is only known by its address, so it has no card.
-    if (found.length === 1 && found[0]![3] === undefined && line.replace(found[0]![0], "").replace(/^\s*- /, "").trim() === "") {
+    if (found.length === 1 && found[0]![3] === undefined && !cards.has(found[0]![0]) && line.replace(found[0]![0], "").replace(/^\s*- /, "").trim() === "") {
+      cards.add(found[0]![0]);
       parts.push({ card: ref(found[0]!) });
       text = undefined;
       continue;

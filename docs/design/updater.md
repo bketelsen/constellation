@@ -115,8 +115,8 @@ kills the updater after it.
 
 ## Operational notes
 
-- **Turn it on,** for each machine by itself. It needs a client token of its own, which the Hub's machine makes:
-  `sudo -u constellation hubd token client -db /var/lib/constellation/hub.db NAME`. Put it into
+- **Turn it on,** for each machine by itself. It needs [a token](#the-token) of its own, which the Hub's machine makes:
+  `sudo -u constellation hubd token updater -db /var/lib/constellation/hub.db NAME`. Put it into
   `/etc/constellation/updater.env` as `CONSTELLATION_CLIENT_TOKEN`, as root, on the Hub's machine or in the VM
   (`incus exec constellation-runner -- bash`). There, as root:
 
@@ -136,6 +136,23 @@ kills the updater after it.
   not in the database that comes back, and only in the one that is kept. So run no `hubd` command while the Hub drains for an update. No task starts in that time, and an issue that got its label then is found again.
 - **The databases that are kept** as `hub.db.of-VERSION-TIME` in `/var/lib/constellation` are yours to delete, each with its
   `-wal`.
+
+### The token
+
+ADR-0027 asks for a token for the drain alone. `hubd token updater` makes it, and the Hub takes it only for
+`GET`, `POST` and `DELETE /v1/drain`. Everywhere else it gets 403. Who has it, such as root in a runner's VM, can:
+
+- see whether the Hub drains, why, and how many tasks run
+- pause all new work, with any reason, for up to 24 hours at a time, and start that again until the token is revoked
+- end a drain that somebody else has started, also one of another update
+
+It can do nothing more: it starts, stops and shows no task, and changes no project or delivery.
+
+- **Revoke it** with `sudo -u constellation hubd token revoke -db /var/lib/constellation/hub.db updater NAME`. A drain that
+  it has started goes on until its time, or until `hub drain end`.
+- **The name** is for one updater at a time, and free again after the revocation. A client or a runner can have the same.
+- **A client's token** works too, so a machine that has one goes on. It can do much more, so replace it: put the new token into
+  `updater.env`, and then revoke the old one with `client` in place of `updater`. The variable keeps its name.
 
 ### The two settings on GitHub
 

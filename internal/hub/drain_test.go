@@ -1,11 +1,15 @@
 package hub_test
 
 import (
+	"io"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/bketelsen/constellation/internal/hub"
+	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
@@ -155,8 +159,77 @@ func TestStartingADrain(t *testing.T) {
 	}
 }
 
-// Only a client's token may use the drain.
-func TestDrainIsForClientsOnly(t *testing.T) {
+// An updater's token opens the drain and no other endpoint, also not one that is added later.
+func TestUpdaterTokenOpensOnlyTheDrain(t *testing.T) {
+	f := start(t, hub.Limits{})
+	client := f.client("box")
+	token, err := auth.NewUpdater(t.Context(), f.db, "box") // a client can have the same name
+	f.ok(err)
+	drain := []string{"DELETE /v1/drain", "GET /v1/drain", "POST /v1/drain"}
+	// These look at no token: the files of the web app, and the code that pairs a browser.
+	open := []string{"GET /app/{file}", "GET /{$}", "POST /v1/session"}
+	// Unlike request, it does not read what is open: an event stream has no end.
+	ask := func(method, path, token string) (int, string) {
+		req, err := http.NewRequestWithContext(t.Context(), method, f.url+path, strings.NewReader(`{"reason":"update"}`))
+		f.ok(err)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		f.ok(err)
+		defer resp.Body.Close() //nolint:errcheck // the status is what counts
+		if resp.StatusCode == http.StatusOK {
+			return resp.StatusCode, ""
+		}
+		answer, err := io.ReadAll(resp.Body)
+		f.ok(err)
+		return resp.StatusCode, string(answer)
+	}
+	var opened, public []string
+	for _, pattern := range f.hub.Patterns() {
+		method, path, ok := strings.Cut(pattern, " ")
+		if !ok {
+			t.Errorf("%s takes each method, and this test asks with one", pattern)
+			continue
+		}
+		path = strings.NewReplacer("{$}", "", "{", "", "}", "").Replace(path)
+		status, answer := ask(method, path, token)
+		bare, without := ask(method, path, "")
+		switch {
+		case status == http.StatusOK:
+			opened = append(opened, pattern)
+			if got, _ := ask(method, path, client); got != http.StatusOK {
+				t.Errorf("%s: a client's token gets %d", pattern, got)
+			}
+		case status == bare && answer == without:
+			public = append(public, pattern)
+		case status != http.StatusForbidden || answer != auth.ErrWrongKind.Error()+"\n":
+			t.Errorf("%s: %d %q, want the answer for the wrong kind of token", pattern, status, answer)
+		}
+	}
+	slices.Sort(opened)
+	slices.Sort(public)
+	if !slices.Equal(opened, drain) || !slices.Equal(public, open) {
+		t.Errorf("it opens %q and gets the answer of no token from %q", opened, public)
+	}
+	if log := f.log.String(); !strings.Contains(log, `msg="drain started" client=box reason=update`) || !strings.Contains(log, `msg="drain ended" client=box`) {
+		t.Errorf("the log does not name who drained:\n%s", log)
+	}
+
+	f.ok(f.db.Revoke(t.Context(), auth.Updater, "box"))
+	unknown := strings.Replace(token, strings.Split(token, "_")[2], string(newID()), 1)
+	for name, bad := range map[string]string{"revoked": token, "unknown": unknown} {
+		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
+			if status, _ := f.request(method, "/v1/drain", bad, `{"reason":"x"}`); status != http.StatusUnauthorized {
+				t.Errorf("%s /v1/drain with a token that is %s: %d", method, name, status)
+			}
+		}
+	}
+	f.drain(http.MethodGet, client, "", http.StatusOK) // the client of that name is not revoked
+}
+
+// A runner's token does not open the drain.
+func TestDrainIsNotForRunners(t *testing.T) {
 	f := start(t, hub.Limits{})
 	client := f.client("laptop")
 	m := f.register("a", 1, store.Trust{})

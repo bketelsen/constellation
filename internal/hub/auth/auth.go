@@ -1,6 +1,6 @@
 // Package auth issues and checks the Hub's bearer tokens. A client token opens
 // the API, a runner token opens the runner connection, and neither does the
-// other's job. The Hub stores only a hash, and no error here holds a token.
+// other's job. An updater token opens only the drain, which a client's does too. The Hub stores only a hash, and no error here holds a token.
 package auth
 
 import (
@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/bketelsen/constellation/internal/hub/store"
@@ -20,12 +21,14 @@ import (
 const (
 	Client = "client"
 	Runner = "runner"
+	// Updater is the kind of a token for the drain alone (docs/design/updater.md).
+	Updater = store.KindUpdater
 )
 
 var (
 	// ErrUnauthenticated is returned for a missing, malformed, wrong or revoked token.
 	ErrUnauthenticated = errors.New("missing, wrong or revoked token")
-	// ErrWrongKind is returned for a good token on an endpoint of the other kind.
+	// ErrWrongKind is returned for a good token on an endpoint of another kind.
 	ErrWrongKind = errors.New("this kind of token cannot use this endpoint")
 )
 
@@ -37,6 +40,12 @@ const prefix = "cst_"
 // NewClient issues a client token. This is the only time anyone sees it.
 func NewClient(ctx context.Context, db *store.Store, name string) (token string, err error) {
 	_, token, err = issue(ctx, db, Client, name, nil)
+	return token, err
+}
+
+// NewUpdater issues a token for the drain alone. This is the only time anyone sees it.
+func NewUpdater(ctx context.Context, db *store.Store, name string) (token string, err error) {
+	_, token, err = issue(ctx, db, Updater, name, nil)
 	return token, err
 }
 
@@ -69,16 +78,16 @@ func hash(token string) []byte {
 }
 
 // Check finds the token in a request's Authorization header and returns its
-// row when it is good, of the wanted kind and not revoked.
-func Check(ctx context.Context, db *store.Store, r *http.Request, kind string) (store.Token, error) {
+// row when it is good, of a wanted kind and not revoked.
+func Check(ctx context.Context, db *store.Store, r *http.Request, kinds ...string) (store.Token, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
 		return store.Token{}, ErrUnauthenticated
 	}
-	return check(ctx, db, token, kind)
+	return check(ctx, db, token, kinds...)
 }
 
-func check(ctx context.Context, db *store.Store, token, kind string) (store.Token, error) {
+func check(ctx context.Context, db *store.Store, token string, kinds ...string) (store.Token, error) {
 	parts := strings.SplitN(token, "_", 4)
 	if len(parts) != 4 {
 		return store.Token{}, ErrUnauthenticated
@@ -91,7 +100,7 @@ func check(ctx context.Context, db *store.Store, token, kind string) (store.Toke
 	if subtle.ConstantTimeCompare(row.Hash, hash(token)) != 1 || row.Revoked {
 		return store.Token{}, ErrUnauthenticated
 	}
-	if row.Kind != kind {
+	if !slices.Contains(kinds, row.Kind) {
 		return store.Token{}, ErrWrongKind
 	}
 	return row, nil

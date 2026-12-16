@@ -14,12 +14,12 @@ import (
 	"github.com/bketelsen/constellation/internal/huburl"
 )
 
-// HubAPI asks the Hub with a client token. Unlike the command hub, it ignores what it does not
+// HubAPI asks the Hub with a token for the drain, or with a client's, which can do more. Unlike the command hub, it ignores what it does not
 // know in an answer: the Hub may be a newer version, and that is no reason to take it back.
 type HubAPI struct {
-	url   *url.URL
-	token string
-	http  *http.Client
+	url       *url.URL
+	token, id string
+	http      *http.Client
 }
 
 // Drain is what the updater has to know of the Hub's drain. Running tasks are counted also
@@ -36,17 +36,20 @@ func NewHubAPI(address, token string, caller *http.Client) (*HubAPI, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := huburl.TokenID(token, "client"); !ok {
-		return nil, errors.New("the token is not a client's token, from hubd token client")
+	id, ok := huburl.TokenID(token, "updater")
+	if !ok {
+		id, ok = huburl.TokenID(token, "client")
 	}
-	return &HubAPI{url: u, token: token, http: huburl.Client(u, caller)}, nil
+	if !ok {
+		return nil, errors.New("the token is not an updater's token, from hubd token updater")
+	}
+	return &HubAPI{url: u, token: token, id: id, http: huburl.Client(u, caller)}, nil
 }
 
 // Name is the name of the machine with the end of the token's id, which is no secret. Two
 // runners' VMs can have the same name, and each updater has a token of its own.
 func (h *HubAPI) Name(machine string) string {
-	id, _ := huburl.TokenID(h.token, "client")
-	return machine + " " + id[max(0, len(id)-6):]
+	return machine + " " + h.id[max(0, len(h.id)-6):]
 }
 
 // Drain tells whether the Hub drains, and how many tasks run.

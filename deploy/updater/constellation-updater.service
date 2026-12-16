@@ -7,7 +7,8 @@ After=network-online.target constellation-hub.service constellation-runner.servi
 
 [Service]
 Type=oneshot
-# UPDATER_ARGS, CONSTELLATION_HUB and CONSTELLATION_CLIENT_TOKEN. Only root can read it.
+# UPDATER_ARGS, CONSTELLATION_HUB and CONSTELLATION_CLIENT_TOKEN, which takes the token from
+# hubd token updater. Only root can read it.
 EnvironmentFile=/etc/constellation/updater.env
 ExecStart=/usr/local/lib/constellation/updater $UPDATER_ARGS
 StateDirectory=constellation-updater

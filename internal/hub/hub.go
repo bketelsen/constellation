@@ -152,6 +152,14 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 // snapshot, the projects, the creation of tasks and the deliveries. A browser gets the web app.
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
+	h.routes(mux)
+	return mux
+}
+
+// routes registers each endpoint with the guard that says who may use it.
+func (h *Hub) routes(mux interface {
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}) {
 	mux.HandleFunc("GET "+runnerproto.Path, h.guard(auth.Runner, h.serveRunner))
 	mux.HandleFunc("POST "+runnerproto.GitAccessPath, h.guard(auth.Runner, h.serveGitAccess))
 	mux.HandleFunc("POST "+runnerproto.ChiefPath+"/next", h.guardChiefRunner(h.serveChiefNext))
@@ -176,9 +184,9 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/issues", h.guardIssues(h.serveIssues))
 	mux.HandleFunc("GET /v1/issues/{project}/{issue}", h.guardIssues(h.serveIssue))
 	mux.HandleFunc("POST /v1/issues/{project}/{issue}/start", h.guardIssues(h.serveStart))
-	mux.HandleFunc("GET /v1/drain", h.guard(auth.Client, h.serveDrain))
-	mux.HandleFunc("POST /v1/drain", h.guard(auth.Client, h.serveStartDrain))
-	mux.HandleFunc("DELETE /v1/drain", h.guard(auth.Client, h.serveEndDrain))
+	mux.HandleFunc("GET /v1/drain", h.guard(auth.Client, h.serveDrain, auth.Updater))
+	mux.HandleFunc("POST /v1/drain", h.guard(auth.Client, h.serveStartDrain, auth.Updater))
+	mux.HandleFunc("DELETE /v1/drain", h.guard(auth.Client, h.serveEndDrain, auth.Updater))
 	mux.HandleFunc("GET /v1/home", h.guardOwner(h.serveHome))
 	mux.HandleFunc("GET /v1/chief", h.guardChief(h.serveChief))
 	mux.HandleFunc("POST /v1/chief/turns", h.guardChief(h.serveAskChief))
@@ -190,7 +198,6 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/merge-rules", h.guardMerges(h.serveSetMergeRule))
 	mux.HandleFunc("GET /{$}", h.servePage)
 	mux.HandleFunc("GET /app/{file}", h.servePage)
-	return mux
 }
 
 // CreateTask queues a task.

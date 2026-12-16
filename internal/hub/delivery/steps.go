@@ -261,7 +261,7 @@ func (e *Engine) coded(ctx context.Context, d store.Delivery) (*move, error) {
 	}
 	pass, findings := gates(r.project, r.Gates)
 	evidence := store.DeliveryResult{Kind: string(r.Kind), Head: string(*r.Head), Pass: pass, Findings: findings, TaskID: r.task, Model: r.model, Coders: d.Coders}
-	if string(*r.Head) == d.Head && said(results, d.Head, store.ResultChecks) != nil && !(pass && settled(d, results, r)) {
+	if string(*r.Head) == d.Head && said(results, d.Head, store.ResultChecks) != nil && (!pass || !settled(d, results, r)) {
 		m = needsOwner(d, "the coder made no new commit: "+*r.Body, events.DeliveryStateStateCoding)
 		m.results = []store.DeliveryResult{evidence} // what the gates say now counts from now on
 		return m, nil

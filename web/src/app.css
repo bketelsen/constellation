@@ -57,11 +57,10 @@ textarea { display: block; width: 100%; margin: .3rem 0; padding: .6rem; font: i
 /* A finger needs 44 px, also for what is only a line of text. A mouse does not, so a desktop keeps its short lines. */
 @media (pointer: coarse) {
   nav a { display: inline-block; padding: .75rem 0; margin: -.75rem 0 -.35rem; }
-  p a:not(.button) { padding: .85rem 0; } /* in a line of text this moves nothing */
+  p a:not(.button) { display: inline-block; padding: .75rem 0; }
   .top { align-items: center; margin: -.8rem 0 0; }
-  .top a { display: inline-block; }
   h3 a { display: block; padding: .65rem 0; margin: -.4rem 0; }
   .steps > li > a { display: block; padding: .85rem 0 .45rem; margin-top: -.6rem; }
   section > details > summary { padding: .7rem 0; }
-  .tool summary { padding: .75rem 0; margin: -.3rem 0; }
+  .tool summary { padding: .75rem 0; }
 }

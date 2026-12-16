@@ -120,8 +120,8 @@ text of the issue, and the owner starts exactly that:
   each link can be hit on 44 pixels of height. A mouse keeps the shorter lines.
 - The page keeps clear of the edges that a phone needs for itself.
 - Each text has a contrast of at least 4.5 to 1, in light and in dark, also a button that is off.
-- A page that a link opens gets the focus on its first heading, so that a screen reader says where
-  it is. "Cancel", "No" and "Show all" go away when they are pressed, and give the focus to what
+- A page that is opened from another one gets the focus on its first heading, so that a screen
+  reader says where it is. "Cancel", "No" and "Show all" go away when they are pressed, and give the focus to what
   comes instead.
 
 ### State on the page

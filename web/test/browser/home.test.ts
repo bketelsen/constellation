@@ -206,10 +206,10 @@ test("a delivery's page has the transcript, also after the Hub was away", async 
   // It goes on after the last event that it has, and has none twice.
   await tell({ stop: true });
   await tell({ start: true });
-  await tell({ task: { issue: 9, events: [event("tool.finished", { callId: "c1", status: "error", summary: "no such file", durationMs: 5 }), event("message.completed", { messageId: "m2", text: "Done." }),
+  await tell({ task: { issue: 9, events: [event("tool.finished", { callId: "c1", status: "error", summary: "no such file", durationMs: 5 }), event("tool.started", { callId: "c2", name: "Bash", args: { command: "pwd" } }), event("message.completed", { messageId: "m2", text: "Done." }),
     event("turn.finished", { usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, totalTokens: 1234, cost: 0 }, durationMs: 10, aborted: false })], end: true } });
   await page.clock.runFor(8_000);
-  await transcript(["The agent starts", "I look <b>first</b>.", "Bash ls -l", "Done."]);
+  await transcript(["The agent starts", "I look <b>first</b>.", "Bash ls -l", "Bash pwd", "Done."]);
   await page.locator(".steps li", { hasText: "Code done" }).getByText("1 k tokens").waitFor({ timeout: 5_000 });
   assert.equal(await page.getByText("The transcript is not complete yet.").count(), 0);
   await open(0);
@@ -411,6 +411,8 @@ test("each page fits a phone, and the focus goes with it", async () => {
   await focused("h1", "Constellation");
   await page.getByRole("link", { name: "Third" }).click();
   await page.locator(".steps summary", { hasText: "Code" }).first().click();
+  await page.locator(".tool").nth(1).waitFor({ timeout: 5_000 });
+  await fits("a transcript with 2 calls that are closed");
   await page.locator(".tool summary", { hasText: "error" }).click();
   await fits("a delivery with a transcript");
   await page.goBack();

@@ -148,6 +148,11 @@
       "why": "contract: what each channel for notifications gets, and the texts that leave the Hub"
     },
     {
+      "glob": "internal/hub/store/deliveries.go",
+      "level": "L1",
+      "why": "auth: what the owner approved, and what keeps a delivery from being merged by a rule: the note of a client token and what was said about each commit"
+    },
+    {
       "glob": "internal/hub/push/**",
       "level": "L1",
       "why": "secrets and credentials: the Hub's key for push services, what they learn, and which hosts the Hub sends to"

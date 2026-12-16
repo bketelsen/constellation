@@ -16,14 +16,19 @@ import (
 const mergePath = "PUT /repos/acme/web/pulls/4/merge"
 
 // checked is what the Hub wants to have merged.
-var checked = delivery.Merge{Number: 4, Title: "fix: x", Body: "Text.\n\nCloses #7", Commit: sha, Base: "main", BaseCommit: strings.Repeat("d", 40),
+var checked = delivery.Merge{Number: 4, Issue: 7, UpTo: "L3", Title: "fix: x", Body: "Text.\n\nCloses #7", Commit: sha, Base: "main", BaseCommit: strings.Repeat("d", 40),
 	SquashTitle: "fix: x (#4)", SquashText: "Text."}
 
 // mergeable is what GitHub says of it, with a change.
 func mergeable(change obj) func(string, obj) any {
 	p := obj{"state": "OPEN", "title": checked.Title, "body": checked.Body + "\n", "baseRefName": "main", "baseRef": obj{"target": obj{"oid": checked.BaseCommit}},
-		"headRefOid": sha, "isDraft": false, "mergeStateStatus": "CLEAN", "reviewDecision": nil, "latestOpinionatedReviews": reviews(), "timelineItems": obj{"nodes": []obj{}}}
+		"headRefOid": sha, "isDraft": false, "mergeStateStatus": "CLEAN", "reviewDecision": nil, "latestOpinionatedReviews": reviews(), "timelineItems": obj{"nodes": []obj{}}, "labels": names("ready-for-human", "level:L3")}
+	issue := names("level:L4")
+	if on, ok := change["issue"].(obj); ok {
+		issue = on
+	}
 	maps.Copy(p, change)
+	delete(p, "issue")
 	return func(query string, _ obj) any {
 		shown := obj{}
 		for field, value := range p { // as GitHub does: only what was asked for
@@ -34,7 +39,10 @@ func mergeable(change obj) func(string, obj) any {
 		if !strings.Contains(query, "pageInfo{hasNextPage}") {
 			delete(shown, "latestOpinionatedReviews")
 		}
-		return repository(obj{"squashMergeAllowed": change["squash"] == nil, "pullRequest": shown})
+		if !strings.Contains(query, "issue(number:$issue){labels(") {
+			issue = nil
+		}
+		return repository(obj{"squashMergeAllowed": change["squash"] == nil, "issue": obj{"labels": issue}, "pullRequest": shown})
 	}
 }
 
@@ -76,6 +84,9 @@ func TestTheLookBeforeAMerge(t *testing.T) {
 		"not known yet":              {obj{"mergeStateStatus": "UNKNOWN"}, "UNKNOWN", false},
 		"a conflict":                 {obj{"mergeStateStatus": "DIRTY"}, "DIRTY", false},
 		"a state of later":           {obj{"mergeStateStatus": "NEW"}, "NEW", false},
+		"a stricter label":           {obj{"labels": names("level:L4", "level:L2")}, "a label asks for L2", true},
+		"a high risk":                {obj{"labels": names("risk:high")}, "a label asks for L2", true},
+		"the issue is stricter":      {obj{"issue": names("level:L1")}, "a label asks for L1", true},
 		"no squash":                  {obj{"squash": false}, "squash", true},
 	} {
 		s.graph = mergeable(c.change)

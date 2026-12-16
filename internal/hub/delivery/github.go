@@ -42,11 +42,12 @@ type GitHub interface {
 
 // Merge is what was checked of a pull request, and how it is merged.
 type Merge struct {
-	Number                  int
+	Number, Issue           int
 	Title, Body             string // of the pull request
 	Commit                  string
 	Base, BaseCommit        string // a branch, and the commit of it that the Diff was made with
 	SquashTitle, SquashText string
+	UpTo                    string // no label may ask for a stricter level
 }
 
 // Pull is a pull request as GitHub has it now.
@@ -83,8 +84,9 @@ type NewPull struct {
 type CI struct {
 	// Pending is set until every check has ended, also while none has started.
 	Pending bool
-	// ByHand is set when nothing has run but what somebody started by hand.
-	ByHand bool
+	// Tested is set when at least one check that ran by itself for this change ended in success. Without it,
+	// each one was skipped, was neutral, was started by hand or comes from the base branch.
+	Tested bool
 	// Failed has one finding for each check that failed.
 	Failed runner.Findings
 }

@@ -23,13 +23,16 @@ type opinion struct {
 // mayMerge says whether a pull request is still what was checked, GitHub would let it be merged now, and
 // nobody asks for changes. It returns a Hindrance when not.
 func (a *App) mayMerge(ctx context.Context, repo string, m delivery.Merge) error {
-	vars, err := variables(repo, map[string]any{"number": m.Number})
+	vars, err := variables(repo, map[string]any{"number": m.Number, "issue": m.Issue})
 	if err != nil {
 		return err
 	}
 	var data struct {
 		Repository *struct {
-			Squash      bool `json:"squashMergeAllowed"`
+			Squash bool `json:"squashMergeAllowed"`
+			Issue  *struct {
+				Labels labels `json:"labels"`
+			} `json:"issue"`
 			PullRequest *struct {
 				State    string `json:"state"`
 				Title    string `json:"title"`
@@ -41,6 +44,7 @@ func (a *App) mayMerge(ctx context.Context, repo string, m delivery.Merge) error
 					} `json:"target"`
 				} `json:"baseRef"`
 				Head           string `json:"headRefOid"`
+				Labels         labels `json:"labels"`
 				Draft          bool   `json:"isDraft"`
 				Merge          string `json:"mergeStateStatus"`
 				ReviewDecision string `json:"reviewDecision"`
@@ -56,13 +60,13 @@ func (a *App) mayMerge(ctx context.Context, repo string, m delivery.Merge) error
 			} `json:"pullRequest"`
 		} `json:"repository"`
 	}
-	if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name,followRenames:false){squashMergeAllowed
-		pullRequest(number:$number){state title body baseRefName baseRef{target{oid}} headRefOid isDraft mergeStateStatus reviewDecision
+	if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$number:Int!,$issue:Int!){repository(owner:$owner,name:$name,followRenames:false){squashMergeAllowed
+		issue(number:$issue){labels(first:100){nodes{name}}} pullRequest(number:$number){labels(first:100){nodes{name}} state title body baseRefName baseRef{target{oid}} headRefOid isDraft mergeStateStatus reviewDecision
 		timelineItems(itemTypes:[CONVERT_TO_DRAFT_EVENT],first:1){nodes{__typename}} latestOpinionatedReviews(first:100){pageInfo{hasNextPage} nodes{state author`+who+`}}}}}`, vars, &data); err != nil {
 		return err
 	}
-	if data.Repository == nil || data.Repository.PullRequest == nil {
-		return fmt.Errorf("GitHub shows no pull request %d of %s", m.Number, repo)
+	if data.Repository == nil || data.Repository.PullRequest == nil || data.Repository.Issue == nil {
+		return fmt.Errorf("GitHub does not show pull request %d and issue %d of %s", m.Number, m.Issue, repo)
 	}
 	p := data.Repository.PullRequest
 	stays := func(format string, args ...any) error {
@@ -80,6 +84,12 @@ func (a *App) mayMerge(ctx context.Context, repo string, m delivery.Merge) error
 		return stays("somebody made the pull request a draft")
 	case !data.Repository.Squash:
 		return stays("the repository does not allow squash merges")
+	}
+	// A label only makes it stricter, whoever set it. The level of the change itself is checked elsewhere.
+	for _, l := range []labels{data.Repository.Issue.Labels, p.Labels} {
+		if level := l.level(); level != "" && level < m.UpTo {
+			return stays("a label asks for %s, and the rule is up to %s", level, m.UpTo)
+		}
 	}
 	// Of anybody, also without the right to write: the owner then looks at it.
 	for _, r := range p.Reviews.Nodes {

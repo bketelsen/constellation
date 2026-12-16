@@ -311,8 +311,10 @@ type github struct {
 	before   func(op string)
 	look     func()                 // at each look at a pull request
 	ci       map[string]delivery.CI // what is not here has passed
+	realCI   func(ctx context.Context, repo string, number int, commit string) (delivery.CI, error)
 	down     bool
 	files    []delivery.File
+	message  string   // of the last merge
 	merges   []string // the commit and the title of each request for a merge
 	mayMerge func() error
 	// merging can answer a request for a merge. done says whether GitHub has merged.
@@ -431,14 +433,20 @@ func (g *github) Head(_ context.Context, _, branch string) (string, error) {
 	return g.heads[branch], nil
 }
 
-func (g *github) CI(_ context.Context, _ string, number int, commit string) (delivery.CI, error) {
+func (g *github) CI(ctx context.Context, repo string, number int, commit string) (delivery.CI, error) {
 	if g.pull(number).Draft {
 		g.w.t.Error("CI counts before the draft has ended")
 	}
 	if g.down {
 		return delivery.CI{}, errDown
 	}
-	return g.ci[commit], nil
+	if g.realCI != nil {
+		return g.realCI(ctx, repo, number, commit)
+	}
+	if ci, ok := g.ci[commit]; ok {
+		return ci, nil
+	}
+	return delivery.CI{Tested: true}, nil
 }
 
 func (g *github) Merge(_ context.Context, _ string, m delivery.Merge, ask func() error) error {
@@ -457,6 +465,7 @@ func (g *github) Merge(_ context.Context, _ string, m delivery.Merge, ask func()
 		return err
 	}
 	return g.act("merge", func() error {
+		g.message = m.SquashText
 		g.merges = append(g.merges, m.Commit+" "+m.SquashTitle)
 		if head := g.heads[g.branches[slices.Index(g.pulls, p)]]; head != m.Commit || p.State != delivery.PullOpen {
 			return &delivery.Hindrance{Why: "GitHub refuses the merge: it is at " + head}

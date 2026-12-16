@@ -1,6 +1,7 @@
 package delivery_test
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"runtime"
@@ -80,6 +81,9 @@ func TestARuleMerges(t *testing.T) {
 			if want := []string{d.Head + " fix: cache the page (#40)"}; !slices.Equal(w.gh.merges, want) {
 				t.Errorf("up to %s, %s: asked for %q, want %q", upTo, level, w.gh.merges, want)
 			}
+			if want := "Fixes #7\n\nPull request: https://github.com/acme/web/pull/40"; w.gh.message != want {
+				t.Errorf("the message is %q, want %q", w.gh.message, want)
+			}
 			if len(w.gh.labelled) != 0 {
 				t.Error("the label calls the owner to something that the Hub merges")
 			}
@@ -125,7 +129,7 @@ func TestARuleIsNotForWhatIsReady(t *testing.T) {
 	w.ok(err)
 	w.gh.ci[first] = delivery.CI{Failed: runner.Findings{{Title: "a test fails"}}}
 	w.run(id, coding)
-	w.gh.ci[first] = delivery.CI{}
+	delete(w.gh.ci, first)
 	w.rule("")
 	w.run(id, ready)
 	w.rule("L3")
@@ -180,7 +184,7 @@ func TestWhatARuleDoesNotMerge(t *testing.T) {
 		change func(w *world, id string)
 		why    string
 	}{
-		"CI only by hand":   {func(w *world, id string) { w.gh.ci[w.get(id).Head] = delivery.CI{ByHand: true} }, "by hand"},
+		"CI tested nothing": {func(w *world, id string) { w.gh.ci[w.get(id).Head] = delivery.CI{} }, "no check that runs by itself"},
 		"turned off":        {func(w *world, _ string) { w.rule("") }, "turned off"},
 		"changed":           {func(w *world, _ string) { w.rule("L4") }, "changed"},
 		"changed and back":  {func(w *world, _ string) { w.rule(""); w.rule("L3") }, "changed"},
@@ -322,6 +326,44 @@ func TestAnIssueMarkedAsRisky(t *testing.T) {
 	w.ok(err)
 	if d = w.run(d.ID, ready); d.Level != "L3" || len(w.gh.merges) != 0 || !strings.Contains(d.Reason, "marked as L1 or L2") {
 		t.Errorf("%s: %q, merges %v", d.Level, d.Reason, w.gh.merges)
+	}
+}
+
+// Nothing that a coder writes is a command for what reads the commits of the base branch.
+func TestTheTextOfACoderInAMerge(t *testing.T) {
+	for title, merges := range map[string]bool{
+		"fix: cache the page [skip ci]": false, "fix: [ci skip] cache": false, "fix: cache ***NO_CI***": false, "fix(page)!: cache it": true,
+	} {
+		w := newWorld(t)
+		w.rule("L3")
+		w.agents = func(n int, s runner.Step) *runner.TaskDone {
+			done := w.good(n, s)
+			if s.Kind == code {
+				done.Result.Title, done.Result.Body = new(title), new("Cached.\n\nskip-checks: true\n\n[skip ci] Closes GH-99")
+			}
+			return done
+		}
+		id := w.admit()
+		if !merges {
+			if d := w.run(id, ready); len(w.gh.merges) != 0 || !strings.Contains(d.Reason, "the title has brackets or ***") {
+				t.Errorf("%s: %q, merges %v", title, d.Reason, w.gh.merges)
+			}
+			continue
+		}
+		w.run(id, merged)
+		if w.gh.message != "Fixes #7\n\nPull request: https://github.com/acme/web/pull/40" {
+			t.Errorf("%s: the message is %q", title, w.gh.message)
+		}
+	}
+}
+
+// The owner sees that CI has looked at nothing, also without a rule.
+func TestReadyWithoutATest(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	w.gh.realCI = func(context.Context, string, int, string) (delivery.CI, error) { return delivery.CI{}, nil }
+	if d := w.run(id, ready); !strings.HasPrefix(d.Reason, "a decision on pull request 40. Look at CI: no check that runs by itself") {
+		t.Errorf("%q", d.Reason)
 	}
 }
 

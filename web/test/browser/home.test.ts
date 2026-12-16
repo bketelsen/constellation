@@ -253,6 +253,7 @@ test("the owner decides, and lost answers change nothing", async () => {
   await shows("Next: asked for: Use <b>less</b> memory.");
   await page.getByText("The Hub has not answered yet.").waitFor({ state: "detached", timeout: 5_000 });
   assert.equal(new Set(sent).size, 1, "the same request each time");
+  await page.unroute("**/retry"); // from here on no answer gets lost
   assert.match(await round(), /Coding round 2\./);
   assert.equal(await page.getByRole("button", { name: "Send it back" }).count(), 0);
 
@@ -509,6 +510,15 @@ test("the owner lets the Hub merge, and stops it", async () => {
   /** What the Hub has stored. */
   const stored = () => page.evaluate(async () => ((await (await fetch("/v1/merge-rules")).json()) as MergeRules).branches.map((b) => `${b.repo} ${b.base} ${b.rule?.upTo} ${b.rule?.browser}`));
 
+  // Not while the page does not know.
+  await tell({ stop: true });
+  await page.clock.runFor(46_000);
+  await shows("Whether the Hub merges here is not known now.");
+  assert.equal(await page.getByText("The Hub merges nothing here.").count(), 0);
+  await tell({ start: true });
+  await page.clock.runFor(6_000);
+  await shows("The Hub merges nothing here.");
+
   // Nothing is on before the owner has said it twice.
   await page.getByRole("button", { name: "Let it merge L3 and L4" }).click();
   await shows("nobody reads the change before. Turn this on?");
@@ -551,7 +561,7 @@ test("the owner lets the Hub merge, and stops it", async () => {
   await page.getByRole("button", { name: "Let it merge L4" }).click();
   await page.getByRole("button", { name: "Yes, turn it on" }).click();
   await shows("The Hub has not answered yet.");
-  await shows("Whether the Hub merges here is not known yet.");
+  await shows("Whether the Hub merges here is not known now.");
   assert.deepEqual(await stored(), ["acme/web main L4 test"]);
   await page.clock.runFor(5_500);
   await shows("The Hub merges L4 into main without asking you.");

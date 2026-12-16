@@ -25,11 +25,7 @@ const maxText = 50_000
 // tooLarge is asked once for each delivery: the coder, or the owner, can have a reason.
 const tooLarge = "The change is very large"
 
-var (
-	title = regexp.MustCompile(`^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()\r\n]+\))?!?: \S[^\r\n]*$`)
-	// closing is how a text closes an issue at the merge.
-	closing = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:https://github\.com/([\w.-]+/[\w.-]+)/issues/|([\w.-]+/[\w.-]+)?#)([0-9]+)\b`)
-)
+var title = regexp.MustCompile(`^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()\r\n]+\))?!?: \S[^\r\n]*$`)
 
 // Change looks at a change. asked has the titles of what the checks of this delivery found
 // before.
@@ -64,8 +60,8 @@ func Change(d store.Delivery, diff delivery.Diff, asked []string) delivery.Check
 	if text := utf8.RuneCountInString(d.PullBody); text > maxText {
 		find("The text is too long", "It has %d characters, and can have %d. This needs no new commit: return a shorter one.", text, maxText)
 	}
-	for _, m := range closing.FindAllStringSubmatch(d.PullTitle+"\n"+d.PullBody, -1) {
-		repo, number := m[1]+m[2], m[3]
+	for _, m := range delivery.Closing.FindAllStringSubmatch(d.PullTitle+"\n"+d.PullBody, -1) {
+		repo, number := m[3]+m[4], m[5]
 		if n, _ := strconv.Atoi(number); n == d.Approval.Issue && (repo == "" || strings.EqualFold(repo, d.Approval.Repo)) {
 			continue
 		}

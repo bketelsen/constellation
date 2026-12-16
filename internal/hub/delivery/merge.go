@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -33,7 +34,7 @@ var ErrRuleChanged = errors.New("the rule has been changed since this page showe
 // byRule lets a rule of the owner take up a commit that has passed everything, and merges it
 // (ADR-0025). It returns no move for a commit that is the owner's to merge, and then why, if there
 // is a rule that does not merge it.
-func (e *Engine) byRule(ctx context.Context, d store.Delivery, results []store.DeliveryResult, ci store.DeliveryResult, byHand bool) (m *move, why string, err error) {
+func (e *Engine) byRule(ctx context.Context, d store.Delivery, results []store.DeliveryResult, ci store.DeliveryResult, tested bool) (m *move, why string, err error) {
 	try, err := e.tried(ctx, d)
 	switch {
 	case err != nil:
@@ -64,8 +65,8 @@ func (e *Engine) byRule(ctx context.Context, d store.Delivery, results []store.D
 		m.results = []store.DeliveryResult{ci}
 		return m, "", nil
 	}
-	if byHand {
-		err = &Hindrance{"CI has not run by itself, only what somebody started by hand", true}
+	if !tested {
+		err = &Hindrance{untested, true}
 	} else {
 		err = e.merge(ctx, d, *try, results)
 	}
@@ -79,6 +80,9 @@ func (e *Engine) byRule(ctx context.Context, d store.Delivery, results []store.D
 	try.Refused = h.Why
 	return e.handOver(d, *try), "", nil
 }
+
+// untested is said of a commit that no check has really looked at.
+const untested = "no check that runs by itself for a change has ended in success, for example because all were skipped"
 
 // tried returns what a rule did about the head of a delivery, or nil.
 func (e *Engine) tried(ctx context.Context, d store.Delivery) (*store.MergeTry, error) {
@@ -131,8 +135,8 @@ func (e *Engine) merge(ctx context.Context, d store.Delivery, t store.MergeTry, 
 	e.merging.Lock()
 	defer e.merging.Unlock()
 	return e.GitHub.Merge(ctx, d.Approval.Repo, Merge{
-		Number: d.Pull, Title: d.PullTitle, Body: pullBody(d, results), Commit: d.Head, Base: d.Base, BaseCommit: diff.Base,
-		SquashTitle: fmt.Sprintf("%s (#%d)", d.PullTitle, d.Pull), SquashText: d.PullBody,
+		Number: d.Pull, Issue: d.Approval.Issue, UpTo: t.Rule.UpTo, Title: d.PullTitle, Body: pullBody(d, results), Commit: d.Head, Base: d.Base, BaseCommit: diff.Base,
+		SquashTitle: fmt.Sprintf("%s (#%d)", d.PullTitle, d.Pull), SquashText: squashText(d),
 	}, func() error {
 		if err := e.Store.AskMerge(ctx, d.ID, d.Head); errors.Is(err, store.ErrNoRule) {
 			return &Hindrance{err.Error(), true}
@@ -144,6 +148,16 @@ func (e *Engine) merge(ctx context.Context, d store.Delivery, t store.MergeTry, 
 	})
 }
 
+// squashText is the message of the merge. It has nothing from the coder, because GitHub and other services
+// read commands in it: [skip ci] keeps CI from running on the base branch, and a closing word closes an
+// issue that nobody approved.
+func squashText(d store.Delivery) string {
+	return fmt.Sprintf("Fixes #%d\n\nPull request: https://github.com/%s/pull/%d", d.Approval.Issue, d.Approval.Repo, d.Pull)
+}
+
+// commands is what starts or ends a command in the title of a commit, such as [skip ci] and ***NO_CI***.
+var commands = regexp.MustCompile(`[\[\]]|\*\*\*`)
+
 // uncovered says why a rule does not cover the head of a delivery that has passed its reviews
 // and CI, or "". The level is the one of now.
 func uncovered(d store.Delivery, rule store.MergeRule, level string, results []store.DeliveryResult) string {
@@ -154,6 +168,8 @@ func uncovered(d store.Delivery, rule store.MergeRule, level string, results []s
 		return fmt.Sprintf("the change is %s, and the rule is up to %s", level, rule.UpTo)
 	case d.Plan != "":
 		return "the issue was marked as L1 or L2"
+	case commands.MatchString(d.PullTitle):
+		return "the title has brackets or ***, in which GitHub and others read commands such as one that skips CI"
 	case d.Steered:
 		return "a client token may have sent a note to its agents"
 	case gates == nil || !gates.Pass || checked == nil || !checked.Pass:

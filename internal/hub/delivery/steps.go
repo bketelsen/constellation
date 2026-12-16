@@ -471,7 +471,7 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 	if len(findings) > 0 {
 		m = e.sendBack(d, findings)
 	} else {
-		byRule, why, err := e.byRule(ctx, d, results, evidence, ci.ByHand)
+		byRule, why, err := e.byRule(ctx, d, results, evidence, ci.Tested)
 		if byRule != nil || err != nil {
 			return byRule, err
 		}
@@ -493,6 +493,9 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 		d.Resume, d.Reason = events.DeliveryStateStateCoding, fmt.Sprintf("a decision on pull request %d", d.Pull)
 		if why != "" {
 			d.Reason += ". The Hub did not merge it: " + why
+		}
+		if !ci.Tested && why != untested {
+			d.Reason += ". Look at CI: " + untested
 		}
 		m = &move{Delivery: d}
 		if last := said(results, d.Head, store.ResultCI); last != nil && last.Pass {

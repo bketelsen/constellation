@@ -1,7 +1,7 @@
 // What the Hub may merge by itself (ADR-0025).
-import type { MergeBranch, MergeLevel, MergeRules, MergeTry } from "@constellation/schema/api";
+import type { DeliverySummary, MergeBranch, MergeLevel, MergeRules, MergeTry } from "@constellation/schema/api";
 import { useState } from "preact/hooks";
-import type { Actions } from "./actions.ts";
+import { type Actions, unsure } from "./actions.ts";
 import { type Now, Time } from "./card.tsx";
 import { clean } from "./words.ts";
 
@@ -13,7 +13,7 @@ export function RulesPage({ value: rules, now, actions }: { value: MergeRules; n
       <p class="summary">What may the Hub merge by itself?</p>
       <p class="quiet">
         Without a rule, nothing. With one, the Hub merges what becomes ready from then on, after the gates, the checks, the review and CI, when
-        nobody at GitHub asks for changes. L1 and L2 are always yours. So is a commit that no coder made.
+        nobody at GitHub asks for changes. L1 and L2 are always yours. So is a commit that no coder made, and a change when a label on its issue or pull request asks for a stricter level than the rule.
       </p>
       {rules.branches.length === 0 && <p>No project has a repository at GitHub. Add one with <code>hub project apply</code>.</p>}
       {rules.branches.map((b) => <Branch key={`${b.repo} ${b.base}`} b={b} now={now} actions={actions} />)}
@@ -25,8 +25,7 @@ function Branch({ b, now, actions }: { b: MergeBranch; now: Now; actions: Action
   const [wanted, setWanted] = useState<MergeLevel>();
   const key = `rule ${b.repo} ${b.base}`;
   const action = actions.get(key);
-  const open = action?.state === "sending" || action?.state === "late" || action?.state === "done";
-  const off = now === undefined || open;
+  const off = now === undefined || action?.state === "sending" || action?.state === "late" || action?.state === "done";
   const set = (upTo?: MergeLevel) => {
     setWanted(undefined);
     void actions.ask(key, "/v1/merge-rules", { repo: b.repo, base: b.base, ...(upTo && { upTo, seen: b.changes }) });
@@ -54,8 +53,7 @@ function Branch({ b, now, actions }: { b: MergeBranch; now: Now; actions: Action
         )
         : (
           <>
-            {/* Until the answer comes, this can be from before the rule. */}
-            <p>{open ? "Whether the Hub merges here is not known yet." : "The Hub merges nothing here."}</p>
+            <p>{now === undefined || unsure(action) ? "Whether the Hub merges here is not known now." : "The Hub merges nothing here."}</p>
             <p>
               <button type="button" class="plain" disabled={off} onClick={() => setWanted("L4")}>Let it merge L4</button>{" "}
               <button type="button" class="plain" disabled={off} onClick={() => setWanted("L3")}>Let it merge L3 and L4</button>
@@ -68,7 +66,7 @@ function Branch({ b, now, actions }: { b: MergeBranch; now: Now; actions: Action
 }
 
 /** What rules did about the commits of a delivery. */
-export function Merges({ list, head, now }: { list: MergeTry[]; head: string | undefined; now: Now }) {
+export function Merges({ list, status, now }: { list: MergeTry[]; status: DeliverySummary["status"]; now: Now }) {
   if (list.length === 0) return null;
   return (
     <section>
@@ -76,7 +74,7 @@ export function Merges({ list, head, now }: { list: MergeTry[]; head: string | u
       <ul class="steps">
         {list.map((m) => (
           <li key={m.head}>
-            <code>{m.head.slice(0, 12)}</code>: {m.askedAt ? <>the Hub asked GitHub to merge it <Time at={m.askedAt} now={now} /></> : m.refused || m.head !== head ? "not merged by the Hub" : "the Hub is about to merge it"}
+            <code>{m.head.slice(0, 12)}</code>: {m.askedAt ? <>the Hub asked GitHub to merge it <Time at={m.askedAt} now={now} /></> : m.refused || m.head !== status.head || status.state !== "verifying" ? "not merged by the Hub" : "the Hub is about to merge it"}
             {m.refused && <span class="text">{`. It is yours: ${clean(m.refused)}`}</span>}
             <span class="quiet about">By your rule for {levels[m.rule.upTo]}, turned on <Time at={m.rule.at} now={now} /> in the browser {clean(m.rule.browser)}</span>
           </li>

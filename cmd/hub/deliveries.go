@@ -213,7 +213,7 @@ func printDelivery(out io.Writer, d api.Delivery) error {
 	}
 	for _, m := range d.Merges {
 		said := "not merged by the Hub"
-		if s := d.Summary.Status; s.WaitsFor != events.DeliveryStateWaitsForNothing && s.Head != nil && *s.Head == string(m.Head) {
+		if s := d.Summary.Status; s.State == events.DeliveryStateStateVerifying && s.Head != nil && *s.Head == string(m.Head) {
 			said = "the Hub is about to merge it"
 		}
 		if m.AskedAt != nil {

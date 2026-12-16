@@ -46,17 +46,19 @@ function hub(...says: Say[]) {
 async function outcome(...says: Say[]) {
   const { env, pass, timers } = world();
   const { asked, send } = hub(...says);
+  const began = env.now();
   let late = 0;
+  let took = 0;
   let result: unknown;
-  void perform(send, env, () => late++).then((r) => (result = r));
+  void perform(send, env, () => late++).then((r) => ((result = r), (took = env.now() - began)));
   await settled();
-  for (let i = 0; i < 200 && result === undefined; i++) await pass(patience);
+  for (let i = 0; i < 1_000 && result === undefined; i++) await pass(again);
   assert.equal(timers.size, 0, "a timer is left");
-  return { result: result as { status: string; text?: string }, requests: asked.length, late };
+  return { result: result as { status: string; text?: string }, requests: asked.length, late, took };
 }
 
 test("it asks until the outcome is known", async () => {
-  assert.deepEqual(await outcome(200), { result: { status: "done", value: { id: "x" } }, requests: 1, late: 0 });
+  assert.deepEqual(await outcome(200), { result: { status: "done", value: { id: "x" } }, requests: 1, late: 0, took: 0 });
   for (const lost of ["lost", "silent", "half", 500, 503] as Say[]) {
     const { result, requests, late } = await outcome(lost, lost, 200);
     assert.deepEqual([result.status, requests, late], ["done", 3, 1], String(lost));
@@ -64,44 +66,57 @@ test("it asks until the outcome is known", async () => {
 });
 
 test("a refusal is an outcome", async () => {
-  for (const status of [400, 403, 404, 409, 502]) {
-    assert.deepEqual(await outcome(status), { result: { status: "refused", text: `why ${status}` }, requests: 1, late: 0 });
+  for (const status of [400, 401, 403, 404, 409, 502]) {
+    assert.deepEqual(await outcome(status), { result: { status: "refused", text: `why ${status}` }, requests: 1, late: 0, took: 0 });
   }
-  assert.equal((await outcome("lost", 409)).result.status, "refused");
 });
 
-test("a browser that is not let in does not know about the request before", async () => {
-  assert.equal((await outcome(401)).result.status, "refused");
-  assert.equal((await outcome("lost", 401)).result.status, "unknown");
-  const { result, requests } = await outcome("lost", 403, 200);
-  assert.deepEqual([result.status, requests], ["done", 3]);
+test("after a lost answer, only a Hub that has looked for the id can refuse", async () => {
+  for (const status of [409, 502]) assert.equal((await outcome("lost", status)).result.status, "refused");
+  for (const status of [400, 401, 403, 404, 500]) {
+    const { result, requests } = await outcome("lost", status, 200);
+    assert.deepEqual([result.status, requests], ["done", 3], String(status));
+  }
 });
 
 test("after an hour it gives up", async () => {
-  const { result, requests } = await outcome("lost");
-  assert.equal(result.status, "unknown");
-  assert.equal(requests, limit / again + 1);
+  for (const say of ["lost", "silent", 500] as Say[]) {
+    const { result, took } = await outcome(say);
+    assert.deepEqual([result.status, took], ["unknown", limit], String(say));
+  }
+  assert.equal((await outcome("lost")).requests, limit / again);
 });
+
+/** What the tab keeps. */
+function storage() {
+  const kept = new Map<string, string>();
+  return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+}
 
 test("one action at a time, with one id, until the page shows it", async () => {
   const { env, pass } = world();
+  const notes = storage();
   let done = 0;
-  const actions = new Actions(env, () => {}, () => done++);
+  const actions = new Actions(env, notes, () => {}, () => done++);
   const { send, asked } = hub("lost", 200);
   const ids: string[] = [];
   const ask = () => actions.ask("d", (body, signal) => (ids.push(body.changeId), send(signal)));
-  actions.notes.set("d", "Less.");
+  actions.write("d", "Less.");
+  actions.write("e", "More.");
+  assert.equal(new Actions(env, notes, () => {}, () => {}).note("d"), "Less.", "a page that was loaded again has the note");
   void ask();
   void ask();
   await settled();
   assert.deepEqual([asked.length, actions.get("d")!.state, actions.busy], [1, "late", true]);
+  const before = actions.turn();
   await pass(again);
   await settled();
   assert.deepEqual([asked.length, new Set(ids).size, actions.get("d")!.state, actions.busy, done], [2, 1, "done", false, 1]);
+  assert.deepEqual([actions.note("d"), actions.note("e")], ["", "More."]);
   void ask();
-  actions.answered(env.now() - 1); // asked for before it was done
+  actions.answered(before); // asked for before it was done, if also at the same time
   assert.equal(actions.get("d")!.state, "done");
-  actions.answered(env.now());
+  actions.answered(actions.turn());
   assert.equal(actions.get("d"), undefined);
   assert.equal(asked.length, 2);
 });

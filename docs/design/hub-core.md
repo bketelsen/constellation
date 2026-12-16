@@ -256,7 +256,8 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
   on a 4-core Linux machine, in the store, with the database in a temporary directory.
 - A retry or a cancel can take some minutes, because the Hub first ends what it does with the
   delivery at that moment. When the connection ends before the answer, the change may have been
-  made. An error from the Hub says that it was not, unless its text says that it is done.
+  made. An error from the Hub says that it was not, except a 500: its text says that the change
+  is done, or that the Hub cannot tell.
 
 - **The id of a change.** Both can have a `changeId`, a ULID that the caller made
   ([ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)), and a browser must
@@ -265,6 +266,8 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
     then changes nothing, and gets 200 with where the delivery is now.
   - A change with an id goes on for up to 5 minutes when the connection ends, so the next request
     finds it done.
+  - 500: the Hub cannot tell whether an earlier request with this id made the change, because it
+    could not look for the id or read the delivery. The same request can be sent again.
   - What was refused is not stored, and the same request can succeed later.
   - 409: the id was used for another change, or its time is more than a day from the Hub's. The Hub
     keeps an id for 3 days.

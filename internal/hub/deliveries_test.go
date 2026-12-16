@@ -196,9 +196,11 @@ func TestABrowserChangesADelivery(t *testing.T) {
 	if got := strings.Join(e.asked, "; "); got != "retry "+d.ID+" Do it.; cancel "+d.ID || !slices.Equal(e.ids, []string{id, id}) {
 		t.Errorf("asked for %q with %q", got, e.ids)
 	}
-	for _, err := range []error{store.ErrChangeTime, store.ErrOtherChange} {
-		if e.err = err; f.fromPage("POST", path+"/cancel", `{"changeId":"`+id+`"}`, phone).StatusCode != 409 {
-			t.Errorf("%v is no conflict", err)
+	// Only a 5xx other than 502 leaves open whether it was done.
+	for err, want := range map[error]int{store.ErrChangeTime: 409, store.ErrOtherChange: 409, delivery.ErrUnsure: 500, errors.New("GitHub is down"): 502} {
+		e.err = err
+		if got := f.fromPage("POST", path+"/cancel", `{"changeId":"`+id+`"}`, phone).StatusCode; got != want {
+			t.Errorf("%v gives %d, want %d", err, got, want)
 		}
 	}
 }

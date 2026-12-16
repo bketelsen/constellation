@@ -34,6 +34,9 @@ var (
 	ErrNoNote = errors.New("the delivery is ready: say what must change")
 	// ErrEnded is returned for a change of a delivery that has ended.
 	ErrEnded = errors.New("the delivery has already ended")
+	// ErrUnsure is returned for a change with an id when the Hub could not find out whether an
+	// earlier request with this id made the change.
+	ErrUnsure = errors.New("the Hub cannot tell whether this was done before, so ask again")
 )
 
 // Model is a model that can do a step.
@@ -474,17 +477,27 @@ func (e *Engine) Cancel(ctx context.Context, id, changeID string) (store.Deliver
 // the delivery at this moment.
 func (e *Engine) change(ctx context.Context, id string, c store.Change, f func(store.Delivery) (*move, error)) (store.Delivery, error) {
 	defer e.poke()
+	// Until the id was looked up, the Hub does not know whether an earlier request made the change.
+	unsure := func(err error) error {
+		if c.ID == "" || errors.Is(err, store.ErrOtherChange) || errors.Is(err, store.ErrChangeTime) {
+			return err
+		}
+		return fmt.Errorf("%w: %w", ErrUnsure, err)
+	}
 	_, release, err := e.hold(ctx, id)
 	if err != nil {
-		return store.Delivery{}, err
+		return store.Delivery{}, unsure(err)
 	}
 	defer release()
 	// After the wait, because the same request can have come before this one.
 	_, done, err := e.Store.ChangeMade(ctx, c)
 	if err != nil {
-		return store.Delivery{}, err
+		return store.Delivery{}, unsure(err)
 	}
 	d, err := e.Store.Delivery(ctx, id)
+	if err != nil && done {
+		return d, unsure(err)
+	}
 	if err != nil || done {
 		return d, err
 	}

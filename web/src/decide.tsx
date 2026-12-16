@@ -7,16 +7,12 @@ import { clean } from "./words.ts";
 /** What the owner can do with a delivery now. */
 export function Decide({ value: d, fresh, actions }: { value: Delivery; fresh: boolean; actions: Actions }) {
   const { id, status } = d.summary;
-  const [note, setNote] = useState(actions.notes.get(id) ?? "");
+  const note = actions.note(id);
   const [sure, setSure] = useState(false);
   const action = actions.get(id);
   const waits = action?.state === "sending" || action?.state === "late" || action?.state === "done";
   const off = !fresh || waits;
-  const write = (text: string) => {
-    actions.notes.set(id, text);
-    setNote(text);
-  };
-  const retry = () => void actions.ask(id, (body, signal) => change(`/v1/deliveries/${id}/retry`, { ...body, note }, signal)).then(() => setNote(actions.notes.get(id) ?? ""));
+  const retry = () => void actions.ask(id, (body, signal) => change(`/v1/deliveries/${id}/retry`, { ...body, note }, signal));
   const cancel = () => {
     setSure(false);
     void actions.ask(id, (body, signal) => change(`/v1/deliveries/${id}/cancel`, body, signal));
@@ -30,7 +26,7 @@ export function Decide({ value: d, fresh, actions }: { value: Delivery; fresh: b
       {status.waitsFor === "owner" && (
         <>
           <label for="note">{ready ? "What must change?" : `A note for ${who}, if it needs one`}</label>
-          <textarea id="note" rows={3} maxLength={10_000} value={note} disabled={waits} onInput={(e) => write(e.currentTarget.value)} />
+          <textarea id="note" rows={3} maxLength={10_000} value={note} disabled={waits} onInput={(e) => actions.write(id, e.currentTarget.value)} />
           <p class="quiet">This starts a full set of coding rounds.</p>
           <p><button type="button" disabled={off || (ready && note.trim() === "")} onClick={retry}>{ready ? "Send it back" : "Let it go on"}</button></p>
         </>

@@ -20,19 +20,27 @@ let notice: string | undefined;
 const version = document.querySelector<HTMLMetaElement>("meta[name=version]")!.content;
 let view: Pick<View<unknown>, "open" | "close" | "signal" | "ask"> | undefined;
 let draw = () => {};
-const actions = new Actions(env, () => draw(), () => view?.ask());
+const actions = new Actions(env, sessionStorage, () => draw(), () => view?.ask());
 
 /** Makes the view of a page, which then gets the answers and the signals. */
 function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<Answer<T>>, page: (shown: Shown<T>) => ComponentChild, title: (value: T) => string): void {
   view?.close();
   let shown: Shown<T> = { fresh: false };
-  const mine = new View<T>(ask, env, (next) => {
+  const turns = new WeakMap<T, number>();
+  const inTurn = async (signal: AbortSignal) => {
+    const turn = actions.turn();
+    const answer = await ask(signal);
+    if (answer.status === "ok") turns.set(answer.value, turn);
+    return answer;
+  };
+  const mine = new View<T>(inTurn, env, (next) => {
     if (view !== mine) return; // another page is open
     shown = next;
     // The Hub has another version of the app: this page is old. A Hub without the app has none.
-    // It waits while the owner writes a note, or while the outcome of an action is not known.
-    if (next.value?.app && next.value.app !== version && !actions.busy) location.reload();
-    actions.answered(next.asked);
+    // It waits while the owner writes, or while the outcome of an action is not known.
+    const writes = document.activeElement instanceof HTMLTextAreaElement;
+    if (next.value?.app && next.value.app !== version && !writes && !actions.busy) location.reload();
+    if (next.value) actions.answered(turns.get(next.value)!);
     if (next.refused && next.refused.code !== 404) signals.close();
     else if (next.fresh && !document.hidden) signals.open(); // also after a browser gave up on the stream
     draw();

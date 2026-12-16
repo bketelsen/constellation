@@ -17,34 +17,31 @@ export const limit = 60 * 60_000;
 
 /** Sends until the outcome is known. late is called when the first answer does not come. */
 export async function perform(send: (signal: AbortSignal) => Promise<Response>, env: Env, late: () => void): Promise<Outcome> {
-  const began = env.now();
-  for (let lost = false; ; ) {
+  const end = env.now() + limit;
+  for (let lost = false; env.now() < end; ) {
     const running = new AbortController();
-    const timer = env.setTimer(() => running.abort(), patience);
+    const timer = env.setTimer(() => running.abort(), Math.min(patience, end - env.now()));
     const timeout = new Promise<never>((_, fail) => running.signal.addEventListener("abort", () => fail(new Error("no answer"))));
     timeout.catch(() => {});
     try {
       const response = await Promise.race([send(running.signal), timeout]);
       if (response.ok) return { status: "done", value: await Promise.race([response.json(), timeout]) };
       const text = (await Promise.race([response.text(), timeout])).trim();
+      // With 409 and 502 the Hub has looked for the id, and says that it has not made the change.
+      // Other refusals say nothing about a request before this one, such as that of a session
+      // that has ended since.
       const { status } = response;
-      if (status === 401 || status === 403) {
-        // This is about the browser, and says nothing about a request before this one.
-        if (!lost) return { status: "refused", text };
-        if (status === 401) return { status: "unknown", text: "This browser is not paired any more, so it cannot see whether the Hub has done this." };
-      } else if (status < 500 || status === 502) {
-        return { status: "refused", text }; // the Hub says that it has not done it
-      }
+      if (status === 409 || status === 502 || (!lost && status < 500)) return { status: "refused", text };
     } catch {
       // No answer, or half of one.
     } finally {
       env.clearTimer(timer);
     }
-    if (env.now() - began >= limit) return { status: "unknown", text: "The Hub has not answered for an hour, so this page does not know whether it was done." };
     if (!lost) late();
     lost = true;
-    await new Promise<void>((done) => env.setTimer(done, again));
+    await new Promise<void>((done) => env.setTimer(done, Math.max(0, Math.min(again, end - env.now()))));
   }
+  return { status: "unknown", text: "For an hour the Hub has not said whether it has done this, and this page does not ask any more." };
 }
 
 const digits = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -59,20 +56,22 @@ export function ulid(now: number, random: Uint8Array = crypto.getRandomValues(ne
 export interface Action {
   state: "sending" | "late" | "done" | "refused" | "unknown";
   text: string;
-  /** When its outcome came. */
-  at?: number;
+  /** The turn in which it was done. */
+  turn?: number;
 }
 
 /** The actions of the page by what they are about, also while another page is open. */
 export class Actions {
-  /** What the owner has typed and not sent. */
-  readonly notes = new Map<string, string>();
+  /** Keeps what the owner has typed, also when the page loads itself again. */
+  readonly #notes: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  #turn = 0;
   readonly #all = new Map<string, Action>();
   readonly #env: Env;
   readonly #changed: () => void;
   readonly #done: () => void;
 
-  constructor(env: Env, changed: () => void, done: () => void) {
+  constructor(env: Env, notes: Pick<Storage, "getItem" | "setItem" | "removeItem">, changed: () => void, done: () => void) {
+    this.#notes = notes;
     this.#env = env;
     this.#changed = changed;
     this.#done = done;
@@ -82,9 +81,19 @@ export class Actions {
     return this.#all.get(key);
   }
 
-  /** Something would be lost if the page loaded itself again. */
+  /** An outcome would be lost if the page loaded itself again. */
   get busy(): boolean {
-    return [...this.#all.values()].some((a) => a.state === "sending" || a.state === "late") || [...this.notes.values()].some((n) => n.trim() !== "");
+    return [...this.#all.values()].some((a) => a.state === "sending" || a.state === "late");
+  }
+
+  /** What the owner has typed and not sent. */
+  note(key: string): string {
+    return this.#notes.getItem(`note ${key}`) ?? "";
+  }
+
+  write(key: string, note: string): void {
+    this.#notes.setItem(`note ${key}`, note);
+    this.#changed();
   }
 
   /** Asks the Hub once for what is in the body. send gets it with the id. */
@@ -94,14 +103,19 @@ export class Actions {
     const body = { changeId: ulid(this.#env.now()) };
     const late = () => this.#set(key, { state: "late", text: "The Hub has not answered yet. This page asks again until it does, and the Hub does it only once." });
     const outcome = await perform((signal) => send(body, signal), this.#env, late);
-    if (outcome.status === "done") this.notes.delete(key);
-    this.#set(key, { state: outcome.status, text: outcome.status === "done" ? "Done." : outcome.text, at: this.#env.now() });
+    if (outcome.status === "done") this.#notes.removeItem(`note ${key}`);
+    this.#set(key, { state: outcome.status, text: outcome.status === "done" ? "Done." : outcome.text, turn: this.turn() });
     this.#done();
   }
 
-  /** The page has an answer that it asked for at this time, so it shows what was done before. */
-  answered(asked: number | undefined): void {
-    for (const [key, a] of this.#all) if (a.state === "done" && asked !== undefined && asked >= a.at!) this.#all.delete(key);
+  /** Orders the requests of the page and what was done. A clock can give both the same time. */
+  turn(): number {
+    return ++this.#turn;
+  }
+
+  /** The page has the answer to a request of this turn, so it shows what was done before. */
+  answered(turn: number): void {
+    for (const [key, a] of this.#all) if (a.state === "done" && turn > a.turn!) this.#all.delete(key);
   }
 
   #set(key: string, action: Action): void {

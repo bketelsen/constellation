@@ -1151,6 +1151,11 @@ func TestAChangeWithAnIDIsMadeOnce(t *testing.T) {
 	if n := strings.Count(fmt.Sprint(before.Findings), "From the owner"); n != 0 || len(w.asked) != 4 {
 		t.Errorf("%d notes are open, %d tasks", n, len(w.asked))
 	}
+	// The Hub knows the id for longer than it takes a new one with that time.
+	w.clock.Advance(24 * time.Hour)
+	if after, err := w.engine.Retry(ctx, id, "Less.", retry); err != nil || after.Rev != before.Rev {
+		t.Errorf("the same retry 2 days later: revision %d after %d, %v", after.Rev, before.Rev, err)
+	}
 	// An id stands for one thing.
 	if _, err := w.engine.Retry(ctx, id, "More.", retry); !errors.Is(err, store.ErrOtherChange) {
 		t.Errorf("another note with the same id: %v", err)
@@ -1162,6 +1167,24 @@ func TestAChangeWithAnIDIsMadeOnce(t *testing.T) {
 		if _, err := w.engine.Cancel(ctx, id, newID(w.clock.Now().Add(off))); !errors.Is(err, store.ErrChangeTime) {
 			t.Errorf("an id from %s: %v", off, err)
 		}
+	}
+	// Also when another delivery used it after the engine had looked.
+	used := before
+	used.Reason = "x"
+	if _, err := w.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: used, Change: store.Change{ID: retry, Request: "another"}}); !errors.Is(err, store.ErrOtherChange) {
+		t.Errorf("a save with an id that is there: %v", err)
+	}
+	if now, err := w.db.Delivery(ctx, id); err != nil || now.Rev != before.Rev {
+		t.Errorf("a refused save changed the delivery: revision %d after %d, %v", now.Rev, before.Rev, err)
+	}
+	// Who could not even look does not know what an earlier request did.
+	gone, leave := context.WithCancel(ctx)
+	leave()
+	if _, err := w.engine.Retry(gone, id, "Less.", retry); !errors.Is(err, delivery.ErrUnsure) {
+		t.Errorf("a lookup that fails: %v", err)
+	}
+	if _, err := w.engine.Retry(gone, id, "Less.", ""); err == nil || errors.Is(err, delivery.ErrUnsure) {
+		t.Errorf("without an id nothing can be unsure: %v", err)
 	}
 	// Two of the same at the same time are one, and both hear that it is done.
 	cancel, answers := newID(w.clock.Now()), make(chan error, 2)

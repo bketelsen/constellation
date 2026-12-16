@@ -114,8 +114,12 @@ func (h *Hub) changeDelivery(w http.ResponseWriter, r *http.Request, token store
 	case errors.Is(err, store.ErrNoDelivery):
 		h.failed(w, token, "delivery", err)
 		return
+	case errors.Is(err, delivery.ErrUnsure):
+		h.Logger.Error(what+" of a delivery", "client", token.Name, "delivery", id, "error", err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	case err != nil:
-		// Such as GitHub, which a retry can need.
+		// Nothing was changed. The reason can be GitHub, which a retry can need.
 		h.Logger.Error(what+" of a delivery", "client", token.Name, "delivery", id, "error", err)
 		http.Error(w, "the Hub cannot do this at the moment: "+err.Error(), http.StatusBadGateway)
 		return

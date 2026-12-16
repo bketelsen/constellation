@@ -42,13 +42,13 @@ func (s *Store) ChangeMade(ctx context.Context, c Change) (deliveryID string, do
 	if err != nil {
 		return "", false, err
 	}
-	if off := s.clock.Now().Sub(id.Timestamp()).Abs(); off > changeAge {
-		return "", false, ErrChangeTime
-	}
 	var request string
 	err = s.read.QueryRowContext(ctx, "SELECT request, delivery_id FROM changes WHERE id = ?", c.ID).Scan(&request, &deliveryID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
+		if off := s.clock.Now().Sub(id.Timestamp()).Abs(); off > changeAge {
+			return "", false, ErrChangeTime
+		}
 		return "", false, nil
 	case err != nil:
 		return "", false, err
@@ -67,6 +67,12 @@ func (s *Store) keepChange(ctx context.Context, tx *tx, c Change, deliveryID str
 	if _, err := tx.ExecContext(ctx, "DELETE FROM changes WHERE at <= ?", now.Add(-changeKept).UnixMilli()); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, "INSERT INTO changes (id, request, delivery_id, at) VALUES (?, ?, ?, ?)", c.ID, c.Request, deliveryID, now.UnixMilli())
-	return err
+	res, err := tx.ExecContext(ctx, "INSERT INTO changes (id, request, delivery_id, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", c.ID, c.Request, deliveryID, now.UnixMilli())
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 1 {
+		return err
+	}
+	return ErrOtherChange // a change of another delivery came in between
 }

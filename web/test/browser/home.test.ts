@@ -207,6 +207,11 @@ test("the owner decides, and lost answers change nothing", async () => {
   assert.equal(await send.isDisabled(), true, "a ready one needs a note");
   await page.getByLabel("What must change?").fill("Use <b>less</b> memory.");
 
+  // The note stays when the page is loaded again.
+  await page.reload();
+  await send.waitFor();
+  assert.equal(await page.getByLabel("What must change?").inputValue(), "Use <b>less</b> memory.");
+
   // The Hub does it, and its answer gets lost two times.
   const sent: string[] = [];
   await page.route("**/retry", async (route) => {

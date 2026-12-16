@@ -346,7 +346,7 @@ each step. Each ends the same, with one pull request.
   `{ "provider": "deepseek" }` for pi); an entry with an `id` names its model, whatever the
   default is. The Hub refuses to start when an entry has no `id` and its provider has no default
   for the step. No vendor default is ever used: Claude Code's sub-agents get the model of
-  their task (`CLAUDE_CODE_SUBAGENT_MODEL`). `runtime` is `claude` or
+  their task (`CLAUDE_CODE_SUBAGENT_MODEL`), and Codex runs with its multi-agent feature off (`--disable multi_agent`). `runtime` is `claude` or
   `codex`, whose vendors are known: `anthropic` and `openai`. Without it the model is one of
   pi: `provider` is the name that pi has for it, and `vendor` says who made the model, also
   when somebody else runs it. Write each vendor in one way. A list cannot have a model twice.

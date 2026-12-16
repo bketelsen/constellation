@@ -332,7 +332,7 @@ func TestSettings(t *testing.T) {
 	}
 
 	command := strings.Join(codex.command("codex", "gpt", "{}"), " ")
-	for _, want := range []string{"--model gpt ", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--disable apps", "--disable plugins", `web_search="disabled"`, `default_permissions="runner"`,
+	for _, want := range []string{"--model gpt ", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--disable apps", "--disable plugins", "--disable multi_agent", `web_search="disabled"`, `default_permissions="runner"`,
 		`"/run/constellation/signin"="deny"`, "--output-schema /run/constellation/config/answer.schema.json -"} {
 		if !strings.Contains(command, want) {
 			t.Errorf("no %q in %s", want, command)

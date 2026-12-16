@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A repo URL check for a GitHub token in the path also checks the percent-decoded text, repeated until it stops changing, so an encoded prefix such as %67hp_ does not pass.",
+  "evidence": "bketelsen/constellation#93, review of head b69fc89",
+  "promoted_to": "internal/repourl/repourl_test.go"
+}

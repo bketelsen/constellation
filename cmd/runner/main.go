@@ -34,9 +34,11 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
+// version is set by the build of a release (scripts/release.sh).
+var version = "0.0.0-dev"
+
 const (
 	tokenVariable = "CONSTELLATION_RUNNER_TOKEN"
-	version       = "0.0.0-dev" // until there are releases
 
 	usage = `usage:
   runner -hub URL -work DIR [-slots N] [-labels A,B] [-task-time TIME]

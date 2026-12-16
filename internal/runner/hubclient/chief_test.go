@@ -37,11 +37,14 @@ type chiefHub struct {
 	answer   func(path string, n int) (status int, body string) // of the n-th request there
 	asked    map[string]int
 	progress []string
+	ids      map[string]bool // of the calls of tools
+
+	hangs bool // a call of a tool, until the runner gives up
 }
 
 func newChiefHub(t *testing.T) *chiefHub {
 	return &chiefHub{t: t, fake: clock.NewFake(epoch), turn: runner.ChiefTurn{Run: newID(), Model: "sonnet", System: "Be short.", Prompt: "What needs me?"},
-		ended: make(chan runner.ChiefDone, 1), idle: make(chan struct{}, 1), asked: map[string]int{},
+		ended: make(chan runner.ChiefDone, 1), idle: make(chan struct{}, 1), asked: map[string]int{}, ids: map[string]bool{},
 		answer: func(string, int) (int, string) { return http.StatusOK, `{"goOn":true}` }}
 }
 
@@ -58,8 +61,20 @@ func (h *chiefHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		path = what
 	}
+	var call runner.ChiefToolCall
+	if path == "tool" {
+		if err := wire.Runner.Decode(raw, &call); err != nil {
+			h.t.Error(err)
+		}
+		if h.hangs {
+			<-r.Context().Done()
+		}
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if path == "tool" {
+		h.ids[string(call.ID)] = true
+	}
 	h.asked[path]++
 	status, body := h.answer(path, h.asked[path])
 	if status != http.StatusOK {
@@ -83,11 +98,7 @@ func (h *chiefHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.progress = append(h.progress, p.Text)
 		_, _ = io.WriteString(w, body)
 	case "tool":
-		var c runner.ChiefToolCall
-		if err := wire.Runner.Decode(raw, &c); err != nil {
-			h.t.Error(err)
-		}
-		_, _ = io.WriteString(w, `{"text":"`+c.Name+` has it","failed":false}`)
+		_, _ = io.WriteString(w, `{"text":"`+call.Name+` has it","failed":false}`)
 	case "done":
 		var d runner.ChiefDone
 		if err := json.Unmarshal(raw, &d); err != nil {
@@ -292,7 +303,38 @@ func TestCallsOfTools(t *testing.T) {
 		}
 		return hubclient.ChiefAnswer{Text: first + ", then " + second}, nil
 	})
-	if d := <-h.ended; d.Text != "issue has it, then the Hub gives no answer" {
+	if d := <-h.ended; d.Text != "issue has it, then this run is over" {
 		t.Errorf("%+v", d)
+	}
+}
+
+// When the Hub does not answer a call for 20 s, it may have an answer that the model never read. So the run ends, also
+// when the request hangs, and each try had the same id.
+func TestACallWithoutAnAnswer(t *testing.T) {
+	for name, hangs := range map[string]bool{"errors": false, "hangs": true} {
+		t.Run(name, func(t *testing.T) {
+			h := newChiefHub(t)
+			h.hangs = hangs
+			h.answer = func(path string, _ int) (int, string) {
+				if path != "tool" {
+					return http.StatusOK, `{"goOn":true}`
+				}
+				return http.StatusServiceUnavailable, "the Hub ends"
+			}
+			h.serve(func(ctx context.Context, _ runner.ChiefTurn, say func(string), call mcp.Call) (hubclient.ChiefAnswer, error) {
+				say("So far")
+				call(ctx, "issue", nil)
+				<-ctx.Done()
+				return hubclient.ChiefAnswer{Text: "[[issue/web/7]]"}, ctx.Err()
+			})
+			if d := <-h.ended; d.Status != "failed" || d.Reason == nil || *d.Reason != "a tool got no answer from the Hub" {
+				t.Errorf("%+v", d)
+			}
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if len(h.ids) != 1 {
+				t.Errorf("the tries have %d ids", len(h.ids))
+			}
+		})
 	}
 }

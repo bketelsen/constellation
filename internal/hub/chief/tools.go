@@ -65,7 +65,7 @@ type tool struct {
 	name, about string
 	// takes are the arguments: the name, the type and what it is. A name that ends with ? can be left out.
 	takes [][3]string
-	run   func(ctx context.Context, r Records, a arguments, refs *[]string) (any, error)
+	run   func(ctx context.Context, r Records, a arguments, refs *given) (any, error)
 }
 
 // tools are all that the chief has. A test calls each, and compares all that the Hub has stored.
@@ -109,7 +109,8 @@ func Call(ctx context.Context, r Records, name string, args map[string]any) (tex
 	if at < 0 {
 		return "", nil, Problem("there is no such tool")
 	}
-	result, err := tools[at].run(ctx, r, args, &refs)
+	var has given
+	result, err := tools[at].run(ctx, r, args, &has)
 	if err != nil {
 		return "", nil, err
 	}
@@ -118,9 +119,28 @@ func Call(ctx context.Context, r Records, name string, args map[string]any) (tex
 		return "", nil, err
 	}
 	text = clip(string(raw), maxResult)
-	// What was cut off was not read.
-	refs = slices.DeleteFunc(refs, func(ref string) bool { return !strings.Contains(text, `"`+ref+`"`) })
+	// What was cut off was not read, also when only the end of a record is missing.
+	for _, one := range has {
+		if whole, err := json.Marshal(one.in); err != nil {
+			return "", nil, err
+		} else if strings.Contains(text, string(whole)) && !slices.Contains(refs, one.ref) {
+			refs = append(refs, one.ref)
+		}
+	}
 	return text, refs, nil
+}
+
+// given are the references of a result, each with the part of it that has to be there for the reference to count.
+type given []struct {
+	ref string
+	in  any
+}
+
+func (g *given) add(ref string, in any) {
+	*g = append(*g, struct {
+		ref string
+		in  any
+	}{ref, in})
 }
 
 type arguments map[string]any
@@ -147,12 +167,13 @@ func ofIssue(project string, number int) string {
 }
 
 // give makes a record with its reference, which the answer may then have.
-func give[T any](refs *[]string, ref string, record T) withRef[T] {
-	*refs = append(*refs, ref)
-	return withRef[T]{ref, record}
+func give[T any](refs *given, ref string, record T) withRef[T] {
+	one := withRef[T]{ref, record}
+	refs.add(ref, one)
+	return one
 }
 
-func deliveries(ctx context.Context, r Records, a arguments, refs *[]string) (any, error) {
+func deliveries(ctx context.Context, r Records, a arguments, refs *given) (any, error) {
 	all, err := r.Deliveries(ctx)
 	if err != nil {
 		return nil, err
@@ -183,7 +204,7 @@ func findings(from string, all []runner.Finding) []found {
 	return out
 }
 
-func delivery(ctx context.Context, r Records, a arguments, refs *[]string) (any, error) {
+func delivery(ctx context.Context, r Records, a arguments, refs *given) (any, error) {
 	d, err := r.Delivery(ctx, strings.TrimPrefix(strings.Trim(a.text("delivery"), "[] "), "delivery/"))
 	if err != nil {
 		return nil, err
@@ -221,7 +242,7 @@ func delivery(ctx context.Context, r Records, a arguments, refs *[]string) (any,
 	return out, nil
 }
 
-func issues(ctx context.Context, r Records, a arguments, refs *[]string) (any, error) {
+func issues(ctx context.Context, r Records, a arguments, refs *given) (any, error) {
 	list, err := r.Issues(ctx)
 	if err != nil {
 		return nil, err
@@ -254,7 +275,7 @@ func issues(ctx context.Context, r Records, a arguments, refs *[]string) (any, e
 			l := line{Number: i.Number, Title: i.Title, CreatedAt: i.CreatedAt}
 			if i.Delivery != nil {
 				l.Delivery = ofDelivery(*i.Delivery)
-				*refs = append(*refs, l.Delivery)
+				refs.add(l.Delivery, l)
 			}
 			one.Issues = append(one.Issues, give(refs, ofIssue(one.Project, i.Number), l))
 		}
@@ -266,7 +287,7 @@ func issues(ctx context.Context, r Records, a arguments, refs *[]string) (any, e
 	return out, nil
 }
 
-func issue(ctx context.Context, r Records, a arguments, refs *[]string) (any, error) {
+func issue(ctx context.Context, r Records, a arguments, refs *given) (any, error) {
 	name, number := a.text("project"), a.number("number")
 	if name == "" || number == 0 {
 		return nil, Problem("this needs the name of a project and the number of an issue")
@@ -288,12 +309,12 @@ func issue(ctx context.Context, r Records, a arguments, refs *[]string) (any, er
 	out := record{Repo: i.Repo, Number: i.Number, CreatedAt: i.CreatedAt, Level: i.Level, Title: says(by, &i.Title), Body: says(by, &i.Body)}
 	if i.Delivery != nil {
 		out.Delivery = ofDelivery(*i.Delivery)
-		*refs = append(*refs, out.Delivery)
+		refs.add(out.Delivery, out)
 	}
 	return give(refs, ofIssue(string(i.Project), i.Number), out), nil
 }
 
-func pulls(ctx context.Context, r Records, _ arguments, refs *[]string) (any, error) {
+func pulls(ctx context.Context, r Records, _ arguments, refs *given) (any, error) {
 	home, err := r.Home(ctx)
 	if err != nil {
 		return nil, err
@@ -308,7 +329,7 @@ func pulls(ctx context.Context, r Records, _ arguments, refs *[]string) (any, er
 	return out, nil
 }
 
-func projects(ctx context.Context, r Records, a arguments, refs *[]string) (any, error) {
+func projects(ctx context.Context, r Records, a arguments, refs *given) (any, error) {
 	all, unreadable, err := r.Projects(ctx)
 	if err != nil {
 		return nil, err

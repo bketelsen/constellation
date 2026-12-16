@@ -31,7 +31,12 @@ func (a *asked) nextWithTools() (t runner.ChiefTurn) {
 // call uses a tool. The status is not 200 when the run is over.
 func (a *asked) call(run events.Ulid, name, args string) (r runner.ChiefToolResult, status int) {
 	a.t.Helper()
-	status, answer := a.request(http.MethodPost, "/v1/runner/chief/"+string(run)+"/tool", a.runner, `{"name":"`+name+`","args":`+args+`}`)
+	return a.callAs(run, a.newID(), name, args)
+}
+
+func (a *asked) callAs(run events.Ulid, id, name, args string) (r runner.ChiefToolResult, status int) {
+	a.t.Helper()
+	status, answer := a.request(http.MethodPost, "/v1/runner/chief/"+string(run)+"/tool", a.runner, `{"id":"`+id+`","name":"`+name+`","args":`+args+`}`)
 	if status == http.StatusOK {
 		a.ok(wire.Runner.Decode([]byte(answer), &r))
 	}
@@ -201,6 +206,37 @@ func TestReferencesOfATool(t *testing.T) {
 	a.done(string(given.Run), `"status":"done","text":"[[issue/web/8]]"`)
 	if text := a.chief().Turns[0].Text; text != "issue/web/8 (not in the records)" {
 		t.Errorf("the next run: %q", text)
+	}
+}
+
+// The runner sends a call again when its answer was lost. What the lost one had, the model has not read, so it counts
+// only when the last answer has it too. The call counts once.
+func TestALostAnswerOfATool(t *testing.T) {
+	a, _, run, github := startReading(t)
+	id, says := a.newID(), func(want string) {
+		t.Helper()
+		a.say(string(run), "See [[issue/web/8]].")
+		if text := a.chief().Turns[0].Text; text != want {
+			t.Errorf("%q, want %q", text, want)
+		}
+	}
+	a.callAs(run, id, "issues", `{}`)
+	says("See [[issue/web/8]].")
+	github.err = errors.New("down")
+	if r, _ := a.callAs(run, id, "issues", `{}`); !r.Failed {
+		t.Errorf("%+v", r)
+	}
+	says("See issue/web/8 (not in the records).")
+	github.err = nil
+	for range chief.MaxCalls - 1 {
+		a.call(run, "pulls", `{}`)
+	}
+	if r, _ := a.callAs(run, id, "issues", `{}`); r.Failed {
+		t.Errorf("the same call is one more: %+v", r)
+	}
+	says("See [[issue/web/8]].")
+	if r, _ := a.call(run, "pulls", `{}`); !r.Failed {
+		t.Error("there are too many calls")
 	}
 }
 

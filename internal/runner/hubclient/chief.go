@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/oklog/ulid/v2"
+
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/huburl"
 	"github.com/bketelsen/constellation/internal/runner/mcp"
@@ -187,11 +189,20 @@ func (c Chief) run(ctx context.Context, turn runner.ChiefTurn) {
 	var answer ChiefAnswer
 	var failure error
 	ended := make(chan struct{})
+	program, stop := context.WithCancelCause(work)
+	defer stop(nil)
 	go func() {
 		defer close(ended)
-		answer, failure = c.Answer(work, turn, text.say, func(ctx context.Context, name string, args map[string]any) (string, bool) {
-			return c.call(ctx, turn, name, args)
+		answer, failure = c.Answer(program, turn, text.say, func(ctx context.Context, name string, args map[string]any) (string, bool) {
+			text, failed, err := c.call(ctx, turn, name, args)
+			if err != nil {
+				stop(err)
+			}
+			return text, failed
 		})
+		if err := context.Cause(program); errors.Is(err, errNoTool) {
+			failure = err
+		}
 	}()
 	over := c.follow(work, turn, text, ended, log)
 	cancel()
@@ -225,23 +236,38 @@ func (c Chief) run(ctx context.Context, turn runner.ChiefTurn) {
 	}
 }
 
-// call passes the call of a tool on to the Hub. A tool only reads, so one whose answer was lost is asked again,
-// for example when the Hub starts again.
-func (c Chief) call(ctx context.Context, turn runner.ChiefTurn, name string, args map[string]any) (text string, failed bool) {
+// errNoTool ends a run. The Hub may have answered a call, and the answer was lost: then it believes that the model
+// has read records that it never got.
+var errNoTool = errors.New("a tool got no answer from the Hub")
+
+// call passes the call of a tool on to the Hub. One whose answer was lost is sent again with its id, for example
+// when the Hub starts again.
+func (c Chief) call(ctx context.Context, turn runner.ChiefTurn, name string, args map[string]any) (text string, failed bool, err error) {
 	if args == nil {
 		args = map[string]any{} // the contract has no null
 	}
-	giveUp := c.Clock.Now().Add(chiefCall)
+	body := runner.ChiefToolCall{ID: events.Ulid(ulid.Make().String()), Name: name, Args: args}
+	try, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-c.Clock.At(c.Clock.Now().Add(chiefCall)): // also while a request hangs
+			cancel()
+		case <-try.Done():
+		}
+	}()
 	for {
 		var result runner.ChiefToolResult
-		_, err := c.post(ctx, "/"+string(turn.Run)+"/tool", runner.ChiefToolCall{Name: name, Args: args}, &result)
+		_, err := c.post(try, "/"+string(turn.Run)+"/tool", body, &result)
 		switch {
 		case err == nil:
-			return result.Text, result.Failed
-		case errors.As(err, new(*refusedError)), ctx.Err() != nil, !c.Clock.Now().Before(giveUp):
-			return "the Hub gives no answer", true
+			return result.Text, result.Failed, nil
+		case errors.As(err, new(*refusedError)), ctx.Err() != nil:
+			return "this run is over", true, nil
+		case try.Err() != nil:
+			return "", true, errNoTool
 		}
-		c.pause(ctx, minBackoff)
+		c.pause(try, minBackoff)
 	}
 }
 

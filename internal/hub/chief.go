@@ -174,7 +174,7 @@ func chiefTurnOf(t store.ChiefTurn) api.ChiefTurn {
 
 // written is the answer with the references that its run was given, and no other.
 func written(t store.ChiefTurn) string {
-	return chief.Refs(t.Refs).Write(t.Answer, t.State == api.ChiefTurnStateDone)
+	return chief.Refs{All: t.Refs.Read(), NeedsYou: t.Refs.NeedsYou}.Write(t.Answer, t.State == api.ChiefTurnStateDone)
 }
 
 // serveAskChief takes a question. The same request again finds its turn.
@@ -290,7 +290,7 @@ func (h *Hub) giveChief(ctx context.Context, token store.Token, turns []store.Ch
 	if err != nil {
 		return out, false, err
 	}
-	t, ok, err := h.Store.TakeChief(ctx, turns[0].ID, token.ID, h.Chief, store.ChiefRefs(refs))
+	t, ok, err := h.Store.TakeChief(ctx, turns[0].ID, token.ID, h.Chief, store.ChiefRefs{All: refs.All, NeedsYou: refs.NeedsYou})
 	if err != nil || !ok {
 		return out, false, err
 	}
@@ -344,13 +344,13 @@ func (h *Hub) serveChiefTool(w http.ResponseWriter, r *http.Request, token store
 		return
 	}
 	run := r.PathValue("run")
-	n, goOn, err := h.Store.ChiefCall(r.Context(), token.ID, run)
+	try, goOn, err := h.Store.ChiefCall(r.Context(), token.ID, run, string(call.ID), chief.MaxCalls)
 	if err != nil {
 		h.failed(w, token, "chief", err)
 		return
 	}
 	var out runner.ChiefToolResult
-	if goOn && n > chief.MaxCalls {
+	if goOn && try == 0 {
 		out = runner.ChiefToolResult{Text: "You have used all your calls. Answer now, with what you have.", Failed: true}
 	} else if goOn {
 		text, refs, err := chief.Call(r.Context(), records{h}, call.Name, call.Args)
@@ -360,8 +360,8 @@ func (h *Hub) serveChiefTool(w http.ResponseWriter, r *http.Request, token store
 			h.Logger.Warn("a tool of the chief has no result", "run", run, "error", err)
 		} else {
 			out.Text = text
-			// The run can have ended meanwhile, or its runner was revoked.
-			if goOn, err = h.Store.GiveChief(r.Context(), token.ID, run, refs); err != nil {
+			// The run can have ended meanwhile, its runner was revoked, or it has sent the call again.
+			if goOn, err = h.Store.GiveChief(r.Context(), token.ID, run, string(call.ID), try, refs); err != nil {
 				h.failed(w, token, "chief", err)
 				return
 			}

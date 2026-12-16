@@ -68,7 +68,7 @@ The bodies are types of `runner.schema.json`, as for
 | --- | --- |
 | `POST /v1/runner/chief/next` | `ChiefNext`: whether this runner can pass on calls of tools → 200 with a `ChiefTurn` (the id of this run, model, system text, prompt, tools), or 204. 409: this runner has made a newer request. 503: the Hub ends |
 | `POST /v1/runner/chief/{run}/progress` | `ChiefProgress`: the text so far → `ChiefGoOn`: `goOn`, false when this run is over |
-| `POST /v1/runner/chief/{run}/tool` | `ChiefToolCall`: name, arguments → `ChiefToolResult`: the text of the result, or why there is none, for the model. 409: this run is over |
+| `POST /v1/runner/chief/{run}/tool` | `ChiefToolCall`: the id of the call, name, arguments → `ChiefToolResult`: the text of the result, or why there is none, for the model. 409: this run is over |
 | `POST /v1/runner/chief/{run}/done` | `ChiefDone`: status, text, reason, tokens, `limitedForMs` → 204. 409: this run is over |
 
 - **Who may.** The runner's token, and a registration with `hubd token runner -chief`, which is the
@@ -84,9 +84,10 @@ The bodies are types of `runner.schema.json`, as for
 - **The tools come from the Hub** with the turn, so a new tool needs no new runner. A runner from
   before the tools does not ask for them. It then gets a question without any, with rules that name
   none. An older Hub does not read that the runner asks, and gives none.
-- **A call of a tool** that gets no answer is sent again for 20 s, for example while the Hub starts
-  again. The tools only read, so a second call does no harm; it counts as another one. A tool that
-  changes something, in step 4, needs an id for each call or for each turn.
+- **A call of a tool** that gets no answer is sent again with its id for 20 s, for example while the
+  Hub starts again. It counts once. The Hub then takes back what the lost answer had given, so that
+  only what the last answer had [counts as read](#where-an-answer-comes-from). After 20 s without an
+  answer the turn ends as `failed`, because nobody knows whether the Hub has answered.
 
 ### The program
 
@@ -171,8 +172,8 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
 
 All are functions in the package [`internal/hub/chief`](../../internal/hub/chief/tools.go). The
 first table is built, the other two are **planned** with steps 4 and 5. A result is cut at 40,000
-characters and one text of somebody else in it at 8,000, each with a mark. What was cut off was not
-read, so the answer cannot name it. A run has 20 calls. Each one after that only tells the model to
+characters and one text of somebody else in it at 8,000, each with a mark. A record that is not
+there to its end was not read, so the answer cannot name it. A run has 20 calls. Each one after that only tells the model to
 answer with what it has.
 
 | Tool | Reads | Through |
@@ -282,7 +283,7 @@ for an issue. The owner reads that text before the tap, as with an issue that a 
   the results of the tools have it as `ref` beside each record, and the chief copies it. The last two
   come only from tools.
 - **Only what it read.** The Hub keeps with the turn the references that the brief of its newest run
-  had, and adds those of each result before the runner gets it. Any other one in the answer is replaced by its text with
+  had, and adds those of each result right before it sends the result to the runner. Any other one in the answer is replaced by its text with
   `(not in the records)`. The answer is stored as the chief wrote it, and the Hub does this each time
   that the page asks.
 - **`[[needs-you]]`** stands for what needs the owner on the home page: the changes of projects, and then
@@ -381,6 +382,7 @@ or "web: small pull requests".
 | More than 3 min | `failed`, with the text so far |
 | More than 20 calls of tools | nothing: the model is told to answer with what it has |
 | A tool has no result, such as when GitHub is down | the answer says what it could not read |
+| The Hub does not answer a call of a tool for 20 s | `failed`, with the text so far, as soon as the Hub is there again |
 | A drain | the chief goes on, because it is no task. An update of the runner ends its turn, which then counts as lost |
 
 No timer of the Hub ends a turn. Its times are in the row, and whoever looks at it next settles it:

@@ -738,6 +738,10 @@ export interface ChiefTool {
  * via the `definition` "ChiefToolCall".
  */
 export interface ChiefToolCall {
+  /**
+   * Names this call. The same one again means that the runner got no answer: it counts once, and only what the last answer had can be named by the chief.
+   */
+  id: events.Ulid;
   name: string;
   /**
    * As the model wrote them.

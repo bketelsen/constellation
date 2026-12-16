@@ -200,34 +200,42 @@ func (s *Store) TakeChief(ctx context.Context, id, runnerID, model string, refs 
 	return t, ok, err
 }
 
-// ChiefCall notes that a run uses a tool. It returns how many calls it has with this one, and whether the
-// run goes on, as SayChief does.
-func (s *Store) ChiefCall(ctx context.Context, runnerID, runID string) (calls int, goOn bool, err error) {
+// ChiefCall notes that a run uses a tool. try is 0 when the run has had its most calls. The same id again is the
+// same call, whose answer the runner did not get: it does not count again, and what it was given is taken back.
+// goOn is as in SayChief.
+func (s *Store) ChiefCall(ctx context.Context, runnerID, runID, id string, most int) (try int, goOn bool, err error) {
 	err = s.chief(ctx, func(tx *tx, _ int64) error {
 		t, found, err := chiefRun(ctx, tx, runnerID, runID)
 		if err != nil || !found {
 			return err
 		}
-		calls = t.Calls + 1
-		goOn, err = update(ctx, tx, "UPDATE chief_turns SET calls = ? WHERE id = ?", calls, t.ID)
+		given, again := t.Refs.Calls[id]
+		if !again {
+			t.Calls++
+		}
+		if again || t.Calls <= most {
+			try = given.Try + 1
+			t.Refs.give(id, ChiefGiven{Try: try})
+		}
+		goOn, err = update(ctx, tx, "UPDATE chief_turns SET calls = ?, refs = ? WHERE id = ?", t.Calls, t.Refs.format(), t.ID)
 		return err
 	})
-	return calls, goOn, err
+	return try, goOn, err
 }
 
-// GiveChief adds references to those that a run was given. It returns false when the run is over: then it must not
-// get the records either.
-func (s *Store) GiveChief(ctx context.Context, runnerID, runID string, refs []string) (goOn bool, err error) {
+// GiveChief adds the references of what a call returns. It returns false when the run is over, or when the runner has
+// sent the call again: then nobody gets this answer.
+func (s *Store) GiveChief(ctx context.Context, runnerID, runID, id string, try int, refs []string) (ok bool, err error) {
 	err = s.chief(ctx, func(tx *tx, _ int64) error {
 		t, found, err := chiefRun(ctx, tx, runnerID, runID)
-		if err != nil || !found {
+		if err != nil || !found || t.Refs.Calls[id].Try != try {
 			return err
 		}
-		t.Refs.add(refs)
-		goOn, err = update(ctx, tx, "UPDATE chief_turns SET refs = ? WHERE id = ?", t.Refs.format(), t.ID)
+		t.Refs.give(id, ChiefGiven{Try: try, Refs: refs})
+		ok, err = update(ctx, tx, "UPDATE chief_turns SET refs = ? WHERE id = ?", t.Refs.format(), t.ID)
 		return err
 	})
-	return goOn, err
+	return ok, err
 }
 
 // chiefRun returns the turn of a run that goes on, of a runner whose token is valid.

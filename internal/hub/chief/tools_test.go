@@ -32,10 +32,12 @@ func TestLongResults(t *testing.T) {
 	if len(refs) < 100 || len(refs) > 1000 {
 		t.Errorf("%d references", len(refs))
 	}
-	for _, ref := range refs {
-		if !strings.Contains(text, `"`+ref+`"`) {
-			t.Errorf("%s is not in the text", ref)
-		}
+	// Wherever the cut is, the last record that counts is there to its end.
+	if whole := strings.Count(text, `"createdAt":"0001-01-01T00:00:00Z"}}`); whole != len(refs) {
+		t.Errorf("%d references, and %d whole records", len(refs), whole)
+	}
+	if begun := strings.Count(text, `{"ref":`); begun != len(refs)+1 {
+		t.Errorf("the cut is not in a record, so this test shows nothing: %d begun, %d references", begun, len(refs))
 	}
 	text, _, err = Call(t.Context(), many{}, "issue", map[string]any{"project": "web", "number": 1.0})
 	if err != nil || strings.Count(text, "ä") != maxPart || !strings.Contains(text, "[cut here") {

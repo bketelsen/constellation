@@ -195,6 +195,10 @@ type ChiefToolCall struct {
 	// As the model wrote them.
 	Args ChiefToolCallArgs `json:"args"`
 
+	// Names this call. The same one again means that the runner got no answer: it
+	// counts once, and only what the last answer had can be named by the chief.
+	ID events.Ulid `json:"id"`
+
 	// Name corresponds to the JSON schema field "name".
 	Name string `json:"name"`
 }
@@ -210,6 +214,9 @@ func (j *ChiefToolCall) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["args"]; raw != nil && !ok {
 		return fmt.Errorf("field args in ChiefToolCall: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in ChiefToolCall: required")
 	}
 	if _, ok := raw["name"]; raw != nil && !ok {
 		return fmt.Errorf("field name in ChiefToolCall: required")

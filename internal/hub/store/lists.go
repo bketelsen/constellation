@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 )
 
@@ -36,6 +37,23 @@ func parseList(raw string) (list []string, err error) {
 type ChiefRefs struct {
 	All      []string `json:"all,omitempty"`
 	NeedsYou []string `json:"needsYou,omitempty"`
+	// Calls are those of the tools, by the id of the call.
+	Calls map[string]ChiefGiven `json:"calls,omitempty"`
+}
+
+// ChiefGiven is what a call of a tool has returned. Try counts how often the runner has sent it.
+type ChiefGiven struct {
+	Try  int      `json:"try"`
+	Refs []string `json:"refs,omitempty"`
+}
+
+// Read returns all references that the run has got.
+func (r ChiefRefs) Read() []string {
+	all := slices.Clone(r.All)
+	for _, id := range slices.Sorted(maps.Keys(r.Calls)) {
+		all = append(all, r.Calls[id].Refs...)
+	}
+	return all
 }
 
 func (r ChiefRefs) format() string {
@@ -45,10 +63,9 @@ func (r ChiefRefs) format() string {
 
 func (r *ChiefRefs) parse(raw string) error { return json.Unmarshal([]byte(raw), r) }
 
-func (r *ChiefRefs) add(refs []string) {
-	for _, ref := range refs {
-		if !slices.Contains(r.All, ref) {
-			r.All = append(r.All, ref)
-		}
+func (r *ChiefRefs) give(id string, given ChiefGiven) {
+	if r.Calls == nil {
+		r.Calls = map[string]ChiefGiven{}
 	}
+	r.Calls[id] = given
 }

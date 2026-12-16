@@ -61,6 +61,9 @@ type Board struct {
 	Usage   Usage
 	// NextExpiry is the first end of a lease, zero without leases.
 	NextExpiry time.Time
+	// Drain is the drain that is on, if Draining.
+	Drain    Drain
+	Draining bool
 }
 
 // ProjectKey names a project in Usage.
@@ -111,6 +114,9 @@ func (s *Store) Board(ctx context.Context) (b Board, err error) {
 	})
 	if err == nil {
 		b.Usage.Paused, err = s.pauses(ctx, t)
+	}
+	if err == nil {
+		b.Drain, b.Draining, err = s.drain(ctx, t)
 	}
 	return b, err
 }
@@ -171,14 +177,16 @@ func (u *Usage) Take(w Waiting, runnerID string) {
 // its project: no later version and no later lease changes it. version is the
 // one that the caller matched with the runner; when the project changed since,
 // the answer is ErrNotQueued. It is the same when the time for a step of a delivery is over:
-// the delivery then ends the task.
+// the delivery then ends the task. It is also ErrNotQueued while a drain is on, also when the
+// drain started after the caller read the board.
 func (s *Store) Lease(ctx context.Context, taskID string, version int, runnerID string, until time.Time) (runner.LeaseOffer, error) {
 	leaseID := ulid.Make().String()
 	err := s.tx(ctx, func(tx *tx) error {
 		ok, err := update(ctx, tx, `UPDATE tasks SET state = 'leased', pinned = 1, reason = '', attempts = attempts + 1, runner_id = ?1, lease_id = ?2, lease_until = ?3
 			WHERE id = ?4 AND state = 'queued' AND project_version = ?5 AND EXISTS (SELECT 1 FROM tokens WHERE id = ?1 AND revoked_at IS NULL)
 			AND NOT EXISTS (SELECT 1 FROM provider_pauses WHERE provider = tasks.provider AND until > ?6)
-			AND NOT EXISTS (SELECT 1 FROM deliveries WHERE task_id = tasks.id AND until <= ?6)`,
+			AND NOT EXISTS (SELECT 1 FROM deliveries WHERE task_id = tasks.id AND until <= ?6)
+			AND NOT EXISTS (SELECT 1 FROM drain WHERE until > ?6)`,
 			runnerID, leaseID, until.UnixMilli(), taskID, version, s.clock.Now().UnixMilli())
 		if err != nil {
 			return err

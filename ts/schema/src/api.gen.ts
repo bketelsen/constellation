@@ -93,6 +93,50 @@ export interface TaskSummary {
   cancelling: boolean;
 }
 /**
+ * Client -> Hub, POST /v1/drain: stop giving out new work. A second one replaces the drain that is on.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "StartDrain".
+ */
+export interface StartDrain {
+  /**
+   * Why the Hub drains. A waiting task shows it.
+   */
+  reason: string;
+  /**
+   * How long the drain lasts, at most 24 hours. The Hub takes 1 hour when it is not there.
+   */
+  durationMs?: number;
+}
+/**
+ * Hub -> client, the answer of GET /v1/drain, POST /v1/drain and DELETE /v1/drain: whether the Hub gives out new work. While a drain is on, no task is leased to a runner; the tasks that run go on.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Drain".
+ */
+export interface Drain {
+  /**
+   * True while a drain is on: it was started and its time has not come.
+   */
+  on: boolean;
+  /**
+   * When it started. Only with on.
+   */
+  since?: string;
+  /**
+   * When it ends by itself. Only with on.
+   */
+  until?: string;
+  /**
+   * Why, as the owner gave it. Only with on.
+   */
+  reason?: string;
+  /**
+   * How many tasks hold a lease and run now.
+   */
+  running: number;
+}
+/**
  * Hub -> client, the answer of GET /v1/deliveries: first the deliveries that wait for the owner, then the other open ones, each oldest first, then the newest ones that have ended.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema

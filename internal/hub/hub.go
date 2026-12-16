@@ -123,6 +123,9 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/deliveries/{delivery}", h.guard(auth.Client, h.serveDelivery))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/retry", h.guard(auth.Client, h.serveRetry))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/cancel", h.guard(auth.Client, h.serveCancel))
+	mux.HandleFunc("GET /v1/drain", h.guard(auth.Client, h.serveDrain))
+	mux.HandleFunc("POST /v1/drain", h.guard(auth.Client, h.serveStartDrain))
+	mux.HandleFunc("DELETE /v1/drain", h.guard(auth.Client, h.serveEndDrain))
 	mux.HandleFunc("GET /{$}", h.guardPage(h.servePage))
 	return mux
 }

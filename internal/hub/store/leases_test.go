@@ -463,3 +463,20 @@ func TestSummaryOfEndedTaskIsNotCancelling(t *testing.T) {
 		t.Errorf("after the runner confirms: %+v, %v", got, err)
 	}
 }
+
+// A drain that starts after the scheduler read the board still stops the lease: the lease checks
+// the drain in its own transaction.
+func TestNoLeaseAfterADrainStartedLate(t *testing.T) {
+	l := lease(t)
+	task, err := create(l.Store)
+	l.ok(err)
+	_, err = l.StartDrain(ctx, "update", time.Hour)
+	l.ok(err)
+	if _, err := l.Lease(ctx, task.ID, task.Spec.ProjectVersion, l.runner, l.until()); !errors.Is(err, store.ErrNotQueued) {
+		t.Fatalf("lease during a drain: %v, want ErrNotQueued", err)
+	}
+	l.clock.Advance(time.Hour)
+	if _, err := l.Lease(ctx, task.ID, task.Spec.ProjectVersion, l.runner, l.until()); err != nil {
+		t.Fatalf("lease after the drain: %v", err)
+	}
+}

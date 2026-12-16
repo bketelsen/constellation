@@ -90,8 +90,13 @@ func (h *Hub) servePage(w http.ResponseWriter, r *http.Request, token store.Toke
 		Script               template.JS
 		Runs                 bool // the deliveries
 		Owner, Moving, Ended []card
+		Drain                *drainNote
 	}{Style: template.CSS(pageStyle), Script: template.JS(pageScript), Runs: h.Deliveries != nil} //nolint:gosec // both are files of this program
 	now := h.Clock.Now()
+	if page.Drain, err = h.drainNote(r, now); err != nil {
+		h.failed(w, token, "status page", err)
+		return
+	}
 	for _, summary := range list {
 		d := card{summary, now}
 		switch d.Status.WaitsFor {
@@ -136,4 +141,25 @@ func relative(d time.Duration) string {
 		return text + " ago"
 	}
 	return "in " + text
+}
+
+// drainNote is what the page says of a drain that is on.
+type drainNote struct {
+	Reason  string
+	Until   time.Time
+	Left    string // how far Until is, because the Hub does not know the browser's zone
+	Running int
+}
+
+// drainNote returns the drain that is on, nil without one.
+func (h *Hub) drainNote(r *http.Request, now time.Time) (*drainNote, error) {
+	d, on, err := h.Store.Drain(r.Context())
+	if err != nil || !on {
+		return nil, err
+	}
+	running, err := h.Store.Running(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	return &drainNote{Reason: d.Reason, Until: d.Until, Left: relative(d.Until.Sub(now)), Running: running}, nil
 }

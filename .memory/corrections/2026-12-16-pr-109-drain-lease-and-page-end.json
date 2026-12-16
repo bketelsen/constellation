@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A rule that stops leases (a drain) must be checked in the lease transaction, not only on the snapshot that the scheduler read: the start request can commit between the two. A status page must show a time as visible text, not only in a datetime attribute.",
+  "evidence": "bketelsen/constellation#109, review of head f722002005dea4422415c905578b0cfdd233b3e9",
+  "promoted_to": "internal/hub/store/leases_test.go"
+}

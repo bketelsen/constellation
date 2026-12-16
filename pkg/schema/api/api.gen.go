@@ -392,6 +392,56 @@ func (j *Delivery) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Hub -> client, the answer of GET /v1/drain, POST /v1/drain and DELETE /v1/drain:
+// whether the Hub gives out new work. While a drain is on, no task is leased to a
+// runner; the tasks that run go on.
+type Drain struct {
+	// True while a drain is on: it was started and its time has not come.
+	On bool `json:"on"`
+
+	// Why, as the owner gave it. Only with on.
+	Reason *string `json:"reason,omitzero"`
+
+	// How many tasks hold a lease and run now.
+	Running int `json:"running"`
+
+	// When it started. Only with on.
+	Since *time.Time `json:"since,omitzero"`
+
+	// When it ends by itself. Only with on.
+	Until *time.Time `json:"until,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Drain) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["on"]; raw != nil && !ok {
+		return fmt.Errorf("field on in Drain: required")
+	}
+	if _, ok := raw["running"]; raw != nil && !ok {
+		return fmt.Errorf("field running in Drain: required")
+	}
+	type Plain Drain
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	if 9007199254740991 < plain.Running {
+		return fmt.Errorf("field %s: must be <= %v", "running", 9007199254740991)
+	}
+	if 0 > plain.Running {
+		return fmt.Errorf("field %s: must be >= %v", "running", 0)
+	}
+	*j = Drain(plain)
+	return nil
+}
+
 // Client -> Hub, POST /v1/tasks: queue a task. It names the project; the Hub takes
 // the spec from its registry and pins it at the first lease.
 type NewTask struct {
@@ -527,6 +577,47 @@ func (j *RetryDelivery) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be <= %d", "note", 10000)
 	}
 	*j = RetryDelivery(plain)
+	return nil
+}
+
+// Client -> Hub, POST /v1/drain: stop giving out new work. A second one replaces
+// the drain that is on.
+type StartDrain struct {
+	// How long the drain lasts, at most 24 hours. The Hub takes 1 hour when it is not
+	// there.
+	DurationMs *int `json:"durationMs,omitzero"`
+
+	// Why the Hub drains. A waiting task shows it.
+	Reason string `json:"reason"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *StartDrain) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["reason"]; raw != nil && !ok {
+		return fmt.Errorf("field reason in StartDrain: required")
+	}
+	type Plain StartDrain
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.DurationMs != nil && 86400000 < *plain.DurationMs {
+		return fmt.Errorf("field %s: must be <= %v", "durationMs", 86400000)
+	}
+	if plain.DurationMs != nil && 1 > *plain.DurationMs {
+		return fmt.Errorf("field %s: must be >= %v", "durationMs", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Reason)) > 1000 {
+		return fmt.Errorf("field %s length: must be <= %d", "reason", 1000)
+	}
+	*j = StartDrain(plain)
 	return nil
 }
 

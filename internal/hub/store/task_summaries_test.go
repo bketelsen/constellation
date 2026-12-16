@@ -23,6 +23,10 @@ func TestTaskSummariesDoNotReadTheSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	junk, err := s.CreateTask(ctx, newTask, store.UserStarted)
+	if err != nil {
+		t.Fatal(err)
+	}
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
@@ -33,12 +37,16 @@ func TestTaskSummariesDoNotReadTheSpec(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// SQLite cannot parse this one, so any read of the spec column in the list fails it.
+	if _, err := raw.ExecContext(ctx, "UPDATE tasks SET spec = 'not json' WHERE id = ?", junk.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Task(ctx, plain.ID); !errors.Is(err, store.ErrUnreadable) {
 		t.Fatalf("the corrupt spec reads as %v, the test needs it to be unreadable", err)
 	}
 
 	list, err := s.TaskSummaries(ctx)
-	if err != nil || len(list) != 2 || string(list[0].ID) != plain.ID || string(list[1].ID) != step.ID || list[0].State != events.TaskStateQueued || list[0].Project != "web" {
+	if err != nil || len(list) != 3 || string(list[0].ID) != plain.ID || string(list[1].ID) != step.ID || list[0].State != events.TaskStateQueued || list[0].Project != "web" {
 		t.Fatalf("TaskSummaries = %+v, %v", list, err)
 	}
 	for id, want := range map[string]bool{plain.ID: false, step.ID: true} {

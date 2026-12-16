@@ -205,13 +205,15 @@ func (s *Store) OpenTasks(ctx context.Context) ([]Task, error) {
 // the API shows. It reads the columns of the table and never the spec, so a task with a large
 // prompt costs the Hub no memory here and nothing enters the spec cache.
 func (s *Store) TaskSummaries(ctx context.Context) ([]api.TaskSummary, error) {
-	list, _, err := s.taskSummaries(ctx, "WHERE state NOT IN ('done', 'failed', 'cancelled') ORDER BY created_at, id")
+	list, _, err := s.taskSummaries(ctx, false, "WHERE state NOT IN ('done', 'failed', 'cancelled') ORDER BY created_at, id")
 	return list, err
 }
 
 // TaskSummary returns one task as TaskSummaries does, and whether it is a step of a delivery.
+// Only this one-task read looks for the marker, which makes SQLite read the stored spec of that
+// task; the list does not.
 func (s *Store) TaskSummary(ctx context.Context, id string) (api.TaskSummary, bool, error) {
-	list, steps, err := s.taskSummaries(ctx, "WHERE id = ?", id)
+	list, steps, err := s.taskSummaries(ctx, true, "WHERE id = ?", id)
 	if err == nil && len(list) == 0 {
 		err = ErrNoTask
 	}
@@ -221,11 +223,14 @@ func (s *Store) TaskSummary(ctx context.Context, id string) (api.TaskSummary, bo
 	return list[0], steps[0], nil
 }
 
-// taskSummaries has SQLite look for the step marker in the stored spec, so the spec itself
-// does not leave the database.
-func (s *Store) taskSummaries(ctx context.Context, where string, args ...any) ([]api.TaskSummary, []bool, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT id, project_id, state, reason, cancelling, created_at,
-		json_type(spec, '$.step') IS NOT NULL FROM tasks `+where, args...)
+// taskSummaries has SQLite look for the step marker in the stored spec when withStep is set,
+// so the spec itself does not leave the database. Without it the spec column is not touched.
+func (s *Store) taskSummaries(ctx context.Context, withStep bool, where string, args ...any) ([]api.TaskSummary, []bool, error) {
+	step := "0"
+	if withStep {
+		step = "json_type(spec, '$.step') IS NOT NULL"
+	}
+	rows, err := s.read.QueryContext(ctx, `SELECT id, project_id, state, reason, cancelling, created_at, `+step+` FROM tasks `+where, args...)
 	if err != nil {
 		return nil, nil, err
 	}

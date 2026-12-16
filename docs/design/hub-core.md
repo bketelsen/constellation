@@ -290,13 +290,31 @@ waits are jittered between half and all of the current backoff (1 s to 30 s).
 
 ### Event stream
 
-`GET /v1/events`, with `?stream=` (repeatable) for only some streams. The SSE
-`id` is the event's id. With `Last-Event-ID` the stream goes on after that
-event. Without it, it starts at the first event. For an id that the log does
-not have, the Hub sends an SSE event `reset` and starts at the first event. An
-idle stream sends a comment every 15 seconds, the first one only after every event
-that the log had. It waits on the log's changed signal across keepalives instead of
-re-reading the log for every keepalive.
+`GET /v1/events`, with `?stream=` (repeatable) for only some streams. A value is
+a whole name, or `KIND/*`, which matches each stream that starts with `KIND/`,
+also one that does not exist yet; the two can be mixed. `KIND` has at least one
+character and no `/` (a `/` inside it gets 400, so each filter seeks on an index), and `*` is special only as the last character after a `/`: any other
+`*` gets 400 with a text, because a filter that never matches is worse than an
+error. `%` and `_` have no special meaning. The filter is part of the database
+query, not applied after it: the index `events_kind` (the first name of the
+stream, then the position) lets the query read only the events of that kind after
+the reader's place; the index `events_stream_pos` (stream, then position) does
+the same for whole names, so a long stream is not read again from its start.
+
+The SSE `id` is the event's id. With `Last-Event-ID` the stream goes on after that
+event. Without it, it starts at the first event, or, with `?from=end`, after the
+newest event that the log has when the request arrives; each later event is sent.
+Other values of `from` get 400. `Last-Event-ID` wins when both are given, so a
+reconnect loses nothing. For an id that the log does not have, the Hub sends an
+SSE event `reset` and starts at the first event.
+
+A client that has no event to wait for learns at once that it is connected: with
+`from=end`, or with a filter that matches nothing yet, the Hub sends the headers
+and the comment `: connected` right away. With `from=end` the place in the log is
+fixed before that comment, so an event that is written after the client saw it is
+always sent. An idle stream sends a comment every 15 seconds, the first one only
+after every event that the log had. It waits on the log's changed signal across
+keepalives instead of re-reading the log for every keepalive.
 
 ### Snapshot
 

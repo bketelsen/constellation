@@ -190,6 +190,7 @@ func (h *Hub) routes(mux interface {
 	mux.HandleFunc("GET /v1/drain", h.guard(auth.Client, h.serveDrain, auth.Updater))
 	mux.HandleFunc("POST /v1/drain", h.guard(auth.Client, h.serveStartDrain, auth.Updater))
 	mux.HandleFunc("DELETE /v1/drain", h.guard(auth.Client, h.serveEndDrain, auth.Updater))
+	mux.HandleFunc("GET /v1/runners", h.guard(auth.Client, h.serveRunners, auth.Updater))
 	mux.HandleFunc("GET /v1/home", h.guardOwner(h.serveHome))
 	mux.HandleFunc("GET /v1/chief", h.guardChief(h.serveChief))
 	mux.HandleFunc("POST /v1/chief/turns", h.guardChief(h.serveAskChief))

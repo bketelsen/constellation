@@ -53,7 +53,7 @@ func run(ctx context.Context, token string, args []string) error {
 	role := flags.String("role", "", "what this machine has: hub or runner")
 	name := flags.String("name", host, "`name` of this machine in the reason of the drain")
 	wait := flags.Duration("wait", 3*time.Hour, "most `time` to wait for the running tasks; none is stopped")
-	age := flags.Duration("age", 0, "`time` that a release must be out before this machine takes it (default 36h for a hub, so that the runners come first)")
+	age := flags.Duration("age", 0, "`time` that a release must be out before this machine takes it (default 36h for a hub, which takes a younger one when all connected runners have it)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}

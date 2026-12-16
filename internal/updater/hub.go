@@ -62,6 +62,21 @@ func (h *HubAPI) Drain(ctx context.Context) (Drain, error) {
 	return d, err
 }
 
+// ConnectedRunner is a runner that is connected to the Hub.
+type ConnectedRunner struct {
+	Name    string `json:"name"`
+	Version string `json:"version"` // such as 1.1.0
+}
+
+// Runners returns the runners that are connected.
+func (h *HubAPI) Runners(ctx context.Context) ([]ConnectedRunner, error) {
+	var list struct {
+		Runners []ConnectedRunner `json:"runners"`
+	}
+	err := h.call(ctx, http.MethodGet, "v1/runners", nil, &list)
+	return list.Runners, err
+}
+
 // StartDrain starts a drain.
 func (h *HubAPI) StartDrain(ctx context.Context, reason string, length time.Duration) error {
 	return h.call(ctx, http.MethodPost, "v1/drain", map[string]any{"reason": reason, "durationMs": length.Milliseconds()}, nil)

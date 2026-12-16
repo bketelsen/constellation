@@ -144,6 +144,25 @@
         "running": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "How many tasks hold a lease and run now." }
       }
     },
+    "RunnerList": {
+      "description": "Hub -> client, the answer of GET /v1/runners: the runners that are connected now, by name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runners"],
+      "properties": {
+        "runners": { "type": "array", "items": { "$ref": "#/$defs/ConnectedRunner" } }
+      }
+    },
+    "ConnectedRunner": {
+      "description": "A runner that is connected.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Its name at the Hub." },
+        "version": { "type": "string", "minLength": 1, "description": "Version of its program, as it said when it connected, such as 0.2.0." }
+      }
+    },
     "DeliveryList": {
       "description": "Hub -> client, the answer of GET /v1/deliveries: first the deliveries that wait for the owner, then the other open ones, each in the order that the owner gives the work, then the newest ones that have ended.",
       "type": "object",

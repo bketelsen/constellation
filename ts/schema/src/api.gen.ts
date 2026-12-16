@@ -236,6 +236,31 @@ export interface Drain {
   running: number;
 }
 /**
+ * Hub -> client, the answer of GET /v1/runners: the runners that are connected now, by name.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "RunnerList".
+ */
+export interface RunnerList {
+  runners: ConnectedRunner[];
+}
+/**
+ * A runner that is connected.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ConnectedRunner".
+ */
+export interface ConnectedRunner {
+  /**
+   * Its name at the Hub.
+   */
+  name: string;
+  /**
+   * Version of its program, as it said when it connected, such as 0.2.0.
+   */
+  version: string;
+}
+/**
  * Hub -> client, the answer of GET /v1/deliveries: first the deliveries that wait for the owner, then the other open ones, each in the order that the owner gives the work, then the newest ones that have ended.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema

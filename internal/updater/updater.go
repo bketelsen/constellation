@@ -35,6 +35,10 @@ const (
 	settleTime = 45 * time.Second
 	healthTime = 5 * time.Minute
 	pollTime   = 5 * time.Second
+
+	// The timer starts the updater each quarter of an hour. A release that it has tried to install in
+	// vain is left alone for holdTime, so that work goes on and nothing is downloaded again and again.
+	holdTime = 3 * time.Hour
 )
 
 // Role is what a machine has.
@@ -53,6 +57,7 @@ type Hub interface {
 	Drain(context.Context) (Drain, error)
 	StartDrain(ctx context.Context, reason string, length time.Duration) error
 	EndDrain(context.Context) error
+	Runners(context.Context) ([]ConnectedRunner, error)
 }
 
 // Services is systemd.
@@ -83,7 +88,8 @@ type Updater struct {
 	Releases Releases
 	Clock    clock.Clock
 	Log      *slog.Logger
-	// Wait is the most time for running tasks to end, and Age how old a release must be.
+	// Wait is the most time for running tasks to end, and Age how old a release must be. A Hub takes a
+	// younger one too, when all connected runners have it.
 	Wait, Age time.Duration
 }
 
@@ -114,6 +120,7 @@ type state struct {
 var (
 	stateFile   = filepath.Join(Dir, "state.json")
 	refusedFile = filepath.Join(Dir, "refused")
+	laterFile   = filepath.Join(Dir, "later")
 	staging     = filepath.Join(Dir, "new")
 	copies      = filepath.Join(Dir, "old")
 )
@@ -234,26 +241,90 @@ func (u *Updater) update(ctx context.Context) error {
 		u.Log.Warn("this release did not work here and is not tried again; remove the file to try it", "version", version, "why", why, "file", refusedFile)
 		return nil
 	}
-	if from := release.Published.Add(u.Age); u.Clock.Now().Before(from) {
-		u.Log.Info("the release is too new for this machine", "version", release.Version, "from", from.UTC())
-		return nil
+	if why, err := u.notYet(ctx, release); err != nil || why != "" {
+		if err == nil {
+			u.Log.Info("the release waits", "version", release.Version, "why", why)
+		}
+		return err
 	}
 	if err := u.Releases.Fetch(ctx, release, u.Disk.path(staging)); err != nil {
-		return errors.Join(fmt.Errorf("release %s is not installed: %w", release.Version, err), u.Disk.removeAll(staging))
+		return u.later(ctx, release, fmt.Errorf("release %s is not installed: %w", release.Version, err))
 	}
 	s := state{From: installed, To: release.Version}
 	if err := u.forHand(); err != nil {
-		return errors.Join(err, u.Disk.removeAll(staging))
+		return u.later(ctx, release, err)
 	}
 	s.Phase = draining
 	if err := u.Disk.writeJSON(stateFile, s); err != nil {
-		return errors.Join(err, u.Disk.removeAll(staging))
+		return u.later(ctx, release, err)
 	}
 	ready, err := u.drain(ctx, &s)
 	if !ready {
-		return errors.Join(err, u.Disk.remove(stateFile), u.Disk.removeAll(staging))
+		return u.later(ctx, release, errors.Join(err, u.Disk.remove(stateFile)))
 	}
 	return u.replace(ctx, s)
+}
+
+// notYet says why this machine does not take the release now, or "". It costs nothing to ask again soon.
+func (u *Updater) notYet(ctx context.Context, r Release) (why string, err error) {
+	now := u.Clock.Now()
+	noted, err := u.Disk.readLine(laterFile)
+	if err != nil {
+		return "", err
+	}
+	version, text, _ := strings.Cut(noted, " ")
+	// A time that is further away comes from a clock that was wrong.
+	if until, err := time.Parse(time.RFC3339, text); err == nil && version == r.Version && now.Before(until) && until.Sub(now) <= holdTime {
+		return fmt.Sprintf("it was tried in vain, and is tried again from %s; remove %s to try it now", text, laterFile), nil
+	}
+	// Asked before the drain: a runner that is missing because of its own update is then seen by its drain.
+	wait := ""
+	if from := r.Published.Add(u.Age); now.Before(from) {
+		wait = "it is too new for this machine until " + from.UTC().Format(time.RFC3339)
+		if u.Role == HubRole {
+			if wait = u.runnersWithout(ctx, r.Version); wait != "" {
+				wait += ", so the Hub takes it at " + from.UTC().Format(time.RFC3339) + " at the latest"
+			}
+		}
+	}
+	// When the Hub does not answer, the drain of the update says so.
+	if d, err := u.Hub.Drain(ctx); err == nil && d.On {
+		switch other := strings.HasPrefix(d.Reason, drainOwner); {
+		case !other:
+			return "the Hub drains for somebody else: " + d.Reason, nil
+		case u.Role == HubRole:
+			return "another machine updates now: " + d.Reason, nil
+		}
+	}
+	return wait, nil
+}
+
+// runnersWithout says why the Hub's runners are not known to have the version or a newer one, or "".
+// One that is not connected does not count: both orders work, and it must not hold up the Hub for good.
+func (u *Updater) runnersWithout(ctx context.Context, version string) string {
+	runners, err := u.Hub.Runners(ctx)
+	if err != nil {
+		return "the Hub does not say which version its runners have: " + err.Error()
+	}
+	if len(runners) == 0 {
+		return "no runner is connected"
+	}
+	for _, r := range runners {
+		if has := "v" + r.Version; !IsVersion(has) || newer(version, has) {
+			return fmt.Sprintf("the runner %s has version %s", r.Name, r.Version)
+		}
+	}
+	return ""
+}
+
+// later ends a try that has changed nothing, and leaves the release alone for a while. A signal to
+// stop says nothing about the release.
+func (u *Updater) later(ctx context.Context, r Release, err error) error {
+	if ctx.Err() == nil {
+		until := u.Clock.Now().Add(holdTime).UTC().Format(time.RFC3339)
+		err = errors.Join(err, u.Disk.write(laterFile, []byte(r.Version+" "+until+"\n")))
+	}
+	return errors.Join(err, u.Disk.removeAll(staging))
 }
 
 // forHand fails when the release needs a person, because it changes what no updater puts in place.
@@ -315,7 +386,7 @@ func (u *Updater) drain(ctx context.Context, s *state) (ready bool, err error) {
 			mine = before
 			u.Log.Warn("the Hub does not answer", "error", err)
 		case !d.On && before:
-			u.Log.Info("somebody ended the drain, so the update waits for the next time", "version", s.To)
+			u.Log.Info("somebody ended the drain, so the update waits", "version", s.To)
 			return false, nil
 		case !d.On:
 			// Replaces nothing, unless another one starts at this moment. The next look shows whose it is.
@@ -329,13 +400,13 @@ func (u *Updater) drain(ctx context.Context, s *state) (ready bool, err error) {
 		case mine && *d.Running == 0:
 			return true, nil
 		case !mine && !strings.HasPrefix(owner, drainOwner):
-			u.Log.Info("the Hub drains for somebody else, so the update waits for the next time", "reason", owner)
+			u.Log.Info("the Hub drains for somebody else, so the update waits", "reason", owner)
 			return false, nil
 		}
 		now := u.Clock.Now()
 		if !now.Before(end) || ctx.Err() != nil {
 			u.endDrain(context.WithoutCancel(ctx))
-			u.Log.Warn("tasks still run or the Hub does not answer, so the update waits for the next time", "version", s.To)
+			u.Log.Warn("tasks still run or the Hub does not answer, so the update waits", "version", s.To)
 			return false, err
 		}
 		u.pause(ctx)

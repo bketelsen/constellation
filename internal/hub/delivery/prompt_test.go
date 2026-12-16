@@ -72,3 +72,28 @@ func TestAFileNameCannotAddAClosingLine(t *testing.T) {
 		t.Errorf("a file name closes another issue:\n%s", body)
 	}
 }
+
+// A reviewer hears that a commit was read before only together with what was asked for then.
+// Otherwise it could let a finding pass that nobody has settled.
+func TestReviewedNeedsWhatWasAsked(t *testing.T) {
+	asks := runner.Findings{{Title: "wrong"}}
+	a, b := store.DeliveryResult{Kind: "review", Head: "a", Pass: true}, store.DeliveryResult{Kind: "review", Head: "b", Findings: asks}
+	for name, c := range map[string]struct {
+		results []store.DeliveryResult
+		head    string
+		pass    bool
+	}{
+		"none":                       {nil, "", false},
+		"passed":                     {[]store.DeliveryResult{a}, "a", true},
+		"asked for something":        {[]store.DeliveryResult{a, b}, "b", false},
+		"then a check of another":    {[]store.DeliveryResult{a, b, {Kind: "accept", Head: "a", Pass: true}}, "", false},
+		"then a check that asks too": {[]store.DeliveryResult{a, b, {Kind: "accept", Head: "a", Findings: asks}}, "", false},
+		"passed, the check asks":     {[]store.DeliveryResult{a, {Kind: "accept", Head: "a", Findings: asks}}, "a", true},
+		"only of this commit":        {[]store.DeliveryResult{{Kind: "review", Head: "c", Pass: true}}, "", false},
+	} {
+		d := store.Delivery{Head: "c"}
+		if head, pass := reviewed(d, c.results, earlier(d, c.results)); head != c.head || pass != c.pass {
+			t.Errorf("%s: %q, %t", name, head, pass)
+		}
+	}
+}

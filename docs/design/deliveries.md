@@ -177,10 +177,12 @@ An agent starts fresh at each step, so its prompt has what the last ones found o
 | Each, when there is a pull request | its number, because a repository can ask for it in a file and no agent can look it up |
 
 A reviewer asks for a change only when it can name what goes wrong without it, and when that
-can happen in real use or through an attacker. When the last review of another commit passed
-it, for example because the steward then asked for something, the next reviewer gets that
-commit. It still reads the whole change, but asks for a change in the older part only when
-that does real harm. It ignores the pass when the branch does not contain that commit any
+can happen in real use or through an attacker. A later reviewer gets the last commit that a
+reviewer has read, and whether it passed. It still reads the whole change, and what the last
+review asked for must be settled. But for anything else in the older part it asks for a change
+only when that does real harm; when nothing must change it returns the rest with its pass, and
+`hub delivery show` has it. Without this rule each round could start on something that was
+there from the first one. It ignores the rule when the branch does not contain that commit any
 more. The steward passes a change in which only small things are left that mislead nobody, and
 names them: `hub delivery show` has them. After a review or the steward has sent a commit
 back, each later coder is told to look for what the repository asks for after a blocking

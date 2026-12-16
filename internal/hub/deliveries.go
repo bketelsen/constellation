@@ -1,11 +1,15 @@
 package hub
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
@@ -60,41 +64,68 @@ func (h *Hub) serveDelivery(w http.ResponseWriter, r *http.Request, token store.
 func listed(f runner.Findings) []runner.Finding { return append([]runner.Finding{}, f...) }
 
 // serveRetry lets a delivery go on that waits for the owner. The body is a RetryDelivery of
-// schema/api.schema.json. Any client token can do it.
+// schema/api.schema.json.
 func (h *Hub) serveRetry(w http.ResponseWriter, r *http.Request, token store.Token) {
 	var retry api.RetryDelivery
 	if !readBody(w, r, wire.API, 128<<10, &retry) {
 		return
 	}
-	h.changeDelivery(w, r, token, "retry", func(ctx context.Context, id string) (store.Delivery, error) {
-		return h.Deliveries.Retry(ctx, id, strings.TrimSpace(retry.Note))
+	h.changeDelivery(w, r, token, "retry", retry.ChangeID, func(ctx context.Context, id, changeID string) (store.Delivery, error) {
+		return h.Deliveries.Retry(ctx, id, strings.TrimSpace(retry.Note), changeID)
 	})
 }
 
-// serveCancel ends a delivery and its task. Any client token can do it.
+// serveCancel ends a delivery and its task. The body is a CancelDelivery, or nothing.
 func (h *Hub) serveCancel(w http.ResponseWriter, r *http.Request, token store.Token) {
-	h.changeDelivery(w, r, token, "cancel", func(ctx context.Context, id string) (store.Delivery, error) {
-		return h.Deliveries.Cancel(ctx, id)
+	var cancel api.CancelDelivery
+	body := bufio.NewReader(r.Body)
+	if _, err := body.Peek(1); !errors.Is(err, io.EOF) {
+		r.Body = io.NopCloser(body)
+		if !readBody(w, r, wire.API, 4<<10, &cancel) {
+			return
+		}
+	}
+	h.changeDelivery(w, r, token, "cancel", cancel.ChangeID, func(ctx context.Context, id, changeID string) (store.Delivery, error) {
+		return h.Deliveries.Cancel(ctx, id, changeID)
 	})
 }
 
-// changeDelivery answers with where the delivery is after the change.
-func (h *Hub) changeDelivery(w http.ResponseWriter, r *http.Request, token store.Token, what string, change func(context.Context, string) (store.Delivery, error)) {
+// changeTime is how long a change with an id may take when nobody waits for its answer any more.
+const changeTime = 5 * time.Minute
+
+// changeDelivery answers with where the delivery is after the change. One with an id goes on when
+// the connection ends, so that the same request again finds it done and need not begin anew.
+func (h *Hub) changeDelivery(w http.ResponseWriter, r *http.Request, token store.Token, what string, changeID *events.Ulid, change func(ctx context.Context, id, changeID string) (store.Delivery, error)) {
+	ctx, once := r.Context(), ""
+	if changeID != nil {
+		once = string(*changeID)
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), changeTime)
+		defer cancel()
+	} else if token.Kind == auth.Browser {
+		http.Error(w, "a change from a browser needs a changeId", http.StatusBadRequest)
+		return
+	}
 	if h.Deliveries == nil {
 		http.Error(w, "this Hub runs no deliveries: it was started without -deliveries", http.StatusNotFound)
 		return
 	}
 	id := r.PathValue("delivery")
-	_, err := change(r.Context(), id)
+	_, err := change(ctx, id, once)
 	switch {
-	case errors.Is(err, delivery.ErrNotWaiting), errors.Is(err, delivery.ErrNoNote), errors.Is(err, delivery.ErrEnded), errors.Is(err, store.ErrStale):
+	case errors.Is(err, delivery.ErrNotWaiting), errors.Is(err, delivery.ErrNoNote), errors.Is(err, delivery.ErrEnded),
+		errors.Is(err, store.ErrStale), errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange):
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	case errors.Is(err, store.ErrNoDelivery):
 		h.failed(w, token, "delivery", err)
 		return
+	case errors.Is(err, delivery.ErrUnsure):
+		h.Logger.Error(what+" of a delivery", "client", token.Name, "delivery", id, "error", err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	case err != nil:
-		// Such as GitHub, which a retry can need.
+		// Nothing was changed. The reason can be GitHub, which a retry can need.
 		h.Logger.Error(what+" of a delivery", "client", token.Name, "delivery", id, "error", err)
 		http.Error(w, "the Hub cannot do this at the moment: "+err.Error(), http.StatusBadGateway)
 		return

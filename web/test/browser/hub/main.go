@@ -22,6 +22,7 @@ import (
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/auth"
+	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
@@ -158,15 +159,44 @@ func (s *scripted) work(ctx context.Context, c command) error {
 	return s.db.Finish(ctx, s.runner, &runner.TaskDone{LeaseID: events.Ulid(t.lease), Status: runner.TaskDoneStatusDone})
 }
 
-// deliveries makes the Hub say that it moves them. The page cannot ask for more yet.
-type deliveries struct{}
+// deliveries changes what is stored, as the engine does, and leaves out what an engine does then.
+type deliveries struct{ db *store.Store }
 
-func (deliveries) Retry(context.Context, string, string) (store.Delivery, error) {
-	return store.Delivery{}, errors.New("not in this test")
+func (e deliveries) Retry(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return e.change(ctx, id, store.Change{ID: changeID, Request: "retry " + id + " " + note}, func(d *store.Delivery) error {
+		if d.WaitsFor != events.DeliveryStateWaitsForOwner {
+			return delivery.ErrNotWaiting
+		}
+		d.State, d.WaitsFor, d.Reason, d.Round = events.DeliveryStateStateChecking, events.DeliveryStateWaitsForEvent, "asked for: "+note, d.Round+1
+		d.Until, d.Resume = time.Now().Add(time.Hour), ""
+		return nil
+	})
 }
 
-func (deliveries) Cancel(context.Context, string) (store.Delivery, error) {
-	return store.Delivery{}, errors.New("not in this test")
+func (e deliveries) Cancel(ctx context.Context, id, changeID string) (store.Delivery, error) {
+	return e.change(ctx, id, store.Change{ID: changeID, Request: "cancel " + id}, func(d *store.Delivery) error {
+		if d.WaitsFor == events.DeliveryStateWaitsForNothing {
+			return delivery.ErrEnded
+		}
+		d.State, d.WaitsFor, d.Reason, d.TaskID = events.DeliveryStateStateCancelled, events.DeliveryStateWaitsForNothing, "", ""
+		d.Until, d.Resume = time.Time{}, ""
+		return nil
+	})
+}
+
+func (e deliveries) change(ctx context.Context, id string, c store.Change, f func(*store.Delivery) error) (store.Delivery, error) {
+	_, done, err := e.db.ChangeMade(ctx, c)
+	if err != nil {
+		return store.Delivery{}, err
+	}
+	d, err := e.db.Delivery(ctx, id)
+	if err != nil || done {
+		return d, err
+	}
+	if err := f(&d); err != nil {
+		return d, err
+	}
+	return e.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Change: c})
 }
 
 func (s *scripted) start(ctx context.Context) error {
@@ -180,7 +210,7 @@ func (s *scripted) start(ctx context.Context) error {
 	}
 	s.db, s.address = db, ln.Addr().String()
 	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)),
-		Match: hub.MatchProject, Heartbeat: 5 * time.Second, Deliveries: deliveries{}, Browsers: hub.Browsers{Local: []string{s.address}}})
+		Match: hub.MatchProject, Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Browsers: hub.Browsers{Local: []string{s.address}}})
 	if err != nil {
 		return err
 	}

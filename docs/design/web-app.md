@@ -7,9 +7,9 @@ Living document. Rationale:
 Contracts: [api.schema.json](../../schema/api.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
-**Built so far:** steps 1 to 3: the [address](hub-core.md#the-address-on-the-tailnet), the
+**Built so far:** steps 1 to 3, and of step 4 the retry and the cancel: the [address](hub-core.md#the-address-on-the-tailnet), the
 [pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) and the page of a
-[delivery](hub-core.md#deliveries-in-the-api). Both pages are read-only. Each step of
+[delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it. Each step of
 [the plan](#steps) updates this document.
 
 ## Overview
@@ -119,7 +119,12 @@ shows answers, and events only tell it to ask.
   only a few connections to one address.
 - **Actions** carry an id from the page. When the answer is lost, the page sends the same
   request with the same id until it has the outcome, which can be a new delivery. The Hub does
-  it once. After an hour the page gives up, and says that it does not know the outcome.
+  it once. After a lost answer, only a Hub that has looked for the id can refuse (409 or 502);
+  with any other answer the page asks again. After an hour the page gives up, and says that it
+  does not know the outcome. While an outcome is open, and for a minute after the last key in the
+  field for a note, the page does not load itself again for a new version of the app. The tab keeps
+  an open request with its id, and a note that was not sent. A page that is loaded again in it goes
+  on with both.
 - **A transcript** is the stream `task/<id>` from its first event, like `hub tail`. It goes on
   after the last event that the page has, also when the stream was silent for 45 seconds. The
   answer for the delivery has the number of the last event of each task. Until the page has
@@ -171,7 +176,7 @@ Each is a pull request or a few, and leaves something that works.
 2. **The app, read-only** (built), on the tailnet address and on loopback. Pairing, home with the
    first, second and fourth group, and the bar for a lost connection.
 3. **A delivery's page** (built), with the transcript, time and tokens.
-4. **Actions:** retry with a note, cancel, start an issue, change the order.
+4. **Actions:** retry with a note and cancel (built), start an issue, change the order.
 5. **Other pull requests** on the home page.
 6. **On the phone:** installing, and notifications.
 7. **Merge rules,** switched off, with an ADR of their own first.

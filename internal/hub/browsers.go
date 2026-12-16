@@ -90,8 +90,8 @@ func (h *Hub) door(r *http.Request) (cookie string, err error) {
 	return cookie, nil
 }
 
-// guardReader lets a client token in, or a paired browser, for what both may read.
-func (h *Hub) guardReader(next func(http.ResponseWriter, *http.Request, store.Token)) http.HandlerFunc {
+// guardOwner lets a client token in, or a paired browser, for what both may do.
+func (h *Hub) guardOwner(next func(http.ResponseWriter, *http.Request, store.Token)) http.HandlerFunc {
 	client := h.guard(auth.Client, next)
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, local := r.Cookie(localCookie)
@@ -109,8 +109,20 @@ func (h *Hub) guardReader(next func(http.ResponseWriter, *http.Request, store.To
 			h.refuse(w, r, err)
 			return
 		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !isJSON(w, r) {
+			return
+		}
 		next(w, r, token)
 	}
+}
+
+// isJSON refuses a body that a form of another page could send.
+func isJSON(w http.ResponseWriter, r *http.Request) bool {
+	if kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || kind != "application/json" {
+		http.Error(w, "the body must be application/json", http.StatusUnsupportedMediaType)
+		return false
+	}
+	return true
 }
 
 // servePair trades the code of hubd browser for a session, which the browser gets as a cookie.
@@ -120,8 +132,7 @@ func (h *Hub) servePair(w http.ResponseWriter, r *http.Request) {
 		h.refuse(w, r, err)
 		return
 	}
-	if kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || kind != "application/json" {
-		http.Error(w, "the body must be application/json", http.StatusUnsupportedMediaType)
+	if !isJSON(w, r) {
 		return
 	}
 	var body api.NewSession

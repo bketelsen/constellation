@@ -132,6 +132,8 @@ type DeliveryChange struct {
 	// GivesUp says that the change is only right while the task that the delivery
 	// waited for has not ended.
 	GivesUp bool
+	// Change is the id of what the owner asked for, if this is that.
+	Change Change
 }
 
 // Admit stores a delivery for an approved issue. It waits until then for the
@@ -207,6 +209,9 @@ func (s *Store) SaveDelivery(ctx context.Context, c DeliveryChange) (Delivery, e
 			return ErrNoDelivery
 		case old[0].Rev != d.Rev:
 			return ErrStale
+		}
+		if err := s.keepChange(ctx, tx, c.Change, d.ID); err != nil {
+			return err
 		}
 		if task != nil {
 			if d.TaskID, err = s.createTask(ctx, tx, task.Task, &task.Step, UserStarted); err != nil {

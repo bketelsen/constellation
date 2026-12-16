@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "web",
+  "correction": "A page that asks again after a lost answer may take a refusal as the outcome only when the Hub has looked for the id of the change under the lock of the delivery. Any other refusal, such as one of the session or of a failed lookup, says nothing about the first request, so the Hub gives it another status and the page asks again.",
+  "evidence": "bketelsen/constellation#126, cross-review of head 6e60ff7e3186f85a648b629c174b37387b1b10fd",
+  "promoted_to": "web/test/actions.test.ts"
+}

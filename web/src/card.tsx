@@ -39,7 +39,7 @@ export function Card({ d, now, whole }: { d: DeliverySummary; now: Now; whole?: 
       {d.task && (
         <p class="quiet">Task {d.task.state}{d.task.model && ` with ${clean(d.task.model)}`}{d.task.reason && `: ${clean(d.task.reason)}`}</p>
       )}
-      {state === "needs_owner" && <p class="quiet">To go on: <code>hub delivery retry -note "…" {d.project}#{d.issue}</code></p>}
+      {state === "needs_owner" && !whole && <p><a href={`#delivery/${d.id}`} class="button">Decide</a></p>}
       <p class="quiet">
         {round > 0 && `Coding round ${round}. `}Changed <Time at={d.updatedAt} now={now} />.
         {until && <> Needs you if nothing comes: <Time at={until} now={now} />.</>}

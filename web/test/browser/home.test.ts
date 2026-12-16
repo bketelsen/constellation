@@ -198,6 +198,77 @@ test("a delivery's page has the transcript, also after the Hub was away", async 
   await same();
 });
 
+test("the owner decides, and lost answers change nothing", async () => {
+  const round = () => page.locator("main > article").first().innerText();
+  await deliver(11, "Fifth", "ready");
+  await page.getByRole("link", { name: "Fifth" }).click();
+  const send = page.getByRole("button", { name: "Send it back" });
+  await send.waitFor();
+  assert.equal(await send.isDisabled(), true, "a ready one needs a note");
+  await page.getByLabel("What must change?").fill("Use <b>less</b> memory.");
+
+  // The note stays when the page is loaded again.
+  await page.reload();
+  await send.waitFor();
+  assert.equal(await page.getByLabel("What must change?").inputValue(), "Use <b>less</b> memory.");
+
+  // The Hub does it, and its answer gets lost two times.
+  const sent: string[] = [];
+  await page.route("**/retry", async (route) => {
+    sent.push(route.request().postData()!);
+    if (sent.length === 3) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await send.click();
+  await shows("The Hub has not answered yet.");
+  await page.reload(); // as a phone does by itself
+  for (const n of [2, 3]) {
+    await page.clock.runFor(5_500);
+    for (const limit = Date.now() + 5_000; sent.length < n; await page.waitForTimeout(20)) assert.ok(Date.now() < limit, `${sent.length} requests`);
+  }
+  await shows("Next: asked for: Use <b>less</b> memory.");
+  await page.getByText("The Hub has not answered yet.").waitFor({ state: "detached", timeout: 5_000 });
+  assert.equal(new Set(sent).size, 1, "the same request each time");
+  assert.match(await round(), /Coding round 2\./);
+  assert.equal(await page.getByRole("button", { name: "Send it back" }).count(), 0);
+
+  // A cancel asks once more.
+  await page.getByRole("button", { name: "Cancel this delivery" }).click();
+  await page.getByRole("button", { name: "No", exact: true }).click();
+  await page.getByRole("button", { name: "Cancel this delivery" }).click();
+  // Somebody else was faster.
+  await page.route("**/cancel", async (route) => {
+    await tell({ delivery: { issue: 11, title: "Fifth", state: "merged" } });
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Yes, cancel it" }).click();
+  await shows("ended");
+  await page.locator("article.merged").waitFor({ timeout: 5_000 });
+  assert.equal(await page.getByRole("button").count(), 0);
+  stored.set(11, { title: "Fifth", state: "merged" });
+
+  // Without a fresh answer nothing can be asked for.
+  await page.goBack();
+  await deliver(12, "Sixth", "needs_owner", "Which one?");
+  await page.getByRole("link", { name: "Sixth" }).click();
+  const go = page.getByRole("button", { name: "Let it go on" });
+  await go.waitFor();
+  await tell({ stop: true });
+  await page.clock.runFor(46_000);
+  await shows("Not connected to the Hub");
+  assert.equal(await go.isDisabled(), true);
+  await tell({ start: true });
+  await page.clock.runFor(6_000);
+  await page.getByText("Not connected to the Hub").waitFor({ state: "detached", timeout: 5_000 });
+  await go.click();
+  await page.locator("article.checking").waitFor({ timeout: 5_000 });
+  stored.set(12, { title: "Sixth", state: "checking" });
+  await page.goBack();
+  await shows("1 needs you, 2 are moving");
+  await same();
+});
+
 test("a session that was ended shows nothing", async () => {
   await tell({ revoke: true });
   await page.clock.runFor(31_000);

@@ -80,8 +80,8 @@ func viaTailnet(user string) func(*http.Request) {
 	}
 }
 
-// A browser is paired with a code that works once and for ten minutes. It can then read, and
-// nothing else.
+// A browser is paired with a code that works once and for ten minutes. It can then read, and change
+// deliveries, and nothing else.
 func TestPairABrowser(t *testing.T) {
 	f := start(t, hub.Limits{}, withBrowsers)
 	code := f.code("phone")
@@ -116,8 +116,8 @@ func TestPairABrowser(t *testing.T) {
 		"POST /v1/tasks/x/cancel":         http.StatusUnauthorized,
 		"POST /v1/projects":               http.StatusUnauthorized,
 		"GET /v1/projects/web":            http.StatusUnauthorized,
-		"POST /v1/deliveries/x/retry":     http.StatusUnauthorized,
-		"POST /v1/deliveries/x/cancel":    http.StatusUnauthorized,
+		"POST /v1/deliveries/x/retry":     http.StatusBadRequest,
+		"POST /v1/deliveries/x/cancel":    http.StatusBadRequest,
 		"POST /v1/drain":                  http.StatusUnauthorized,
 		"DELETE /v1/drain":                http.StatusUnauthorized,
 		"GET /v1/runner":                  http.StatusUnauthorized,

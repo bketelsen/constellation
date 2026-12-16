@@ -1,10 +1,11 @@
 import { type ComponentChild, render } from "preact";
 import type { Delivery, Home } from "@constellation/schema/api";
+import { Actions } from "./actions.ts";
 import { DeliveryPage } from "./delivery.tsx";
 import { Frame } from "./frame.tsx";
 import { HomePage } from "./home.tsx";
 import { type Answer, type Env, type Shown, View } from "./view.ts";
-import { Signals, delivery, home, pair } from "./hub.ts";
+import { Signals, change, delivery, home, pair } from "./hub.ts";
 import { clean, deliveryIn, groups, pairingCode } from "./words.ts";
 
 const root = document.getElementById("app")!;
@@ -19,16 +20,26 @@ let notice: string | undefined;
 const version = document.querySelector<HTMLMetaElement>("meta[name=version]")!.content;
 let view: Pick<View<unknown>, "open" | "close" | "signal" | "ask"> | undefined;
 let draw = () => {};
+const actions = new Actions(env, sessionStorage, change, () => draw(), () => view?.ask());
 
 /** Makes the view of a page, which then gets the answers and the signals. */
 function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<Answer<T>>, page: (shown: Shown<T>) => ComponentChild, title: (value: T) => string): void {
   view?.close();
   let shown: Shown<T> = { fresh: false };
-  const mine = new View<T>(ask, env, (next) => {
+  const turns = new WeakMap<T, number>();
+  const inTurn = async (signal: AbortSignal) => {
+    const turn = actions.turn();
+    const answer = await ask(signal);
+    if (answer.status === "ok") turns.set(answer.value, turn);
+    return answer;
+  };
+  const mine = new View<T>(inTurn, env, (next) => {
     if (view !== mine) return; // another page is open
     shown = next;
     // The Hub has another version of the app: this page is old. A Hub without the app has none.
-    if (next.value?.app && next.value.app !== version) location.reload();
+    // It waits while the owner writes, or while the outcome of an action is not known.
+    if (next.value?.app && next.value.app !== version && !actions.busy) location.reload();
+    if (next.value) actions.answered(turns.get(next.value)!);
     if (next.refused && next.refused.code !== 404) signals.close();
     else if (next.fresh && !document.hidden) signals.open(); // also after a browser gave up on the stream
     draw();
@@ -45,7 +56,7 @@ function open(): void {
   if (id) {
     show<Delivery>(
       (signal) => delivery(id, signal),
-      (shown) => <Frame key={id} shown={shown} notice={notice} inner>{(value, now) => <DeliveryPage value={value} now={now} />}</Frame>,
+      (shown) => <Frame key={id} shown={shown} notice={notice} inner>{(value, now) => <DeliveryPage value={value} now={now} actions={actions} />}</Frame>,
       ({ summary }) => `#${summary.issue} ${clean(summary.title)}`,
     );
   } else {
@@ -117,3 +128,4 @@ document.addEventListener("visibilitychange", front);
 window.addEventListener("online", () => view?.ask());
 window.addEventListener("hashchange", () => void start());
 void start();
+actions.resume();

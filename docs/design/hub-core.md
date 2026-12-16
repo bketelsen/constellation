@@ -227,8 +227,8 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
 | --- | --- |
 | `GET /v1/deliveries` | 200 with a `DeliveryList`: what waits for the owner, then the other open ones, each oldest first, then the last 50 that have ended |
 | `GET /v1/deliveries/{delivery}` | 200 with a `Delivery`: also the text of the issue, the plan, the open findings, the notes of the passing reviews, all evidence and `tasks`: every task that the delivery has made, with its time and tokens (see below). 404: there is none |
-| `POST /v1/deliveries/{delivery}/retry` with a `RetryDelivery` | 200 with the `DeliverySummary` after it. 404: there is none, or the Hub was started without `-deliveries`. 409: it does not wait for the owner, it is ready and the request has no note, or it has ended. 502: the Hub could not do it, for example because GitHub did not answer |
-| `POST /v1/deliveries/{delivery}/cancel` without a body | 200 with the `DeliverySummary` after it. 404: as for a retry. 409: it has already ended. 502: as for a retry |
+| `POST /v1/deliveries/{delivery}/retry` with a `RetryDelivery` | 200 with the `DeliverySummary` after it. 404: there is none, or the Hub was started without `-deliveries`. 409: it does not wait for the owner, it is ready and the request has no note, it has ended, or the id of the change is refused (see below). 502: the Hub could not do it, for example because GitHub did not answer |
+| `POST /v1/deliveries/{delivery}/cancel` with a `CancelDelivery`, or without a body | 200 with the `DeliverySummary` after it. 404: as for a retry. 409: it has already ended, or the id of the change is refused. 502: as for a retry |
 
 - Each answer is from one moment. A `Delivery` has the time of it, and the version of the web
   app's files as in a [`Home`](#the-home-page). A delivery that the engine cannot read is still
@@ -256,7 +256,22 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
   on a 4-core Linux machine, in the store, with the database in a temporary directory.
 - A retry or a cancel can take some minutes, because the Hub first ends what it does with the
   delivery at that moment. When the connection ends before the answer, the change may have been
-  made. An error from the Hub says that it was not, unless its text says that it is done.
+  made. An error from the Hub says that this request did not make it, except a 500: its text
+  says that the change is done, or that the Hub cannot tell. For a request that is sent again, only
+  409 and 502 say that the one before did not make it either.
+
+- **The id of a change.** Both can have a `changeId`, a ULID that the caller made
+  ([ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)), and a browser must
+  send one.
+  - The Hub stores it in the transaction that makes the change. The same request with the same id
+    then changes nothing, and gets 200 with where the delivery is now.
+  - A change with an id goes on for up to 5 minutes when the connection ends, so the next request
+    finds it done.
+  - 500: the Hub cannot tell whether an earlier request with this id made the change, because it
+    could not look for the id or read the delivery. The same request can be sent again.
+  - What was refused is not stored, and the same request can succeed later.
+  - 409: the id was used for another change, or the Hub does not know the id and its time is more than
+    a day from the Hub's. The Hub keeps an id for 3 days.
 
 ### The home page
 
@@ -393,8 +408,9 @@ A browser of the owner has a session instead of a token
   code works once and for 10 minutes. `POST /v1/session` with a `NewSession` trades it for a
   session, which comes as a cookie, and answers with a `Session`. Pairing a name again ends the
   session that it had. The Hub keeps only hashes, in tables of their own.
-- **What a session opens:** `GET /v1/home`, `GET /v1/events`, `GET /v1/deliveries` and `GET /v1/deliveries/{delivery}`.
-  All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
+- **What a session opens:** `GET /v1/home`, `GET /v1/events`, `GET /v1/deliveries`,
+  `GET /v1/deliveries/{delivery}`, and a retry or a cancel of a delivery, which need a `changeId`
+  and a body of the type `application/json`. All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
   that header is never taken for one of a browser.
 - **The door.** Before the Hub looks at a code or a session, the request must have come in one of
   two ways. Any other gets 403 with the reason:

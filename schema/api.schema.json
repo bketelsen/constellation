@@ -208,7 +208,16 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "note": { "type": "string", "maxLength": 10000, "default": "", "description": "What the coder has to do, or the steward when there is no plan yet. A ready delivery needs one." }
+        "note": { "type": "string", "maxLength": 10000, "default": "", "description": "What the coder has to do, or the steward when there is no plan yet. A ready delivery needs one." },
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "Made by the page for this change. Once the change is made, the same request again changes nothing and is answered with where the delivery is now, so a page that lost the answer can ask again. A refused one was not made, and can be asked for again. Refused when the Hub does not know it and its time is more than a day from the Hub's. A browser must send one." }
+      }
+    },
+    "CancelDelivery": {
+      "description": "Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. No body is the same as an empty one.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
       }
     },
     "Home": {

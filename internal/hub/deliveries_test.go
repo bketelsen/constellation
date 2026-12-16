@@ -24,18 +24,23 @@ type engine struct {
 	err   error
 	done  func() // after a cancel
 	asked []string
+	ids   []string
+	ended error // how the context of the last cancel ended, if it has
 }
 
-func (e *engine) Retry(_ context.Context, id, note string) (store.Delivery, error) {
+func (e *engine) Retry(_ context.Context, id, note, changeID string) (store.Delivery, error) {
+	e.ids = append(e.ids, changeID)
 	e.asked = append(e.asked, "retry "+id+" "+note)
 	return store.Delivery{}, e.err
 }
 
-func (e *engine) Cancel(_ context.Context, id string) (store.Delivery, error) {
+func (e *engine) Cancel(ctx context.Context, id, changeID string) (store.Delivery, error) {
+	e.ids = append(e.ids, changeID)
 	e.asked = append(e.asked, "cancel "+id)
 	if e.done != nil {
 		e.done()
 	}
+	e.ended = ctx.Err()
 	return store.Delivery{}, e.err
 }
 
@@ -150,6 +155,68 @@ func TestADoneChangeIsNoError(t *testing.T) {
 
 // TestNotesOfAPassedCommit shows the notes of the reviews and the steward at the current commit
 // in the delivery and counts them for the page, and leaves out the notes about an older one.
+// A paired browser can retry and cancel, with an id. Such a change goes on without its connection.
+func TestABrowserChangesADelivery(t *testing.T) {
+	e := &engine{}
+	f := start(t, hub.Limits{}, withBrowsers, func(c *hub.Config) { c.Deliveries = e })
+	d, phone := f.admit("Title", "why"), with(f.pair("phone"))
+	const id = "01JF8Z5Y0Q4M3V7K2N6P9R1T3W"
+	path := "/v1/deliveries/" + d.ID
+	form := func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }
+	elsewhere := func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") }
+	for name, c := range map[string]struct {
+		path, body string
+		edits      []func(*http.Request)
+		want       int
+	}{
+		"no id":             {"/retry", `{"note":"x"}`, []func(*http.Request){phone}, 400},
+		"no id to cancel":   {"/cancel", `{}`, []func(*http.Request){phone}, 400},
+		"no body":           {"/cancel", ``, []func(*http.Request){phone}, 400},
+		"no session":        {"/retry", `{"changeId":"` + id + `"}`, nil, 401},
+		"from another page": {"/cancel", `{"changeId":"` + id + `"}`, []func(*http.Request){phone, elsewhere}, 403},
+		"from a form":       {"/cancel", `{"changeId":"` + id + `"}`, []func(*http.Request){phone, form}, 415},
+	} {
+		if got := f.fromPage("POST", path+c.path, c.body, c.edits...).StatusCode; got != c.want {
+			t.Errorf("%s: status %d, want %d", name, got, c.want)
+		}
+	}
+	if len(e.asked) != 0 {
+		t.Errorf("a refused request asked for %q", e.asked)
+	}
+	if got := f.fromPage("POST", path+"/retry", `{"note":"Do it.","changeId":"`+id+`"}`, phone).StatusCode; got != 200 {
+		t.Errorf("retry: status %d", got)
+	}
+	unknown := func(r *http.Request) { r.ContentLength = -1 }
+	if got := f.fromPage("POST", path+"/cancel", "", unknown, phone).StatusCode; got != 400 {
+		t.Errorf("a browser's cancel without a body: status %d", got)
+	}
+	asToken := func(r *http.Request) {
+		r.Header.Set("Authorization", "Bearer "+f.client("cli"))
+		r.Header.Del("Origin")
+	}
+	if got := f.fromPage("POST", path+"/cancel", "", unknown, asToken).StatusCode; got != 200 {
+		t.Errorf("a cancel with no body and no length: status %d", got)
+	}
+	e.asked, e.ids = e.asked[:1], e.ids[:1]
+	gone, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.done = cancel
+	leaves := func(r *http.Request) { *r = *r.WithContext(gone) }
+	if got := f.fromPage("POST", path+"/cancel", `{"changeId":"`+id+`"}`, phone, leaves).StatusCode; got != 200 || gone.Err() == nil || e.ended != nil {
+		t.Errorf("cancel: status %d, the change ended with %v", got, e.ended)
+	}
+	if got := strings.Join(e.asked, "; "); got != "retry "+d.ID+" Do it.; cancel "+d.ID || !slices.Equal(e.ids, []string{id, id}) {
+		t.Errorf("asked for %q with %q", got, e.ids)
+	}
+	// Only a 5xx other than 502 leaves open whether it was done.
+	for err, want := range map[error]int{store.ErrChangeTime: 409, store.ErrOtherChange: 409, delivery.ErrUnsure: 500, errors.New("GitHub is down"): 502} {
+		e.err = err
+		if got := f.fromPage("POST", path+"/cancel", `{"changeId":"`+id+`"}`, phone).StatusCode; got != want {
+			t.Errorf("%v gives %d, want %d", err, got, want)
+		}
+	}
+}
+
 func TestNotesOfAPassedCommit(t *testing.T) {
 	older, head := strings.Repeat("b", 40), strings.Repeat("a", 40)
 	note := func(title string) runner.Findings { return runner.Findings{{Title: title, Detail: "small"}} }

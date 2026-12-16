@@ -20,8 +20,10 @@ var claude = vendor{
 	perModel: func(model string) []string {
 		return []string{"CLAUDE_CODE_SUBAGENT_MODEL=" + model, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1"}
 	},
-	hosts:    []string{"api.anthropic.com", "platform.claude.com"},
-	tools:    []string{"bwrap", "socat"},
+	// Older versions let a sub-agent that names a model override the task's model.
+	minVersion: "2.1.257",
+	hosts:      []string{"api.anthropic.com", "platform.claude.com"},
+	tools:      []string{"bwrap", "socat"},
 	// Its sandbox covers the files that could change what a shell, git or itself does.
 	clutter: []string{".bash_profile", ".bashrc", ".claude/agents", ".claude/commands", ".claude/hooks", ".claude/launch.json", ".claude/loop.md", ".claude/output-styles",
 		".claude/routines", ".claude/scheduled_tasks.json", ".claude/settings.json", ".claude/settings.local.json", ".claude/skills", ".claude/workflows",

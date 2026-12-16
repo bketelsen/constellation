@@ -79,6 +79,7 @@ func TestDeliverySettings(t *testing.T) {
 		"pi provider no vendor":                {defaults(`{"x": {"code": "a", "review": "b"}}`, `{"provider": "x"}`, `{"provider": "x"}`), 0o600, "needs a vendor"},
 		"a program with a vendor in providers": {defaults(`{"claude": {"vendor": "v", "code": "a", "review": "b"}}`, `{"runtime": "claude"}`, `{"runtime": "claude"}`), 0o600, "always the same"},
 		"an unknown runtime without an id":     {defaults(`{"openai": {"vendor": "v", "code": "a", "review": "b"}}`, `{"runtime": "openai"}`, `{"runtime": "openai"}`), 0o600, `no runtime "openai"`},
+		"pi with a program's name":             {defaults(`{"claude": {"code": "a", "review": "b"}}`, `{"runtime": "pi", "provider": "claude"}`, `{"runtime": "pi", "provider": "claude"}`), 0o600, "pi has no provider"},
 		"a key for everybody":                  {goodSettings, 0o644, "chmod 600"},
 	} {
 		path := writeSettings(t, c.settings, c.mode)
@@ -103,7 +104,7 @@ func TestProviderDefaults(t *testing.T) {
 	}
 	defer db.Close() //nolint:errcheck // the test is over
 	settings := defaults(`{"claude": {"code": "sonnet", "review": "opus"}, "codex": {"code": "gc", "review": "gr"}, "ds": {"vendor": "deepseek", "code": "dc", "review": "dr"}}`,
-		`{"runtime": "claude"}, {"provider": "ds"}, {"runtime": "claude", "id": "haiku"}`, `{"runtime": "codex"}, {"provider": "ds"}, {"runtime": "claude"}`)
+		`{"runtime": "claude"}, {"runtime": "pi", "provider": "ds", "vendor": "deepseek"}, {"runtime": "claude", "id": "haiku"}`, `{"runtime": "codex"}, {"provider": "ds"}, {"runtime": "claude"}`)
 	d, err := newDeliveries(db, writeSettings(t, settings, 0o600), "", nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

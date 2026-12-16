@@ -411,3 +411,17 @@ func TestSubagentModel(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestAtLeast(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"2.1.257", "2.1.257", true}, {"2.1.256", "2.1.257", false}, {"2.2.0", "2.1.257", true}, {"1.9.999", "2.1.257", false}, {"10.0.0", "2.1.257", true}} {
+		if got := atLeast(c.a, c.b); got != c.want {
+			t.Errorf("atLeast(%s, %s) = %v", c.a, c.b, got)
+		}
+	}
+	if claude.minVersion != "2.1.257" {
+		t.Error("Claude Code before 2.1.257 cannot force the model of its sub-agents")
+	}
+}

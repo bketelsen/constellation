@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,7 +49,9 @@ type vendor struct {
 	// perModel is the environment that depends on the model. A program must not choose
 	// another for the agents that it starts, which would be a vendor's default.
 	perModel func(model string) []string
-	hosts    []string // that the program itself needs
+	// minVersion is the oldest version that keeps what we ask of the program, "" for any.
+	minVersion string
+	hosts      []string // that the program itself needs
 	// settings is the settings file, for a program that takes one.
 	settings func(hosts []string) ([]byte, error)
 	// command runs one prompt, which comes from the standard input. schema is the JSON
@@ -213,6 +216,19 @@ func (v vendor) environment() []string {
 
 var versionNumber = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
 
+// atLeast says whether the version number a is the version number b or a later one.
+func atLeast(a, b string) bool {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := range min(len(as), len(bs)) {
+		x, _ := strconv.Atoi(as[i])
+		y, _ := strconv.Atoi(bs[i])
+		if x != y {
+			return x > y
+		}
+	}
+	return len(as) >= len(bs)
+}
+
 // Check says why the program cannot run here, or returns its version. programs are the
 // files that a sandbox has beside the system.
 func (r Runtime) Check(ctx context.Context, programs []string) (version string, err error) {
@@ -236,6 +252,9 @@ func (r Runtime) Check(ctx context.Context, programs []string) (version string, 
 	out, err := sandbox.Try(ctx, box, r.Program, "--version")
 	if version = versionNumber.FindString(out); err != nil || version == "" {
 		return "", fmt.Errorf("%s --version: %w: %s", r.Program, errors.Join(err, errors.New("no version")), out)
+	}
+	if v.minVersion != "" && !atLeast(version, v.minVersion) {
+		return "", fmt.Errorf("%s %s is too old: it needs %s or later", r.Kind, version, v.minVersion)
 	}
 	if v.probe == nil {
 		return version, nil

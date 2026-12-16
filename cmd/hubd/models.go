@@ -37,7 +37,10 @@ func (m modelSettings) withDefault(kind runner.StepKind, providers map[string]pr
 	if !ok {
 		return m, fmt.Errorf("a model needs an id: provider %q has no default, and is not in providers", name)
 	}
-	if m.Runtime != "" && m.Provider != "" || m.Vendor != "" && m.Vendor != p.Vendor {
+	if _, own := vendors[sidecar.ModelKind(m.Provider)]; own && m.Runtime == string(sidecar.ModelKindPi) {
+		return m, fmt.Errorf("pi has no provider %q: it is a program of its own", m.Provider)
+	}
+	if m.Runtime != "" && m.Runtime != string(sidecar.ModelKindPi) && m.Provider != "" || m.Vendor != "" && m.Vendor != p.Vendor {
 		return m, fmt.Errorf("an entry for provider %q that names no id has no vendor of its own and no other provider", name)
 	}
 	if m.ID = map[string]string{"code": p.Code, "review": p.Review}[field]; m.ID == "" {

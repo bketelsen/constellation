@@ -16,14 +16,14 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
       {standstill(home).map((reason) => <p class="notice" key={reason}>{reason}</p>)}
       {home.movesDeliveries && <p><a href="#issues" class="button">Start an issue</a></p>}
       <Group title="Needs you" list={all.needsYou} now={now} />
-      <Group title="Moving" list={all.moving} now={now} actions={actions} />
+      <Group title="Moving" list={all.moving} now={now} actions={home.movesDeliveries ? actions : undefined} />
       <Group title="Recent" list={all.recent} now={now} />
     </main>
   );
 }
 
 /** With actions, the owner can change the order of the list. */
-function Group({ title, list, now, actions }: { title: string; list: DeliverySummary[]; now: Now; actions?: Actions }) {
+function Group({ title, list, now, actions }: { title: string; list: DeliverySummary[]; now: Now; actions?: Actions | undefined }) {
   if (list.length === 0) return <h2>{title} <span class="quiet">nothing</span></h2>;
   return (
     <section>

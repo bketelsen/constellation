@@ -164,8 +164,8 @@ func (s *Store) Admit(ctx context.Context, a Approval, until time.Time) (d Deliv
 		if errors.Is(err, sql.ErrNoRows) {
 			created = true
 			d = Delivery{State: events.DeliveryStateStateAdmitted, WaitsFor: events.DeliveryStateWaitsForEvent, Reason: "the Hub takes it up", Level: a.Level}
-			if _, err = tx.ExecContext(ctx, `INSERT INTO deliveries (id, rev, project_id, repo, base, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, until, reason, resume, level, place)
-				VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, (SELECT coalesce(max(place), 0) + 1 FROM deliveries))`, id, a.Project, a.Repo, p.Spec.Branch, a.Issue, a.Title, a.Body, a.By, s.clock.Now().UnixMilli(),
+			if _, err = tx.ExecContext(ctx, `INSERT INTO deliveries (id, rev, project_id, repo, base, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, until, reason, resume, level)
+				VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`, id, a.Project, a.Repo, p.Spec.Branch, a.Issue, a.Title, a.Body, a.By, s.clock.Now().UnixMilli(),
 				string(d.State), string(d.WaitsFor), until.UnixMilli(), d.Reason, a.Level); err == nil {
 				d.Until = until
 				err = s.reportDelivery(ctx, tx, id, d)
@@ -327,9 +327,9 @@ func (s *Store) OpenDeliveries(ctx context.Context) ([]Delivery, error) {
 }
 
 // MoveFirst puts an open delivery before all others. The tasks that run go on. It returns ErrStale
-// for one that has ended. The same change again moves nothing.
+// for one that has ended.
 func (s *Store) MoveFirst(ctx context.Context, id string, c Change) error {
-	err := s.tx(ctx, func(tx *tx) error {
+	return s.tx(ctx, func(tx *tx) error {
 		if err := s.keepChange(ctx, tx, c, id); err != nil {
 			return err
 		}
@@ -342,10 +342,6 @@ func (s *Store) MoveFirst(ctx context.Context, id string, c Change) error {
 		}
 		return ErrStale
 	})
-	if errors.Is(err, errMade) {
-		return nil
-	}
-	return err
 }
 
 // DeliveriesToMove returns the ids of the deliveries that can have something to do,

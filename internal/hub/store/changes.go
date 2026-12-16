@@ -30,8 +30,6 @@ const (
 var (
 	ErrChangeTime  = errors.New("the id of this change is from more than a day ago or ahead, by the Hub's clock: look where the delivery is, and ask anew")
 	ErrOtherChange = errors.New("the id of this change was used for another one")
-	// errMade is only for changes that nothing else keeps from being made twice at once.
-	errMade = errors.New("this change was made before")
 )
 
 // Change is the id that a page gave to something that it asks for. The zero value has none.
@@ -82,13 +80,5 @@ func (s *Store) keepChange(ctx context.Context, tx *tx, c Change, deliveryID str
 	if n, err := res.RowsAffected(); err != nil || n == 1 {
 		return err
 	}
-	// The same request, or a change of another delivery, came since the id was looked up.
-	var request string
-	if err := tx.QueryRowContext(ctx, "SELECT request FROM changes WHERE id = ?", c.ID).Scan(&request); err != nil {
-		return err
-	}
-	if request == c.Request {
-		return errMade
-	}
-	return ErrOtherChange
+	return ErrOtherChange // a change of another delivery came in between
 }

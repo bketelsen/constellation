@@ -2,6 +2,10 @@
 -- A new delivery goes to the end. Places can be negative, and say nothing once it has ended.
 ALTER TABLE deliveries ADD COLUMN place INTEGER NOT NULL DEFAULT 0;
 UPDATE deliveries SET place = ord;
+-- By ord, which only grows, while a place only gets lower: so a new one is always the last one. The
+-- trigger does it, because a Hub of the version before can still run when this is applied.
+CREATE TRIGGER deliveries_place AFTER INSERT ON deliveries
+BEGIN UPDATE deliveries SET place = NEW.ord WHERE ord = NEW.ord; END;
 
 -- The queued tasks in the order they run: by priority, and then by age. Only the steps of
 -- deliveries change places among themselves, so that they stand in the order of the deliveries.

@@ -85,6 +85,8 @@ type Engine struct {
 
 	mu    sync.Mutex
 	known map[string]*known // of each delivery since the start of the Hub: an item is small
+	// ordering lets one change of the order run at a time.
+	ordering sync.Mutex
 	// waits is called before something waits for a delivery that is being moved. Only
 	// tests set it.
 	waits func()
@@ -474,8 +476,12 @@ func (e *Engine) Cancel(ctx context.Context, id, changeID string) (store.Deliver
 }
 
 // First puts a delivery before all other open ones: when several tasks could start, the one whose
-// delivery comes first does. It waits for nothing, because the engine does not use the place.
+// delivery comes first does. It does not wait for what the engine does with the delivery, because the
+// engine does not use the place.
 func (e *Engine) First(ctx context.Context, id, changeID string) (store.Delivery, error) {
+	// The same request that comes twice at once must find what the other one did.
+	e.ordering.Lock()
+	defer e.ordering.Unlock()
 	c := store.Change{ID: changeID, Request: "first " + id}
 	_, done, err := e.Store.ChangeMade(ctx, c)
 	if err != nil {

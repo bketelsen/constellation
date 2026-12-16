@@ -93,12 +93,11 @@ func TestTheOrderOfTheQueue(t *testing.T) {
 	order("a three b one two c later")
 	check(s.MoveFirst(ctx, second.ID, store.Change{}))
 	order("a two b three one c later")
-	// The same change again moves nothing, and its id stands for nothing else.
-	check(s.MoveFirst(ctx, third.ID, move))
-	order("a two b three one c later")
+	// An id is used once, and what is refused moves nothing.
 	if err := s.MoveFirst(ctx, first.ID, store.Change{ID: move.ID, Request: "first one"}); !errors.Is(err, store.ErrOtherChange) {
 		t.Errorf("another change with the same id: %v", err)
 	}
+	order("a two b three one c later")
 	// A new delivery comes last.
 	step(admit(4), "four")
 	order("a two b three one c four later")

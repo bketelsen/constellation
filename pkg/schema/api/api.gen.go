@@ -105,8 +105,8 @@ type Delivery struct {
 }
 
 // Hub -> client, the answer of GET /v1/deliveries: first the deliveries that wait
-// for the owner, then the other open ones, each oldest first, then the newest ones
-// that have ended.
+// for the owner, then the other open ones, each in the order that the owner gives
+// the work, then the newest ones that have ended.
 type DeliveryList struct {
 	// Deliveries corresponds to the JSON schema field "deliveries".
 	Deliveries []DeliverySummary `json:"deliveries"`

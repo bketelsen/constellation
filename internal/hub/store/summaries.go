@@ -16,7 +16,7 @@ import (
 const newest = "(SELECT pos FROM events WHERE stream = 'delivery/' || d.id ORDER BY seq DESC LIMIT 1)"
 
 // DeliverySummaries returns the deliveries that wait for the owner, then the other open ones,
-// each oldest first, and then up to ended of those that have ended, the newest end first. All
+// each in the order of the work, and then up to ended of those that have ended, the newest end first. All
 // are from one moment.
 func (s *Store) DeliverySummaries(ctx context.Context, ended int) ([]api.DeliverySummary, error) {
 	return openAndEnded(ctx, s.read, ended)

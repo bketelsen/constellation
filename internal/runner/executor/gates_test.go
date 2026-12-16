@@ -135,12 +135,21 @@ func TestAGateFailsAndAnotherCannotRun(t *testing.T) {
 // A gate that could not start is no finding about the change.
 func TestAGateThatDoesNotRun(t *testing.T) {
 	err := session.Run(t.Context(), t.TempDir(), nil, io.Discard, "/does/not/exist")
-	if how, kept := howFailed(t.Context(), time.Minute, err); err == nil || kept == nil {
+	if how, kept := howFailed(t.Context(), time.Minute, err, "", "mark"); err == nil || kept == nil {
 		t.Errorf("%v counts as %q", err, how)
 	}
 	err = session.Run(t.Context(), t.TempDir(), nil, io.Discard, "sh", "-c", "exit 4")
-	if how, kept := howFailed(t.Context(), time.Minute, err); how != "exit status 4" || kept != nil {
+	if how, kept := howFailed(t.Context(), time.Minute, err, "", "mark"); how != "exit status 4" || kept != nil {
 		t.Errorf("%v counts as %q, %v", err, how, kept)
+	}
+	// The sandbox that could not start its own program says so with a status of its own.
+	err = session.Run(t.Context(), t.TempDir(), nil, io.Discard, "sh", "-c", "exit 199")
+	if how, kept := howFailed(t.Context(), time.Minute, err, "sandbox: no\nmark\n", "mark"); kept == nil {
+		t.Errorf("a sandbox that did not start counts as %q", how)
+	}
+	// A gate that returns that status itself has failed, and the commit gets the finding.
+	if how, kept := howFailed(t.Context(), time.Minute, err, "", "mark"); how != "exit status 199" || kept != nil {
+		t.Errorf("a gate that exits 199 counts as %q, %v", how, kept)
 	}
 }
 

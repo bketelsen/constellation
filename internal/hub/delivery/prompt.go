@@ -2,8 +2,10 @@ package delivery
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -172,11 +174,33 @@ func pullBody(d store.Delivery, results []store.DeliveryResult) string {
 		if i == 0 {
 			b.WriteString("\n")
 		}
-		if i == most || b.Len() > start+mostBytes {
+		line := fmt.Sprintf("- `%s`: %s\n", inlineCode(f.Title), defused(f.Detail))
+		if i == most || b.Len()+len(line) > start+mostBytes {
 			fmt.Fprintf(&b, "- and %d more\n", len(strict)-i)
 			break
 		}
-		fmt.Fprintf(&b, "- `%s`: %s\n", f.Title, f.Detail)
+		b.WriteString(line)
 	}
 	return b.String()
+}
+
+// closing matches a word that closes an issue at the merge, with what it closes.
+var closing = regexp.MustCompile(`(?i)\b(clos(?:e[sd]?)|fix(?:e[sd])?|resolv(?:e[sd]?))([\s:]+(?:#|https?://|[\w.-]+/[\w.-]+#))`)
+
+// defused breaks the words of a text that would close an issue, so that a reason of the
+// risk list cannot close one that the delivery is not for.
+func defused(s string) string {
+	return closing.ReplaceAllString(s, "$1\u200b$2")
+}
+
+// inlineCode makes a file name safe between backticks: it cannot end the code, start a line
+// of its own, or hold a closing word.
+func inlineCode(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r == '`' || unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return '\''
+		}
+		return r
+	}, s)
+	return defused(s)
 }

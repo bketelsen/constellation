@@ -59,6 +59,10 @@ type Sandbox struct {
 	Env []string
 	// Proxy is the socket of a Proxy, and "" means no network at all.
 	Proxy string
+	// StartMark is a text that a sandbox with a Proxy prints, on a line of its own, when it
+	// cannot start its program. Only with it does the exit status StartFailed say so: a
+	// program may return that status too.
+	StartMark string
 }
 
 // Command returns the command line that runs a program in the sandbox. Its environment
@@ -120,7 +124,7 @@ func (s Sandbox) Command(program ...string) ([]string, error) {
 			return nil, err
 		}
 		args = append(args, "--ro-bind", self, initPath, "--bind", s.Proxy, socketPath)
-		program = append([]string{initPath, forwardName}, program...)
+		program = append([]string{initPath, forwardName, s.StartMark}, program...)
 		for _, name := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
 			env = append(env, name+"=http://"+proxyPort)
 		}

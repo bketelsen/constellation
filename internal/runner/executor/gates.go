@@ -2,6 +2,7 @@ package executor
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -68,6 +69,7 @@ func (e *Executor) gate(ctx context.Context, task hubclient.Task, src source, ca
 		return result, fmt.Errorf("checkout: %w", err)
 	}
 	box.Source, box.Proxy = "", filepath.Join(dir, "net")
+	box.StartMark = "sandbox did not start " + rand.Text()
 	proxy, err := sandbox.Listen(box.Proxy, e.hosts(task), e.cfg.Logger.With("task", task.ID, "gate", *gate.Name))
 	if err != nil {
 		return result, err
@@ -89,7 +91,7 @@ func (e *Executor) gate(ctx context.Context, task hubclient.Task, src source, ca
 	if err == nil {
 		return result, nil
 	}
-	how, err := howFailed(limited, most, err)
+	how, err := howFailed(limited, most, err, string(out), box.StartMark)
 	if err != nil {
 		return result, err
 	}
@@ -102,8 +104,13 @@ func (e *Executor) gate(ctx context.Context, task hubclient.Task, src source, ca
 
 // howFailed says how a command ended that did not pass. One that did not run says nothing
 // about the commit, and so its error stays one.
-func howFailed(limited context.Context, most time.Duration, err error) (string, error) {
+// A program may return the status of a sandbox that did not start, so that one counts only
+// with the mark that the sandbox printed.
+func howFailed(limited context.Context, most time.Duration, err error, out, mark string) (string, error) {
 	if exit, ok := errors.AsType[*session.ExitError](err); ok {
+		if exit.State == sandbox.StartFailedState && strings.Contains(out, mark) {
+			return "", fmt.Errorf("the sandbox did not start: %w", err)
+		}
 		return exit.State, nil
 	}
 	if limited.Err() != nil {

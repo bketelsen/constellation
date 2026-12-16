@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub,runner",
+  "correction": "An exit status alone cannot tell a failed sandbox start from a gate that returns that status: the sandbox also prints a per-run mark, and howFailed needs both. A text that goes into the pull request body, such as a file name, is made safe (inlineCode, defused) before it is written, not only the free text next to it.",
+  "evidence": "bketelsen/constellation#99, cross-review of head 18209dd2c800e2d52c37275b5c910c5a32f89c9",
+  "promoted_to": "internal/hub/delivery/prompt_test.go"
+}

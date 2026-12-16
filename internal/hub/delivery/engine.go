@@ -248,6 +248,8 @@ type move struct {
 	givesUp bool
 	// failed is why the task before this one gave no usable result.
 	failed string
+	// change is the id of what the owner asked for, if this move is that.
+	change store.Change
 }
 
 // advance moves one delivery until it has to wait, and returns until when.
@@ -371,11 +373,11 @@ func (e *Engine) save(ctx context.Context, m *move) (store.Delivery, error) {
 		}
 		m.task.Task.Prompt = prompt(m.Delivery, m.task.Step.Kind, append(results, m.results...), m.failed)
 	}
-	d, err := e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Task: m.task, Results: m.results, GivesUp: m.givesUp})
+	d, err := e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Task: m.task, Results: m.results, GivesUp: m.givesUp, Change: m.change})
 	if errors.Is(err, store.ErrSpecTooLarge) {
 		stopped := needsOwner(m.Delivery, "the prompt is too long: "+err.Error(), m.State)
-		stopped.results, m = m.results, stopped
-		d, err = e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Results: m.results})
+		stopped.results, stopped.change, m = m.results, m.change, stopped
+		d, err = e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Results: m.results, Change: m.change})
 	}
 	if err != nil {
 		return d, err
@@ -418,8 +420,11 @@ func (e *Engine) Admit(ctx context.Context, a store.Approval) (store.Delivery, b
 // Retry lets a delivery go on that waits for the owner, with the full number of
 // rounds. A note goes to the agent, so it leads to a coding round, unless the
 // delivery has no code yet.
-func (e *Engine) Retry(ctx context.Context, id, note string) (store.Delivery, error) {
-	return e.change(ctx, id, func(d store.Delivery) (*move, error) {
+//
+// With the id of a change that was made already, Retry and Cancel change nothing and return where
+// the delivery is now. One that could not be made is not stored, and can be asked for again.
+func (e *Engine) Retry(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return e.change(ctx, id, store.Change{ID: changeID, Request: "retry " + id + " " + note}, func(d store.Delivery) (*move, error) {
 		if d.WaitsFor != events.DeliveryStateWaitsForOwner {
 			return nil, ErrNotWaiting
 		}
@@ -459,23 +464,28 @@ func (e *Engine) Retry(ctx context.Context, id, note string) (store.Delivery, er
 }
 
 // Cancel ends a delivery. A pull request that it has stays open, without the label.
-func (e *Engine) Cancel(ctx context.Context, id string) (store.Delivery, error) {
-	return e.change(ctx, id, func(d store.Delivery) (*move, error) {
+func (e *Engine) Cancel(ctx context.Context, id, changeID string) (store.Delivery, error) {
+	return e.change(ctx, id, store.Change{ID: changeID, Request: "cancel " + id}, func(d store.Delivery) (*move, error) {
 		return end(d, events.DeliveryStateStateCancelled), nil
 	})
 }
 
 // change applies what the owner asked for. It waits for what the engine does with
 // the delivery at this moment.
-func (e *Engine) change(ctx context.Context, id string, f func(store.Delivery) (*move, error)) (store.Delivery, error) {
+func (e *Engine) change(ctx context.Context, id string, c store.Change, f func(store.Delivery) (*move, error)) (store.Delivery, error) {
 	defer e.poke()
 	_, release, err := e.hold(ctx, id)
 	if err != nil {
 		return store.Delivery{}, err
 	}
 	defer release()
-	d, err := e.Store.Delivery(ctx, id)
+	// After the wait, because the same request can have come before this one.
+	_, done, err := e.Store.ChangeMade(ctx, c)
 	if err != nil {
+		return store.Delivery{}, err
+	}
+	d, err := e.Store.Delivery(ctx, id)
+	if err != nil || done {
 		return d, err
 	}
 	if d.WaitsFor == events.DeliveryStateWaitsForNothing {
@@ -485,6 +495,7 @@ func (e *Engine) change(ctx context.Context, id string, f func(store.Delivery) (
 	if err != nil {
 		return d, err
 	}
+	m.change = c
 	return e.save(ctx, m)
 }
 

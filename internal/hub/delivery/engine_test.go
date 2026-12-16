@@ -2,6 +2,7 @@ package delivery_test
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/oklog/ulid/v2"
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
@@ -216,7 +219,7 @@ func TestAGateThatNoCommitCanSettle(t *testing.T) {
 		}
 		return coder(n, s)
 	}
-	_, err := w.engine.Retry(ctx, id, "There is one now.")
+	_, err := w.engine.Retry(ctx, id, "There is one now.", "")
 	w.ok(err)
 	w.run(id, ready)
 	w.wantKinds(code, code, code, review)
@@ -235,11 +238,11 @@ func TestAGateThatFailsLater(t *testing.T) {
 	w.agents = func(_ int, s runner.Step) *runner.TaskDone {
 		return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: x"), Body: new("x"), Gates: []runner.GateResult{{Name: "verify", Output: new("red")}}})
 	}
-	_, err := w.engine.Retry(ctx, id, "Look again.")
+	_, err := w.engine.Retry(ctx, id, "Look again.", "")
 	w.ok(err)
 	w.run(id, needsOwner)
 	w.agents = coder
-	_, err = w.engine.Retry(ctx, id, "And now?")
+	_, err = w.engine.Retry(ctx, id, "And now?", "")
 	w.ok(err)
 	if d := w.run(id, ready); d.Head == first {
 		t.Fatal("there is no new commit")
@@ -292,11 +295,11 @@ func TestANewTextKeepsTheAuthorOfTheCommit(t *testing.T) {
 	id := w.admit()
 	first := w.run(id, ready).Head
 	w.agents = same(false)
-	_, err := w.engine.Retry(ctx, id, "Look again.")
+	_, err := w.engine.Retry(ctx, id, "Look again.", "")
 	w.ok(err)
 	w.run(id, needsOwner)
 	w.agents = coder
-	_, err = w.engine.Retry(ctx, id, "And now?")
+	_, err = w.engine.Retry(ctx, id, "And now?", "")
 	w.ok(err)
 	w.run(id, ready)
 	w.models[code] = []delivery.Model{model("two", "other coder")}
@@ -324,13 +327,13 @@ func TestACoderWithoutACommitIsNoAuthor(t *testing.T) {
 	w.agents = func(_ int, s runner.Step) *runner.TaskDone {
 		return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: x"), Body: new("Nothing to do.")})
 	}
-	_, err := w.engine.Retry(ctx, id, "Look again.")
+	_, err := w.engine.Retry(ctx, id, "Look again.", "")
 	w.ok(err)
 	w.run(id, needsOwner)
 	w.agents = w.good
 	w.models[code] = w.models[code][1:]
 	w.boot()
-	_, err = w.engine.Retry(ctx, id, "Do it.")
+	_, err = w.engine.Retry(ctx, id, "Do it.", "")
 	w.ok(err)
 	w.run(id, ready)
 	if n := len(w.asked); w.asked[n-2].model != "other coder" || w.asked[n-1].model != "first" {
@@ -350,7 +353,7 @@ func TestAGateFailsBeforeTheStepDoes(t *testing.T) {
 		return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Summary: "processes may still run", Artifacts: []string{},
 			Result: &runner.StepResult{Kind: code, Head: s.Head, Gates: []runner.GateResult{{Name: "verify", Output: new("red")}}}}
 	}
-	_, err := w.engine.Retry(ctx, id, "Look again.")
+	_, err := w.engine.Retry(ctx, id, "Look again.", "")
 	w.ok(err)
 	d := w.run(id, needsOwner)
 	results, err := w.db.DeliveryResults(ctx, id)
@@ -375,7 +378,7 @@ func TestAGateThatPassesLater(t *testing.T) {
 		w.agents = func(_ int, s runner.Step) *runner.TaskDone {
 			return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: x"), Body: new("x"), Gates: []runner.GateResult{{Name: "verify", Passed: passed}}})
 		}
-		_, err := w.engine.Retry(ctx, id, "Look again.")
+		_, err := w.engine.Retry(ctx, id, "Look again.", "")
 		w.ok(err)
 		w.run(id, needsOwner)
 		results, err := w.db.DeliveryResults(ctx, id)
@@ -401,7 +404,7 @@ func TestTheTextOfACommitWithoutChecks(t *testing.T) {
 	id := w.admit()
 	first := w.run(id, needsOwner).Head
 	w.gh.down = false
-	_, err := w.engine.Retry(ctx, id, "Once more, please.")
+	_, err := w.engine.Retry(ctx, id, "Once more, please.", "")
 	w.ok(err)
 	if d := w.run(id, ready); d.Head == first || w.gh.pulls[0].Title != "fix: number 2" {
 		t.Fatalf("%s at %s", w.gh.pulls[0].Title, d.Head)
@@ -442,7 +445,7 @@ func TestTheTextGoesBackToo(t *testing.T) {
 	if w.run(id, ready); !strings.Contains(w.gh.pulls[0].Body, unseen) || w.gh.pulls[0].Title != "fix: number 1" {
 		t.Errorf("the commit of the owner has the title %q and the text %q", w.gh.pulls[0].Title, w.gh.pulls[0].Body)
 	}
-	_, err := w.engine.Retry(ctx, id, "More.")
+	_, err := w.engine.Retry(ctx, id, "More.", "")
 	w.ok(err)
 	w.run(id, ready)
 	if w.gh.pulls[0].Title != "fix: number 4" {
@@ -576,7 +579,7 @@ func TestAPassLeavesNothingToSettle(t *testing.T) {
 	}
 	id := w.admit()
 	w.run(id, ready)
-	_, err := w.engine.Retry(ctx, id, "Once more.")
+	_, err := w.engine.Retry(ctx, id, "Once more.", "")
 	w.ok(err)
 	w.run(id, ready)
 	w.wantKinds(code, review, code, review)
@@ -686,7 +689,7 @@ func TestACoderKnowsThatAReviewBlocked(t *testing.T) {
 	w = newWorld(t)
 	id = w.admit()
 	w.run(id, ready)
-	_, err := w.engine.Retry(ctx, id, "Less.")
+	_, err := w.engine.Retry(ctx, id, "Less.", "")
 	w.ok(err)
 	w.run(id, ready)
 	w.wantKinds(code, review, code, review)
@@ -810,7 +813,7 @@ func TestOnlyTheOwnerStartsADelivery(t *testing.T) {
 	}
 	same("label 1")
 	same("label 2") // set again while the delivery is open
-	_, err := w.engine.Cancel(ctx, id)
+	_, err := w.engine.Cancel(ctx, id, "")
 	w.ok(err)
 	same("label 1")
 	same("label 2") // and seen again after its end
@@ -939,7 +942,7 @@ func TestTroubleGoesToTheOwner(t *testing.T) {
 
 			w.agents, w.gh.refuses, w.cancelled = w.good, false, false
 			clear(w.gh.ci)
-			if _, err := w.engine.Retry(ctx, d.ID, ""); err != nil {
+			if _, err := w.engine.Retry(ctx, d.ID, "", ""); err != nil {
 				t.Fatal(err)
 			}
 			if d = w.run(d.ID, ready); len(w.gh.pulls) != 1 {
@@ -960,7 +963,7 @@ func TestGitHubIsDown(t *testing.T) {
 	if d.Resume != checking || !strings.Contains(d.Reason, "GitHub is down") {
 		t.Errorf("resumes at %s, reason: %s", d.Resume, d.Reason)
 	}
-	_, err := w.engine.Retry(ctx, id, "")
+	_, err := w.engine.Retry(ctx, id, "", "")
 	w.ok(err)
 	w.clock.Advance(w.pass().Sub(w.clock.Now()))
 	w.gh.down = false
@@ -1078,14 +1081,14 @@ func TestTheOwnerDecidesAtGitHub(t *testing.T) {
 func TestRetryAndCancel(t *testing.T) {
 	w := newWorld(t)
 	id := w.admit()
-	if _, err := w.engine.Retry(ctx, id, "x"); !errors.Is(err, delivery.ErrNotWaiting) {
+	if _, err := w.engine.Retry(ctx, id, "x", ""); !errors.Is(err, delivery.ErrNotWaiting) {
 		t.Errorf("retry of a running delivery: %v", err)
 	}
 	w.run(id, ready)
-	if _, err := w.engine.Retry(ctx, id, ""); !errors.Is(err, delivery.ErrNoNote) {
+	if _, err := w.engine.Retry(ctx, id, "", ""); !errors.Is(err, delivery.ErrNoNote) {
 		t.Errorf("retry of a ready delivery without a note: %v", err)
 	}
-	_, err := w.engine.Retry(ctx, id, "Use less memory.")
+	_, err := w.engine.Retry(ctx, id, "Use less memory.", "")
 	w.ok(err)
 	w.agents = func(n int, s runner.Step) *runner.TaskDone {
 		done := w.good(n, s)
@@ -1105,19 +1108,73 @@ func TestRetryAndCancel(t *testing.T) {
 		t.Errorf("the coder does not get the note or the old commit:\n%s", w.asked[2].prompt)
 	}
 
-	_, err = w.engine.Retry(ctx, id, "Less.")
+	_, err = w.engine.Retry(ctx, id, "Less.", "")
 	w.ok(err)
-	d, err := w.engine.Cancel(ctx, id)
+	d, err := w.engine.Cancel(ctx, id, "")
 	w.ok(err)
 	if tasks, err := w.db.OpenTasks(ctx); err != nil || len(tasks) != 0 || d.State != cancelled || w.gh.pulls[0].State != delivery.PullOpen {
 		t.Errorf("%s with tasks %v, pull request %s, %v", d.State, tasks, w.gh.pulls[0].State, err)
 	}
-	if _, err := w.engine.Cancel(ctx, id); !errors.Is(err, delivery.ErrEnded) {
+	if _, err := w.engine.Cancel(ctx, id, ""); !errors.Is(err, delivery.ErrEnded) {
 		t.Errorf("second cancel: %v", err)
 	}
-	if _, err := w.engine.Cancel(ctx, "nothing"); !errors.Is(err, store.ErrNoDelivery) {
+	if _, err := w.engine.Cancel(ctx, "nothing", ""); !errors.Is(err, store.ErrNoDelivery) {
 		t.Errorf("cancel of an unknown delivery: %v", err)
 	}
+}
+
+// A page that lost the answer asks again with the same id, and then nothing happens twice.
+func TestAChangeWithAnIDIsMadeOnce(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	newID := func(at time.Time) string { return ulid.MustNew(ulid.Timestamp(at), rand.Reader).String() }
+	retry := newID(w.clock.Now())
+	// One that could not be made is made when it is asked for again.
+	if _, err := w.engine.Retry(ctx, id, "Less.", retry); !errors.Is(err, delivery.ErrNotWaiting) {
+		t.Errorf("retry of a running delivery: %v", err)
+	}
+	w.run(id, ready)
+	for range 2 {
+		d, err := w.engine.Retry(ctx, id, "Less.", retry)
+		w.ok(err)
+		if d.State != events.DeliveryStateStateCoding {
+			t.Errorf("after the retry: %s", d.State)
+		}
+	}
+	w.run(id, ready)
+	before, err := w.db.Delivery(ctx, id)
+	w.ok(err)
+	w.clock.Advance(23 * time.Hour)
+	if after, err := w.engine.Retry(ctx, id, "Less.", retry); err != nil || after.Rev != before.Rev {
+		t.Errorf("the same retry a day later: revision %d after %d, %v", after.Rev, before.Rev, err)
+	}
+	if n := strings.Count(fmt.Sprint(before.Findings), "From the owner"); n != 0 || len(w.asked) != 4 {
+		t.Errorf("%d notes are open, %d tasks", n, len(w.asked))
+	}
+	// An id stands for one thing.
+	if _, err := w.engine.Retry(ctx, id, "More.", retry); !errors.Is(err, store.ErrOtherChange) {
+		t.Errorf("another note with the same id: %v", err)
+	}
+	if _, err := w.engine.Cancel(ctx, id, retry); !errors.Is(err, store.ErrOtherChange) {
+		t.Errorf("a cancel with the id of the retry: %v", err)
+	}
+	for _, off := range []time.Duration{-25 * time.Hour, 25 * time.Hour} {
+		if _, err := w.engine.Cancel(ctx, id, newID(w.clock.Now().Add(off))); !errors.Is(err, store.ErrChangeTime) {
+			t.Errorf("an id from %s: %v", off, err)
+		}
+	}
+	// Two of the same at the same time are one, and both hear that it is done.
+	cancel, answers := newID(w.clock.Now()), make(chan error, 2)
+	for range 2 {
+		go func() {
+			d, err := w.engine.Cancel(ctx, id, cancel)
+			if err == nil && d.State != cancelled {
+				err = fmt.Errorf("it is %s", d.State)
+			}
+			answers <- err
+		}()
+	}
+	w.ok(errors.Join(<-answers, <-answers))
 }
 
 func TestACoderThatChangesNothingAsksTheOwner(t *testing.T) {
@@ -1476,7 +1533,7 @@ func TestALateCommitHasAnAuthor(t *testing.T) {
 	w.run(id, ready)
 	w.models[code] = []delivery.Model{model("two", "other coder")}
 	w.boot()
-	_, err := w.engine.Retry(ctx, id, "Less.")
+	_, err := w.engine.Retry(ctx, id, "Less.", "")
 	w.ok(err)
 	w.agents = func(int, runner.Step) *runner.TaskDone { return nil }
 	w.pass()
@@ -1494,7 +1551,7 @@ func TestALateCommitHasAnAuthor(t *testing.T) {
 		t.Errorf("a late commit moves it to %s at %s: %s", d.State, d.Head, d.Reason)
 	}
 	w.agents = w.good
-	_, err = w.engine.Retry(ctx, id, "")
+	_, err = w.engine.Retry(ctx, id, "", "")
 	w.ok(err)
 	if d := w.run(id, needsOwner); !strings.Contains(d.Reason, "one and two") {
 		t.Errorf("reason: %s", d.Reason)
@@ -1509,7 +1566,7 @@ func TestACancelledCoderStaysCancelled(t *testing.T) {
 		id := w.admit()
 		if shown {
 			w.run(id, ready)
-			_, err := w.engine.Retry(ctx, id, "Less.")
+			_, err := w.engine.Retry(ctx, id, "Less.", "")
 			w.ok(err)
 		}
 		w.cancelled = true
@@ -1523,7 +1580,7 @@ func TestACancelledCoderStaysCancelled(t *testing.T) {
 		if d := w.get(id); d.State != needsOwner || d.Head != sha || d.Reason != "the task was cancelled" {
 			t.Errorf("%s at %s, want %s: %s", d.State, d.Head, sha, d.Reason)
 		}
-		_, err := w.engine.Retry(ctx, id, "")
+		_, err := w.engine.Retry(ctx, id, "", "")
 		w.ok(err)
 		w.run(id, ready)
 	}
@@ -1542,7 +1599,7 @@ func TestCancelDuringAStep(t *testing.T) {
 			return
 		}
 		go func() {
-			_, err := w.engine.Cancel(ctx, id)
+			_, err := w.engine.Cancel(ctx, id, "")
 			answer <- err
 		}()
 		select { // only an engine that does not make it wait answers here
@@ -1661,7 +1718,7 @@ func TestTheRepositoryStays(t *testing.T) {
 	branch.Branch = "next"
 	_, _, err = w.db.ApplyProject(ctx, branch, "test", "test")
 	w.ok(err)
-	_, err = w.engine.Cancel(ctx, id)
+	_, err = w.engine.Cancel(ctx, id, "")
 	w.ok(err)
 	_, _, err = w.db.ApplyProject(ctx, moved, "test", "test")
 	w.ok(err)
@@ -1711,7 +1768,7 @@ func TestALostCommitHasAnAuthor(t *testing.T) {
 		w.run(id, ready)
 		w.models[code] = []delivery.Model{model("one", "coder"), model(next, "next coder")}
 		w.boot()
-		_, err := w.engine.Retry(ctx, id, "Less.")
+		_, err := w.engine.Retry(ctx, id, "Less.", "")
 		w.ok(err)
 		w.agents = func(_ int, s runner.Step) *runner.TaskDone {
 			if w.lose = !w.gh.hidden; w.lose {
@@ -1780,11 +1837,11 @@ func TestCancelTakesTheLabelAway(t *testing.T) {
 		id := w.admit()
 		w.run(id, ready)
 		if retry {
-			_, err := w.engine.Retry(ctx, id, "Less.")
+			_, err := w.engine.Retry(ctx, id, "Less.", "")
 			w.ok(err)
 		}
 		w.gh.down = true
-		_, err := w.engine.Cancel(ctx, id)
+		_, err := w.engine.Cancel(ctx, id, "")
 		w.ok(err)
 		next := w.pass()
 		w.ok(w.db.Close())
@@ -1808,7 +1865,7 @@ func TestAClosedPullRequestLosesTheLabel(t *testing.T) {
 		id := w.admit()
 		w.run(id, ready)
 		if cancel {
-			_, err := w.engine.Cancel(ctx, id)
+			_, err := w.engine.Cancel(ctx, id, "")
 			w.ok(err)
 		}
 		w.gh.pulls[0].State = delivery.PullClosed
@@ -1860,12 +1917,12 @@ func TestASlowDeliveryHoldsUpOnlyItself(t *testing.T) {
 		passed <- err
 	}()
 	<-checks
-	if _, err := w.engine.Cancel(ctx, other.ID); err != nil {
+	if _, err := w.engine.Cancel(ctx, other.ID, ""); err != nil {
 		t.Errorf("cancel of another delivery: %v", err)
 	}
 	impatient, cancel := context.WithCancel(ctx)
 	w.engine.OnWait(cancel)
-	if _, err := w.engine.Cancel(impatient, slow); !errors.Is(err, context.Canceled) {
+	if _, err := w.engine.Cancel(impatient, slow, ""); !errors.Is(err, context.Canceled) {
 		t.Errorf("who does not want to wait any more gets %v", err)
 	}
 	close(end)
@@ -1893,7 +1950,7 @@ func TestTheBaseStays(t *testing.T) {
 		t.Errorf("%s: %s, pull request %+v", d.State, d.Reason, w.gh.pulls[0])
 	}
 	w.gh.pulls[0].Base = "trunk"
-	_, err = w.engine.Retry(ctx, id, "")
+	_, err = w.engine.Retry(ctx, id, "", "")
 	w.ok(err)
 	w.run(id, ready)
 	w.wantKinds(code, review)
@@ -1968,7 +2025,7 @@ func TestALostCommitCanHaveOldCode(t *testing.T) {
 	w.run(id, ready)
 	w.models[code] = []delivery.Model{model("two", "other coder")}
 	w.boot()
-	_, err := w.engine.Retry(ctx, id, "Less.")
+	_, err := w.engine.Retry(ctx, id, "Less.", "")
 	w.ok(err)
 	w.agents = func(n int, s runner.Step) *runner.TaskDone {
 		w.lose = s.Kind == code && !w.lose
@@ -1986,7 +2043,7 @@ func TestAPushAfterACancelledTaskThatNeverRan(t *testing.T) {
 	w := newWorld(t)
 	id := w.admit()
 	w.run(id, ready)
-	_, err := w.engine.Retry(ctx, id, "Less.")
+	_, err := w.engine.Retry(ctx, id, "Less.", "")
 	w.ok(err)
 	_, _, err = w.db.Cancel(ctx, w.get(id).TaskID)
 	w.ok(err)
@@ -2006,7 +2063,7 @@ func TestALostCommitThatShowsUpLate(t *testing.T) {
 			id := w.admit()
 			if pull {
 				w.run(id, ready)
-				_, err := w.engine.Retry(ctx, id, "Less.")
+				_, err := w.engine.Retry(ctx, id, "Less.", "")
 				w.ok(err)
 			}
 			w.lose = true
@@ -2016,7 +2073,7 @@ func TestALostCommitThatShowsUpLate(t *testing.T) {
 			}
 			w.run(id, needsOwner)
 			sha, asked := w.gh.heads[delivery.Branch(w.get(id))], len(w.asked)
-			if _, err := w.engine.Retry(ctx, id, ""); err == nil || w.get(id).State != needsOwner {
+			if _, err := w.engine.Retry(ctx, id, "", ""); err == nil || w.get(id).State != needsOwner {
 				t.Errorf("a retry that cannot look for the commit: %v, now %s", err, w.get(id).State)
 			}
 			w.gh.down, w.lose, w.agents = false, false, w.good
@@ -2024,7 +2081,7 @@ func TestALostCommitThatShowsUpLate(t *testing.T) {
 				w.clock.Advance(time.Minute)
 				w.pass()
 			}
-			_, err := w.engine.Retry(ctx, id, "")
+			_, err := w.engine.Retry(ctx, id, "", "")
 			w.ok(err)
 			w.run(id, ready)
 			if next := w.asked[asked]; next.Kind != code || next.Head == nil || string(*next.Head) != sha {
@@ -2044,7 +2101,7 @@ func TestAnUnreadableCoderIsAnAuthor(t *testing.T) {
 	w.run(id, ready)
 	w.models[code] = []delivery.Model{model("two", "other coder"), model("one", "coder")}
 	w.boot()
-	_, err := w.engine.Retry(ctx, id, "Less.")
+	_, err := w.engine.Retry(ctx, id, "Less.", "")
 	w.ok(err)
 	w.agents = func(int, runner.Step) *runner.TaskDone {
 		return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Artifacts: []string{}}
@@ -2123,7 +2180,7 @@ func TestACommitThatMayBePushed(t *testing.T) {
 		t.Errorf("%s at %q", d.State, d.Head)
 	}
 	w.agents = w.good
-	_, err := w.engine.Retry(ctx, id, "")
+	_, err := w.engine.Retry(ctx, id, "", "")
 	w.ok(err)
 	w.run(id, ready)
 	if got := w.asked[2].Head; got == nil || string(*got) != missing {

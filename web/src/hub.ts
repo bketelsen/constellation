@@ -20,6 +20,11 @@ export async function delivery(id: string, signal: AbortSignal): Promise<Answer<
   return answer(response);
 }
 
+/** Asks for a change. Its outcome can be lost, see actions.ts. */
+export function change(path: string, body: object, signal: AbortSignal): Promise<Response> {
+  return fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal });
+}
+
 export async function pair(code: string): Promise<Answer<Session>> {
   const body = JSON.stringify({ code });
   return answer(await fetch("/v1/session", { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(10_000) }));

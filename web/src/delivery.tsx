@@ -2,18 +2,21 @@ import type { Delivery } from "@constellation/schema/api";
 import type { Finding } from "@constellation/schema/runner";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
+import type { Actions } from "./actions.ts";
 import { Card, type Now, Time } from "./card.tsx";
+import { Decide } from "./decide.tsx";
 import { codings, costs, duration, rounds, type Step, tokens } from "./steps.ts";
 import { TaskTranscript } from "./task.tsx";
 import { clean } from "./words.ts";
 
 /** One delivery: what is the decision, what was done, what did it cost. */
-export function DeliveryPage({ value: d, now }: { value: Delivery; now: Now }) {
+export function DeliveryPage({ value: d, now, actions }: { value: Delivery; now: Now; actions: Actions }) {
   const cost = costs(d);
   const begun = codings(d);
   return (
     <main>
       <Card d={d.summary} now={now} whole />
+      <Decide value={d} fresh={now !== undefined} actions={actions} />
       <Findings title="Open findings" list={d.findings} />
       <Findings title="Notes of the reviews that passed" list={d.notes} />
       {rounds(d).map(({ round, again, steps }) => (

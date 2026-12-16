@@ -60,8 +60,8 @@ type Config struct {
 
 // Deliveries is what a client can ask of the engine, see delivery.Engine.
 type Deliveries interface {
-	Retry(ctx context.Context, id, note string) (store.Delivery, error)
-	Cancel(ctx context.Context, id string) (store.Delivery, error)
+	Retry(ctx context.Context, id, note, changeID string) (store.Delivery, error)
+	Cancel(ctx context.Context, id, changeID string) (store.Delivery, error)
 }
 
 // Hub runs tasks on runners. Create it with New, serve Handler and call Run.
@@ -117,21 +117,21 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET "+runnerproto.Path, h.guard(auth.Runner, h.serveRunner))
 	mux.HandleFunc("POST "+runnerproto.GitAccessPath, h.guard(auth.Runner, h.serveGitAccess))
 	mux.HandleFunc("POST /v1/session", h.servePair)
-	mux.HandleFunc("GET /v1/events", h.guardReader(h.serveEvents))
+	mux.HandleFunc("GET /v1/events", h.guardOwner(h.serveEvents))
 	mux.HandleFunc("GET /v1/snapshot", h.guard(auth.Client, h.serveSnapshot))
 	mux.HandleFunc("POST /v1/tasks", h.guard(auth.Client, h.serveNewTask))
 	mux.HandleFunc("GET /v1/tasks", h.guard(auth.Client, h.serveTasks))
 	mux.HandleFunc("POST /v1/tasks/{task}/cancel", h.guard(auth.Client, h.serveCancelTask))
 	mux.HandleFunc("POST /v1/projects", h.guard(auth.Client, h.serveApplyProject))
 	mux.HandleFunc("GET /v1/projects/{project}", h.guard(auth.Client, h.serveProject))
-	mux.HandleFunc("GET /v1/deliveries", h.guardReader(h.serveDeliveries))
-	mux.HandleFunc("GET /v1/deliveries/{delivery}", h.guardReader(h.serveDelivery))
-	mux.HandleFunc("POST /v1/deliveries/{delivery}/retry", h.guard(auth.Client, h.serveRetry))
-	mux.HandleFunc("POST /v1/deliveries/{delivery}/cancel", h.guard(auth.Client, h.serveCancel))
+	mux.HandleFunc("GET /v1/deliveries", h.guardOwner(h.serveDeliveries))
+	mux.HandleFunc("GET /v1/deliveries/{delivery}", h.guardOwner(h.serveDelivery))
+	mux.HandleFunc("POST /v1/deliveries/{delivery}/retry", h.guardOwner(h.serveRetry))
+	mux.HandleFunc("POST /v1/deliveries/{delivery}/cancel", h.guardOwner(h.serveCancel))
 	mux.HandleFunc("GET /v1/drain", h.guard(auth.Client, h.serveDrain))
 	mux.HandleFunc("POST /v1/drain", h.guard(auth.Client, h.serveStartDrain))
 	mux.HandleFunc("DELETE /v1/drain", h.guard(auth.Client, h.serveEndDrain))
-	mux.HandleFunc("GET /v1/home", h.guardReader(h.serveHome))
+	mux.HandleFunc("GET /v1/home", h.guardOwner(h.serveHome))
 	mux.HandleFunc("GET /{$}", h.servePage)
 	mux.HandleFunc("GET /app/{file}", h.servePage)
 	return mux

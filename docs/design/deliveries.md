@@ -126,8 +126,10 @@ The other ways to `needs_owner`:
   to the steward when there is no plan yet. A `ready` delivery needs a note.
 - **Cancel** ends the delivery and its task. The pull request stays open.
 - **How.** [`hub delivery retry` and `hub delivery cancel`](cli.md#deliveries) do it, with a
-  client token. The Hub does not ask who the person is: who has such a token can already start
-  any task. Its log has the name of the token.
+  client token, and so does the page of a delivery in the [web app](web-app.md), with the session
+  of a paired browser. The Hub does not ask who the person is: who has such a token can already
+  start any task, and a paired browser is the owner's. Its log has the name of the token or the
+  browser.
 
 ### Checks of a change
 

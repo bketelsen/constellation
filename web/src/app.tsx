@@ -1,5 +1,6 @@
 import { type ComponentChild, render } from "preact";
 import type { Delivery, Home } from "@constellation/schema/api";
+import { Actions } from "./actions.ts";
 import { DeliveryPage } from "./delivery.tsx";
 import { Frame } from "./frame.tsx";
 import { HomePage } from "./home.tsx";
@@ -19,6 +20,7 @@ let notice: string | undefined;
 const version = document.querySelector<HTMLMetaElement>("meta[name=version]")!.content;
 let view: Pick<View<unknown>, "open" | "close" | "signal" | "ask"> | undefined;
 let draw = () => {};
+const actions = new Actions(env, () => draw(), () => view?.ask());
 
 /** Makes the view of a page, which then gets the answers and the signals. */
 function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<Answer<T>>, page: (shown: Shown<T>) => ComponentChild, title: (value: T) => string): void {
@@ -28,7 +30,9 @@ function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<A
     if (view !== mine) return; // another page is open
     shown = next;
     // The Hub has another version of the app: this page is old. A Hub without the app has none.
-    if (next.value?.app && next.value.app !== version) location.reload();
+    // It waits while the owner writes a note, or while the outcome of an action is not known.
+    if (next.value?.app && next.value.app !== version && !actions.busy) location.reload();
+    actions.answered(next.asked);
     if (next.refused && next.refused.code !== 404) signals.close();
     else if (next.fresh && !document.hidden) signals.open(); // also after a browser gave up on the stream
     draw();
@@ -45,7 +49,7 @@ function open(): void {
   if (id) {
     show<Delivery>(
       (signal) => delivery(id, signal),
-      (shown) => <Frame key={id} shown={shown} notice={notice} inner>{(value, now) => <DeliveryPage value={value} now={now} />}</Frame>,
+      (shown) => <Frame key={id} shown={shown} notice={notice} inner>{(value, now) => <DeliveryPage value={value} now={now} actions={actions} />}</Frame>,
       ({ summary }) => `#${summary.issue} ${clean(summary.title)}`,
     );
   } else {

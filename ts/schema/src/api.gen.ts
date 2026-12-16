@@ -353,6 +353,22 @@ export interface RetryDelivery {
    * What the coder has to do, or the steward when there is no plan yet. A ready delivery needs one.
    */
   note?: string;
+  /**
+   * Made by the page for this change. The same request again changes nothing and is answered as the first one, so a page that lost the answer can ask again. Refused when its time is more than a day from the Hub's. A browser must send one.
+   */
+  changeId?: events.Ulid;
+}
+/**
+ * Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. No body is the same as an empty one.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "CancelDelivery".
+ */
+export interface CancelDelivery {
+  /**
+   * As in RetryDelivery.
+   */
+  changeId?: events.Ulid;
 }
 /**
  * Hub -> browser, the answer of GET /v1/home: all that the home page shows, from one moment.

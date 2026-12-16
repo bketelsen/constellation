@@ -93,7 +93,7 @@ func TestALabelStartsADelivery(t *testing.T) {
 	// changed and its delivery has ended.
 	first, err := w.db.DeliveriesToMove(ctx)
 	w.ok(err)
-	_, err = w.engine.Cancel(ctx, first[0])
+	_, err = w.engine.Cancel(ctx, first[0], "")
 	w.ok(err)
 	gh.all["acme/web"][0].ChangedBy = "bob"
 	in = &delivery.Intake{Engine: w.engine, Issues: gh, Label: "go"}
@@ -194,7 +194,7 @@ func TestWhoTakesTheLabelAway(t *testing.T) {
 		if d.State != needsOwner || !strings.HasPrefix(d.Reason, want) {
 			t.Errorf("taken away by %q: %s, %s", by, d.State, d.Reason)
 		}
-		_, err := w.engine.Retry(ctx, id, "")
+		_, err := w.engine.Retry(ctx, id, "", "")
 		w.ok(err)
 		if w.run(id, ready); !w.gh.pulls[0].Ready {
 			t.Error("the label does not come back")

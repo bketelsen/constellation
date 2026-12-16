@@ -46,6 +46,13 @@ func (j *ApplyProject) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. No body is
+// the same as an empty one.
+type CancelDelivery struct {
+	// As in RetryDelivery.
+	ChangeID *events.Ulid `json:"changeId,omitzero"`
+}
+
 // Hub -> client, the answer of GET /v1/deliveries/{delivery}: all that the Hub
 // keeps about one delivery.
 type Delivery struct {
@@ -758,6 +765,12 @@ func (j *ProjectVersion) UnmarshalJSON(value []byte) error {
 // Client -> Hub, POST /v1/deliveries/{delivery}/retry: let a delivery go on that
 // waits for the owner.
 type RetryDelivery struct {
+	// Made by the page for this change. The same request again changes nothing and is
+	// answered as the first one, so a page that lost the answer can ask again.
+	// Refused when its time is more than a day from the Hub's. A browser must send
+	// one.
+	ChangeID *events.Ulid `json:"changeId,omitzero"`
+
 	// What the coder has to do, or the steward when there is no plan yet. A ready
 	// delivery needs one.
 	Note string `json:"note,omitzero"`

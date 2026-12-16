@@ -37,17 +37,17 @@ const (
   hub project get [-hub URL] [-version N] NAME
   hub delivery list [-hub URL]
   hub delivery show [-hub URL] DELIVERY
-  hub delivery retry [-hub URL] [-note TEXT] DELIVERY
+  hub delivery retry [-hub URL] [-note NOTE] DELIVERY
   hub delivery cancel [-hub URL] DELIVERY
 
 DELIVERY is an id, PROJECT#ISSUE or OWNER/REPO#ISSUE, such as web#57. A retry lets a
-delivery go on that waits for you. TEXT tells the coder what to do; a delivery that is
+delivery go on that waits for you. NOTE tells the coder what to do; a delivery that is
 ready needs one. A cancelled delivery is over, and its pull request stays open.
 
 PROVIDER is a model provider of pi, or claude or codex for a model of Claude Code or
 Codex.
 
-- as PROMPT, TEXT or FILE reads the standard input. The client's token, from hubd token
+- as PROMPT, NOTE or FILE reads the standard input. The client's token, from hubd token
 client, comes in the environment variable ` + tokenVariable + `. The
 Hub's URL comes from -hub or ` + hubVariable + `, else it is
 ` + defaultHub + `.

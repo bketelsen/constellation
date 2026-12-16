@@ -48,7 +48,8 @@
 <p class="task">Task {{.State}}{{with .Model}} with {{clean .}}{{end}}{{with .Reason}}: {{clean .}}{{end}}</p>
 {{- end}}
 {{- if eq .Status.State "needs_owner"}}
-<p class="task">To go on: <code>hub delivery retry -note "your answer" {{.Project}}#{{.Issue}}</code></p>
+<p class="task">To try again: <code>hub delivery retry {{.Project}}#{{.Issue}}</code><br>
+To answer, or to have it changed: <code>hub delivery retry -note "…" {{.Project}}#{{.Issue}}</code></p>
 {{- end}}
 <p class="times">{{with .Status.Round}}Coding round {{.}}. {{end}}Changed <time datetime="{{stamp .UpdatedAt}}">{{.From .UpdatedAt}}</time>.{{with .Status.Until}} Needs you if nothing comes: <time datetime="{{stamp .}}">{{$.From .}}</time>.{{end}}</p>
 </article>

@@ -56,7 +56,7 @@ loopback address and not through a proxy, and no redirect is followed.
 | `hub tail TASK` | Prints the task from its first event until it ends |
 | `hub delivery list` | Prints the open [deliveries](deliveries.md) and the last 50 that have ended, what needs you first |
 | `hub delivery show DELIVERY` | Prints all about one: its state, the plan, the open findings and what each step and check said |
-| `hub delivery retry DELIVERY` | Lets one go on that waits for you. `-note TEXT` tells the coder what to do, or the steward when there is no plan yet |
+| `hub delivery retry DELIVERY` | Lets one go on that waits for you. `-note NOTE` tells the coder what to do, or the steward when there is no plan yet. Without it, the same step is tried again, such as waiting for CI |
 | `hub delivery cancel DELIVERY` | Ends one and its task. The pull request stays open |
 
 `-` as a file, prompt or note reads the standard input. The file of `project apply` is

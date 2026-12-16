@@ -177,7 +177,7 @@ func TestPage(t *testing.T) {
 	d := f.admit(`<script>alert(1)</script>`, "a\u202eb <img src=x onerror=alert(2)>")
 	f.clock.Advance(3 * time.Minute)
 	resp, page := f.browse("GET", "/", client)
-	for _, want := range []string{"Needs you", "(1) Constellation", "&lt;script&gt;alert(1)", `a\u202eb &lt;img`, "https://github.com/acme/web/issues/7", "https://github.com/acme/web/pull/9", "3 min ago", `hub delivery retry -note "your answer" web#7`} {
+	for _, want := range []string{"Needs you", "(1) Constellation", "&lt;script&gt;alert(1)", `a\u202eb &lt;img`, "https://github.com/acme/web/issues/7", "https://github.com/acme/web/pull/9", "3 min ago", "hub delivery retry web#7", `hub delivery retry -note "…" web#7`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page has no %q", want)
 		}

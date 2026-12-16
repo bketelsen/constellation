@@ -65,6 +65,7 @@ type Config struct {
 type Deliveries interface {
 	Retry(ctx context.Context, id, note, changeID string) (store.Delivery, error)
 	Cancel(ctx context.Context, id, changeID string) (store.Delivery, error)
+	First(ctx context.Context, id, changeID string) (store.Delivery, error)
 }
 
 // Issues is what a paired browser can ask about issues, see delivery.Desk.
@@ -138,6 +139,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/deliveries/{delivery}", h.guardOwner(h.serveDelivery))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/retry", h.guardOwner(h.serveRetry))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/cancel", h.guardOwner(h.serveCancel))
+	mux.HandleFunc("POST /v1/deliveries/{delivery}/first", h.guardOwner(h.serveFirst))
 	mux.HandleFunc("GET /v1/issues", h.guardBrowser(h.serveIssues))
 	mux.HandleFunc("GET /v1/issues/{project}/{issue}", h.guardBrowser(h.serveIssue))
 	mux.HandleFunc("POST /v1/issues/{project}/{issue}/start", h.guardBrowser(h.serveStart))

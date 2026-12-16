@@ -367,7 +367,7 @@ export interface RetryDelivery {
   changeId?: events.Ulid;
 }
 /**
- * Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. No body is the same as an empty one.
+ * Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. Also for POST /v1/deliveries/{delivery}/first: put it before all other open ones. No body is the same as an empty one.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "CancelDelivery".

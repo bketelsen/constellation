@@ -314,6 +314,17 @@ test("the owner starts an issue, as it was on the screen", async () => {
   await same();
 });
 
+test("the owner changes the order", async () => {
+  const order = () => page.locator("section", { hasText: "Moving" }).locator("h3").allInnerTexts();
+  const before = await order();
+  assert.equal(before.length, 3);
+  assert.equal(await page.getByRole("button", { name: "Do this first" }).count(), 2);
+  await page.locator("article", { hasText: before[2]! }).getByRole("button").click();
+  await page.locator("section", { hasText: "Moving" }).locator("article").first().getByText(before[2]!).waitFor({ timeout: 5_000 });
+  assert.deepEqual(await order(), [before[2], before[0], before[1]]);
+  await same();
+});
+
 test("a session that was ended shows nothing", async () => {
   await tell({ revoke: true });
   await page.clock.runFor(31_000);

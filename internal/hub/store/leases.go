@@ -90,7 +90,7 @@ func (s *Store) Board(ctx context.Context) (b Board, err error) {
 		}
 		err = errors.Join(err, rows.Err(), rows.Close())
 	}
-	scan("SELECT id, owner, project_id, provider, reason, project_version, project_slots, memory_mib, cpus FROM tasks WHERE state = 'queued' ORDER BY priority, ord", nil, func(r *sql.Rows) error {
+	scan("SELECT id, owner, project_id, provider, reason, project_version, project_slots, memory_mib, cpus FROM tasks JOIN queue ON task_id = id ORDER BY run_order", nil, func(r *sql.Rows) error {
 		var w Waiting
 		err := r.Scan(&w.ID, &w.Owner, &w.Project, &w.Provider, &w.Reason, &w.ProjectVersion, &w.ProjectSlots, &w.Needs.MemoryMiB, &w.Needs.CPUs)
 		b.Waiting = append(b.Waiting, w)

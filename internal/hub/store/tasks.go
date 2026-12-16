@@ -198,7 +198,7 @@ func (s *Store) Task(ctx context.Context, id string) (Task, error) {
 // OpenTasks returns the tasks that have not ended: first those that hold a
 // slot, then the queue in the order it runs, each with the reason it waits.
 func (s *Store) OpenTasks(ctx context.Context) ([]Task, error) {
-	return s.tasks(ctx, "WHERE state NOT IN ('done', 'failed', 'cancelled') ORDER BY state = 'queued', priority, ord")
+	return s.tasks(ctx, "LEFT JOIN queue ON task_id = id WHERE state NOT IN ('done', 'failed', 'cancelled') ORDER BY state = 'queued', run_order, ord")
 }
 
 // TaskSummaries returns the tasks that have not ended, oldest first, as the summaries that

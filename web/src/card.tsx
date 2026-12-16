@@ -18,7 +18,7 @@ export function Link({ to, button, children }: { to: string; button?: boolean; c
 }
 
 /** Where a delivery is. On the home page its title leads to its own page. */
-export function Card({ d, now, whole }: { d: DeliverySummary; now: Now; whole?: boolean }) {
+export function Card({ d, now, whole, children }: { d: DeliverySummary; now: Now; whole?: boolean; children?: ComponentChildren }) {
   const { state, reason, pull, level, round, until } = d.status;
   const github = `https://github.com/${d.repo}`;
   const title = clean(d.title);
@@ -44,6 +44,7 @@ export function Card({ d, now, whole }: { d: DeliverySummary; now: Now; whole?: 
         {round > 0 && `Coding round ${round}. `}Changed <Time at={d.updatedAt} now={now} />.
         {until && <> Needs you if nothing comes: <Time at={until} now={now} />.</>}
       </p>
+      {children}
     </article>
   );
 }

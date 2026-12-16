@@ -47,8 +47,9 @@ func (j *ApplyProject) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. No body is
-// the same as an empty one.
+// Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. Also for
+// POST /v1/deliveries/{delivery}/first: put it before all other open ones. No body
+// is the same as an empty one.
 type CancelDelivery struct {
 	// As in RetryDelivery.
 	ChangeID *events.Ulid `json:"changeId,omitzero"`

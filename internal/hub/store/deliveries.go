@@ -164,8 +164,8 @@ func (s *Store) Admit(ctx context.Context, a Approval, until time.Time) (d Deliv
 		if errors.Is(err, sql.ErrNoRows) {
 			created = true
 			d = Delivery{State: events.DeliveryStateStateAdmitted, WaitsFor: events.DeliveryStateWaitsForEvent, Reason: "the Hub takes it up", Level: a.Level}
-			if _, err = tx.ExecContext(ctx, `INSERT INTO deliveries (id, rev, project_id, repo, base, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, until, reason, resume, level)
-				VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`, id, a.Project, a.Repo, p.Spec.Branch, a.Issue, a.Title, a.Body, a.By, s.clock.Now().UnixMilli(),
+			if _, err = tx.ExecContext(ctx, `INSERT INTO deliveries (id, rev, project_id, repo, base, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, until, reason, resume, level, place)
+				VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, (SELECT coalesce(max(place), 0) + 1 FROM deliveries))`, id, a.Project, a.Repo, p.Spec.Branch, a.Issue, a.Title, a.Body, a.By, s.clock.Now().UnixMilli(),
 				string(d.State), string(d.WaitsFor), until.UnixMilli(), d.Reason, a.Level); err == nil {
 				d.Until = until
 				err = s.reportDelivery(ctx, tx, id, d)
@@ -321,16 +321,38 @@ func delivery(ctx context.Context, db querier, id string) (Delivery, error) {
 	return list[0], nil
 }
 
-// OpenDeliveries returns the deliveries that have not ended, oldest first.
+// OpenDeliveries returns the deliveries that have not ended, in the order of their places.
 func (s *Store) OpenDeliveries(ctx context.Context) ([]Delivery, error) {
-	return deliveries(ctx, s.read, "WHERE waits_for <> 'nothing' ORDER BY ord")
+	return deliveries(ctx, s.read, "WHERE waits_for <> 'nothing' ORDER BY place, ord")
+}
+
+// MoveFirst puts an open delivery before all others. The tasks that run go on. It returns ErrStale
+// for one that has ended. The same change again moves nothing.
+func (s *Store) MoveFirst(ctx context.Context, id string, c Change) error {
+	err := s.tx(ctx, func(tx *tx) error {
+		if err := s.keepChange(ctx, tx, c, id); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, "UPDATE deliveries SET place = (SELECT min(place) - 1 FROM deliveries WHERE waits_for <> 'nothing') WHERE id = ? AND waits_for <> 'nothing'", id)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 1 {
+			return err
+		}
+		return ErrStale
+	})
+	if errors.Is(err, errMade) {
+		return nil
+	}
+	return err
 }
 
 // DeliveriesToMove returns the ids of the deliveries that can have something to do,
-// oldest first: the open ones, and those that have ended and left a label on their
+// in the order of their places: the open ones, and those that have ended and left a label on their
 // pull request. It reads nothing else, so one that cannot be read hides no other.
 func (s *Store) DeliveriesToMove(ctx context.Context) (ids []string, err error) {
-	rows, err := s.read.QueryContext(ctx, "SELECT id FROM deliveries WHERE waits_for <> 'nothing' OR labelled = 1 ORDER BY ord")
+	rows, err := s.read.QueryContext(ctx, "SELECT id FROM deliveries WHERE waits_for <> 'nothing' OR labelled = 1 ORDER BY place, ord")
 	if err != nil {
 		return nil, err
 	}

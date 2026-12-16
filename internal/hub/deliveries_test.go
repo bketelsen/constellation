@@ -44,6 +44,12 @@ func (e *engine) Cancel(ctx context.Context, id, changeID string) (store.Deliver
 	return store.Delivery{}, e.err
 }
 
+func (e *engine) First(_ context.Context, id, changeID string) (store.Delivery, error) {
+	e.ids = append(e.ids, changeID)
+	e.asked = append(e.asked, "first "+id)
+	return store.Delivery{}, e.err
+}
+
 // admit stores a delivery that needs the owner, with evidence.
 func (f *fixture) admit(title, reason string) store.Delivery {
 	f.t.Helper()
@@ -91,7 +97,8 @@ func TestDeliveries(t *testing.T) {
 	get("POST", path+"/retry", `{"note":" Do it. "}`, &now)
 	get("POST", path+"/retry", `{}`, &now)
 	get("POST", path+"/cancel", "", &now)
-	if got, want := strings.Join(e.asked, "; "), "retry "+d.ID+" Do it.; retry "+d.ID+" ; cancel "+d.ID; got != want || string(now.ID) != d.ID {
+	get("POST", path+"/first", "", &now)
+	if got, want := strings.Join(e.asked, "; "), "retry "+d.ID+" Do it.; retry "+d.ID+" ; cancel "+d.ID+"; first "+d.ID; got != want || string(now.ID) != d.ID {
 		t.Errorf("asked for %q, want %q", got, want)
 	}
 
@@ -170,6 +177,7 @@ func TestABrowserChangesADelivery(t *testing.T) {
 		want       int
 	}{
 		"no id":             {"/retry", `{"note":"x"}`, []func(*http.Request){phone}, 400},
+		"no id to move":     {"/first", `{}`, []func(*http.Request){phone}, 400},
 		"no id to cancel":   {"/cancel", `{}`, []func(*http.Request){phone}, 400},
 		"no body":           {"/cancel", ``, []func(*http.Request){phone}, 400},
 		"no session":        {"/retry", `{"changeId":"` + id + `"}`, nil, 401},

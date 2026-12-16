@@ -79,19 +79,36 @@ func (h *Hub) serveRetry(w http.ResponseWriter, r *http.Request, token store.Tok
 
 // serveCancel ends a delivery and its task. The body is a CancelDelivery, or nothing.
 func (h *Hub) serveCancel(w http.ResponseWriter, r *http.Request, token store.Token) {
-	var cancel api.CancelDelivery
-	body := bufio.NewReader(r.Body)
-	if _, err := body.Peek(1); !errors.Is(err, io.EOF) {
-		r.Body = io.NopCloser(body)
-		if !readBody(w, r, wire.API, 4<<10, &cancel) {
-			return
-		}
+	if changeID, ok := changeIn(w, r); ok {
+		h.changeDelivery(w, r, token, "cancel", changeID, func(ctx context.Context, changeID string) (string, error) {
+			id := r.PathValue("delivery")
+			_, err := h.Deliveries.Cancel(ctx, id, changeID)
+			return id, err
+		})
 	}
-	h.changeDelivery(w, r, token, "cancel", cancel.ChangeID, func(ctx context.Context, changeID string) (string, error) {
-		id := r.PathValue("delivery")
-		_, err := h.Deliveries.Cancel(ctx, id, changeID)
-		return id, err
-	})
+}
+
+// serveFirst puts a delivery before all others. The body is a CancelDelivery, or nothing.
+func (h *Hub) serveFirst(w http.ResponseWriter, r *http.Request, token store.Token) {
+	if changeID, ok := changeIn(w, r); ok {
+		h.changeDelivery(w, r, token, "move", changeID, func(ctx context.Context, changeID string) (string, error) {
+			id := r.PathValue("delivery")
+			_, err := h.Deliveries.First(ctx, id, changeID)
+			return id, err
+		})
+	}
+}
+
+// changeIn reads a body that has only the id of a change. Without a body there is none.
+func changeIn(w http.ResponseWriter, r *http.Request) (*events.Ulid, bool) {
+	body := bufio.NewReader(r.Body)
+	if _, err := body.Peek(1); errors.Is(err, io.EOF) {
+		return nil, true
+	}
+	r.Body = io.NopCloser(body)
+	var c api.CancelDelivery
+	ok := readBody(w, r, wire.API, 4<<10, &c)
+	return c.ChangeID, ok
 }
 
 // changeTime is how long a change with an id may take when nobody waits for its answer any more.

@@ -226,6 +226,11 @@ func (e deliveries) Cancel(ctx context.Context, id, changeID string) (store.Deli
 	})
 }
 
+func (e deliveries) First(ctx context.Context, id, changeID string) (store.Delivery, error) {
+	engine := delivery.Engine{Config: delivery.Config{Store: e.db, Wake: func() {}}}
+	return engine.First(ctx, id, changeID)
+}
+
 func (e deliveries) change(ctx context.Context, id string, c store.Change, f func(*store.Delivery) error) (store.Delivery, error) {
 	_, done, err := e.db.ChangeMade(ctx, c)
 	if err != nil {

@@ -31,8 +31,8 @@ func (s *Store) Snapshot(ctx context.Context) (snap snapshot.Snapshot, err error
 		snap.Cursor = cursor.String
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id, owner, project_id, agent_id, state, reason, attempts, summary, artifacts, created_at
-		FROM tasks WHERE state NOT IN ('done', 'failed', 'cancelled')
-		ORDER BY state = 'queued', priority, ord`)
+		FROM tasks LEFT JOIN queue ON task_id = id WHERE state NOT IN ('done', 'failed', 'cancelled')
+		ORDER BY state = 'queued', run_order, ord`)
 	if err != nil {
 		return snap, err
 	}

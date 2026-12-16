@@ -473,6 +473,31 @@ func (e *Engine) Cancel(ctx context.Context, id, changeID string) (store.Deliver
 	})
 }
 
+// First puts a delivery before all other open ones: when several tasks could start, the one whose
+// delivery comes first does. It waits for nothing, because the engine does not use the place.
+func (e *Engine) First(ctx context.Context, id, changeID string) (store.Delivery, error) {
+	c := store.Change{ID: changeID, Request: "first " + id}
+	_, done, err := e.Store.ChangeMade(ctx, c)
+	if err != nil {
+		return store.Delivery{}, unsure(c, err)
+	}
+	d, err := e.Store.Delivery(ctx, id)
+	if err != nil && done {
+		return d, unsure(c, err)
+	}
+	if err != nil || done {
+		return d, err
+	}
+	if d.WaitsFor == events.DeliveryStateWaitsForNothing {
+		return d, ErrEnded
+	}
+	if err := e.Store.MoveFirst(ctx, id, c); err != nil {
+		return d, err
+	}
+	e.Wake()
+	return d, nil
+}
+
 // change applies what the owner asked for. It waits for what the engine does with
 // the delivery at this moment.
 func (e *Engine) change(ctx context.Context, id string, c store.Change, f func(store.Delivery) (*move, error)) (store.Delivery, error) {

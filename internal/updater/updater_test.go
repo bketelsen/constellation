@@ -700,7 +700,10 @@ func TestNoWayBackAfterTheDrain(t *testing.T) {
 func TestOneUpdaterAtATime(t *testing.T) {
 	w := newWorld(t, HubRole)
 	tries := 0
-	w.meanwhile = func(string) {
+	var second func(string)
+	second = func(string) {
+		w.meanwhile = nil // there is no third one
+		defer func() { w.meanwhile = second }()
 		tries++
 		u := w.updater()
 		u.Disk = &Disk{Root: w.disk.Root, noSync: true, before: func(what string) error {
@@ -711,6 +714,7 @@ func TestOneUpdaterAtATime(t *testing.T) {
 			t.Errorf("the second updater says %v", err)
 		}
 	}
+	w.meanwhile = second
 	if err, _ := w.run(0); err != nil || tries < 30 {
 		t.Errorf("%d tries, %v", tries, err)
 	}

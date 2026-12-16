@@ -7,9 +7,10 @@ Living document. Rationale:
 Contracts: [api.schema.json](../../schema/api.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
-**Built so far:** steps 1 to 3, and of step 4 the retry and the cancel: the [address](hub-core.md#the-address-on-the-tailnet), the
+**Built so far:** steps 1 to 3, and of step 4 all but the order: the [address](hub-core.md#the-address-on-the-tailnet), the
 [pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) and the page of a
-[delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it. Each step of
+[delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it, and the
+[open issues](hub-core.md#issues-in-the-api), where the owner starts one. Each step of
 [the plan](#steps) updates this document.
 
 ## Overview
@@ -83,6 +84,8 @@ text of the issue, and the owner starts exactly that:
   ([Deliveries](deliveries.md#who-may-start-retry-and-cancel)). An issue that has an open
   delivery, for example since a label came first, starts nothing, and the page shows that
   delivery.
+- When the issue changes while the owner reads it, the page says so and keeps the text that is on
+  the screen, until the owner asks for the new one. Nothing can be started before that.
 
 **Other actions:**
 
@@ -109,7 +112,8 @@ shows answers, and events only tell it to ask.
   lost, or a change that has none, such as a runner that is gone, shows at the next request.
 - **Signals** are the events of the streams `delivery/…`, `task-state/…` and `project/…`, also
   of ones that are new, from the end of the log on. The page opens the stream before its first `GET`, so nothing falls between the
-  two. Signals within one second become one request.
+  two. Signals within one second become one request. The pages about issues ask at intervals only,
+  because each of their answers is a question to GitHub.
 - **One request at a time for each view.** It ends after 10 seconds without an answer. A
   signal, or the interval, that comes while a request runs leads to one more after it. An
   answer that is older than the one on the page is dropped.
@@ -176,7 +180,7 @@ Each is a pull request or a few, and leaves something that works.
 2. **The app, read-only** (built), on the tailnet address and on loopback. Pairing, home with the
    first, second and fourth group, and the bar for a lost connection.
 3. **A delivery's page** (built), with the transcript, time and tokens.
-4. **Actions:** retry with a note and cancel (built), start an issue, change the order.
+4. **Actions:** retry with a note, cancel, start an issue (built), change the order.
 5. **Other pull requests** on the home page.
 6. **On the phone:** installing, and notifications.
 7. **Merge rules,** switched off, with an ADR of their own first.

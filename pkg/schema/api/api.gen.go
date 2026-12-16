@@ -9,6 +9,7 @@ import project "github.com/bketelsen/constellation/pkg/schema/project"
 import runner "github.com/bketelsen/constellation/pkg/schema/runner"
 import sidecar "github.com/bketelsen/constellation/pkg/schema/sidecar"
 import "reflect"
+import "regexp"
 import "time"
 import "unicode/utf8"
 
@@ -224,7 +225,8 @@ func (j *DeliveryResult) UnmarshalJSON(value []byte) error {
 }
 
 // Hub -> client: where a delivery is. The answer of POST
-// /v1/deliveries/{delivery}/retry and of POST /v1/deliveries/{delivery}/cancel.
+// /v1/deliveries/{delivery}/retry, of POST /v1/deliveries/{delivery}/cancel and of
+// POST /v1/issues/{project}/{number}/start.
 type DeliverySummary struct {
 	// CreatedAt corresponds to the JSON schema field "createdAt".
 	CreatedAt time.Time `json:"createdAt"`
@@ -622,6 +624,235 @@ func (j *Home) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Hub -> browser, the answer of GET /v1/issues/{project}/{number}: an open issue
+// as it is at GitHub now.
+type Issue struct {
+	// As in Home.
+	App string `json:"app"`
+
+	// The time of the answer, by the Hub's clock.
+	At time.Time `json:"at"`
+
+	// Body corresponds to the JSON schema field "body".
+	Body string `json:"body"`
+
+	// Who wrote it.
+	By string `json:"by"`
+
+	// CreatedAt corresponds to the JSON schema field "createdAt".
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Its open delivery, if it has one.
+	Delivery *DeliverySummary `json:"delivery,omitzero"`
+
+	// Digest corresponds to the JSON schema field "digest".
+	Digest IssueDigest `json:"digest"`
+
+	// The risk level that its labels name.
+	Level *IssueLevel `json:"level,omitzero"`
+
+	// Number corresponds to the JSON schema field "number".
+	Number int `json:"number"`
+
+	// Project corresponds to the JSON schema field "project".
+	Project project.Name `json:"project"`
+
+	// owner/name on GitHub.
+	Repo string `json:"repo"`
+
+	// Title corresponds to the JSON schema field "title".
+	Title string `json:"title"`
+}
+
+// SHA-256 of the title and the text of an issue, in hex.
+type IssueDigest string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IssueDigest) UnmarshalJSON(value []byte) error {
+	type Plain IssueDigest
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[0-9a-f]{64}$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^[0-9a-f]{64}$`)
+	}
+	*j = IssueDigest(plain)
+	return nil
+}
+
+type IssueLevel string
+
+const IssueLevelL1 IssueLevel = "L1"
+const IssueLevelL2 IssueLevel = "L2"
+const IssueLevelL3 IssueLevel = "L3"
+const IssueLevelL4 IssueLevel = "L4"
+
+var enumValues_IssueLevel = []interface{}{
+	"L1",
+	"L2",
+	"L3",
+	"L4",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IssueLevel) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_IssueLevel {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_IssueLevel, v)
+	}
+	*j = IssueLevel(v)
+	return nil
+}
+
+type IssueLine struct {
+	// CreatedAt corresponds to the JSON schema field "createdAt".
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Its open delivery, if it has one.
+	Delivery *DeliverySummary `json:"delivery,omitzero"`
+
+	// Number corresponds to the JSON schema field "number".
+	Number int `json:"number"`
+
+	// Title corresponds to the JSON schema field "title".
+	Title string `json:"title"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IssueLine) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["createdAt"]; raw != nil && !ok {
+		return fmt.Errorf("field createdAt in IssueLine: required")
+	}
+	if _, ok := raw["number"]; raw != nil && !ok {
+		return fmt.Errorf("field number in IssueLine: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in IssueLine: required")
+	}
+	type Plain IssueLine
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.Number {
+		return fmt.Errorf("field %s: must be <= %v", "number", 9007199254740991)
+	}
+	if 1 > plain.Number {
+		return fmt.Errorf("field %s: must be >= %v", "number", 1)
+	}
+	*j = IssueLine(plain)
+	return nil
+}
+
+// Hub -> browser, the answer of GET /v1/issues: the open issues of each project
+// with a repository at GitHub.
+type IssueList struct {
+	// As in Home.
+	App string `json:"app"`
+
+	// The time of the answer, by the Hub's clock.
+	At time.Time `json:"at"`
+
+	// Projects corresponds to the JSON schema field "projects".
+	Projects []ProjectIssues `json:"projects"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IssueList) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in IssueList: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in IssueList: required")
+	}
+	if _, ok := raw["projects"]; raw != nil && !ok {
+		return fmt.Errorf("field projects in IssueList: required")
+	}
+	type Plain IssueList
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = IssueList(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Issue) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in Issue: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in Issue: required")
+	}
+	if _, ok := raw["body"]; raw != nil && !ok {
+		return fmt.Errorf("field body in Issue: required")
+	}
+	if _, ok := raw["by"]; raw != nil && !ok {
+		return fmt.Errorf("field by in Issue: required")
+	}
+	if _, ok := raw["createdAt"]; raw != nil && !ok {
+		return fmt.Errorf("field createdAt in Issue: required")
+	}
+	if _, ok := raw["digest"]; raw != nil && !ok {
+		return fmt.Errorf("field digest in Issue: required")
+	}
+	if _, ok := raw["number"]; raw != nil && !ok {
+		return fmt.Errorf("field number in Issue: required")
+	}
+	if _, ok := raw["project"]; raw != nil && !ok {
+		return fmt.Errorf("field project in Issue: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in Issue: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in Issue: required")
+	}
+	type Plain Issue
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.By)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "by", 1)
+	}
+	if 9007199254740991 < plain.Number {
+		return fmt.Errorf("field %s: must be <= %v", "number", 9007199254740991)
+	}
+	if 1 > plain.Number {
+		return fmt.Errorf("field %s: must be >= %v", "number", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	*j = Issue(plain)
+	return nil
+}
+
 // Browser -> Hub, POST /v1/session: trade the code of hubd browser for a session.
 // The session itself comes as a cookie.
 type NewSession struct {
@@ -699,6 +930,56 @@ func (j *NewTask) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be >= %d", "prompt", 1)
 	}
 	*j = NewTask(plain)
+	return nil
+}
+
+type ProjectIssues struct {
+	// Why the issues cannot be read now.
+	Error *string `json:"error,omitzero"`
+
+	// Newest first, at most 100.
+	Issues []IssueLine `json:"issues"`
+
+	// GitHub has more open issues than these.
+	More bool `json:"more"`
+
+	// Project corresponds to the JSON schema field "project".
+	Project project.Name `json:"project"`
+
+	// owner/name on GitHub.
+	Repo string `json:"repo"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ProjectIssues) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["issues"]; raw != nil && !ok {
+		return fmt.Errorf("field issues in ProjectIssues: required")
+	}
+	if _, ok := raw["more"]; raw != nil && !ok {
+		return fmt.Errorf("field more in ProjectIssues: required")
+	}
+	if _, ok := raw["project"]; raw != nil && !ok {
+		return fmt.Errorf("field project in ProjectIssues: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in ProjectIssues: required")
+	}
+	type Plain ProjectIssues
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Error != nil && utf8.RuneCountInString(string(*plain.Error)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "error", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	*j = ProjectIssues(plain)
 	return nil
 }
 
@@ -863,6 +1144,39 @@ func (j *StartDrain) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be <= %d", "reason", 1000)
 	}
 	*j = StartDrain(plain)
+	return nil
+}
+
+// Browser -> Hub, POST /v1/issues/{project}/{number}/start: the owner approves
+// this issue and starts a delivery. The answer is the DeliverySummary of the
+// delivery, or of the one that the issue already has.
+type StartIssue struct {
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// That of the issue that the owner read. The Hub refuses the start when the issue
+	// is another one now.
+	Digest IssueDigest `json:"digest"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *StartIssue) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in StartIssue: required")
+	}
+	if _, ok := raw["digest"]; raw != nil && !ok {
+		return fmt.Errorf("field digest in StartIssue: required")
+	}
+	type Plain StartIssue
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = StartIssue(plain)
 	return nil
 }
 

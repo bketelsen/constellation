@@ -25,6 +25,7 @@ import (
 	"github.com/bketelsen/constellation/internal/extension"
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/auth"
+	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/hub/tailnet"
 	"github.com/bketelsen/constellation/internal/pluginhost"
@@ -199,6 +200,7 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 			return err
 		}
 		h.GitAccess, h.Deliveries, h.Browsers.Users = work.app.Access, work.engine, work.users
+		h.Issues = &delivery.Desk{Engine: work.engine, GitHub: work.app}
 	}
 	// Only now: hub.New makes sure that no other Hub runs the same plugins.
 	registry, err := extension.New(ctx, db, logger)

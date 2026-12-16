@@ -273,6 +273,23 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
   - 409: the id was used for another change, or the Hub does not know the id and its time is more than
     a day from the Hub's. The Hub keeps an id for 3 days.
 
+### Issues in the API
+
+Only a paired browser can use these, because a start there is an approval by the owner, and a
+client token can be that of an agent. What a start does is in
+[Deliveries](deliveries.md#who-may-start-retry-and-cancel).
+
+| Request | Answer |
+| --- | --- |
+| `GET /v1/issues` | 200 with an `IssueList`: for each project with a repository at GitHub its newest 100 open issues, without their texts, and the open delivery of each. A repository that cannot be read has an `error`. 404: the Hub was started without `-deliveries` |
+| `GET /v1/issues/{project}/{number}` | 200 with an `Issue`: also the text, and the digest of the title and the text. 404: no such open issue. 502: GitHub does not answer |
+| `POST /v1/issues/{project}/{number}/start` with a `StartIssue` | 200 with the `DeliverySummary` of the new delivery, or of the open one that the issue has. 409: the digest is not that of the issue now, the issue is not open any more, or the id of the change is refused. 500 and 502: as for a retry |
+
+- Each answer asks GitHub, for at most 8 seconds, so a page asks for them every 30 seconds and
+  not at each event.
+- The [id of a change](#deliveries-in-the-api) has the same rules here. A start that is sent again
+  gets its delivery without a look at GitHub, also when that delivery has ended.
+
 ### The home page
 
 `GET /v1/home` answers a paired browser or a client token with a `Home`: the open deliveries in
@@ -409,8 +426,9 @@ A browser of the owner has a session instead of a token
   session, which comes as a cookie, and answers with a `Session`. Pairing a name again ends the
   session that it had. The Hub keeps only hashes, in tables of their own.
 - **What a session opens:** `GET /v1/home`, `GET /v1/events`, `GET /v1/deliveries`,
-  `GET /v1/deliveries/{delivery}`, and a retry or a cancel of a delivery, which need a `changeId`
-  and a body of the type `application/json`. All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
+  `GET /v1/deliveries/{delivery}`, a retry or a cancel of a delivery, and
+  [issues](#issues-in-the-api). What changes something needs a `changeId` and a body of the type
+  `application/json`. All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
   that header is never taken for one of a browser.
 - **The door.** Before the Hub looks at a code or a session, the request must have come in one of
   two ways. Any other gets 403 with the reason:

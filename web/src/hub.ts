@@ -1,5 +1,5 @@
 // The Hub, as the page asks it.
-import type { Delivery, Home, Session } from "@constellation/schema/api";
+import type { Delivery, Home, Issue, IssueList, Session } from "@constellation/schema/api";
 import type { Answer } from "./view.ts";
 
 async function answer<T>(response: Response): Promise<Answer<T>> {
@@ -19,6 +19,19 @@ export async function delivery(id: string, signal: AbortSignal): Promise<Answer<
   if (response.status === 404) return { status: "refused", code: 404, text: "" };
   return answer(response);
 }
+
+export async function issues(signal: AbortSignal): Promise<Answer<IssueList>> {
+  return answer(await fetch("/v1/issues", { cache: "no-store", signal }));
+}
+
+export async function issue(project: string, number: number, signal: AbortSignal): Promise<Answer<Issue>> {
+  const response = await fetch(issuePath(project, number), { cache: "no-store", signal });
+  // With 502 the Hub is there, and GitHub is not.
+  if (response.status === 404 || response.status === 502) return { status: "refused", code: response.status, text: (await response.text()).trim() };
+  return answer(response);
+}
+
+export const issuePath = (project: string, number: number): string => `/v1/issues/${project}/${number}`;
 
 /** Asks for a change. Its outcome can be lost, see actions.ts. */
 export function change(path: string, body: object, signal: AbortSignal): Promise<Response> {

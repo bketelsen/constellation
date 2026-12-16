@@ -1,0 +1,72 @@
+import type { Issue, IssueList } from "@constellation/schema/api";
+import { useState } from "preact/hooks";
+import type { Actions } from "./actions.ts";
+import { Card, Link, type Now, Time } from "./card.tsx";
+import { issuePath } from "./hub.ts";
+import { clean, states } from "./words.ts";
+
+/** The open issues of the projects. */
+export function IssuesPage({ value: list, now }: { value: IssueList; now: Now }) {
+  return (
+    <main>
+      <p class="summary">Which issue should start?</p>
+      {list.projects.length === 0 && <p>No project has a repository at GitHub. Add one with <code>hub project apply</code>.</p>}
+      {list.projects.map((p) => (
+        <section key={p.project}>
+          <h2>{p.project} <span class="quiet">{p.repo}</span></h2>
+          {p.error && <p class="notice text">GitHub does not answer for this one: {clean(p.error)}</p>}
+          {!p.error && p.issues.length === 0 && <p class="quiet">No open issue.</p>}
+          {p.issues.length > 0 && (
+            <ul class="steps">
+              {p.issues.map((i) => (
+                <li key={i.number}>
+                  <a href={i.delivery ? `#delivery/${i.delivery.id}` : `#issue/${p.project}/${i.number}`}>{clean(i.title)}</a>
+                  <span class="quiet about">#{i.number}, <Time at={i.createdAt} now={now} />{i.delivery && `. It has a delivery: ${states[i.delivery.status.state]}`}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {p.more && <p class="quiet">These are the newest {p.issues.length}. <Link to={`https://github.com/${p.repo}/issues`}>All issues</Link></p>}
+        </section>
+      ))}
+    </main>
+  );
+}
+
+/** One issue, as the owner reads it and starts it. */
+export function IssuePage({ value, now, actions }: { value: Issue; now: Now; actions: Actions }) {
+  // What the owner reads stays until they ask for the new text, so nobody starts a text that came
+  // in the moment before.
+  const [read, setRead] = useState(value);
+  const changed = read.digest !== value.digest;
+  const key = `issue ${value.project}#${value.number}`;
+  const action = actions.get(key);
+  const waits = action?.state === "sending" || action?.state === "late" || action?.state === "done";
+  const start = () => void actions.ask(key, `${issuePath(value.project, value.number)}/start`, { digest: read.digest });
+  return (
+    <main>
+      {value.delivery && <Card d={value.delivery} now={now} />}
+      <article>
+        <p class="top">
+          <Link to={`https://github.com/${value.repo}/issues/${value.number}`}>{value.repo}#{value.number}</Link>
+          <span class="quiet">{clean(value.by)}, <Time at={value.createdAt} now={now} /></span>
+          {value.level && <span class="quiet">{value.level}</span>}
+        </p>
+        <h2>{clean(read.title)}</h2>
+        {read.body === "" ? <p class="quiet">It has no text.</p> : <p class="text">{clean(read.body)}</p>}
+      </article>
+      {changed && (
+        <p class="notice" role="status">
+          This issue has changed since you opened it. <button type="button" class="plain" onClick={() => setRead(value)}>Show the new text</button>
+        </p>
+      )}
+      {!value.delivery && (
+        <section class="decide">
+          <p class="quiet">Agents get exactly this title and text, and work on it until a pull request is ready for you.</p>
+          <p><button type="button" disabled={now === undefined || changed || waits} onClick={start}>Start this</button></p>
+        </section>
+      )}
+      {action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"} role="status">{clean(action.text)}</p>}
+    </main>
+  );
+}

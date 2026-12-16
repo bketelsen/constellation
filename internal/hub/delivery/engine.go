@@ -477,26 +477,19 @@ func (e *Engine) Cancel(ctx context.Context, id, changeID string) (store.Deliver
 // the delivery at this moment.
 func (e *Engine) change(ctx context.Context, id string, c store.Change, f func(store.Delivery) (*move, error)) (store.Delivery, error) {
 	defer e.poke()
-	// Until the id was looked up, the Hub does not know whether an earlier request made the change.
-	unsure := func(err error) error {
-		if c.ID == "" || errors.Is(err, store.ErrOtherChange) || errors.Is(err, store.ErrChangeTime) {
-			return err
-		}
-		return fmt.Errorf("%w: %w", ErrUnsure, err)
-	}
 	_, release, err := e.hold(ctx, id)
 	if err != nil {
-		return store.Delivery{}, unsure(err)
+		return store.Delivery{}, unsure(c, err)
 	}
 	defer release()
 	// After the wait, because the same request can have come before this one.
 	_, done, err := e.Store.ChangeMade(ctx, c)
 	if err != nil {
-		return store.Delivery{}, unsure(err)
+		return store.Delivery{}, unsure(c, err)
 	}
 	d, err := e.Store.Delivery(ctx, id)
 	if err != nil && done {
-		return d, unsure(err)
+		return d, unsure(c, err)
 	}
 	if err != nil || done {
 		return d, err
@@ -510,6 +503,15 @@ func (e *Engine) change(ctx context.Context, id string, c store.Change, f func(s
 	}
 	m.change = c
 	return e.save(ctx, m)
+}
+
+// unsure marks an error that came before the id of a change was looked up, or for a change that
+// was made: the Hub cannot say then that no earlier request has made it.
+func unsure(c store.Change, err error) error {
+	if err == nil || c.ID == "" || errors.Is(err, store.ErrOtherChange) || errors.Is(err, store.ErrChangeTime) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrUnsure, err)
 }
 
 func (e *Engine) poke() {

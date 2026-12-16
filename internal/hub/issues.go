@@ -1,0 +1,122 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/bketelsen/constellation/internal/hub/auth"
+	"github.com/bketelsen/constellation/internal/hub/delivery"
+	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/api"
+	"github.com/bketelsen/constellation/pkg/schema/project"
+	"github.com/bketelsen/constellation/pkg/wire"
+)
+
+// guardBrowser lets only a paired browser in. A start there is an approval by the owner, and a
+// client token can be that of an agent.
+func (h *Hub) guardBrowser(next func(http.ResponseWriter, *http.Request, store.Token)) http.HandlerFunc {
+	return h.guardOwner(func(w http.ResponseWriter, r *http.Request, token store.Token) {
+		if token.Kind != auth.Browser {
+			http.Error(w, "only a paired browser can use this endpoint", http.StatusForbidden)
+			return
+		}
+		if h.Issues == nil {
+			http.Error(w, "this Hub runs no deliveries: it was started without -deliveries", http.StatusNotFound)
+			return
+		}
+		next(w, r, token)
+	})
+}
+
+// serveIssues answers with the open issues of all projects.
+func (h *Hub) serveIssues(w http.ResponseWriter, r *http.Request, token store.Token) {
+	all, err := h.Issues.Issues(r.Context())
+	if err != nil {
+		h.failed(w, token, "issues", err)
+		return
+	}
+	// After GitHub, so that an issue that was started meanwhile has its delivery.
+	home, err := h.Store.Home(r.Context(), 0)
+	if err != nil {
+		h.failed(w, token, "issues", err)
+		return
+	}
+	list := api.IssueList{At: home.At, App: h.app.Version(), Projects: []api.ProjectIssues{}}
+	for _, p := range all {
+		out := api.ProjectIssues{Project: project.Name(p.Project), Repo: p.Repo, Issues: []api.IssueLine{}, More: p.More}
+		if p.Err != nil {
+			h.Logger.Warn("the issues of a project cannot be read", "project", p.Project, "error", p.Err)
+			out.Error = new(p.Err.Error())
+		}
+		for _, i := range p.Issues {
+			out.Issues = append(out.Issues, api.IssueLine{Number: i.Number, Title: i.Title, CreatedAt: i.CreatedAt, Delivery: openOf(home.Deliveries, p.Repo, i.Number)})
+		}
+		list.Projects = append(list.Projects, out)
+	}
+	h.writeJSON(w, http.StatusOK, token, list)
+}
+
+// openOf finds the delivery of an issue among the open ones.
+func openOf(open []api.DeliverySummary, repo string, number int) *api.DeliverySummary {
+	for _, d := range open {
+		if d.Issue == number && strings.EqualFold(d.Repo, repo) {
+			return &d
+		}
+	}
+	return nil
+}
+
+// serveIssue answers with one open issue, as it is at GitHub now.
+func (h *Hub) serveIssue(w http.ResponseWriter, r *http.Request, token store.Token) {
+	name, number, ok := issueIn(w, r)
+	if !ok {
+		return
+	}
+	repo, i, err := h.Issues.Issue(r.Context(), name, number)
+	switch {
+	case errors.Is(err, delivery.ErrNoIssue), errors.Is(err, store.ErrNoProject):
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	case err != nil:
+		h.Logger.Warn("an issue cannot be read", "project", name, "issue", number, "error", err)
+		http.Error(w, "the Hub cannot read this issue at the moment: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	home, err := h.Store.Home(r.Context(), 0)
+	if err != nil {
+		h.failed(w, token, "issue", err)
+		return
+	}
+	out := api.Issue{At: home.At, App: h.app.Version(), Project: project.Name(name), Repo: repo, Number: i.Number, Title: i.Title, Body: i.Body,
+		By: i.By, CreatedAt: i.CreatedAt, Digest: api.IssueDigest(i.Digest()), Delivery: openOf(home.Deliveries, repo, i.Number)}
+	if i.Level != "" {
+		out.Level = new(api.IssueLevel(i.Level))
+	}
+	h.writeJSON(w, http.StatusOK, token, out)
+}
+
+// serveStart starts a delivery of an issue, as an approval by the owner.
+func (h *Hub) serveStart(w http.ResponseWriter, r *http.Request, token store.Token) {
+	name, number, ok := issueIn(w, r)
+	var start api.StartIssue
+	if !ok || !readBody(w, r, wire.API, 4<<10, &start) {
+		return
+	}
+	h.changeDelivery(w, r, token, "start", &start.ChangeID, func(ctx context.Context, changeID string) (string, error) {
+		d, err := h.Issues.Start(ctx, delivery.Start{Project: name, Number: number, Digest: string(start.Digest), Browser: token.Name, ChangeID: changeID})
+		return d.ID, err
+	})
+}
+
+// issueIn returns the project and the number in the path.
+func issueIn(w http.ResponseWriter, r *http.Request) (name string, number int, ok bool) {
+	number, err := strconv.Atoi(r.PathValue("issue"))
+	if err != nil || number < 1 {
+		http.Error(w, "an issue has a number", http.StatusNotFound)
+		return "", 0, false
+	}
+	return r.PathValue("project"), number, true
+}

@@ -406,14 +406,12 @@ func (a *App) Labelled(ctx context.Context, repo, name string) (issues []deliver
 }
 
 type issue struct {
-	Number       int        `json:"number"`
-	Title        string     `json:"title"`
-	Body         string     `json:"body"`
-	LastEditedAt *time.Time `json:"lastEditedAt"`
-	Editor       *actor     `json:"editor"`
-	Labels       struct {
-		Nodes []label `json:"nodes"`
-	} `json:"labels"`
+	Number        int        `json:"number"`
+	Title         string     `json:"title"`
+	Body          string     `json:"body"`
+	LastEditedAt  *time.Time `json:"lastEditedAt"`
+	Editor        *actor     `json:"editor"`
+	Labels        labels     `json:"labels"`
 	TimelineItems struct {
 		Nodes []struct {
 			Type      string    `json:"__typename"`
@@ -427,19 +425,12 @@ type issue struct {
 
 // seen finds who set the label last, and who changed the issue since.
 func (i issue) seen(o Owner, name string) (delivery.Issue, bool) {
-	out := delivery.Issue{Number: i.Number, Title: i.Title, Body: i.Body}
+	out := delivery.Issue{Number: i.Number, Title: i.Title, Body: i.Body, Level: i.Labels.level()}
 	var set time.Time
 	for _, e := range slices.Backward(i.TimelineItems.Nodes) {
 		if e.Type == "LabeledEvent" && e.Label.is(name) {
 			out.Key, out.By, set = "github:"+e.ID, o.name(e.Actor), e.CreatedAt
 			break
-		}
-	}
-	for _, l := range i.Labels.Nodes {
-		for name, level := range map[string]string{"level:L1": "L1", "level:L2": "L2", "risk:high": "L2", "level:L3": "L3", "level:L4": "L4"} {
-			if l.is(name) && (out.Level == "" || level < out.Level) {
-				out.Level = level
-			}
 		}
 	}
 	if out.Key == "" {
@@ -457,6 +448,94 @@ func (i issue) seen(o Owner, name string) (delivery.Issue, bool) {
 		out.ChangedBy = o.name(e.Actor)
 	}
 	return out, true
+}
+
+// openIssues is how many issues a list has at most.
+const openIssues = 100
+
+// OpenIssues returns the newest open issues without their texts.
+func (a *App) OpenIssues(ctx context.Context, repo string) (issues []delivery.OpenIssue, more bool, err error) {
+	vars, err := variables(repo, map[string]any{"first": openIssues})
+	if err != nil {
+		return nil, false, err
+	}
+	var data struct {
+		Repository *struct {
+			Issues struct {
+				PageInfo struct {
+					HasNextPage bool `json:"hasNextPage"`
+				} `json:"pageInfo"`
+				Nodes []openIssue `json:"nodes"`
+			} `json:"issues"`
+		} `json:"repository"`
+	}
+	if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$first:Int!){repository(owner:$owner,name:$name,followRenames:false){
+		issues(states:OPEN,first:$first,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{number title createdAt}}}}`, vars, &data); err != nil {
+		return nil, false, err
+	}
+	if data.Repository == nil {
+		return nil, false, fmt.Errorf("GitHub shows no repository %s", repo)
+	}
+	for _, i := range data.Repository.Issues.Nodes {
+		issues = append(issues, i.read(a.owner))
+	}
+	return issues, data.Repository.Issues.PageInfo.HasNextPage, nil
+}
+
+// OpenIssue returns an open issue with its text, or delivery.ErrNoIssue.
+func (a *App) OpenIssue(ctx context.Context, repo string, number int) (delivery.OpenIssue, error) {
+	vars, err := variables(repo, map[string]any{"number": number})
+	if err != nil {
+		return delivery.OpenIssue{}, err
+	}
+	var data struct {
+		Repository *struct {
+			Issue *openIssue `json:"issue"`
+		} `json:"repository"`
+	}
+	err = a.query(ctx, repo, `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name,followRenames:false){
+		issue(number:$number){number title body state createdAt author`+who+` labels(first:100){nodes{name}}}}}`, vars, &data)
+	switch {
+	case isStatus(err, http.StatusNotFound): // no issue, or a pull request
+		return delivery.OpenIssue{}, delivery.ErrNoIssue
+	case err != nil:
+		return delivery.OpenIssue{}, err
+	case data.Repository == nil:
+		return delivery.OpenIssue{}, fmt.Errorf("GitHub shows no repository %s", repo)
+	case data.Repository.Issue == nil || data.Repository.Issue.State != "OPEN":
+		return delivery.OpenIssue{}, delivery.ErrNoIssue
+	}
+	return data.Repository.Issue.read(a.owner), nil
+}
+
+type openIssue struct {
+	Number    int       `json:"number"`
+	Title     string    `json:"title"`
+	Body      string    `json:"body"`
+	State     string    `json:"state"`
+	CreatedAt time.Time `json:"createdAt"`
+	Author    *actor    `json:"author"`
+	Labels    labels    `json:"labels"`
+}
+
+func (i openIssue) read(o Owner) delivery.OpenIssue {
+	return delivery.OpenIssue{Number: i.Number, Title: i.Title, Body: i.Body, By: o.name(i.Author), CreatedAt: i.CreatedAt, Level: i.Labels.level()}
+}
+
+type labels struct {
+	Nodes []label `json:"nodes"`
+}
+
+// level returns the strictest risk level that the labels name, or "".
+func (l labels) level() (strictest string) {
+	for _, l := range l.Nodes {
+		for name, level := range map[string]string{"level:L1": "L1", "level:L2": "L2", "risk:high": "L2", "level:L3": "L3", "level:L4": "L4"} {
+			if l.is(name) && (strictest == "" || level < strictest) {
+				strictest = level
+			}
+		}
+	}
+	return strictest
 }
 
 // Refuse takes the label away from an issue and says there why nothing starts.

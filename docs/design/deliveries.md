@@ -116,6 +116,13 @@ The other ways to `needs_owner`:
   issue that came from another repository, and for one that somebody else opened again. A
   change in the same second counts as later. What the Hub cannot see is a change
   that came shortly before the label, while the owner still looked at the old text.
+- **The web app.** A [page](web-app.md#design) shows an open issue, and the owner starts it there
+  with the session of a paired browser. This is an approval by the owner too, so a client token
+  cannot do it. The page sends the digest of the title and the text that were on the screen, and
+  the Hub reads the issue again: when it has changed or is closed, nothing starts. The store keeps
+  the id of the request as the key of the approval, with the name of the browser. The labels of the
+  issue give the expected level at that moment. The label `ready-for-agent` is not needed and not
+  set. Unlike a label, a start names the project, so it also works in a repository of more than one.
 - **What was approved never changes:** the title and the text of the issue are stored,
   and the database refuses an update of them. Agents get these, not the issue as it
   reads later.

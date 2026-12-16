@@ -15,6 +15,7 @@ import (
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/auth"
+	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/hub/webapp"
 	"github.com/bketelsen/constellation/internal/runnerproto"
@@ -54,6 +55,8 @@ type Config struct {
 	GitAccess func(ctx context.Context, repo string, push bool) (runner.GitAccess, error)
 	// Deliveries moves the deliveries, nil and settable like GitAccess.
 	Deliveries Deliveries
+	// Issues shows and starts issues, nil and settable like GitAccess.
+	Issues Issues
 	// Browsers says in which ways a browser may come, settable like GitAccess.
 	Browsers Browsers
 }
@@ -62,6 +65,13 @@ type Config struct {
 type Deliveries interface {
 	Retry(ctx context.Context, id, note, changeID string) (store.Delivery, error)
 	Cancel(ctx context.Context, id, changeID string) (store.Delivery, error)
+}
+
+// Issues is what a paired browser can ask about issues, see delivery.Desk.
+type Issues interface {
+	Issues(ctx context.Context) ([]delivery.ProjectIssues, error)
+	Issue(ctx context.Context, project string, number int) (repo string, issue delivery.OpenIssue, err error)
+	Start(ctx context.Context, s delivery.Start) (store.Delivery, error)
 }
 
 // Hub runs tasks on runners. Create it with New, serve Handler and call Run.
@@ -128,6 +138,9 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/deliveries/{delivery}", h.guardOwner(h.serveDelivery))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/retry", h.guardOwner(h.serveRetry))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/cancel", h.guardOwner(h.serveCancel))
+	mux.HandleFunc("GET /v1/issues", h.guardBrowser(h.serveIssues))
+	mux.HandleFunc("GET /v1/issues/{project}/{issue}", h.guardBrowser(h.serveIssue))
+	mux.HandleFunc("POST /v1/issues/{project}/{issue}/start", h.guardBrowser(h.serveStart))
 	mux.HandleFunc("GET /v1/drain", h.guard(auth.Client, h.serveDrain))
 	mux.HandleFunc("POST /v1/drain", h.guard(auth.Client, h.serveStartDrain))
 	mux.HandleFunc("DELETE /v1/drain", h.guard(auth.Client, h.serveEndDrain))

@@ -47,6 +47,10 @@ type Approval struct {
 	Body    string
 	// Level is the risk level that is expected, if one is known.
 	Level string
+	// Browser is the paired browser in which it was given, if it was.
+	Browser string
+	// Change is the id of the request of that browser.
+	Change Change
 }
 
 // Delivery takes one approved issue to a pull request.
@@ -54,7 +58,7 @@ type Delivery struct {
 	ID string
 	// Rev grows with each change.
 	Rev      int
-	Approval Approval // without Key and Level
+	Approval Approval // only what comes before Level, without Key
 	// Base is the branch that the change goes to, the project's one at the approval.
 	Base      string
 	CreatedAt time.Time
@@ -170,8 +174,10 @@ func (s *Store) Admit(ctx context.Context, a Approval, until time.Time) (d Deliv
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO delivery_approvals (approval, delivery_id) VALUES (?, ?)", a.Key, id)
-		return err
+		if _, err = tx.ExecContext(ctx, "INSERT INTO delivery_approvals (approval, delivery_id, browser) VALUES (?, ?, ?)", a.Key, id, a.Browser); err != nil {
+			return err
+		}
+		return s.keepChange(ctx, tx, a.Change, id)
 	})
 	if err != nil {
 		return Delivery{}, false, err

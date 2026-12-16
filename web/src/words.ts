@@ -58,6 +58,12 @@ export function deliveryIn(hash: string): string | undefined {
   return /^#delivery\/([0-9A-Z]{26})$/.exec(hash)?.[1];
 }
 
+/** The issue that an address names after its #. */
+export function issueIn(hash: string): { project: string; number: number } | undefined {
+  const found = /^#issue\/([\w.-]+)\/([1-9][0-9]{0,14})$/.exec(hash);
+  return found ? { project: found[1]!, number: Number(found[2]) } : undefined;
+}
+
 /** Why work stands still for a reason that no card explains. */
 export function standstill(home: Home): string[] {
   const reasons: string[] = [];

@@ -61,5 +61,16 @@
       ]
     },
     "changes": ["web", "api"], "sentence": "3 need you, nothing is moving", "needsYou": [2], "moving": [], "recent": [], "others": [], "standstill": 0
+  },
+  {
+    "name": "what a merge rule does is in the reason",
+    "home": {
+      "at": "2026-12-16T12:00:00Z", "app": "", "movesDeliveries": true, "runners": 1, "chief": true, "drain": { "on": false, "running": 0 },
+      "deliveries": [
+        { "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3A", "project": "web", "repo": "acme/web", "issue": 1, "title": "The Hub merges it", "createdAt": "2026-12-16T10:00:00Z", "updatedAt": "2026-12-16T10:00:00Z", "status": { "pull": 11, "state": "verifying", "waitsFor": "event", "round": 1, "reason": "the merge by the Hub: the owner's rule for main of acme/web is up to L4" } },
+        { "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3B", "project": "web", "repo": "acme/web", "issue": 2, "title": "Left to the owner", "createdAt": "2026-12-16T10:00:00Z", "updatedAt": "2026-12-16T10:00:00Z", "status": { "pull": 12, "state": "ready", "waitsFor": "owner", "round": 1, "reason": "a decision on pull request 12. The Hub did not merge it: its risk level is L2" } }
+      ]
+    },
+    "changes": [], "sentence": "1 needs you, 1 is moving", "needsYou": [2], "moving": [1], "recent": [], "others": [], "standstill": 0
   }
 ]

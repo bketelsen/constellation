@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A text that tells a model how the Hub works goes out of date like a document does. When the Hub gets a new way to do something, such as a merge by a rule, the text of the chief says so, and a shared case has what the home page then shows.",
+  "evidence": "bketelsen/constellation#150, independent review, blocking point 1",
+  "promoted_to": "internal/hub/chief/testdata/home.json"
+}

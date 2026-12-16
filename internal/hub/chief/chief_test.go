@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -44,6 +45,12 @@ func TestTheSameAsThePage(t *testing.T) {
 				all = append(all, d.Issue)
 			}
 			return all
+		}
+		// The reason says what waits, and what a merge rule does.
+		for _, d := range slices.Concat(got.NeedsYou, got.Moving, got.Recent) {
+			if at := slices.IndexFunc(home.Deliveries, func(of api.DeliverySummary) bool { return of.ID == d.ID }); !reflect.DeepEqual(d.Status, home.Deliveries[at].Status) {
+				t.Errorf("%s: %+v", tc.Name, d.Status)
+			}
 		}
 		changes := []string{}
 		for _, p := range got.ProjectChanges {

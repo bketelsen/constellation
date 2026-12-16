@@ -80,6 +80,9 @@ function bytes(base64url: string): Uint8Array<ArrayBuffer> {
 /** An iPhone or an iPad, where only an app on the home screen has notifications. */
 const onHomeScreenOnly = (): boolean => /iPhone|iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 
+/** What the owner asked for and is not done yet, also when they went to another page meanwhile. */
+let working: Promise<unknown> = Promise.resolve();
+
 export function Notifications() {
   const [state, setState] = useState<State>("asking");
   const [problem, setProblem] = useState("");
@@ -91,7 +94,11 @@ export function Notifications() {
     setState("asking");
     setProblem("");
     try {
-      await work?.();
+      if (work) {
+        const run = work(); // at once, because a browser asks its user only right after a click
+        working = run.catch(() => {});
+        await run;
+      } else await working;
     } catch (e) {
       setProblem((e as Error).message);
     }

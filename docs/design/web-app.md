@@ -170,7 +170,7 @@ rest is in
 - The Hub sends one when a delivery starts to need the owner: which one, whether it is
   ready or has stopped, and why it has stopped. It sends none for work that moves. A click opens the
   delivery, in the page that is open or in a new one.
-- After one, the next comes a minute later at the earliest, with all that has begun to wait in
+- After one, the next comes a minute later at the earliest, unless the Hub starts again, with all that has begun to wait in
   between. One that does not wait any more is not in it. For several, it has the titles of the first 4
   without the reasons, and a click opens the home page.
 - The page looks again whether they are on when it comes back to the front. When it cannot know, it
@@ -179,7 +179,8 @@ rest is in
 - They go through the browser's push service, encrypted for that browser. The service learns
   that there was a message, when, and for which browser.
 - The number of deliveries that need the owner is on the app's icon, where the browser can do that. A
-  notification sets it, and so does the home page. It does not get lower while the page is closed.
+  notification sets it, and so does the home page. While the page is closed, it stays as it is when a delivery
+  stops waiting, until the next notification.
 - When and how often the Hub tries is in [Hub core](hub-core.md#notifications).
 
 ### The program

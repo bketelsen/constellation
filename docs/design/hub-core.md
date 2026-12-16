@@ -429,8 +429,8 @@ SSE event `reset` and starts at the first event.
 
 It does the same for a client that has missed something that was [removed](#old-transcripts) from one of
 the streams that it asked for, also in the middle of a connection, and before it sends anything from after the gap. Its
-`Last-Event-ID` can be in the log still. A client that asks for other streams, or that began after
-the removal, gets no `reset`.
+`Last-Event-ID` can be in the log still. A client that asks for other streams gets no `reset`, and neither does
+one that began after the removal, as long as it stays connected.
 
 A client that has no event to wait for learns at once that it is connected: with
 `from=end`, or with a filter that matches nothing yet, the Hub sends the headers
@@ -454,7 +454,7 @@ sends `reset` as for any unknown id.
 
 ### Old transcripts
 
-With `-keep-transcripts DAYS` the Hub removes the transcripts of work that ended longer ago than that
+With `-keep-transcripts DAYS` the Hub removes the transcripts of work that ended more than so many days ago
 ([ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)). **It is off
 without the flag,** and what is removed cannot come back. It takes 7 days or more.
 
@@ -463,12 +463,14 @@ without the flag,** and what is removed cannot come back. It takes 7 days or mor
 - **When:** the work has ended when the task has, and for a step when its delivery has. The age is from the
   later one. A delivery that waits for the owner keeps all its transcripts. The view `ended_work` in
   [`removals.sql`](../../internal/hub/store/removals.sql) is this rule.
-- **The Hub's time and the order of the log** say what is old, see
-  [`OldTranscripts`](../../internal/hub/store/removals.go). The time in a runner's event does not.
-- **How:** when the Hub starts and then once a day, the oldest first, in transactions of at most 500
-  events. The Hub's log says how many went. A look that fails is made again a day later, or at the next start.
+- **Days are counted.** Once a day, the Hub writes the end of the log into the table `days`. Old is what had
+  ended at the row from so many days before ([`OldTranscripts`](../../internal/hub/store/removals.go)). The time in an
+  event says nothing. A day begins 24 hours after the last one, also over a restart. So nothing goes in the first DAYS days after the
+  flag is there, and days without the Hub or without the flag do not count.
+- **How:** at the begin of each day, the oldest first, in transactions of at most 500
+  events. The Hub's log says how many went. What fails is tried again the next day.
 - **The table `removals`** has one row for each stream, written in the same transaction. Triggers refuse the
-  deletion of an event without it, and the row for work that has not ended.
+  deletion of an event without it and of one with tokens, and the row for work that has not ended.
 - **A runner that repeats an event** of a task that has ended, and whose event was removed, gets `lease.lost`
   instead of an acknowledgement, and drops the lease. Nothing is stored.
 
@@ -546,8 +548,8 @@ A browser of the owner has a session instead of a token
   limits, and `-deliveries FILE` the [settings for deliveries](deliveries.md#settings).
 - `-keep-transcripts DAYS` removes [old transcripts](#old-transcripts) for good. Make a copy of the database
   before you turn it on. The file does not get smaller, but the free space in it is used again. To
-  give it back to the disk, stop the Hub and run `sqlite3 hub.db VACUUM`, which needs
-  up to as much free space again as the file has. The removal does not erase a secret: the bytes can stay in the file and
+  give it back to the disk, stop the Hub and run `sqlite3 hub.db VACUUM`, which can need
+  free space of twice the size of the file. The removal does not erase a secret: the bytes can stay in the file and
   in its copies.
 - `-heartbeat TIME` sets the time between a runner's heartbeats, 5 seconds by
   default. A lease is three of them. A task goes on without a connection for one

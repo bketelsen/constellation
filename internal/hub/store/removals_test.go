@@ -119,10 +119,19 @@ func (h *history) merged(d store.Delivery) {
 	h.check(err)
 }
 
-// old returns the names of the tasks whose transcripts are from work that ended longer ago.
-func (h *history) old(keep time.Duration) string {
+// days lets days of the log begin, each 24 hours after the one before.
+func (h *history) days(n int) {
 	h.t.Helper()
-	ids, err := h.db.OldTranscripts(ctx, h.clock.Now().Add(-keep))
+	for range n {
+		h.clock.Advance(day)
+		h.check(h.db.BeginDay(ctx))
+	}
+}
+
+// old returns the names of the tasks whose transcripts are from work that ended more days ago.
+func (h *history) old(days int) string {
+	h.t.Helper()
+	ids, err := h.db.OldTranscripts(ctx, days)
 	h.check(err)
 	var names []string
 	for _, id := range ids {
@@ -142,8 +151,8 @@ func (h *history) seqs(id string) (seqs []int) {
 	return seqs
 }
 
-// Only what ended long ago is old, by the Hub's time of the end and in the order of the log. What a
-// runner says about the time changes nothing, and a delivery that goes on keeps all its tasks.
+// Only what ended long ago is old, by the order of the log. What a runner says about the time changes
+// nothing, and a delivery that goes on keeps all its tasks.
 func TestWhatIsOld(t *testing.T) {
 	h := newHistory(t)
 	h.end(h.task("alone", 3, h.clock.Now()))
@@ -153,23 +162,25 @@ func TestWhatIsOld(t *testing.T) {
 	h.merged(h.step("merged", 1, 3))
 	waits := h.ready(h.step("waits", 2, 3))
 	later := h.ready(h.step("merged-later", 3, 3))
-	if got := h.old(10 * day); got != "" {
-		t.Errorf("old at once: %q", got)
-	}
-	h.clock.Advance(5 * day)
+	// The first day begins after all of this, and only then they are counted.
+	h.days(5)
 	h.merged(later)
 	// A buffered transcript of a runner whose clock is far behind.
 	h.end(h.task("from-the-past", 3, h.clock.Now().Add(-1000*day)))
-	h.clock.Advance(5 * day)
-	if got := h.old(10 * day); got != "" {
-		t.Errorf("old a second before: %q", got)
+	h.days(5)
+	if got := h.old(10); got != "" {
+		t.Errorf("old after 9 whole days: %q", got)
 	}
-	h.clock.Advance(time.Second)
-	if got := h.old(10 * day); got != "alone from-the-future merged" {
+	h.days(1)
+	if got := h.old(10); got != "alone from-the-future merged" {
 		t.Errorf("old after 10 days: %q", got)
 	}
-	h.clock.Advance(5 * day)
-	if got := h.old(10 * day); got != "alone from-the-future merged merged-later from-the-past" {
+	h.days(4)
+	if got := h.old(10); got != "alone from-the-future merged" {
+		t.Errorf("old after 14 days: %q", got)
+	}
+	h.days(1)
+	if got := h.old(10); got != "alone from-the-future merged merged-later from-the-past" {
 		t.Errorf("old after 15 days: %q", got)
 	}
 	// The database itself refuses the others, whoever asks.
@@ -188,27 +199,23 @@ func TestWhatIsOld(t *testing.T) {
 	}
 }
 
-// The Hub's clock was wrong for a while. What ended then is in the log after something recent, so
-// it is recent.
-func TestOneWrongTimeMakesNothingOld(t *testing.T) {
+// The Hub's clock was wrong when the work ended, and nothing else is in the log that could show it: the
+// delivery waited for long, and then it was merged.
+func TestAWrongTimeOfTheHubMakesNothingOld(t *testing.T) {
 	h := newHistory(t)
-	h.end(h.task("first", 3, h.clock.Now()))
-	h.clock.Advance(20 * day)
-	h.end(h.task("second", 3, h.clock.Now()))
+	d := h.ready(h.step("merged-now", 1, 3))
+	h.days(20)
 	h.clock.Advance(-1000 * day)
-	h.end(h.task("wrong", 3, h.clock.Now()))
-	h.merged(h.step("wrong-delivery", 1, 3))
-	h.clock.Advance(1000 * day)
-	if got := h.old(10 * day); got != "first" {
+	h.merged(d)
+	h.end(h.task("ended-now", 3, h.clock.Now()))
+	h.clock.Advance(3000 * day)
+	h.check(h.db.BeginDay(ctx))
+	if got := h.old(1); got != "" {
 		t.Errorf("old: %q", got)
 	}
-	// A delivery that ended a moment ago is recent, also when no task has an event since.
-	h = newHistory(t)
-	d := h.ready(h.step("merged-now", 1, 3))
-	h.clock.Advance(20 * day)
-	h.merged(d)
-	if got := h.old(10 * day); got != "" {
-		t.Errorf("old: %q", got)
+	h.days(1)
+	if got := h.old(1); got != "merged-now ended-now" {
+		t.Errorf("old a day later: %q", got)
 	}
 }
 
@@ -241,8 +248,8 @@ func TestWhatARemovalLeaves(t *testing.T) {
 	if got.Tokens != was.Tokens || got.Tokens.Total != 10 || !got.TokensComplete || *got.LastEvent != *was.LastEvent || !got.EndedAt.Equal(*was.EndedAt) {
 		t.Errorf("the task is %+v, want %+v", got, was)
 	}
-	h.clock.Advance(100 * day)
-	if got := h.old(10 * day); got != "" {
+	h.days(12)
+	if got := h.old(10); got != "" {
 		t.Errorf("%q is old again", got)
 	}
 	// A runner that comes back much later and repeats an event cannot bring it back.
@@ -293,22 +300,35 @@ func TestRemovedAfter(t *testing.T) {
 	}
 }
 
-// No event goes without the row that tells the readers.
-func TestNoEventGoesInSilence(t *testing.T) {
+// Whoever writes to the database, no event goes without the row that tells the readers, no event with
+// tokens and no last event goes at all, and no row is for work that goes on.
+func TestTheDatabaseRefusesOtherRemovals(t *testing.T) {
 	h := newHistory(t)
-	id := h.task("old", 5, h.clock.Now())
+	id, runs := h.task("old", 5, h.clock.Now()), h.task("runs", 5, h.clock.Now())
 	h.end(id)
 	_, err := h.db.RemoveTranscript(ctx, id, 2)
 	h.check(err)
 	db, err := sql.Open("sqlite", "file:"+h.path)
 	h.check(err)
 	defer db.Close() //nolint:errcheck // the test is over
+	place := func(task string, seq int) (pos int64) {
+		h.check(db.QueryRowContext(ctx, "SELECT pos FROM events WHERE stream = ? AND seq = ?", "task/"+task, seq).Scan(&pos))
+		return pos
+	}
+	add := func(stream string, pos int64) string {
+		return fmt.Sprintf("INSERT OR REPLACE INTO removals (stream, pos) VALUES ('%s', %d)", stream, pos)
+	}
 	for change, want := range map[string]string{
-		"DELETE FROM events WHERE stream LIKE 'task/%' AND seq = 5":                    "append-only",
-		"DELETE FROM events WHERE stream LIKE 'task-state/%'":                          "append-only",
-		"UPDATE events SET seq = 99 WHERE stream LIKE 'task/%' AND seq = 5":            "append-only",
-		"INSERT INTO removals (stream, pos) VALUES ('task-state/" + id + "', 99)":      "has not ended",
-		"INSERT OR REPLACE INTO removals (stream, pos) VALUES ('task/" + id + "', 99)": "has not ended",
+		"DELETE FROM events WHERE stream = 'task/" + id + "' AND seq = 5":         "append-only",
+		"DELETE FROM events WHERE stream = 'task/" + id + "' AND seq = 1":         "append-only", // turn.started, before the row
+		"DELETE FROM events WHERE stream = 'task-state/" + id + "'":               "append-only",
+		"UPDATE events SET seq = 99 WHERE stream = 'task/" + id + "' AND seq = 5": "append-only",
+		add("task-state/"+id, 1):          "has not ended",
+		add("task/"+runs, place(runs, 3)): "has not ended",
+		add("task/"+id, place(id, 8)):     "not a place", // the last one
+		add("task/"+id, place(id, 1)):     "not a place", // back
+		fmt.Sprintf("UPDATE removals SET stream = 'task/%s', pos = %d", runs, place(runs, 3)): "not changed",
+		"DELETE FROM removals": "are kept",
 	} {
 		if _, err := db.ExecContext(ctx, change); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", change, err)

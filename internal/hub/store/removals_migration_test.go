@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,8 +93,10 @@ func TestRemovalsMigration(t *testing.T) {
 		t.Errorf("the older Hub reads %d events, the new one %d", n, len(log(fresh)))
 	}
 
-	now.Advance(48 * time.Hour)
-	ids, err := fresh.OldTranscripts(ctx, now.Now().Add(-24*time.Hour))
+	for range 3 {
+		check(fresh.BeginDay(ctx))
+	}
+	ids, err := fresh.OldTranscripts(ctx, 2)
 	if err != nil || !slices.Equal(ids, []string{ended, runs}) {
 		t.Fatalf("old are %v, %v, want %v", ids, err, []string{ended, runs})
 	}
@@ -104,5 +107,30 @@ func TestRemovalsMigration(t *testing.T) {
 	}
 	if n, err := fresh.RemoveTranscript(ctx, next, 100); n != 0 || err != nil {
 		t.Errorf("one event is the last one, and nothing is to be removed: %d, %v", n, err)
+	}
+}
+
+// A batch of a long transcript reads no more of it than it removes, because all writers wait for it.
+func TestRemovalPlan(t *testing.T) {
+	ctx := context.Background()
+	s, _ := manyTasks(t, 1, 10)
+	for _, q := range []string{nextRemoval, removeUntil} {
+		rows, err := s.write.QueryContext(ctx, "EXPLAIN QUERY PLAN "+q, "x", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan []string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			plan = append(plan, detail)
+		}
+		_ = rows.Close()
+		if all := strings.Join(plan, " | "); !strings.Contains(all, "(stream=? AND seq<?)") || strings.Contains(all, "TEMP B-TREE") || strings.Contains(all, "SCAN events") {
+			t.Errorf("%s: %s", q, all)
+		}
 	}
 }

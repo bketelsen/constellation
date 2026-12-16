@@ -75,7 +75,7 @@ schema, and its answer names the field that is wrong.
 
 `hub tail` reads the streams `task/<id>` and `task-state/<id>`. It keeps the id of
 the last event that it printed and sends it as `Last-Event-ID` after a lost
-connection, so it prints each event once and leaves none out. It uses an event
+connection, so it prints each event once and leaves none out, unless the Hub says `reset` (below). It uses an event
 only when all of it has arrived.
 
 - It connects again 1 second after a connection ended, then after twice as long

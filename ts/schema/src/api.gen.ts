@@ -337,7 +337,7 @@ export interface DeliveryTaskRun {
    */
   lastEvent?: events.Ulid;
   /**
-   * True when the Hub has removed the transcript, because the work ended long ago, else left out. Of the stream task/<id> only the events with the tokens and the last event are left.
+   * True when the Hub has removed the transcript, or the first part of it already, because the work ended long ago, else left out. In the end only the events with the tokens and the last event are left of the stream task/<id>.
    */
   transcriptRemoved?: boolean;
 }

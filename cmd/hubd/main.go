@@ -56,12 +56,6 @@ hubd plugin approve shows what the plugin.yaml in DIR asks for. Only with the
 digest that it prints does it store the approval. Plugin commands count from the
 next start of hubd serve.`
 
-// The days that -keep-transcripts takes. A time.Duration has no room for many more than the most.
-const (
-	minKeepDays = int(hub.MinKeep / (24 * time.Hour))
-	maxKeepDays = 100 * 365
-)
-
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
@@ -86,7 +80,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		limits := flags.String("limits", "", "JSON `file` with the slot limits")
 		heartbeat := flags.Duration("heartbeat", 5*time.Second, "`time` between a runner's heartbeats; a lease ends three of them after the last one")
 		deliveries := flags.String("deliveries", "", "JSON `file` with the GitHub App, the owner and the models for deliveries; without it, labels on GitHub start nothing")
-		keep := flags.Int("keep-transcripts", 0, "`days` to keep the transcript of a task after its work has ended, at least 7; older ones are removed for good. 0 keeps all")
+		keep := flags.Int("keep-transcripts", 0, "`days` to keep the transcript of a task after its work has ended, at least 7, counted while the Hub runs with this flag; older ones are removed for good. 0 keeps all")
 		var node tailnet.Config
 		flags.StringVar(&node.Name, "tailnet", "", "`name` of the Hub's own node on the tailnet, such as constellation; its private key is in the folder tailnet beside the database")
 		key := flags.String("tailnet-key", "", "`file` with an auth key of the tailnet, with a tag; needed only until the node has joined")
@@ -97,8 +91,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			if node.Name != "" && !tailnet.Local(*listen) {
 				return fmt.Errorf("with -tailnet, -listen takes only an address of this machine such as 127.0.0.1:8484, not %s", *listen)
 			}
-			if *keep != 0 && (*keep < minKeepDays || *keep > maxKeepDays) {
-				return fmt.Errorf("-keep-transcripts takes 0 to keep all, or %d to %d days, not %d", minKeepDays, maxKeepDays, *keep)
+			if *keep != 0 && *keep < hub.MinKeepDays {
+				return fmt.Errorf("-keep-transcripts takes 0 to keep all, or at least %d days, not %d", hub.MinKeepDays, *keep)
 			}
 			if *key != "" {
 				if node.Key, err = secret(*key); err != nil {
@@ -110,7 +104,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				return err
 			}
 			node.Dir = filepath.Join(filepath.Dir(file), "tailnet")
-			return serve(ctx, db, *listen, node, *limits, *deliveries, *heartbeat, time.Duration(*keep)*24*time.Hour, stderr)
+			return serve(ctx, db, *listen, node, *limits, *deliveries, *heartbeat, *keep, stderr)
 		})
 	case "token client":
 		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error {
@@ -189,7 +183,7 @@ func list(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
-func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Config, limitsFile, deliveriesFile string, heartbeat, keep time.Duration, stderr io.Writer) error {
+func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Config, limitsFile, deliveriesFile string, heartbeat time.Duration, keep int, stderr io.Writer) error {
 	limits := hub.Limits{Global: 4, Owner: 2, Project: 1}
 	if limitsFile != "" {
 		raw, err := os.ReadFile(limitsFile)

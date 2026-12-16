@@ -2,52 +2,69 @@ package hub
 
 import (
 	"context"
-	"time"
+
+	"github.com/bketelsen/constellation/internal/hub/store"
 )
 
 const (
-	// pruneEvery is the time between two looks for old transcripts.
-	pruneEvery = 24 * time.Hour
 	// pruneBatch is the most events that one transaction removes. Runners wait for it.
 	pruneBatch = 500
-	// MinKeep is the shortest time that transcripts can be kept. A wrong number must not
+	// MinKeepDays are the fewest days that transcripts can be kept. A wrong number must not
 	// remove the work of this week.
-	MinKeep = 7 * 24 * time.Hour
+	MinKeepDays = 7
 )
 
-// Prune removes the transcripts of work that ended longer ago than keep, now and then once a day,
+// Prune removes the transcripts of work that ended more than so many days ago, once a day
 // until ctx ends (ADR-0026). What it removes is gone for good.
-func (h *Hub) Prune(ctx context.Context, keep time.Duration) {
-	keep = max(keep, MinKeep)
+//
+// It counts days and does not compare times. A day begins 24 hours after the last one, by the timer of
+// this process. Only a Hub that starts has to take the time of the last day from the database, so a
+// clock that is wrong then makes at most one day too early.
+func (h *Hub) Prune(ctx context.Context, days int) {
+	days = max(days, MinKeepDays)
+	due, err := h.Store.NextDay(ctx)
 	for {
-		tasks, events, err := h.prune(ctx, h.Clock.Now().Add(-keep))
-		if events > 0 {
-			h.Logger.Info("old transcripts removed", "tasks", tasks, "events", events)
+		now := h.Clock.Now()
+		if latest := now.Add(store.Day); err != nil || due.After(latest) {
+			due = latest // the last day is from the future, or not known
 		}
 		if err != nil && ctx.Err() == nil {
-			h.Logger.Error("old transcripts were not all removed", "error", err)
+			h.Logger.Error("old transcripts were not all removed", "error", err, "next", due.UTC())
 		}
-		select {
-		case <-ctx.Done():
+		if due.After(now) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-h.Clock.At(due):
+			}
+		}
+		if ctx.Err() != nil {
 			return
-		case <-h.Clock.At(h.Clock.Now().Add(pruneEvery)):
 		}
+		due = h.Clock.Now().Add(store.Day)
+		err = h.prune(ctx, days)
 	}
 }
 
-// prune does one pass. One that ends early leaves the rest to the next one.
-func (h *Hub) prune(ctx context.Context, before time.Time) (tasks, events int64, err error) {
-	old, err := h.Store.OldTranscripts(ctx, before)
-	if err != nil {
-		return 0, 0, err
+// prune begins a day and removes what is old then. When it ends early, the next day has the rest.
+func (h *Hub) prune(ctx context.Context, days int) error {
+	if err := h.Store.BeginDay(ctx); err != nil {
+		return err
 	}
+	old, err := h.Store.OldTranscripts(ctx, days)
+	if err != nil {
+		return err
+	}
+	var events int64
 	for _, id := range old {
 		for n := int64(pruneBatch); n == pruneBatch; events += n {
 			if n, err = h.Store.RemoveTranscript(ctx, id, pruneBatch); err != nil {
-				return tasks, events, err
+				return err
 			}
 		}
-		tasks++
 	}
-	return tasks, events, nil
+	if len(old) > 0 {
+		h.Logger.Info("old transcripts removed", "tasks", len(old), "events", events)
+	}
+	return nil
 }

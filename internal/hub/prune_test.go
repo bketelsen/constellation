@@ -145,53 +145,79 @@ func (s stepped) At(t time.Time) <-chan time.Time {
 	return ch
 }
 
-// The Hub looks once a day, and never removes what is younger than the shortest time.
-func TestPruneOnceADay(t *testing.T) {
+// The Hub counts days that its timer makes, over its restarts and whatever its clock says then, and
+// never fewer than the least.
+func TestPruneCountsDays(t *testing.T) {
+	const day = 24 * time.Hour
 	waits := make(chan time.Time)
 	f := start(t, hub.Limits{})
-	f.stop()
-	f.cfg.Clock = stepped{f.clock, waits}
-	f.open() // no scheduler, so that only Prune waits for the clock
-	old := f.transcript(1200)
-	f.clock.Advance(hub.MinKeep - 24*time.Hour)
-	young := f.transcript(3)
-	left := func(want ...int) {
-		t.Helper()
-		var got []int
-		for _, id := range []string{old, young} {
-			all, err := f.db.EventsAfter(context.Background(), 0, []string{"task/" + id}, 2000)
-			f.ok(err)
-			got = append(got, len(all))
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("the transcripts have %v events, want %v", got, want)
-		}
+	var cancel func()
+	boot := func() {
+		f.stop()
+		f.cfg.Clock = stepped{f.clock, waits}
+		f.open() // no scheduler, so that only Prune waits for the clock
+		ctx, stop := context.WithCancel(context.Background())
+		ended := make(chan struct{})
+		go func() { defer close(ended); f.hub.Prune(ctx, 1) }()
+		cancel = func() { stop(); <-ended }
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	ended := make(chan struct{})
-	go func() { defer close(ended); f.hub.Prune(ctx, time.Minute) }()
-	wait := func() {
+	// next waits until Prune does, and says for how long.
+	next := func(want time.Duration) {
 		t.Helper()
 		select {
 		case due := <-waits:
-			if d := due.Sub(f.clock.Now()); d != 24*time.Hour {
-				t.Errorf("the next look is in %s", d)
+			if d := due.Sub(f.clock.Now()); d != want {
+				t.Fatalf("the next day is in %s, want %s", d, want)
 			}
 		case <-time.After(patience):
 			t.Fatal("Prune does not wait for the clock")
 		}
 	}
-	wait()
-	left(1200, 3)
-	f.clock.Advance(24 * time.Hour) // the time of its end is not over yet, but just reached
-	wait()
-	left(1200, 3)
-	f.clock.Advance(24 * time.Hour)
-	wait()
-	left(1, 3)
+	left := func(id string, want int) {
+		t.Helper()
+		all, err := f.db.EventsAfter(context.Background(), 0, []string{"task/" + id}, 2000)
+		f.ok(err)
+		if len(all) != want {
+			t.Errorf("the transcript has %d events, want %d", len(all), want)
+		}
+	}
+	old := f.transcript(1200)
+	boot()
+	next(day) // the first one began at once
+	young := f.transcript(3)
+	for range 3 {
+		f.clock.Advance(day)
+		next(day)
+	}
+	// A restart does not begin a day.
+	f.clock.Advance(10 * time.Hour)
+	cancel()
+	boot()
+	next(14 * time.Hour)
+	f.clock.Advance(14 * time.Hour)
+	next(day)
+	// A clock that is years behind at the start makes the day as long as any.
+	f.clock.Advance(-1000 * day)
+	cancel()
+	boot()
+	next(day)
+	f.clock.Advance(day)
+	next(day)
+	f.clock.Advance(day)
+	next(day)
+	left(old, 1200)
+	f.clock.Advance(day)
+	next(day)
+	left(old, 1)
+	left(young, 3)
 	if log := f.log.String(); !strings.Contains(log, "old transcripts removed") || !strings.Contains(log, "tasks=1 events=1199") {
 		t.Errorf("the log has %s", log)
 	}
+	// One that is years ahead makes one day too early, and no more.
 	cancel()
-	<-ended
+	f.clock.Advance(1000 * day)
+	boot()
+	next(day)
+	left(young, 1)
+	cancel()
 }

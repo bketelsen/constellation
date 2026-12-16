@@ -4,31 +4,43 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"errors"
 	"time"
 )
 
 //go:embed removals.sql
 var removalsSQL string
 
-// removable is what goes when the transcript of a task is removed: all events of the stream ?1 but
-// those with the tokens, and but the last one, so that the stream ends where it did.
-const removable = "stream = ?1 AND type NOT IN ('turn.started', 'turn.finished') AND seq < (SELECT max(seq) FROM events WHERE stream = ?1)"
-
-// OldTranscripts returns the tasks that still have a transcript and whose work ended before a
-// time, oldest first. The work of a step ends with its delivery.
-//
-// The order of the log decides, and the times are only those of the Hub's own events: it looks for
-// the first one that is not from before that time, and takes what ended before its place. So
-// neither the clock of a runner nor one wrong time of the Hub's own makes something old.
-func (s *Store) OldTranscripts(ctx context.Context, before time.Time) (taskIDs []string, err error) {
-	first := func(kind string) string {
-		return "coalesce((SELECT pos FROM events WHERE " + kindExpr + " = '" + kind + "' AND coalesce(unixepoch(ts) >= ?1, 1) ORDER BY pos LIMIT 1), 9223372036854775807)"
+// NextDay returns when the next day of the log is due, the zero time before the first one.
+func (s *Store) NextDay(ctx context.Context) (due time.Time, err error) {
+	var last int64
+	err = s.read.QueryRowContext(ctx, "SELECT at FROM days ORDER BY n DESC LIMIT 1").Scan(&last)
+	if errors.Is(err, sql.ErrNoRows) {
+		return due, nil
 	}
-	rows, err := s.read.QueryContext(ctx, `WITH recent (pos) AS MATERIALIZED (SELECT min(`+first(stateStream)+`, `+first(deliveryStream)+`))
-		SELECT task_id FROM ended_work, recent WHERE end_pos < recent.pos
+	return time.UnixMilli(last).Add(Day), err
+}
+
+// Day is the time between two days of the log.
+const Day = 24 * time.Hour
+
+// BeginDay notes the end of the log for a new day.
+func (s *Store) BeginDay(ctx context.Context) error {
+	return s.tx(ctx, func(tx *tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO days (at, pos) SELECT ?, coalesce(max(pos), 0) FROM events", s.clock.Now().UnixMilli())
+		return err
+	})
+}
+
+// OldTranscripts returns the tasks that still have a transcript and whose work had ended when
+// the day before the last so many days began, oldest first. The work of a step ends with its delivery. It reads
+// the time of no event: only the order of the log decides.
+func (s *Store) OldTranscripts(ctx context.Context, days int) (taskIDs []string, err error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT task_id FROM ended_work
+		WHERE end_pos <= (SELECT pos FROM days ORDER BY n DESC LIMIT 1 OFFSET ?1)
 			AND EXISTS (SELECT 1 FROM events e WHERE e.stream = 'task/' || task_id AND e.type NOT IN ('turn.started', 'turn.finished')
 				AND e.seq < (SELECT max(seq) FROM events WHERE stream = 'task/' || task_id))
-		ORDER BY end_pos`, before.Unix())
+		ORDER BY end_pos`, days)
 	if err != nil {
 		return nil, err
 	}
@@ -43,20 +55,29 @@ func (s *Store) OldTranscripts(ctx context.Context, before time.Time) (taskIDs [
 	return taskIDs, rows.Err()
 }
 
+// What goes is all of a transcript but the events with the tokens, and but the last event, so that the
+// stream ends where it did. Both statements go along the index of (stream, seq), in which the order
+// is that of the log too, so that a long transcript takes no longer for each batch. A test checks it.
+const (
+	nextRemoval = `SELECT max(seq), max(pos) FROM (SELECT seq, pos FROM events
+		WHERE stream = ?1 AND type NOT IN ('turn.started', 'turn.finished') AND seq < (SELECT max(seq) FROM events WHERE stream = ?1) ORDER BY seq LIMIT ?2)`
+	removeUntil = "DELETE FROM events WHERE stream = ?1 AND type NOT IN ('turn.started', 'turn.finished') AND seq <= ?2"
+)
+
 // RemoveTranscript removes up to limit events of the transcript of a task, the oldest first, and
 // returns how many. Fewer than limit say that nothing is left of it. What says so to the readers
 // of the log is stored in the same transaction. The database refuses a task whose work goes on.
 func (s *Store) RemoveTranscript(ctx context.Context, taskID string, limit int) (n int64, err error) {
 	stream := taskStream + taskID
 	err = s.tx(ctx, func(tx *tx) error {
-		var last sql.NullInt64
-		if err := tx.QueryRowContext(ctx, "SELECT max(pos) FROM (SELECT pos FROM events WHERE "+removable+" ORDER BY pos LIMIT ?2)", stream, limit).Scan(&last); err != nil || !last.Valid {
+		var seq, pos sql.NullInt64
+		if err := tx.QueryRowContext(ctx, nextRemoval, stream, limit).Scan(&seq, &pos); err != nil || !seq.Valid {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO removals (stream, pos) VALUES (?, ?)", stream, last.Int64); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO removals (stream, pos) VALUES (?, ?)", stream, pos.Int64); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, "DELETE FROM events WHERE "+removable+" AND pos <= ?2", stream, last.Int64)
+		res, err := tx.ExecContext(ctx, removeUntil, stream, seq.Int64)
 		if err != nil {
 			return err
 		}

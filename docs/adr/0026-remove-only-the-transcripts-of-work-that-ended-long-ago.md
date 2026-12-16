@@ -34,35 +34,40 @@
 - **The age counts from the end of the work.** That is the end of the task, and for a step the end of
   its delivery, if that is later. A delivery that has not ended keeps the transcripts of all its tasks,
   however old they are.
-- **The place in the log decides what is old.** The Hub looks for the first of its own events about a
-  task or a delivery that is not older than the age. Only work that ended before that place is old. The time
-  of a runner is never read. When the Hub's clock was behind for a while, what ended then comes after something
-  recent, and so it stays.
+- **The Hub counts days, and the place in the log decides what is old.** While the removal is on, the Hub
+  notes the end of the log once a day, 24 hours after the last time by a timer that no change of the clock moves. Work is old when it
+  had ended before the note from DAYS days ago. The time in an event is never read, neither that of a
+  runner nor that of the Hub.
 - **Each removal leaves a row** in the table `removals`: the stream and the last place where something
-  went. It is stored in the same transaction. The database refuses to delete an event without it,
-  and refuses the row while the work goes on.
+  went. It is stored in the same transaction. The database refuses to delete an event without it, or one
+  with tokens, and refuses the row while the work goes on or when it would reach the last event.
 - **A client that is before such a place gets `reset`,** and then the log from its first event, when the
   place is in one of the streams that it asked for. This holds when it comes back and while it is connected:
-  the Hub looks after each read of the log, before it sends what it has read. A client that began after a removal has missed nothing.
-- **The Hub does it** when it starts and then once a day, in transactions of at most 500 events. Other
+  the Hub looks after each read of the log, before it sends what it has read.
+- **The Hub does it** once a day, in transactions of at most 500 events. Other
   writers get their turn between two of them.
-- **The file does not get smaller.** SQLite uses the free pages again for new events, so it stops
-  growing. `VACUUM` gives the space back, with the Hub stopped. The Hub never runs it.
+- **The file does not get smaller.** SQLite uses the free pages first for new events. `VACUUM` gives the space back, with the Hub stopped. The Hub never runs it.
 
 ## Consequences
 
+- Nothing goes in the first DAYS days after it is turned on, also when there is older work. Days on which the Hub does not
+  run, or runs without the flag, do not count. So a transcript can stay longer than the number says, and the owner has that long to change the
+  mind.
+- A wrong clock can make one day begin too early at a start of the Hub, because only then the Hub has to compare the time with that of
+  the last day. It cannot make more than that.
 - The page of an old delivery still has its steps, evidence, times and tokens, and says
   that the transcript was removed. `hub tail` says how many events are missing.
 - The numbers in a stream `task/<id>` have holes then. In each other stream they have none.
 - Prompts and the texts of issues, plans and findings stay. They are small beside the transcripts.
 - The removal is no way to erase a secret: the bytes stay in the file until SQLite writes over them, and in each copy
   of the database.
-- If the Hub's clock is far ahead when it looks, work looks old that is not. Nothing in the log can show that.
-- A client that loses its connection again and again while it reads an old part of the log without
-  a filter starts anew each time. The clients in this repository always have a filter.
+- A client that comes back does not say when it began, so it gets a `reset` also when it began after the removal and lost its
+  connection before that place. If that happens at each try, it never gets past it. What is left of a
+  stream is short, and the clients in this repository only ask for the streams that they need.
 - A plugin that is behind by more than the age misses the events that were removed, and is not told.
-- The first time removes all that is old at once. In the database above that were 2000 transactions on a laptop's disk:
-  3 ms each in the middle, 34 ms the longest, 7 seconds together.
+- A day on which much is old takes many transactions. For all of the database above that were 2000, on a laptop's disk:
+  3 ms each in the middle, 34 ms the longest, 7 seconds together. In a transcript of 200 000 events the last
+  one takes as long as the first.
 
 ## Alternatives considered
 
@@ -70,13 +75,15 @@
   delivery would stop it, and the states, times and evidence of old work would go too.
 - **Store the time when the Hub received each event:** exact for each row. It needs a value for
   the rows that are there already, and the only one is the time of the runner, which is the second defect.
+- **Compare the times of the Hub's own events:** no table more, and it works at once for old work. But a
+  clock that is behind for an hour, when a delivery ends, makes that delivery old.
 - **Count from the age of each event:** simpler, but it would cut a long delivery in the middle of its
   work.
 - **Delete by size and not by age:** it bounds the disk, but nobody can say what will still be there
   tomorrow.
 - **Pack old transcripts into a file instead:** nothing is lost, but the disk still fills, and the
   page would need a second way to read. It can come later in place of the deletion.
-- **On by default with a long time:** nobody would have agreed to it.
+- **On by default with a long time:** the owner would lose something without having been asked.
 
 ## References
 

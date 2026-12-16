@@ -31,8 +31,10 @@ counts as governance, secrets or a contract, and the list of these paths is one 
 
 **Who changes a rule.** Only a paired browser, with the id of a change. Not a client token, a task, a
 label or the settings of a project. Rules are in the Hub's database, which keeps each one with the browser that
-turned it on and the one that ended it. A project that moves to another branch does not take its
-rule with it. A request to turn a rule on says how often that rule had changed when the page showed it. After another
+turned it on and the one that ended it. A project that moves to another repository or branch does not take its
+rule with it, and the owner approves each such move ([ADR-0031](0031-let-the-owner-approve-what-weakens-a-project.md)). The rule stays where it is and holds for
+who comes next. So a new project for a branch with a rule waits for the owner too, also when no other project has its
+repository any more, and what the owner reads before an approval names the rule. A request to turn a rule on says how often that rule had changed when the page showed it. After another
 change it is refused, so one that was lost on the way cannot turn a rule on again after the owner has ended it.
 
 **Which commits it counts for.** One that passes everything while the rule holds. What was ready
@@ -92,8 +94,8 @@ has it after all. The page of the delivery and `hub delivery show` have it.
 - A paired browser could not merge before ([ADR-0022](0022-pair-each-browser-and-let-events-only-signal.md)). Now
   who holds an unlocked one can turn on a rule. `hubd token revoke browser NAME` does not end the
   rules of that browser: the page of the rules has to.
-- Who has a client token can still take a gate out of a project, and start a task by hand. The other
-  conditions stay.
+- A client token cannot take a gate out of a project without the owner ([ADR-0031](0031-let-the-owner-approve-what-weakens-a-project.md)). It can still start a task by
+  hand, and make a project without gates for a repository that has neither a project nor a rule for its branch.
 - The level is only as good as the repository's list of risky paths. Without a list each path is `L3` or what the floor
   says, so a rule up to `L3` then merges nearly everything.
 - The paths are those that the pull request names. When the base has renamed one of them to a risky path since, GitHub may put
@@ -125,4 +127,5 @@ has it after all. The page of the delivery and `hub delivery show` have it.
 ## References
 
 - Shapes: [Deliveries](../design/deliveries.md#merging-by-a-rule), [Web app](../design/web-app.md#merge-rules), [Hub core](../design/hub-core.md#merge-rules-in-the-api), [Product vision](../design/vision.md#scope), [Roadmap](../plans/roadmap.md#phase-4--what-needs-me), [schema/README.md](../../schema/README.md)
+- Related: [ADR-0031](0031-let-the-owner-approve-what-weakens-a-project.md), for the projects that a rule holds for
 - Builds on: [ADR-0018](0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](0022-pair-each-browser-and-let-events-only-signal.md)

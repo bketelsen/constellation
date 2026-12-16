@@ -99,6 +99,11 @@ const (
 
 func startFake(t *testing.T, script string, change func(*Config)) (*Session, error) {
 	t.Helper()
+	return startFakeIn(t.Context(), t, script, change)
+}
+
+func startFakeIn(ctx context.Context, t *testing.T, script string, change func(*Config)) (*Session, error) {
+	t.Helper()
 	cfg := Config{
 		Command: []string{os.Args[0]}, Dir: t.TempDir(), Env: []string{"FAKE_SIDECAR=" + script}, Stderr: os.Stderr,
 		TaskID: taskID, AgentID: "agent", Model: scripted(), Gate: allowAll,
@@ -106,7 +111,7 @@ func startFake(t *testing.T, script string, change func(*Config)) (*Session, err
 	if change != nil {
 		change(&cfg)
 	}
-	return Start(t.Context(), cfg)
+	return Start(ctx, cfg)
 }
 
 // An invalid message ends the session: the prompt fails with the reason, and
@@ -369,14 +374,37 @@ func TestClose(t *testing.T) {
 	}
 }
 
-// A sidecar that ignores the shutdown request is killed.
+// A sidecar that does not exit in time is killed, and what it has answered still counts:
+// a busy machine must not turn a good answer into a failure. A task that ends in that
+// moment is one that was stopped.
 func TestCloseKills(t *testing.T) {
-	s, err := startFake(t, fakeReady+"shutdown HANG", func(cfg *Config) { cfg.grace = 50 * time.Millisecond })
+	const answers = fakeReady + `prompt {"jsonrpc":"2.0","id":2,"result":{"text":"fine"}}` + "\nshutdown HANG"
+	var log strings.Builder
+	s, err := startFake(t, answers, func(cfg *Config) { cfg.grace, cfg.Stderr = 50*time.Millisecond, &log })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Close(); err == nil {
-		t.Error("Close reports no error for a sidecar that did not stop")
+	if text, err := s.Prompt("go"); err != nil || text != "fine" {
+		t.Errorf("Prompt: %q, %v", text, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Errorf("Close: %v, for a sidecar that was only slow", err)
+	}
+	if !errors.Is(s.exit, errSlow) || !strings.Contains(log.String(), "was killed") {
+		t.Errorf("the sidecar ended with %v, and the log says %q", s.exit, &log)
+	}
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	lost := errors.New("the lease is lost")
+	if s, err = startFakeIn(ctx, t, answers, func(cfg *Config) { cfg.grace = time.Hour }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Prompt("go"); err != nil {
+		t.Error(err)
+	}
+	cancel(lost)
+	if err := s.Close(); !errors.Is(err, lost) {
+		t.Errorf("Close: %v, for a task that was stopped", err)
 	}
 }
 

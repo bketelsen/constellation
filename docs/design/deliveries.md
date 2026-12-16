@@ -1,7 +1,8 @@
 # Deliveries
 
 Living document. Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md),
-and [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md) for merges by the Hub.
+for merges by the Hub [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)
+and, for changes of a project, [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md).
 Contracts: [runner.schema.json](../../schema/runner.schema.json) (`Step` and
 `StepResult`), [events.schema.json](../../schema/events.schema.json) (`delivery.state`),
 [api.schema.json](../../schema/api.schema.json) (`Delivery` and what belongs to it)
@@ -129,7 +130,8 @@ The other ways to `needs_owner`:
   and the database refuses an update of them. Agents get these, not the issue as it
   reads later.
 - **The repository stays.** The issue must be in the repository of its project, and that
-  project cannot get another repository while it has an open delivery.
+  project cannot get another repository while it has an open delivery. Another repository or branch, and a
+  gate that goes or changes, but for a hint that becomes required, [need the owner's approval](hub-core.md#changes-that-need-an-approval) at any time.
 - **Retry** works for `ready` and `needs_owner`. It gives a full set of rounds and goes
   on where the delivery stopped. A note from the owner goes to the coder as a finding, or
   to the steward when there is no plan yet. A `ready` delivery needs a note.
@@ -196,7 +198,8 @@ Without a rule the Hub merges nothing, and there is none until the owner turns o
 [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md). In short:
 
 - **A rule** is for one branch of one repository and goes up to `L4`, or up to `L3` for both. `L1` and `L2` are always the
-  owner's.
+  owner's. It stays when its project moves away, and a project that comes to its branch
+  [needs an approval](hub-core.md#changes-that-need-an-approval). A delivery keeps the branch that it was started for.
 - **When.** At the point where the Hub would set the label, a rule that holds takes the commit up, once. This is
   stored first. The delivery stays in `verifying` and waits for the merge, without the label. A delivery that is
   `ready` already stays the owner's.

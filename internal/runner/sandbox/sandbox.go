@@ -57,8 +57,9 @@ type Sandbox struct {
 	// can write to at Out. "" leaves them out.
 	Source, Out string
 	// Config has files for the program, which it can read at Config. SignIn is the folder of
-	// its sign-in, at SignIn, where it can also write: a program refreshes its own. Its HOME and
-	// PATH then have nothing that an agent can write, see CommandEnv. "" leaves them out.
+	// its sign-in, at SignIn, where it can also write: a program refreshes its own. What git
+	// starts for it cannot read that folder, and its HOME and PATH have nothing that an agent
+	// can write, see CommandEnv. "" leaves them out.
 	Config, SignIn string
 	// Cache is at Cache. With Layer, a directory on the same disk, what the program
 	// writes there goes to Layer. Without it, Cache itself changes.
@@ -132,6 +133,14 @@ func (s Sandbox) Command(program ...string) ([]string, error) {
 	}
 	for _, name := range s.Programs {
 		args = append(args, "--ro-bind", name, name)
+	}
+	if s.SignIn != "" {
+		mounts, err := gitMounts(bwrap)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, mounts...)
+		path = gitDir + ":" + path
 	}
 	if s.Proxy != "" {
 		self, err := os.Executable()

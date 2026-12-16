@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "The same change of a project again finds the proposal that waits, before any check that only a new proposal has to pass.",
+  "evidence": "bketelsen/constellation#147, cross-review of head before it was pushed",
+  "promoted_to": "internal/hub/store/proposals_test.go"
+}

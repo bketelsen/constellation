@@ -64,7 +64,7 @@ var claude = vendor{
 	read: readClaude,
 }
 
-const claudeInstructions = "Before anything else, read CLAUDE.md in the checkout, or AGENTS.md when there is none, and follow it as the instructions of this project, also for the directories that you change. Skills of the project are in .claude/skills or .agents/skills: read the SKILL.md of one when its task is yours. Git does not show new files with some names here, such as .mcp.json and .claude/settings.json: when your change needs one, add it with git add --force."
+const claudeInstructions = "Before anything else, read CLAUDE.md in the checkout, or AGENTS.md when there is none, and follow it as the instructions of this project, also for the directories that you change. Skills of the project are in .claude/skills or .agents/skills: read the SKILL.md of one when its task is yours. Git does not show new files with some names here, such as .mcp.json and .claude/settings.json: when your change needs one, add it with git add --force. Your home is /home/agent: your file tools need that path, and ~ means it only in a command."
 
 const claudeTools = "Bash,Read,Edit,Write,NotebookEdit,Glob,Grep,Task,TaskStop,Skill"
 

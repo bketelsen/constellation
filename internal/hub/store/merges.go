@@ -59,9 +59,13 @@ func (s *Store) MergeRules(ctx context.Context) (all []MergeRule, err error) {
 
 // MergeRule returns the rule that holds for a branch of a repository, or nil.
 func (s *Store) MergeRule(ctx context.Context, repo, base string) (*MergeRule, error) {
+	return mergeRule(ctx, s.read, repo, base)
+}
+
+func mergeRule(ctx context.Context, db querier, repo, base string) (*MergeRule, error) {
 	r := MergeRule{}
 	var at int64
-	err := s.read.QueryRowContext(ctx, "SELECT "+ruleFields+" FROM merge_rules r WHERE repo = ? COLLATE NOCASE AND base = ? AND ended_at IS NULL", repo, base).
+	err := db.QueryRowContext(ctx, "SELECT "+ruleFields+" FROM merge_rules r WHERE repo = ? COLLATE NOCASE AND base = ? AND ended_at IS NULL", repo, base).
 		Scan(&r.ID, &r.Repo, &r.Base, &r.UpTo, &r.Browser, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

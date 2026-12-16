@@ -47,8 +47,7 @@ func (i *issues) Refuse(_ context.Context, repo string, issue int, label, why st
 
 func (w *world) project(name, repo string) {
 	w.t.Helper()
-	_, _, err := w.db.ApplyProject(ctx, project.ProjectSpec{Project: project.Name(name), Owner: "acme", Repo: repo, Branch: "trunk"}, "test", "test")
-	w.ok(err)
+	w.save(project.ProjectSpec{Project: project.Name(name), Owner: "acme", Repo: repo, Branch: "trunk"})
 }
 
 func (w *world) open() (out []string) {

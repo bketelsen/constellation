@@ -14,7 +14,8 @@ import "time"
 import "unicode/utf8"
 
 // Client -> Hub, POST /v1/projects: save a project's spec. The first save creates
-// the project. A spec equal to the current version saves nothing.
+// the project. A spec equal to the current version saves nothing. One that weakens
+// the project becomes a ProjectProposal, which is then the answer.
 type ApplyProject struct {
 	// Why the project changes, kept with the version.
 	Reason string `json:"reason,omitzero"`
@@ -53,6 +54,31 @@ func (j *ApplyProject) UnmarshalJSON(value []byte) error {
 type CancelDelivery struct {
 	// As in RetryDelivery.
 	ChangeID *events.Ulid `json:"changeId,omitzero"`
+}
+
+// Browser -> Hub, POST /v1/project-proposals/{proposal}/approve and /reject: the
+// owner's decision on exactly this proposal.
+type DecideProjectProposal struct {
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DecideProjectProposal) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in DecideProjectProposal: required")
+	}
+	type Plain DecideProjectProposal
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = DecideProjectProposal(plain)
+	return nil
 }
 
 // Hub -> client, the answer of GET /v1/deliveries/{delivery}: all that the Hub
@@ -629,6 +655,10 @@ type Home struct {
 	// while the Hub waits for the first answer of GitHub, and when the Hub was
 	// started without -deliveries.
 	OtherPulls []RepoPulls `json:"otherPulls,omitzero"`
+
+	// The changes of projects that wait for the owner's approval, oldest first. Left
+	// out when there is none.
+	Proposals []ProjectProposal `json:"proposals,omitzero"`
 
 	// How many runners are connected.
 	Runners int `json:"runners"`
@@ -1239,12 +1269,188 @@ func (j *ProjectIssues) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A change that weakens a project, as it waits for the owner's approval. The
+// answer of POST /v1/projects with status 202, and in Home. It never changes: the
+// same client's next save for this project replaces it by another one.
+type ProjectProposal struct {
+	// Name of the client token that asked for it.
+	Author string `json:"author"`
+
+	// The version that it changes, 0 for a new project. It can be approved only while
+	// this is the current one.
+	BaseVersion int `json:"baseVersion"`
+
+	// CreatedAt corresponds to the JSON schema field "createdAt".
+	CreatedAt time.Time `json:"createdAt"`
+
+	// ID corresponds to the JSON schema field "id".
+	ID events.Ulid `json:"id"`
+
+	// Project corresponds to the JSON schema field "project".
+	Project project.Name `json:"project"`
+
+	// As in ProjectVersion.
+	Reason string `json:"reason"`
+
+	// Why it needs an approval.
+	Weakens []Weakening `json:"weakens"`
+}
+
+// Hub -> browser or client, the answer of GET /v1/project-proposals/{proposal},
+// and of its approval or rejection.
+type ProjectProposalPage struct {
+	// As in Home.
+	App string `json:"app"`
+
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// DecidedAt corresponds to the JSON schema field "decidedAt".
+	DecidedAt *time.Time `json:"decidedAt,omitzero"`
+
+	// Name of the browser, or the Hub's machine. Only when it was approved or
+	// rejected.
+	DecidedBy *string `json:"decidedBy,omitzero"`
+
+	// All that changes: the unified diff of the spec as YAML, never cut.
+	Diff string `json:"diff"`
+
+	// Proposal corresponds to the JSON schema field "proposal".
+	Proposal ProjectProposal `json:"proposal"`
+
+	// outdated: the project has got another version since, so nobody can approve it
+	// any more.
+	State ProjectProposalPageState `json:"state"`
+
+	// The version that it became. Only when it was approved.
+	Version *int `json:"version,omitzero"`
+}
+
+type ProjectProposalPageState string
+
+const ProjectProposalPageStateApproved ProjectProposalPageState = "approved"
+const ProjectProposalPageStateOpen ProjectProposalPageState = "open"
+const ProjectProposalPageStateOutdated ProjectProposalPageState = "outdated"
+const ProjectProposalPageStateRejected ProjectProposalPageState = "rejected"
+
+var enumValues_ProjectProposalPageState = []interface{}{
+	"open",
+	"outdated",
+	"approved",
+	"rejected",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ProjectProposalPageState) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ProjectProposalPageState {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ProjectProposalPageState, v)
+	}
+	*j = ProjectProposalPageState(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ProjectProposalPage) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in ProjectProposalPage: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in ProjectProposalPage: required")
+	}
+	if _, ok := raw["diff"]; raw != nil && !ok {
+		return fmt.Errorf("field diff in ProjectProposalPage: required")
+	}
+	if _, ok := raw["proposal"]; raw != nil && !ok {
+		return fmt.Errorf("field proposal in ProjectProposalPage: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in ProjectProposalPage: required")
+	}
+	type Plain ProjectProposalPage
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.DecidedBy != nil && utf8.RuneCountInString(string(*plain.DecidedBy)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "decidedBy", 1)
+	}
+	if plain.Version != nil && 9007199254740991 < *plain.Version {
+		return fmt.Errorf("field %s: must be <= %v", "version", 9007199254740991)
+	}
+	if plain.Version != nil && 1 > *plain.Version {
+		return fmt.Errorf("field %s: must be >= %v", "version", 1)
+	}
+	*j = ProjectProposalPage(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ProjectProposal) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["author"]; raw != nil && !ok {
+		return fmt.Errorf("field author in ProjectProposal: required")
+	}
+	if _, ok := raw["baseVersion"]; raw != nil && !ok {
+		return fmt.Errorf("field baseVersion in ProjectProposal: required")
+	}
+	if _, ok := raw["createdAt"]; raw != nil && !ok {
+		return fmt.Errorf("field createdAt in ProjectProposal: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in ProjectProposal: required")
+	}
+	if _, ok := raw["project"]; raw != nil && !ok {
+		return fmt.Errorf("field project in ProjectProposal: required")
+	}
+	if _, ok := raw["reason"]; raw != nil && !ok {
+		return fmt.Errorf("field reason in ProjectProposal: required")
+	}
+	if _, ok := raw["weakens"]; raw != nil && !ok {
+		return fmt.Errorf("field weakens in ProjectProposal: required")
+	}
+	type Plain ProjectProposal
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Author)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "author", 1)
+	}
+	if 9007199254740991 < plain.BaseVersion {
+		return fmt.Errorf("field %s: must be <= %v", "baseVersion", 9007199254740991)
+	}
+	if 0 > plain.BaseVersion {
+		return fmt.Errorf("field %s: must be >= %v", "baseVersion", 0)
+	}
+	*j = ProjectProposal(plain)
+	return nil
+}
+
 // Bodies of the Hub's client API that no other contract defines. The root is Hub
 // -> client: one version of a project in the registry (design section 10.1), the
 // answer of POST /v1/projects and of GET /v1/projects/{project}. A version never
 // changes.
 type ProjectVersion struct {
-	// Name of the client token that saved the version. The Hub sets it.
+	// Name of the client token that saved the version, or that proposed it when the
+	// owner had to approve it. The Hub sets it.
 	Author string `json:"author"`
 
 	// CreatedAt corresponds to the JSON schema field "createdAt".
@@ -2019,5 +2225,40 @@ func (j *TaskTokens) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "total", 0)
 	}
 	*j = TaskTokens(plain)
+	return nil
+}
+
+type Weakening struct {
+	// Of the project's spec, such as sandbox.hosts.
+	Field string `json:"field"`
+
+	// What the change allows that was not allowed before.
+	Why string `json:"why"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Weakening) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["field"]; raw != nil && !ok {
+		return fmt.Errorf("field field in Weakening: required")
+	}
+	if _, ok := raw["why"]; raw != nil && !ok {
+		return fmt.Errorf("field why in Weakening: required")
+	}
+	type Plain Weakening
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Field)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "field", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Why)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "why", 1)
+	}
+	*j = Weakening(plain)
 	return nil
 }

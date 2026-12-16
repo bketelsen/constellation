@@ -1,6 +1,6 @@
 // Command hubd runs the Hub: event log, tasks, scheduler, runner connections
 // and event stream, and the approved plugins. It also issues and revokes tokens,
-// and stores the user's approval of a plugin.
+// and stores the user's approval of a plugin or of a change of a project.
 package main
 
 import (
@@ -42,6 +42,9 @@ const usage = `usage:
   hubd token runner [-db FILE] -isolation sandbox|host [-owners A,B] [-projects A,B] [-slots N] NAME
   hubd token revoke [-db FILE] client|runner|browser NAME
   hubd browser [-db FILE] [-local] NAME
+  hubd project proposals [-db FILE]
+  hubd project approve [-db FILE] ID
+  hubd project reject [-db FILE] ID
   hubd plugin approve [-db FILE] [-manifest DIGEST] DIR
   hubd plugin list [-db FILE]
   hubd plugin remove [-db FILE] ID
@@ -53,6 +56,11 @@ are hints for matching and are not trust.
 hubd browser prints a link that pairs a browser with the Hub, once and within 10
 minutes. The session that a browser of this name had before ends.
 With -local, the link is for a browser on the Hub's machine.
+
+hubd project proposals shows each change of a project that weakens it, such as its
+isolation, hosts or gates, and so waits for the owner. The owner approves it here or
+in a paired browser. A running Hub takes it up within the time
+of a lease, while a runner is connected.
 
 hubd plugin approve shows what the plugin.yaml in DIR asks for. Only with the
 digest that it prints does it store the approval. Plugin commands count from the
@@ -135,6 +143,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return open(ctx, flags, args[1:], path, 1, func(db *store.Store) error { return pairBrowser(ctx, db, flags.Arg(0), *onLoopback, stdout) })
 	case "token revoke":
 		return open(ctx, flags, args[2:], path, 2, func(db *store.Store) error { return db.Revoke(ctx, flags.Arg(0), flags.Arg(1)) })
+	case "project proposals":
+		return open(ctx, flags, args[2:], path, 0, func(db *store.Store) error { return proposals(ctx, db, *path, stdout) })
+	case "project approve", "project reject":
+		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error {
+			return decide(ctx, db, flags.Arg(0), command == "project approve", stdout)
+		})
 	case "plugin approve":
 		digest := flags.String("manifest", "", "`digest` of the manifest to approve")
 		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error { return approve(ctx, db, flags.Arg(0), *digest, stdout) })

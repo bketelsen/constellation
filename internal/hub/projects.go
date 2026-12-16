@@ -14,8 +14,10 @@ import (
 
 // serveApplyProject saves a project's spec. The body is an ApplyProject of
 // schema/api.schema.json and the answer a ProjectVersion: 201 for a new version,
-// 200 when the current one already says the same. The author is the name of the
-// client's token. Any client token can change any project.
+// 200 when the current one already says the same. The answer is a ProjectProposal
+// with 202 when the change weakens the project and so waits for the owner
+// (ADR-0031). The author is the name of the client's token. Any client token can
+// ask for a change of any project.
 func (h *Hub) serveApplyProject(w http.ResponseWriter, r *http.Request, token store.Token) {
 	var apply api.ApplyProject
 	if !readBody(w, r, wire.API, 2*store.MaxProjectBytes, &apply) {
@@ -26,7 +28,11 @@ func (h *Hub) serveApplyProject(w http.ResponseWriter, r *http.Request, token st
 		return
 	}
 	v, created, err := h.ApplyProject(r.Context(), apply.Spec, token.Name, apply.Reason)
+	waits, waiting := errors.AsType[*store.WaitsError](err)
 	switch {
+	case waiting:
+		h.Logger.Info("a change of a project waits for the owner", "client", token.Name, "project", waits.Proposal.Project, "proposal", waits.Proposal.ID)
+		h.writeJSON(w, http.StatusAccepted, token, waits.Proposal)
 	case errors.Is(err, store.ErrOtherOwner), errors.Is(err, store.ErrRepoInUse):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, store.ErrProjectTooLarge):

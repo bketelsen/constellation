@@ -93,8 +93,8 @@ func newWorld(t *testing.T) *world {
 	w.boot()
 	t.Cleanup(func() { w.ok(w.db.Close()) })
 	spec := project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git", Branch: "trunk"}
-	_, _, err := w.db.ApplyProject(ctx, spec, "test", "test")
-	w.ok(err)
+	w.save(spec)
+	var err error
 	w.runner, _, err = auth.NewRunner(ctx, w.db, "a", store.Trust{Isolation: project.RunnerIsolationSandbox})
 	w.ok(err)
 	return w
@@ -494,4 +494,14 @@ func (g *github) Diff(_ context.Context, _, base, commit string) (delivery.Diff,
 		return delivery.Diff{}, fmt.Errorf("no branch %s", base)
 	}
 	return delivery.Diff{Base: trunk, Files: g.files, Commits: []delivery.Commit{{SHA: commit}}}, nil
+}
+
+// save saves a spec, and approves it when it weakens the project.
+func (w *world) save(spec project.ProjectSpec) {
+	w.t.Helper()
+	_, _, err := w.db.ApplyProject(ctx, spec, "test", "test")
+	if waits, ok := errors.AsType[*store.WaitsError](err); ok {
+		err = w.db.DecideProposal(ctx, string(waits.Proposal.ID), true, store.Machine, "")
+	}
+	w.ok(err)
 }

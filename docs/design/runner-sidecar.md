@@ -240,7 +240,8 @@ This does not cover:
 - The sidecar's log goes to stderr; stdout carries only protocol messages.
 - It exits when stdin closes, after `shutdown`, and on SIGTERM. Each way stops
   the commands that its tools run and removes its temporary directory. The
-  runner uses the first two, and kills a sidecar that does not exit in time.
+  runner uses the first two, and kills a sidecar that does not exit within 5 s. What it
+  answered before that still counts.
 - SIGUSR1 stays pending in a running sidecar. In its first milliseconds it ends
   the process, and the session ends as after a crash.
 - The sidecar names its temporary directory `constellation-pi-<pid>-*` in

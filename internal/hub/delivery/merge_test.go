@@ -463,6 +463,26 @@ func TestTheEndOfARuleWaitsForARequest(t *testing.T) {
 	w.ok(<-ended)
 }
 
+// The owner approves another branch for the project while the rule holds a commit. What was checked for the
+// old branch goes there by its rule, and a new delivery is for a branch that has none.
+func TestAProjectMovesWhileARuleMerges(t *testing.T) {
+	w := newWorld(t)
+	w.rule("L3")
+	id := w.admit()
+	w.untilTaken(id)
+	w.save(project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git", Branch: "next"})
+	if d := w.run(id, merged); d.Base != "trunk" || len(w.gh.merges) != 1 {
+		t.Errorf("into %s, merges %v", d.Base, w.gh.merges)
+	}
+	a := approval("label 2")
+	a.Issue = 8
+	d, _, err := w.engine.Admit(ctx, a)
+	w.ok(err)
+	if rule, err := w.db.MergeRule(ctx, repo, d.Base); err != nil || d.Base != "next" || rule != nil {
+		t.Errorf("a new delivery is for %s, with the rule %v, %v", d.Base, rule, err)
+	}
+}
+
 func TestSetMergeRule(t *testing.T) {
 	w := newWorld(t)
 	now := func() string {
@@ -516,8 +536,7 @@ func TestSetMergeRule(t *testing.T) {
 	// An edit of the project does not take the rule along to another branch, and it can be ended.
 	w.rule("L4")
 	spec := project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git", Branch: "next"}
-	_, _, err = w.db.ApplyProject(ctx, spec, "test", "test")
-	w.ok(err)
+	w.save(spec)
 	if got := now(); got != "acme/web next web; acme/web trunk  L4 phone" {
 		t.Errorf("after the edit: %s", got)
 	}

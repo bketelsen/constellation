@@ -92,6 +92,7 @@ func TestSnapshot(t *testing.T) {
 
 	// The cursor resumes the stream after the events the snapshot already covers.
 	newSpec := spec("acme", "other")
+	newSpec.Project.Repo = "https://example.com/other.git"
 	f.apply(newSpec.Project)
 	stream := f.listen(token, cursor, "")
 	if got := stream.event(); got.Stream != "project/other" || got.Type != events.EventTypeProjectChanged {

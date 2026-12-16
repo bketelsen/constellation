@@ -41,6 +41,10 @@ updates:
     commit-message:
       prefix: "build"
       include: "scope"
+    # The types are those of the Node that mise.toml has. Change both together.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       npm:
         patterns: ["*"]

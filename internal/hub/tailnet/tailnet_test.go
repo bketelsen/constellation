@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
@@ -21,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"tailscale.com/envknob"
@@ -114,8 +116,8 @@ func TestTheHubHasAnAddressOfItsOwn(t *testing.T) {
 	control(t, func(s *testcontrol.Server) { s.RequireAuthKey = "tskey-auth-test" })
 	ctx := limit(t)
 	n, l := start(t, "tskey-auth-test")
-	certificate, roots := selfSigned(t)
-	n.certificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return certificate, nil }
+	certificate, private, roots := selfSigned(t)
+	n.certificate = func(context.Context, string) (cert, key []byte, err error) { return certificate, private, nil }
 	srv := &http.Server{ReadHeaderTimeout: time.Minute, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, r.Host+" "+r.Proto)
 	})}
@@ -197,14 +199,38 @@ func TestWaitsForApproval(t *testing.T) {
 
 // A node that does not end must not keep the Hub from ending.
 func TestCloseDoesNotWaitForEver(t *testing.T) {
-	release := make(chan struct{})
-	defer close(release)
-	n := &Node{limit: time.Millisecond, leave: func() error { <-release; return nil }}
-	if err := n.Close(); err == nil || !strings.Contains(err.Error(), "did not end") {
-		t.Errorf("%v", err)
-	}
-	n = &Node{limit: time.Minute, leave: func() error { return io.ErrUnexpectedEOF }}
-	if err := n.Close(); !errors.Is(err, io.ErrUnexpectedEOF) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		defer close(release)
+		n := &Node{limit: time.Second, leave: func() error { <-release; return nil }}
+		if err := n.Close(); err == nil || !strings.Contains(err.Error(), "did not end") {
+			t.Errorf("%v", err)
+		}
+		n = &Node{limit: time.Second, leave: func() error { return io.ErrUnexpectedEOF }}
+		if err := n.Close(); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("%v", err)
+		}
+	})
+}
+
+// Tailscale can take minutes for a certificate. Who waits for one must not keep the Hub from
+// ending either.
+func TestACertificateEndsWithTheHub(t *testing.T) {
+	asked := make(chan struct{})
+	n := &Node{certificate: func(ctx context.Context, _ string) (cert, key []byte, err error) {
+		close(asked)
+		<-ctx.Done()
+		return nil, nil, ctx.Err()
+	}}
+	ctx, stop := context.WithCancel(limit(t))
+	ours, theirs := net.Pipe()
+	defer theirs.Close() //nolint:errcheck // the test is over
+	ended := make(chan error, 1)
+	go func() { ended <- tls.Server(ours, n.tls(name)).HandshakeContext(ctx) }()
+	go func() { _ = tls.Client(theirs, &tls.Config{ServerName: name, MinVersion: tls.VersionTLS12}).HandshakeContext(ctx) }()
+	<-asked
+	stop()
+	if err := <-ended; !errors.Is(err, context.Canceled) {
 		t.Errorf("%v", err)
 	}
 }
@@ -231,7 +257,8 @@ func TestNoLogsGoToTailscale(t *testing.T) {
 	up := func(kind string) (<-chan string, func()) {
 		proxy, asked := recorder(t)
 		cmd := exec.CommandContext(ctx, program, t.TempDir(), kind)
-		cmd.Env = append(os.Environ(), "HTTPS_PROXY="+proxy, "https_proxy="+proxy, "NO_PROXY=", "no_proxy=", "TS_DISABLE_PORTMAPPER=true", "TS_NO_LOGS_NO_SUPPORT=false")
+		cmd.Env = append(os.Environ(), "HTTPS_PROXY="+proxy, "https_proxy="+proxy, "NO_PROXY=", "no_proxy=", "TS_DISABLE_PORTMAPPER=true", "TS_NO_LOGS_NO_SUPPORT=false",
+			"TS_ASSUME_NETWORK_UP_FOR_TEST=1")
 		said := &logs{more: make(chan struct{}, 1)}
 		cmd.Stdout, cmd.Stderr = said, said
 		stdin, err := cmd.StdinPipe()
@@ -283,7 +310,7 @@ func recorder(t *testing.T) (url string, asked <-chan string) {
 // issued is the time of the certificate, and of the one who checks it.
 var issued = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 
-func selfSigned(t *testing.T) (*tls.Certificate, *x509.CertPool) {
+func selfSigned(t *testing.T) (certificate, private []byte, roots *x509.CertPool) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -295,13 +322,14 @@ func selfSigned(t *testing.T) (*tls.Certificate, *x509.CertPool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := x509.ParseCertificate(raw)
+	secret, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	roots := x509.NewCertPool()
-	roots.AddCert(parsed)
-	return &tls.Certificate{Certificate: [][]byte{raw}, PrivateKey: key}, roots
+	certificate = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw})
+	roots = x509.NewCertPool()
+	roots.AppendCertsFromPEM(certificate)
+	return certificate, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: secret}), roots
 }
 
 func TestLocal(t *testing.T) {

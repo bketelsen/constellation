@@ -88,7 +88,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 					return err
 				}
 			}
-			node.Dir = filepath.Join(filepath.Dir(*path), "tailnet")
+			file, err := filepath.EvalSymlinks(*path) // the node stays the same, whatever name the database is opened by
+			if err != nil {
+				return err
+			}
+			node.Dir = filepath.Join(filepath.Dir(file), "tailnet")
 			return serve(ctx, db, *listen, node, *limits, *deliveries, *heartbeat, stderr)
 		})
 	case "token client":

@@ -40,8 +40,8 @@ type Node struct {
 	// leave ends the node. limit is how long Close waits for it.
 	leave func() error
 	limit time.Duration
-	// certificate is Tailscale's for the name of the node; a test has its own.
-	certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	// certificate is Tailscale's for the name of the node, with its key; a test has its own.
+	certificate func(ctx context.Context, name string) (cert, key []byte, err error)
 	missing     sync.Once
 }
 
@@ -54,7 +54,7 @@ func Start(cfg Config) (*Node, error) {
 	if err := os.Chmod(cfg.Dir, 0o700); err != nil { //nolint:gosec // a directory needs the x
 		return nil, err
 	}
-	n := &Node{log: cfg.Logger, limit: 5 * time.Second}
+	n := &Node{log: cfg.Logger, limit: 2 * time.Second}
 	n.srv = &tsnet.Server{Hostname: cfg.Name, Dir: cfg.Dir, AuthKey: cfg.Key,
 		Logf:     func(format string, args ...any) { n.log.Debug("tailnet", "message", fmt.Sprintf(format, args...)) },
 		UserLogf: n.say}
@@ -66,7 +66,7 @@ func Start(cfg Config) (*Node, error) {
 	if n.client, err = n.srv.LocalClient(); err != nil {
 		return nil, errors.Join(fmt.Errorf("tailnet: %w", err), n.Close())
 	}
-	n.certificate = n.client.GetCertificate
+	n.certificate = n.client.CertPair
 	return n, nil
 }
 
@@ -136,7 +136,13 @@ func (n *Node) tls(name string) *tls.Config {
 			if !strings.EqualFold(hello.ServerName, name) {
 				return nil, fmt.Errorf("no certificate for %q", hello.ServerName)
 			}
-			return n.certificate(hello)
+			// It ends with the Hub. Tailscale's own GetCertificate would go on for a minute.
+			cert, key, err := n.certificate(hello.Context(), name)
+			if err != nil {
+				return nil, err
+			}
+			pair, err := tls.X509KeyPair(cert, key)
+			return &pair, err
 		}}
 }
 

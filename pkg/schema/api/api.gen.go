@@ -622,7 +622,8 @@ type Home struct {
 	// The open pull requests that belong to no open delivery, as they were at the
 	// time that each repository has, for each repository of a project at GitHub. The
 	// Hub reads them in the background, so they are older than the rest. Left out
-	// before the first read, and when the Hub was started without -deliveries.
+	// until GitHub has answered for one of them, and when the Hub was started without
+	// -deliveries.
 	OtherPulls []RepoPulls `json:"otherPulls,omitzero"`
 
 	// How many runners are connected.
@@ -708,7 +709,8 @@ type Issue struct {
 	Title string `json:"title"`
 }
 
-// SHA-256 of the title and the text of an issue, in hex.
+// SHA-256 in hex of the repository, the title and the text of an issue, with a
+// newline between them. A page only sends back the one that it got.
 type IssueDigest string
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -990,8 +992,9 @@ type ProjectIssues struct {
 	// Project corresponds to the JSON schema field "project".
 	Project project.Name `json:"project"`
 
-	// owner/name on GitHub.
-	Repo string `json:"repo"`
+	// owner/name on GitHub. Left out when the Hub cannot read the project, and error
+	// says why.
+	Repo *string `json:"repo,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -1009,9 +1012,6 @@ func (j *ProjectIssues) UnmarshalJSON(value []byte) error {
 	if _, ok := raw["project"]; raw != nil && !ok {
 		return fmt.Errorf("field project in ProjectIssues: required")
 	}
-	if _, ok := raw["repo"]; raw != nil && !ok {
-		return fmt.Errorf("field repo in ProjectIssues: required")
-	}
 	type Plain ProjectIssues
 	var plain Plain
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
@@ -1020,7 +1020,7 @@ func (j *ProjectIssues) UnmarshalJSON(value []byte) error {
 	if plain.Error != nil && utf8.RuneCountInString(string(*plain.Error)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "error", 1)
 	}
-	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
 	}
 	*j = ProjectIssues(plain)
@@ -1377,7 +1377,7 @@ func (j *PushSubscription) UnmarshalJSON(value []byte) error {
 }
 
 type RepoPulls struct {
-	// When GitHub was asked for these. Left out when it has never answered.
+	// When GitHub was asked for these. Left out when it has not answered yet.
 	At *time.Time `json:"at,omitzero"`
 
 	// Why the last try to read them failed. The pull requests are those of the last
@@ -1387,11 +1387,15 @@ type RepoPulls struct {
 	// GitHub has more open pull requests than the Hub reads.
 	More bool `json:"more"`
 
+	// A project that the Hub cannot read, and whose repository it does not know. Then
+	// there are no pull requests, and error says why.
+	Project *project.Name `json:"project,omitzero"`
+
 	// Newest first. They are among the newest 100 open ones of the repository.
 	Pulls []PullLine `json:"pulls"`
 
-	// owner/name on GitHub.
-	Repo string `json:"repo"`
+	// owner/name on GitHub. Left out only with project.
+	Repo *string `json:"repo,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -1406,9 +1410,6 @@ func (j *RepoPulls) UnmarshalJSON(value []byte) error {
 	if _, ok := raw["pulls"]; raw != nil && !ok {
 		return fmt.Errorf("field pulls in RepoPulls: required")
 	}
-	if _, ok := raw["repo"]; raw != nil && !ok {
-		return fmt.Errorf("field repo in RepoPulls: required")
-	}
 	type Plain RepoPulls
 	var plain Plain
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
@@ -1417,7 +1418,7 @@ func (j *RepoPulls) UnmarshalJSON(value []byte) error {
 	if plain.Error != nil && utf8.RuneCountInString(string(*plain.Error)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "error", 1)
 	}
-	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
 	}
 	*j = RepoPulls(plain)
@@ -1536,7 +1537,7 @@ type StartIssue struct {
 	ChangeID events.Ulid `json:"changeId"`
 
 	// That of the issue that the owner read. The Hub refuses the start when the issue
-	// is another one now.
+	// is another one now, also one in another repository.
 	Digest IssueDigest `json:"digest"`
 }
 

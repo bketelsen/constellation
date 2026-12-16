@@ -5,7 +5,7 @@ import type * as runner from "./runner.gen.ts";
 import type * as sidecar from "./sidecar.gen.ts";
 
 /**
- * SHA-256 of the title and the text of an issue, in hex.
+ * SHA-256 in hex of the repository, the title and the text of an issue, with a newline between them. A page only sends back the one that it got.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "IssueDigest".
@@ -411,7 +411,7 @@ export interface Home {
   runners: number;
   drain: Drain;
   /**
-   * The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out before the first read, and when the Hub was started without -deliveries.
+   * The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out until GitHub has answered for one of them, and when the Hub was started without -deliveries.
    */
   otherPulls?: RepoPulls[];
 }
@@ -421,11 +421,15 @@ export interface Home {
  */
 export interface RepoPulls {
   /**
-   * owner/name on GitHub.
+   * owner/name on GitHub. Left out only with project.
    */
-  repo: string;
+  repo?: string;
   /**
-   * When GitHub was asked for these. Left out when it has never answered.
+   * A project that the Hub cannot read, and whose repository it does not know. Then there are no pull requests, and error says why.
+   */
+  project?: project.Name;
+  /**
+   * When GitHub was asked for these. Left out when it has not answered yet.
    */
   at?: string;
   /**
@@ -551,9 +555,9 @@ export interface IssueList {
 export interface ProjectIssues {
   project: project.Name;
   /**
-   * owner/name on GitHub.
+   * owner/name on GitHub. Left out when the Hub cannot read the project, and error says why.
    */
-  repo: string;
+  repo?: string;
   /**
    * Newest first, at most 100.
    */
@@ -680,7 +684,7 @@ export interface DeliverySummary2 {
  */
 export interface StartIssue {
   /**
-   * SHA-256 of the title and the text of an issue, in hex.
+   * SHA-256 in hex of the repository, the title and the text of an issue, with a newline between them. A page only sends back the one that it got.
    */
   digest: string;
   /**

@@ -87,10 +87,11 @@ because a task that was tried again has more than one. When the Hub has
 [removed it](hub-core.md#old-transcripts), because the work ended long ago, the page says so in its place. The
 time and the tokens of the task stay.
 
-**Starting work:** a list of the open issues of the projects. The page shows the title and the
-text of the issue, and the owner starts exactly that:
+**Starting work:** a list of the open issues of the projects. A project whose issues cannot be read
+has the reason in its place, and the others are there all the same. The page of an issue shows its
+repository, its title and its text, and the owner starts exactly that:
 
-- The request has a digest of both, as the Hub sent them. The Hub reads the issue again, and
+- The request has a digest of the three, as the Hub sent it. The Hub reads the issue again, and
   refuses the start when the digest is another one. A time would not do, because GitHub's has
   only whole seconds.
 - The approval is stored as the owner's, with the id of the request as its key, and with the
@@ -98,8 +99,10 @@ text of the issue, and the owner starts exactly that:
   ([Deliveries](deliveries.md#who-may-start-retry-and-cancel)). An issue that has an open
   delivery, for example since a label came first, starts nothing, and the page shows that
   delivery.
-- When the issue changes while the owner reads it, the page says so and keeps the text that is on
-  the screen, until the owner asks for the new one. Nothing can be started before that.
+- When the issue changes while the owner reads it, or the project gets another repository, the page
+  says so and keeps what is on the screen, until the owner asks for the new one. Nothing can be
+  started before that. A page from before an update of the Hub can have a digest of another form: its
+  start is refused the same way.
 
 **Other actions:**
 

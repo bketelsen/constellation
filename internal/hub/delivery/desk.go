@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,7 +20,7 @@ var (
 	// ErrNoIssue is returned for an issue that is not open in the project's repository.
 	ErrNoIssue = errors.New("there is no such open issue in the project's repository")
 	// ErrIssueChanged is returned for a start of something else than what is there now.
-	ErrIssueChanged = errors.New("the issue has changed since you opened it, so nothing started: read it again")
+	ErrIssueChanged = errors.New("the issue or its repository has changed since you opened it, so nothing started: read it again")
 )
 
 // OpenIssues is what the Desk reads at GitHub.
@@ -41,19 +43,20 @@ type OpenIssue struct {
 	Level string
 }
 
-// Digest stands for the title and the text. A start names it, so that the owner starts only what
-// was on the screen.
-func (i OpenIssue) Digest() string {
-	sum := sha256.Sum256([]byte(i.Title + "\n" + i.Body)) // a title has only one line
+// Digest stands for the repository, the title and the text. A start names it, so that the owner
+// starts only what was on the screen, also when the project has got another repository since.
+func (i OpenIssue) Digest(repo string) string {
+	sum := sha256.Sum256([]byte(repo + "\n" + i.Title + "\n" + i.Body)) // the first two have only one line
 	return hex.EncodeToString(sum[:])
 }
 
 // ProjectIssues are the open issues of one project.
 type ProjectIssues struct {
-	Project, Repo string
-	Issues        []OpenIssue
-	More          bool
-	Err           error // why they cannot be read
+	Project string
+	Repo    string // "" when the project cannot be read
+	Issues  []OpenIssue
+	More    bool
+	Err     error // why they cannot be read
 }
 
 // Desk shows the owner the open issues, and starts the one that the owner picks. The Intake does
@@ -70,10 +73,12 @@ type Desk struct {
 // listing is how long GitHub may take for the issues of all projects. A page waits for them.
 const listing = 8 * time.Second
 
-// Issues returns the open issues of each project with a repository at GitHub.
+// Issues returns the open issues of each project with a repository at GitHub, by the name of the
+// project. One that cannot be read is there too, with the reason, and hides no other.
 func (d *Desk) Issues(ctx context.Context) ([]ProjectIssues, error) {
 	projects, err := d.Engine.Store.Projects(ctx)
-	if err != nil {
+	var unreadable store.UnreadableProjects
+	if err != nil && !errors.As(err, &unreadable) {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, listing)
@@ -90,6 +95,10 @@ func (d *Desk) Issues(ctx context.Context) ([]ProjectIssues, error) {
 		wg.Go(func() { p.Issues, p.More, p.Err = d.GitHub.OpenIssues(ctx, p.Repo) })
 	}
 	wg.Wait()
+	for _, u := range unreadable {
+		all = append(all, ProjectIssues{Project: u.Project, Err: u.Err})
+	}
+	slices.SortFunc(all, func(a, b ProjectIssues) int { return strings.Compare(a.Project, b.Project) })
 	return all, nil
 }
 
@@ -112,7 +121,7 @@ func (d *Desk) Issue(ctx context.Context, project string, number int) (repo stri
 type Start struct {
 	Project string
 	Number  int
-	// Digest is that of the issue that the owner read.
+	// Digest is that of the issue that the owner read, in the repository where it was.
 	Digest string
 	// Browser is the name of the paired browser.
 	Browser string
@@ -156,10 +165,13 @@ func (d *Desk) start(ctx context.Context, s Start, c store.Change) (store.Delive
 	if err != nil {
 		return store.Delivery{}, err
 	}
-	if issue.Digest() != s.Digest {
+	if issue.Digest(repo) != s.Digest {
 		return store.Delivery{}, ErrIssueChanged
 	}
 	made, _, err := d.Engine.Admit(ctx, store.Approval{Key: "browser:" + s.ChangeID, By: d.Engine.Owner, Browser: s.Browser, Change: c,
 		Project: s.Project, Repo: repo, Issue: issue.Number, Title: issue.Title, Body: issue.Body, Level: issue.Level})
+	if errors.Is(err, store.ErrWrongRepo) { // the project got another one just now
+		err = ErrIssueChanged
+	}
 	return made, err
 }

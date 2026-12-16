@@ -36,11 +36,15 @@ func (h *Hub) drainAnswer(ctx context.Context) (api.Drain, error) {
 	if err != nil {
 		return api.Drain{}, err
 	}
+	return drainOf(d, on, running), nil
+}
+
+func drainOf(d store.Drain, on bool, running int) api.Drain {
 	answer := api.Drain{On: on, Running: running}
 	if on {
 		answer.Reason, answer.Since, answer.Until = &d.Reason, &d.Since, &d.Until
 	}
-	return answer, nil
+	return answer
 }
 
 // serveDrain tells whether a drain is on. Client tokens only.

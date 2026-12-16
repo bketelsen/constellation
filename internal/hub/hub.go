@@ -16,6 +16,7 @@ import (
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/internal/hub/webapp"
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
@@ -68,6 +69,7 @@ type Hub struct {
 	Config
 	ttl  time.Duration
 	wake chan struct{}
+	app  webapp.App
 
 	// offerMu orders task.cancel and lease.offer messages, so a cancellation
 	// cannot pass a resend between its store snapshot and its send.
@@ -105,11 +107,11 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if err := cfg.Store.ExtendLeases(ctx, cfg.Clock.Now().Add(ttl)); err != nil {
 		return nil, errors.Join(err, cfg.Store.Unlock())
 	}
-	return &Hub{Config: cfg, ttl: ttl, wake: make(chan struct{}, 1), limits: cfg.Limits, conns: map[string]*conn{}}, nil
+	return &Hub{Config: cfg, ttl: ttl, wake: make(chan struct{}, 1), app: webapp.New(), limits: cfg.Limits, conns: map[string]*conn{}}, nil
 }
 
 // Handler serves to runners their connection and the access to repositories, and to clients the event stream, the
-// snapshot, the projects, the creation of tasks and the deliveries. A browser gets the status page.
+// snapshot, the projects, the creation of tasks and the deliveries. A browser gets the web app.
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+runnerproto.Path, h.guard(auth.Runner, h.serveRunner))
@@ -129,7 +131,9 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/drain", h.guard(auth.Client, h.serveDrain))
 	mux.HandleFunc("POST /v1/drain", h.guard(auth.Client, h.serveStartDrain))
 	mux.HandleFunc("DELETE /v1/drain", h.guard(auth.Client, h.serveEndDrain))
-	mux.HandleFunc("GET /{$}", h.guardPage(h.servePage))
+	mux.HandleFunc("GET /v1/home", h.guardReader(h.serveHome))
+	mux.HandleFunc("GET /{$}", h.servePage)
+	mux.HandleFunc("GET /app/{file}", h.servePage)
 	return mux
 }
 

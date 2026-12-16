@@ -1,0 +1,36 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"time"
+
+	"github.com/bketelsen/constellation/pkg/schema/api"
+)
+
+// Home is all that the home page of the web app shows from the database, from one moment.
+type Home struct {
+	At         time.Time
+	Deliveries []api.DeliverySummary // in the order of DeliverySummaries
+	Drain      Drain
+	Draining   bool
+	Running    int // the tasks that hold a lease
+}
+
+// Home reads the open deliveries, up to ended of those that have ended, and whether the Hub drains.
+func (s *Store) Home(ctx context.Context, ended int) (h Home, err error) {
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return h, err
+	}
+	defer tx.Rollback() //nolint:errcheck // a read has nothing to undo
+	h.At = s.clock.Now().UTC()
+	if h.Deliveries, err = openAndEnded(ctx, tx, ended); err != nil {
+		return h, err
+	}
+	if h.Drain, h.Draining, err = s.drain(ctx, tx); err != nil {
+		return h, err
+	}
+	h.Running, err = running(ctx, tx)
+	return h, err
+}

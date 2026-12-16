@@ -2,13 +2,9 @@ package hub_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -152,79 +148,6 @@ func TestADoneChangeIsNoError(t *testing.T) {
 	}
 }
 
-// browse asks as a browser does that has a password for the Hub.
-func (f *fixture) browse(method, path, password string) (*http.Response, string) {
-	f.t.Helper()
-	req, err := http.NewRequestWithContext(context.Background(), method, f.url+path, http.NoBody)
-	f.ok(err)
-	if password != "" {
-		req.SetBasicAuth("me", password)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	f.ok(err)
-	defer resp.Body.Close() //nolint:errcheck // read to its end
-	body, err := io.ReadAll(resp.Body)
-	f.ok(err)
-	return resp, string(body)
-}
-
-func TestPage(t *testing.T) {
-	e := &engine{}
-	f := start(t, hub.Limits{}, func(c *hub.Config) { c.Deliveries = e })
-	client := f.client("phone")
-	if _, page := f.browse("GET", "/", client); !strings.Contains(page, "No delivery is open") {
-		t.Errorf("an empty page: %s", page)
-	}
-	d := f.admit(`<script>alert(1)</script>`, "a\u202eb <img src=x onerror=alert(2)>")
-	f.clock.Advance(3 * time.Minute)
-	resp, page := f.browse("GET", "/", client)
-	for _, want := range []string{"Needs you", "(1) Constellation", "&lt;script&gt;alert(1)", `a\u202eb &lt;img`, "https://github.com/acme/web/issues/7", "https://github.com/acme/web/pull/9", "3 min ago", "hub delivery retry web#7", `hub delivery retry -note "…" web#7`} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the page has no %q", want)
-		}
-	}
-	if strings.Contains(page, "No delivery is open") || strings.Contains(page, "without <code>") || strings.Count(page, "<script>") != 1 || strings.Contains(page, client) {
-		t.Errorf("the page has too much: %s", page)
-	}
-	// The browser runs the script and the style only when their hashes are right.
-	policy := resp.Header.Get("Content-Security-Policy")
-	for _, tag := range []string{"style", "script"} {
-		text := regexp.MustCompile(`(?s)<` + tag + `>(.*?)</` + tag + `>`).FindStringSubmatch(page)[1]
-		sum := sha256.Sum256([]byte(text))
-		if !strings.Contains(policy, tag+"-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"';") {
-			t.Errorf("the policy does not allow the %s: %s", tag, policy)
-		}
-	}
-	if !strings.HasPrefix(policy, "default-src 'none'") || resp.Header.Get("Cache-Control") != "no-store" {
-		t.Errorf("headers %v", resp.Header)
-	}
-	f.hub.Deliveries = nil
-	if _, page := f.browse("GET", "/", client); !strings.Contains(page, "without <code>-deliveries") {
-		t.Error("the page does not say that nothing moves")
-	}
-
-	f.hub.Deliveries = e
-	runnerToken := f.register("box", 1, store.Trust{}).token
-	for password, want := range map[string]int{"": 401, "wrong": 401, client + "x": 401, runnerToken: 403} {
-		resp, text := f.browse("GET", "/", password)
-		if resp.StatusCode != want || want == 401 && (!strings.HasPrefix(resp.Header.Get("WWW-Authenticate"), "Basic ") || !strings.Contains(text, "as the password")) {
-			t.Errorf("status %d, want %d, %v, %s", resp.StatusCode, want, resp.Header, text)
-		}
-	}
-	// A browser sends the password also when another site makes it ask, so it opens nothing else.
-	for path, method := range map[string]string{"/v1/deliveries": "GET", "/v1/events": "GET", "/v1/deliveries/" + d.ID + "/cancel": "POST", "/v1/tasks": "POST"} {
-		if resp, _ := f.browse(method, path, client); resp.StatusCode != 401 {
-			t.Errorf("%s with a password: status %d", path, resp.StatusCode)
-		}
-	}
-	if status, _ := f.request("GET", "/", client, ""); status != 401 || len(e.asked) != 0 {
-		t.Errorf("status %d, asked for %q", status, e.asked)
-	}
-	if resp, _ := f.browse("GET", "/other", client); resp.StatusCode != 404 {
-		t.Errorf("another path: status %d", resp.StatusCode)
-	}
-}
-
 // TestNotesOfAPassedCommit shows the notes of the reviews and the steward at the current commit
 // in the delivery and counts them for the page, and leaves out the notes about an older one.
 func TestNotesOfAPassedCommit(t *testing.T) {
@@ -267,13 +190,6 @@ func TestNotesOfAPassedCommit(t *testing.T) {
 			}
 			if (len(tc.want) == 0) != (whole.Summary.Notes == nil) || len(tc.want) > 0 && *whole.Summary.Notes != len(tc.want) {
 				t.Errorf("summary notes %v, want %d", whole.Summary.Notes, len(tc.want))
-			}
-			_, page := f.browse("GET", "/", client)
-			if has := strings.Contains(page, "see <code>hub delivery show"); has != (len(tc.want) > 0) {
-				t.Errorf("the page says it: %v, want %v", has, len(tc.want) > 0)
-			}
-			if len(tc.want) == 2 && !strings.Contains(page, "2 notes, see") {
-				t.Errorf("the page does not count: %s", page)
 			}
 		})
 	}

@@ -19,7 +19,11 @@ const newest = "(SELECT pos FROM events WHERE stream = 'delivery/' || d.id ORDER
 // each oldest first, and then up to ended of those that have ended, the newest end first. All
 // are from one moment.
 func (s *Store) DeliverySummaries(ctx context.Context, ended int) ([]api.DeliverySummary, error) {
-	return summaries(ctx, s.read, `WHERE d.waits_for <> 'nothing' OR d.id IN (
+	return openAndEnded(ctx, s.read, ended)
+}
+
+func openAndEnded(ctx context.Context, db querier, ended int) ([]api.DeliverySummary, error) {
+	return summaries(ctx, db, `WHERE d.waits_for <> 'nothing' OR d.id IN (
 			SELECT d.id FROM deliveries d WHERE d.waits_for = 'nothing' ORDER BY `+newest+` DESC LIMIT ?)
 		ORDER BY CASE d.waits_for WHEN 'owner' THEN 0 WHEN 'nothing' THEN 2 ELSE 1 END, CASE d.waits_for WHEN 'nothing' THEN -e.pos ELSE d.ord END`, ended)
 }

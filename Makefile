@@ -1,6 +1,6 @@
 NODE_MAJOR := $(shell node -p "process.versions.node.split('.')[0]" 2>/dev/null)
 
-.PHONY: verify check ci generate check-generated test-go test-ts sidecar test-sidecar test-keys
+.PHONY: verify check ci generate check-generated test-go test-ts web sidecar test-sidecar test-keys
 
 verify:
 	@if ! command -v node >/dev/null 2>&1; then echo "FAIL: make verify requires Node.js 22 or later and make; run: mise install"; exit 1; fi
@@ -9,7 +9,7 @@ verify:
 	node --test test/*.test.mjs
 	@if [ ! -d node_modules ]; then echo "FAIL: run npm ci first (TypeScript generator and tests)"; exit 1; fi
 	./scripts/check-generated.sh
-	$(MAKE) --no-print-directory test-go test-ts
+	$(MAKE) --no-print-directory web test-go test-ts
 
 check: verify
 
@@ -27,7 +27,12 @@ test-go:
 
 test-ts:
 	node_modules/.bin/tsc -p .
-	node --test 'ts/schema/test/*.test.ts' 'sidecar/test/*.test.ts'
+	node_modules/.bin/tsc -p web
+	node --test 'ts/schema/test/*.test.ts' 'sidecar/test/*.test.ts' 'web/test/*.test.ts'
+
+# Builds the web app, which the next build of hubd takes in.
+web:
+	node web/build.mjs
 
 # Builds the sidecar's single executable for this platform in sidecar/dist/.
 sidecar:

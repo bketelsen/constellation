@@ -60,9 +60,12 @@ func (s *Store) Drain(ctx context.Context) (Drain, bool, error) {
 	return s.drain(ctx, s.read)
 }
 
-func (s *Store) drain(ctx context.Context, q interface {
+// rowQuerier reads one row, in a transaction or not.
+type rowQuerier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}) (Drain, bool, error) {
+}
+
+func (s *Store) drain(ctx context.Context, q rowQuerier) (Drain, bool, error) {
 	var d Drain
 	var since, until int64
 	err := q.QueryRowContext(ctx, "SELECT reason, since, until FROM drain WHERE id = 1").Scan(&d.Reason, &since, &until)
@@ -77,7 +80,9 @@ func (s *Store) drain(ctx context.Context, q interface {
 }
 
 // Running is the number of tasks that hold a lease.
-func (s *Store) Running(ctx context.Context) (n int, err error) {
-	err = s.read.QueryRowContext(ctx, "SELECT count(*) FROM tasks WHERE lease_until IS NOT NULL").Scan(&n)
+func (s *Store) Running(ctx context.Context) (int, error) { return running(ctx, s.read) }
+
+func running(ctx context.Context, q rowQuerier) (n int, err error) {
+	err = q.QueryRowContext(ctx, "SELECT count(*) FROM tasks WHERE lease_until IS NOT NULL").Scan(&n)
 	return n, err
 }

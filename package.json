@@ -4,7 +4,8 @@
   "type": "module",
   "workspaces": [
     "ts/schema",
-    "sidecar"
+    "sidecar",
+    "web"
   ],
   "devDependencies": {
     "@types/node": "24.19.5",

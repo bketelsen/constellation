@@ -2,7 +2,6 @@ package hub_test
 
 import (
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -167,23 +166,5 @@ func TestDrainIsForClientsOnly(t *testing.T) {
 	}
 	if d := f.drain(http.MethodGet, client, "", http.StatusOK); d.On {
 		t.Errorf("a refused request started a drain: %+v", d)
-	}
-}
-
-func TestThePageShowsADrain(t *testing.T) {
-	f := start(t, hub.Limits{})
-	client := f.client("laptop")
-	m := f.connected("a", 4)
-	_, page := f.browse(http.MethodGet, "/", client)
-	if strings.Contains(page, "drains") {
-		t.Errorf("a page without a drain: %s", page)
-	}
-	m.accept(f.create(spec("acme", "web")))
-	f.drain(http.MethodPost, client, `{"reason":"update <b>the</b> runner","durationMs":7200000}`, http.StatusOK)
-	_, page = f.browse(http.MethodGet, "/", client)
-	for _, want := range []string{"The Hub drains", ">2026-12-15T14:00:00Z</time>", "in 2 h", "update &lt;b&gt;the&lt;/b&gt; runner", "1 task still runs"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the page has no %q: %s", want, page)
-		}
 	}
 }

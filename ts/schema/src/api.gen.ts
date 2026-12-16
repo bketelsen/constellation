@@ -283,6 +283,35 @@ export interface RetryDelivery {
   note?: string;
 }
 /**
+ * Hub -> browser, the answer of GET /v1/home: all that the home page shows, from one moment.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Home".
+ */
+export interface Home {
+  /**
+   * The time of the answer, by the Hub's clock.
+   */
+  at: string;
+  /**
+   * It changes with the files of the web app, so a page that is open for long knows when to load itself again. Empty when the Hub has no web app.
+   */
+  app: string;
+  /**
+   * As in a DeliveryList, with the last 10 that have ended.
+   */
+  deliveries: DeliverySummary[];
+  /**
+   * False when the Hub was started without -deliveries.
+   */
+  movesDeliveries: boolean;
+  /**
+   * How many runners are connected.
+   */
+  runners: number;
+  drain: Drain;
+}
+/**
  * Browser -> Hub, POST /v1/session: trade the code of hubd browser for a session. The session itself comes as a cookie.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema

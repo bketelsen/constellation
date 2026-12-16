@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A migration can run while a Hub of the version before still writes, because each hubd command opens and migrates the database. A new column whose default would be a wrong value gets its value for a new row from a trigger, not from the INSERT of the new version.",
+  "evidence": "bketelsen/constellation#130, cross-review of head 3e754387a48b187904eab5514b9acf026cd636e1",
+  "promoted_to": "internal/hub/store/order_test.go"
+}

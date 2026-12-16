@@ -321,16 +321,34 @@ func delivery(ctx context.Context, db querier, id string) (Delivery, error) {
 	return list[0], nil
 }
 
-// OpenDeliveries returns the deliveries that have not ended, oldest first.
+// OpenDeliveries returns the deliveries that have not ended, in the order of their places.
 func (s *Store) OpenDeliveries(ctx context.Context) ([]Delivery, error) {
-	return deliveries(ctx, s.read, "WHERE waits_for <> 'nothing' ORDER BY ord")
+	return deliveries(ctx, s.read, "WHERE waits_for <> 'nothing' ORDER BY place, ord")
+}
+
+// MoveFirst puts an open delivery before all others. The tasks that run go on. It returns ErrStale
+// for one that has ended.
+func (s *Store) MoveFirst(ctx context.Context, id string, c Change) error {
+	return s.tx(ctx, func(tx *tx) error {
+		if err := s.keepChange(ctx, tx, c, id); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, "UPDATE deliveries SET place = (SELECT min(place) - 1 FROM deliveries WHERE waits_for <> 'nothing') WHERE id = ? AND waits_for <> 'nothing'", id)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 1 {
+			return err
+		}
+		return ErrStale
+	})
 }
 
 // DeliveriesToMove returns the ids of the deliveries that can have something to do,
-// oldest first: the open ones, and those that have ended and left a label on their
+// in the order of their places: the open ones, and those that have ended and left a label on their
 // pull request. It reads nothing else, so one that cannot be read hides no other.
 func (s *Store) DeliveriesToMove(ctx context.Context) (ids []string, err error) {
-	rows, err := s.read.QueryContext(ctx, "SELECT id FROM deliveries WHERE waits_for <> 'nothing' OR labelled = 1 ORDER BY ord")
+	rows, err := s.read.QueryContext(ctx, "SELECT id FROM deliveries WHERE waits_for <> 'nothing' OR labelled = 1 ORDER BY place, ord")
 	if err != nil {
 		return nil, err
 	}

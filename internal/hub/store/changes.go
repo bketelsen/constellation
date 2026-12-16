@@ -16,6 +16,9 @@ var changesSQL string
 //go:embed approvals.sql
 var approvalsSQL string
 
+//go:embed order.sql
+var orderSQL string
+
 // changeAge is how far the time in the id of a change can be from the Hub's. An id is kept for
 // longer than it is taken, so none is forgotten and then done again.
 const (

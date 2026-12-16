@@ -145,7 +145,7 @@ export interface Drain {
   running: number;
 }
 /**
- * Hub -> client, the answer of GET /v1/deliveries: first the deliveries that wait for the owner, then the other open ones, each oldest first, then the newest ones that have ended.
+ * Hub -> client, the answer of GET /v1/deliveries: first the deliveries that wait for the owner, then the other open ones, each in the order that the owner gives the work, then the newest ones that have ended.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "DeliveryList".
@@ -367,7 +367,7 @@ export interface RetryDelivery {
   changeId?: events.Ulid;
 }
 /**
- * Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. No body is the same as an empty one.
+ * Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. Also for POST /v1/deliveries/{delivery}/first: put it before all other open ones. No body is the same as an empty one.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "CancelDelivery".

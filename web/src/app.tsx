@@ -89,7 +89,7 @@ function open(): void {
   } else {
     show<Home>(
       home,
-      (shown) => <Frame key="home" shown={shown} notice={notice}>{(value, now) => <HomePage value={value} now={now} />}</Frame>,
+      (shown) => <Frame key="home" shown={shown} notice={notice}>{(value, now) => <HomePage value={value} now={now} actions={actions} />}</Frame>,
       (value) => {
         const needs = groups(value).needsYou.length;
         return needs > 0 ? `(${needs}) Constellation` : "Constellation";

@@ -1200,6 +1200,40 @@ func TestAChangeWithAnIDIsMadeOnce(t *testing.T) {
 	w.ok(errors.Join(<-answers, <-answers))
 }
 
+func TestTheOwnerChangesTheOrder(t *testing.T) {
+	w := newWorld(t)
+	first := w.admit()
+	second, _, err := w.engine.Admit(ctx, store.Approval{Key: "other", By: owner, Project: "web", Repo: "acme/web", Issue: 99, Title: "Other"})
+	w.ok(err)
+	change := ulid.MustNew(ulid.Timestamp(w.clock.Now()), rand.Reader).String()
+	order := func(want ...string) {
+		t.Helper()
+		if got, err := w.db.DeliveriesToMove(ctx); err != nil || !slices.Equal(got, want) {
+			t.Errorf("the order is %q, want %q, %v", got, want, err)
+		}
+	}
+	// Two of the same at the same time are one, and both hear that it is done.
+	answers := make(chan error, 2)
+	for range 2 {
+		go func() { _, err := w.engine.First(ctx, second.ID, change); answers <- err }()
+	}
+	w.ok(errors.Join(<-answers, <-answers))
+	order(second.ID, first)
+	_, err = w.engine.First(ctx, first, "")
+	w.ok(err)
+	_, err = w.engine.First(ctx, second.ID, change)
+	w.ok(err)
+	order(first, second.ID)
+	_, err = w.engine.Cancel(ctx, second.ID, "")
+	w.ok(err)
+	if _, err := w.engine.First(ctx, second.ID, ""); !errors.Is(err, delivery.ErrEnded) {
+		t.Errorf("a delivery that has ended: %v", err)
+	}
+	if _, err := w.engine.First(ctx, "nothing", ""); !errors.Is(err, store.ErrNoDelivery) {
+		t.Errorf("an unknown delivery: %v", err)
+	}
+}
+
 func TestACoderThatChangesNothingAsksTheOwner(t *testing.T) {
 	w := newWorld(t)
 	id := w.admit()

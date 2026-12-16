@@ -47,8 +47,9 @@ func (j *ApplyProject) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. No body is
-// the same as an empty one.
+// Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. Also for
+// POST /v1/deliveries/{delivery}/first: put it before all other open ones. No body
+// is the same as an empty one.
 type CancelDelivery struct {
 	// As in RetryDelivery.
 	ChangeID *events.Ulid `json:"changeId,omitzero"`
@@ -104,8 +105,8 @@ type Delivery struct {
 }
 
 // Hub -> client, the answer of GET /v1/deliveries: first the deliveries that wait
-// for the owner, then the other open ones, each oldest first, then the newest ones
-// that have ended.
+// for the owner, then the other open ones, each in the order that the owner gives
+// the work, then the newest ones that have ended.
 type DeliveryList struct {
 	// Deliveries corresponds to the JSON schema field "deliveries".
 	Deliveries []DeliverySummary `json:"deliveries"`

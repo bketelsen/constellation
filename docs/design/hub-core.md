@@ -92,7 +92,11 @@ global, owner, project, the provider's starts per minute, and a runner. A runner
 when it is connected, `Config.Match` accepts it and it has a free slot. The
 runner with the most free slots gets the task.
 
-- The queue order is priority (lower first), then age. A task that cannot start
+- The queue order is priority (lower first), then age. Only the steps of
+  [deliveries](deliveries.md#the-order-of-the-work) change places among themselves, so that they stand
+  in the order of the deliveries. All other tasks keep the place that their age gives them. The
+  view `queue` in [`order.sql`](../../internal/hub/store/order.sql) is this rule, and the scheduler,
+  the [snapshot](#snapshot) and the Hub's list of open tasks all read it. A task that cannot start
   does not hold up the ones behind it.
 - A queued task's `reason` says what it waits for, such as `project slot full`.
 - `project.limits.slots` of the task's spec sets a project's limit, else the
@@ -225,10 +229,11 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
 
 | Request | Answer |
 | --- | --- |
-| `GET /v1/deliveries` | 200 with a `DeliveryList`: what waits for the owner, then the other open ones, each oldest first, then the last 50 that have ended |
+| `GET /v1/deliveries` | 200 with a `DeliveryList`: what waits for the owner, then the other open ones, each in [the order of the work](deliveries.md#the-order-of-the-work), then the last 50 that have ended |
 | `GET /v1/deliveries/{delivery}` | 200 with a `Delivery`: also the text of the issue, the plan, the open findings, the notes of the passing reviews, all evidence and `tasks`: every task that the delivery has made, with its time and tokens (see below). 404: there is none |
 | `POST /v1/deliveries/{delivery}/retry` with a `RetryDelivery` | 200 with the `DeliverySummary` after it. 404: there is none, or the Hub was started without `-deliveries`. 409: it does not wait for the owner, it is ready and the request has no note, it has ended, or the id of the change is refused (see below). 502: the Hub could not do it, for example because GitHub did not answer |
 | `POST /v1/deliveries/{delivery}/cancel` with a `CancelDelivery`, or without a body | 200 with the `DeliverySummary` after it. 404: as for a retry. 409: it has already ended, or the id of the change is refused. 502: as for a retry |
+| `POST /v1/deliveries/{delivery}/first` with a `CancelDelivery`, or without a body | 200 with the `DeliverySummary`. The delivery comes before all other open ones. 404, 409, 500 and 502: as for a cancel |
 
 - Each answer is from one moment. A `Delivery` has the time of it, and the version of the web
   app's files as in a [`Home`](#the-home-page). A delivery that the engine cannot read is still
@@ -260,7 +265,7 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
   says that the change is done, or that the Hub cannot tell. For a request that is sent again, only
   409 and 502 say that the one before did not make it either.
 
-- **The id of a change.** Both can have a `changeId`, a ULID that the caller made
+- **The id of a change.** All three can have a `changeId`, a ULID that the caller made
   ([ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)), and a browser must
   send one.
   - The Hub stores it in the transaction that makes the change. The same request with the same id
@@ -382,7 +387,8 @@ consistent read, in the shape of
 ([ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)).
 The tasks are first those holding a slot, then the queue in run order; finished
 tasks are left out. A client continues with `Last-Event-ID` set to the snapshot
-`cursor` (nil while the log is empty). If that id is not in the log, the stream
+`cursor` (nil while the log is empty). A change of the order has no event, so only the next snapshot
+shows it. If that id is not in the log, the stream
 sends `reset` as for any unknown id.
 
 ### Access to a repository
@@ -429,7 +435,7 @@ A browser of the owner has a session instead of a token
   session, which comes as a cookie, and answers with a `Session`. Pairing a name again ends the
   session that it had. The Hub keeps only hashes, in tables of their own.
 - **What a session opens:** `GET /v1/home`, `GET /v1/events`, `GET /v1/deliveries`,
-  `GET /v1/deliveries/{delivery}`, a retry or a cancel of a delivery, and
+  `GET /v1/deliveries/{delivery}`, a retry, a cancel and the order of a delivery, and
   [issues](#issues-in-the-api). What changes something needs a `changeId` and a body of the type
   `application/json`. All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
   that header is never taken for one of a browser.

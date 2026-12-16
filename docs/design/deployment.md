@@ -51,6 +51,10 @@ who may use Incus and `sudo` there:
 - In the VM, [`setup.sh`](../../deploy/runner/setup.sh) installs the packages, the agent programs
   in fixed versions, the firewall and the service `constellation-runner`. Node and `mise` are
   checked against sums in the script. The agent programs come from npm by their version.
+- **Programs that a project's checks need** come from its `mise.toml`, or from
+  [`sandbox.prepare`](task-sandbox.md#tools-and-dependencies), because a task cannot install packages. What only Debian has must be in the
+  VM: it goes into the list in `setup.sh`, and by hand into each VM that is there already, with
+  `incus exec constellation-runner -- apt-get install PACKAGE`. No release does that.
 
 The VM has the settings in `/etc/constellation/runner.env`, the token in `token.env` beside it
 for root only, and the sign-ins in `/home/runner/signin`. The updater and its settings are in the

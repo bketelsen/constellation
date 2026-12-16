@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Constellation has no releases yet. Only the `main` branch gets fixes.
+Only the newest release gets fixes, as a new release from the `main` branch.
 
 ## Reporting a vulnerability
 

@@ -106,11 +106,13 @@ baseline B17, rules R1 to R12).
 
 ## Releases and dependencies
 
-Constellation is pre-release and has no tags and no releases.
+Constellation is pre-release: its major version is 0.
 [ADR-0027](docs/adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
-says how one is made. Nobody makes the first one before the ruleset for the
-tags `v*` and the environment `release` are there
+says how a release is made. It rests on the ruleset for the tags `v*` and the
+environment `release`
 ([the two settings](docs/design/updater.md#the-two-settings-on-github)).
+A release reaches the owner's machines by itself, through the
+[updater](docs/design/updater.md).
 
 - Tag format: `vMAJOR.MINOR.PATCH`.
 - How a release starts: the owner runs `make bump` at a terminal,
@@ -130,8 +132,8 @@ tags `v*` and the environment `release` are there
   - The 3 vendored core files (see **Vendored files**), each pinned by core
     commit and sha256 in `checkVendored()` of
     [`scripts/check-template.mjs`](scripts/check-template.mjs).
-- Who uses this repository: nobody depends on it yet, since nothing is
-  released.
+- Who uses this repository: the owner's own Hub and runners. No other
+  repository depends on it.
 
 ## Documentation rules
 

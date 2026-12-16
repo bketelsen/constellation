@@ -125,7 +125,8 @@ kills the updater after it.
   systemctl enable --now constellation-updater.timer
   ```
 
-- **Once a day** the timer starts it, at 04:00, and 2 minutes after the machine starts.
+- **Once a day** the timer starts it, at 04:00, and 2 minutes after the machine starts. The time is the machine's own: the VM of a
+  runner has UTC, whatever its host has.
 - **The flags** are in `UPDATER_ARGS` in that file: `-role`, `-name` for the reason of the drain, `-wait`
   (3 hours), and `-age`, how old a release has to be. It is 36 hours for a Hub, so that the runners come first.
 - **The folder `old`** there has the files and the database from before the last update. The

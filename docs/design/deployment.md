@@ -60,19 +60,8 @@ same places as on the Hub's machine.
 
 ### The first start
 
-1. **The programs.** There is no release yet. In the repository, on a machine of the same
-   architecture:
-
-   ```
-   mise install
-   mise exec -- npm ci --ignore-scripts
-   mise exec -- make release-files
-   ```
-
-   Copy the archive in `dist/` to the machines and unpack it. Run the scripts in its folder, where
-   `DIR` is `.`. The updater leaves such programs alone.
-
-   With a release, download the archive, `SHA256SUMS` and the attestation instead, and check them
+1. **The programs.** Download the archive of the newest
+   [release](https://github.com/bketelsen/constellation/releases), `SHA256SUMS` and the attestation, and check them
    before anything else, with your own `gh`, the release's tag as `V`, and `amd64` or `arm64` as `ARCH`:
 
    ```
@@ -80,6 +69,17 @@ same places as on the Hub's machine.
    gh attestation verify constellation_${V}_linux_$ARCH.tar.gz --bundle constellation_$V.attestation.json \
      --repo bketelsen/constellation --source-ref refs/tags/$V --deny-self-hosted-runners \
      --cert-identity https://github.com/bketelsen/constellation/.github/workflows/release.yml@refs/tags/$V
+   ```
+
+   Copy the archive to the machines and unpack it. Run the scripts in its folder, where `DIR` is `.`.
+
+   Programs that are no release, for a trial, come from the repository, on a machine of the same
+   architecture. The updater leaves them alone:
+
+   ```
+   mise install
+   mise exec -- npm ci --ignore-scripts
+   mise exec -- make release-files
    ```
 
 2. **The Hub.** Run `sudo ./deploy/hub/install.sh DIR`. Write `deliveries.json`, with
@@ -160,7 +160,7 @@ start with `-chief` in `RUNNER_ARGS`, and a Hub does not start with `chief` in `
 
 ### A new version
 
-By hand, as below, or by the [updater](updater.md), which is installed and not turned on. A release that
+The [updater](updater.md) installs each release once [it is turned on](updater.md#operational-notes). Or by hand, as below. A release that
 changes the setup of the VMs always needs the steps by hand.
 
 1. `hub drain start -for 12h "new version"`. Go on when `hub drain show` says `draining` and that

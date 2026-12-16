@@ -23,7 +23,7 @@ The `schema/README.md` file lists each contract and the rules the schemas enforc
 
 ## Deploy
 
-There is no release yet; [ADR-0027](docs/adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md) says how one is made. The scripts in `deploy/` put the Hub on a machine and each runner in a VM; [Deployment](docs/design/deployment.md) has the steps. For development, `hubd serve` runs the Hub and `runner` connects a machine to it, and `hub` starts a task; see [Hub core](docs/design/hub-core.md), [Runner and sidecar](docs/design/runner-sidecar.md) and [Command-line client](docs/design/cli.md).
+The [releases](https://github.com/bketelsen/constellation/releases) have an archive for each architecture, with an attestation of where it was built. The scripts in `deploy/` put the Hub on a machine and each runner in a VM; [Deployment](docs/design/deployment.md) has the steps. For development, `hubd serve` runs the Hub and `runner` connects a machine to it, and `hub` starts a task; see [Hub core](docs/design/hub-core.md), [Runner and sidecar](docs/design/runner-sidecar.md) and [Command-line client](docs/design/cli.md).
 
 ## Develop
 

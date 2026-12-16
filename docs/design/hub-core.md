@@ -309,7 +309,8 @@ news to whom and when to say it, and a channel brings it there
 - **What is new to a target,** such as a browser: a delivery that waits for the owner and came into its
   state after the place in the log that the channel has stored for the target. A change within the
   state, such as that of the label, is not new. The Hub looks at each change of the log, and reads
-  what waits anew for each target.
+  the targets and what waits anew for each target. When a target ends, it looks once more after a
+  minute, because another one can have taken its place.
 - **After a notification** the channel stores the new place. The next one for this target waits a minute.
   It is sent twice only when the answer of the service gets lost, or when the Hub ends between the
   answer and the store.

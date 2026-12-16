@@ -196,10 +196,11 @@ func TestAChannelThatFails(t *testing.T) {
 	w.expect(time.Minute)
 	w.clock.Advance(time.Minute)
 	w.gone = nil
-	w.expect(0)
+	w.expect(time.Minute)
 	if len(w.targets) != 0 {
 		t.Errorf("%v are still there", w.targets)
 	}
+	w.expect(0)
 }
 
 // What is true can change while a message is on its way.
@@ -214,6 +215,20 @@ func TestWhileAMessageIsSent(t *testing.T) {
 	w.to(&d, ready, "")
 	w.clock.Advance(time.Hour)
 	w.expect(0, "a"+first, "b"+first)
+
+	// Meanwhile b turns them off and on again, so it knows the news. Then another one takes its
+	// place, with what b did not know.
+	w.clock.Advance(time.Hour)
+	again := func() { w.to(&d, checking, "again"); w.to(&d, ready, "") }
+	again()
+	w.during = func(string) { _, w.targets[1].Pos, _ = w.db.WaitingForOwner(ctx) }
+	w.expect(0, "a"+first)
+	w.clock.Advance(time.Hour)
+	again()
+	w.during = func(string) { w.targets[1].ID = "c" }
+	w.expect(time.Minute, "a"+first)
+	w.during = nil
+	w.expect(0, "c"+first)
 }
 
 // What was sent is not sent again, whatever fails after it.

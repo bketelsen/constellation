@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -126,17 +127,34 @@ func (n *Notifier) pass(ctx context.Context) (next time.Time) {
 			n.sent[t.ID] = &history{}
 		}
 	}
-	for _, t := range targets {
-		// For each anew, because the one before can have taken long.
+	for i, t := range targets {
+		// All is read anew for each, because the one before can have taken long.
+		if i > 0 {
+			if targets, err = n.channel.Targets(ctx); err != nil {
+				return n.unread(ctx, err)
+			}
+			at := slices.IndexFunc(targets, func(now Target) bool { return now.ID == t.ID })
+			if at < 0 {
+				next = earlier(next, n.now().Add(again)) // another one can have taken its place
+				continue
+			}
+			t = targets[at]
+		}
 		waiting, pos, err := n.store.WaitingForOwner(ctx)
 		if err != nil {
 			return n.unread(ctx, err)
 		}
-		if due := n.tell(ctx, t, waiting, pos); !due.IsZero() && (next.IsZero() || due.Before(next)) {
-			next = due
-		}
+		next = earlier(next, n.tell(ctx, t, waiting, pos))
 	}
 	return next
+}
+
+// earlier returns the earlier of two times. The zero time stands for never.
+func earlier(a, b time.Time) time.Time {
+	if a.IsZero() || !b.IsZero() && b.Before(a) {
+		return b
+	}
+	return a
 }
 
 func (n *Notifier) unread(ctx context.Context, err error) (next time.Time) {
@@ -180,7 +198,7 @@ func (n *Notifier) tell(ctx context.Context, t Target, waiting []store.ForOwner,
 	if errors.Is(err, ErrGone) {
 		n.logger.Info("a target wants no more notifications", "target", t.Name)
 		if err = n.channel.Forget(ctx, t.ID); err == nil {
-			return next
+			return n.now().Add(again) // another one can have taken its place
 		}
 	}
 	wait := min(again<<min(h.tries, 10), atMost)

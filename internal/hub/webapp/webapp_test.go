@@ -10,7 +10,8 @@ import (
 )
 
 func TestServe(t *testing.T) {
-	files := fstest.MapFS{"index.html": {Data: []byte(`<!DOCTYPE html><meta name="version" content="VERSION">`)}, "app.js": {Data: []byte("1")}, "app.css": {Data: []byte("a{}")}, "icon.svg": {Data: []byte("<svg/>")}}
+	files := fstest.MapFS{"index.html": {Data: []byte(`<!DOCTYPE html><meta name="version" content="VERSION">`)}, "app.js": {Data: []byte("1")}, "app.css": {Data: []byte("a{}")}, "icon.svg": {Data: []byte("<svg/>")},
+		"icon.png": {Data: []byte("png")}, "sw.js": {Data: []byte("3")}, "manifest.webmanifest": {Data: []byte("{}")}}
 	app := read(files)
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", app)
@@ -22,10 +23,14 @@ func TestServe(t *testing.T) {
 		mux.ServeHTTP(w, r)
 		return w.Result()
 	}
-	for path, kind := range map[string]string{"/": "text/html", "/app/app.js": "text/javascript", "/app/app.css": "text/css", "/app/icon.svg": "image/svg+xml"} {
+	for path, kind := range map[string]string{"/": "text/html", "/app/app.js": "text/javascript", "/app/app.css": "text/css", "/app/icon.svg": "image/svg+xml",
+		"/app/icon.png": "image/png", "/app/sw.js": "text/javascript", "/app/manifest.webmanifest": "application/manifest+json"} {
 		resp := ask(path, "")
 		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), kind) || resp.Header.Get("X-Content-Type-Options") != "nosniff" || resp.Header.Get("Cache-Control") != "no-cache" {
 			t.Errorf("%s: %d, %v", path, resp.StatusCode, resp.Header)
+		}
+		if got, want := resp.Header.Get("Service-Worker-Allowed"), map[bool]string{true: "/"}[path == "/app/sw.js"]; got != want {
+			t.Errorf("%s: a service worker for %q", path, got)
 		}
 		if again := ask(path, resp.Header.Get("ETag")); again.StatusCode != http.StatusNotModified {
 			t.Errorf("%s again: %d", path, again.StatusCode)

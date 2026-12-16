@@ -1,6 +1,7 @@
 import type { DeliverySummary, Home } from "@constellation/schema/api";
 import { useState } from "preact/hooks";
 import type { Actions } from "./actions.ts";
+import { Notifications } from "./push.tsx";
 import { Card, Link, type Now, Time } from "./card.tsx";
 import { clean, groups, others, pullState, sentence, standstill } from "./words.ts";
 
@@ -20,6 +21,7 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
       <Group title="Moving" list={all.moving} now={now} actions={home.movesDeliveries ? actions : undefined} />
       {home.movesDeliveries && <OtherPulls home={home} now={now} />}
       <Group title="Recent" list={all.recent} now={now} />
+      {home.movesDeliveries && <Notifications />}
     </main>
   );
 }

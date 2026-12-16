@@ -261,6 +261,49 @@
         "checks": { "enum": ["passed", "failed", "running"], "description": "Of the newest commit. Left out when it has no checks." }
       }
     },
+    "PushState": {
+      "description": "Hub -> browser, the answer of GET /v1/push: what a browser needs to turn its notifications on, and whether they are.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "endpoints"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "maxLength": 200, "description": "The Hub's public key for push services, in base64url." },
+        "endpoints": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Where the Hub sends the notifications of this session. A browser and an app that was installed from it can have the same session, so each looks for its own." }
+      }
+    },
+    "EndPush": {
+      "description": "Browser -> Hub, the body of DELETE /v1/push: turn notifications off at this address.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoint"],
+      "properties": {
+        "endpoint": { "type": "string", "minLength": 1, "maxLength": 2048 }
+      }
+    },
+    "PushSubscription": {
+      "description": "Browser -> Hub, the body of POST /v1/push: turn notifications on for this browser. All of it comes from the PushSubscription of the browser.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoint", "publicKey", "auth"],
+      "properties": {
+        "endpoint": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "publicKey": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "maxLength": 200, "description": "p256dh, in base64url." },
+        "auth": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "maxLength": 200, "description": "In base64url." }
+      }
+    },
+    "PushMessage": {
+      "description": "Hub -> service worker of the web app, the encrypted text of a notification.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "body", "to", "tag", "count"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "body": { "type": "string" },
+        "to": { "type": "string", "pattern": "^#", "description": "The page that it opens, as the part of the address after the path." },
+        "tag": { "type": "string", "minLength": 1, "description": "A newer notification with the same tag takes the place of an older one." },
+        "count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "How many deliveries wait for the owner, for the app's icon." }
+      }
+    },
     "IssueList": {
       "description": "Hub -> browser, the answer of GET /v1/issues: the open issues of each project with a repository at GitHub.",
       "type": "object",

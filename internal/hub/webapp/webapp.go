@@ -9,7 +9,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
+	"slices"
 )
 
 //go:embed all:dist
@@ -21,11 +23,15 @@ var types = map[string]string{
 	"app.js":     "text/javascript; charset=utf-8",
 	"app.css":    "text/css; charset=utf-8",
 	"icon.svg":   "image/svg+xml",
+	"icon.png":   "image/png",
+	"sw.js":      "text/javascript; charset=utf-8",
+
+	"manifest.webmanifest": "application/manifest+json",
 }
 
 // policy lets the page run its own files only and load nothing from elsewhere, whatever a text
 // of an issue or an agent brings into it.
-const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 type file struct {
 	body []byte
@@ -50,7 +56,7 @@ func New() App {
 func read(from fs.FS) App {
 	app := App{files: map[string]file{}}
 	all := sha256.New()
-	for _, name := range []string{"index.html", "app.js", "app.css", "icon.svg"} {
+	for _, name := range slices.Sorted(maps.Keys(types)) {
 		body, err := fs.ReadFile(from, name)
 		if err != nil {
 			return App{}
@@ -90,6 +96,9 @@ func (a App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	header.Set("Content-Type", types[name])
+	if name == "sw.js" {
+		header.Set("Service-Worker-Allowed", "/") // it opens the page, which is above its own directory
+	}
 	header.Set("Cache-Control", "no-cache") // ask each time, and get nothing when it is the same
 	header.Set("ETag", f.tag)
 	if r.Header.Get("If-None-Match") == f.tag {

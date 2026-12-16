@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "GET /v1/tasks and POST /v1/tasks/{task}/cancel must not load task specs (up to 4 MiB each, and kept in the spec cache) for answers that need only the summary fields and the delivery-step marker. Read them with store.TaskSummaries and store.TaskSummary.",
+  "evidence": "bketelsen/constellation#101, review of head 079e9c43800fa925c8e788eb3ca97f33ed36b044",
+  "promoted_to": "internal/hub/store/task_summaries_test.go"
+}

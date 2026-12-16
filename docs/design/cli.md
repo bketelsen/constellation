@@ -53,6 +53,8 @@ loopback address and not through a proxy, and no redirect is followed.
 | `hub project apply -f FILE` | Saves the spec in a YAML or JSON file. Prints `web: saved as version 2`, or `web: unchanged, still version 2` |
 | `hub project get NAME` | Prints the current version as YAML, or the one that `-version N` names. The output can be applied again |
 | `hub task new -project NAME -model PROVIDER/ID PROMPT` | Queues a task and prints its id. `-model-file FILE` takes a whole `Model` of the sidecar contract instead of `-model`; `-agent ID` names another agent than `coder` |
+| `hub task list` | Prints the tasks that have not ended, oldest first: the id, the state, the project and how long ago it was made, and below it the reason when there is one. Says `no tasks that have not ended` when there is none. Text that an agent wrote is cleaned as in `hub delivery list` |
+| `hub task cancel TASK` | Cancels a task that is queued or running and prints its state after that. A queued task is `cancelled` at once; a running one shows `running, cancelling` until its runner has stopped. A task that has ended or does not exist is an error (exit 1). A task that is a step of a delivery is refused with the advice to use `hub delivery cancel`, because the delivery would start it again |
 | `hub tail TASK` | Prints the task from its first event until it ends |
 | `hub delivery list` | Prints the open [deliveries](deliveries.md) and the last 50 that have ended, what needs you first |
 | `hub delivery show DELIVERY` | Prints all about one: its state, the plan, the open findings and what each step and check said |
@@ -131,8 +133,8 @@ as `hub delivery list`, so an older one needs its id.
   from its start.
 - A task that waits shows why in its `[queued]` line, such as
   `no runner with labels tool:podman`.
-- There is no command to list or cancel tasks yet.
-- A request other than the event stream and a change of a delivery ends after 30 seconds. When `hub task new`
+- `hub task list` shows the steps of deliveries too; only `hub delivery cancel` can end one.
+- A request other than the event stream and a change of a delivery or a task ends after 30 seconds. When `hub task new`
   ends that way, the task may have been created.
 
 ## References

@@ -15,6 +15,7 @@ import (
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	pproject "github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 	"github.com/bketelsen/constellation/pkg/wire"
@@ -198,6 +199,63 @@ func (s *Store) Task(ctx context.Context, id string) (Task, error) {
 // slot, then the queue in the order it runs, each with the reason it waits.
 func (s *Store) OpenTasks(ctx context.Context) ([]Task, error) {
 	return s.tasks(ctx, "WHERE state NOT IN ('done', 'failed', 'cancelled') ORDER BY state = 'queued', priority, ord")
+}
+
+// TaskSummaries returns the tasks that have not ended, oldest first, as the summaries that
+// the API shows. It reads the columns of the table and never the spec, so a task with a large
+// prompt costs the Hub no memory here and nothing enters the spec cache.
+func (s *Store) TaskSummaries(ctx context.Context) ([]api.TaskSummary, error) {
+	list, _, err := s.taskSummaries(ctx, false, "WHERE state NOT IN ('done', 'failed', 'cancelled') ORDER BY created_at, id")
+	return list, err
+}
+
+// TaskSummary returns one task as TaskSummaries does, and whether it is a step of a delivery.
+// Only this one-task read looks for the marker, which makes SQLite read the stored spec of that
+// task; the list does not.
+func (s *Store) TaskSummary(ctx context.Context, id string) (api.TaskSummary, bool, error) {
+	list, steps, err := s.taskSummaries(ctx, true, "WHERE id = ?", id)
+	if err == nil && len(list) == 0 {
+		err = ErrNoTask
+	}
+	if err != nil {
+		return api.TaskSummary{}, false, err
+	}
+	return list[0], steps[0], nil
+}
+
+// taskSummaries has SQLite look for the step marker in the stored spec when withStep is set,
+// so the spec itself does not leave the database. Without it the spec column is not touched.
+func (s *Store) taskSummaries(ctx context.Context, withStep bool, where string, args ...any) ([]api.TaskSummary, []bool, error) {
+	step := "0"
+	if withStep {
+		step = "json_type(spec, '$.step') IS NOT NULL"
+	}
+	rows, err := s.read.QueryContext(ctx, `SELECT id, project_id, state, reason, cancelling, created_at, `+step+` FROM tasks `+where, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
+	list := []api.TaskSummary{}
+	var steps []bool
+	for rows.Next() {
+		var t api.TaskSummary
+		var id, project, reason string
+		var created int64
+		var step bool
+		if err := rows.Scan(&id, &project, &t.State, &reason, &t.Cancelling, &created, &step); err != nil {
+			return nil, nil, err
+		}
+		// The column stays set when a task ends, because the leases use it; the API says
+		// that a task that has ended is not being cancelled.
+		t.Cancelling = t.Cancelling && t.State != events.TaskStateDone && t.State != events.TaskStateFailed && t.State != events.TaskStateCancelled
+		t.ID, t.Project, t.CreatedAt = events.Ulid(id), pproject.Name(project), time.UnixMilli(created).UTC()
+		if reason != "" {
+			t.Reason = &reason
+		}
+		list = append(list, t)
+		steps = append(steps, step)
+	}
+	return list, steps, rows.Err()
 }
 
 func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, error) {

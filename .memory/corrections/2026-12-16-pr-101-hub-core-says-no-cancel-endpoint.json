@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "docs",
+  "correction": "When a change adds an endpoint, search the design docs for text that says it does not exist yet. docs/design/hub-core.md still said CancelTask had no endpoint after POST /v1/tasks/{task}/cancel was added.",
+  "evidence": "bketelsen/constellation#101, review of head 2bdf357fb5a2a6b43e4df443e6802b014f8f66ee",
+  "promoted_to": "docs/design/hub-core.md"
+}

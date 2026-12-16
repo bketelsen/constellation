@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "The task summary must say cancelling=false for a task that is done, failed or cancelled, because the store leaves the column set when a runner confirms a cancel or a lease ends. The summaries are the one place that corrects it; the store still writes the column for the leases.",
+  "evidence": "bketelsen/constellation#101, review of head f0b259e1140e6ffa5bd32174b52271efb5409ab3",
+  "promoted_to": "internal/hub/store/leases_test.go"
+}

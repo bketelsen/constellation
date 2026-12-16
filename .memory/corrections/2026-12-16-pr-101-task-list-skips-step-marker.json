@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "GET /v1/tasks must not evaluate the delivery-step marker (json_type on the spec) for every open task, because that makes SQLite read and parse each spec of up to 4 MiB. Only the cancel of one task looks for the marker.",
+  "evidence": "bketelsen/constellation#101, review of head 5ca2053d3d7a654e3d4fd3d1581ea7d9a738ea27",
+  "promoted_to": "internal/hub/store/task_summaries_test.go"
+}

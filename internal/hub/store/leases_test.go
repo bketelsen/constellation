@@ -446,3 +446,20 @@ func TestAppendTaskEventsIsAtomic(t *testing.T) {
 		t.Errorf("after the valid third event:\n got %q\nwant %q", got, want)
 	}
 }
+
+// A task that has ended is not being cancelled, though the column stays set for the leases:
+// the summary of the list and of the cancel says so.
+func TestSummaryOfEndedTaskIsNotCancelling(t *testing.T) {
+	l := lease(t)
+	l.ok(l.accept())
+	_, _, err := l.Cancel(ctx, l.task)
+	l.ok(err)
+	if got, _, err := l.TaskSummary(ctx, l.task); err != nil || !got.Cancelling || got.State != events.TaskStateRunning {
+		t.Fatalf("while the runner stops: %+v, %v", got, err)
+	}
+	l.ok(l.Finish(ctx, l.runner, &runner.TaskDone{LeaseID: l.lease, Status: runner.TaskDoneStatusCancelled, Artifacts: []string{}}))
+	got, _, err := l.TaskSummary(ctx, l.task)
+	if err != nil || got.State != events.TaskStateCancelled || got.Cancelling {
+		t.Errorf("after the runner confirms: %+v, %v", got, err)
+	}
+}

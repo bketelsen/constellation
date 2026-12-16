@@ -64,6 +64,35 @@ export interface TaskCreated {
   id: events.Ulid;
 }
 /**
+ * Hub -> client, the answer of GET /v1/tasks: the tasks that have not ended, oldest first.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "TaskList".
+ */
+export interface TaskList {
+  tasks: TaskSummary[];
+}
+/**
+ * Hub -> client: where a task is. The answer of POST /v1/tasks/{task}/cancel, and an item of a TaskList.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "TaskSummary".
+ */
+export interface TaskSummary {
+  id: events.Ulid;
+  state: events.TaskState;
+  project: project.Name;
+  createdAt: string;
+  /**
+   * Why it is in this state, such as what a queued task waits for. It can have a runner's words.
+   */
+  reason?: string;
+  /**
+   * True when a runner holds the task and has been told to stop, and the task has not ended yet.
+   */
+  cancelling: boolean;
+}
+/**
  * Hub -> client, the answer of GET /v1/deliveries: first the deliveries that wait for the owner, then the other open ones, each oldest first, then the newest ones that have ended.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema

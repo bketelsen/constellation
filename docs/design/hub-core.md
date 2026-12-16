@@ -45,8 +45,9 @@ The client in this repository is [`hub`](cli.md).
   unchanged row is not decoded again on every scheduler pass; a changed or
   corrupt row misses the cache and is checked again.
 - **[`internal/hub`](../../internal/hub/hub.go)** has the scheduler, the runner
-  connections and the endpoints for clients. `CancelTask` is a Go method only;
-  there is no endpoint for it yet.
+  connections and the endpoints for clients. `CancelTask` is behind
+  `POST /v1/tasks/{task}/cancel` for client tokens, and `GET /v1/tasks` lists
+  the tasks that have not ended.
 - **[`internal/runner/hubclient`](../../internal/runner/hubclient/hubclient.go)**
   is the runner's side. It hands each leased task to an `Executor`, which is
   [`internal/runner/executor`](runner-sidecar.md) in the runner program. It is
@@ -164,6 +165,15 @@ is 201 with a `TaskCreated`, the task's id. The events of the task are in the st
   that offers it to a runner, with room for the largest spec.
 - Each client token can change each project and start a task for it, with each
   repository. So a client token is worth as much as access to the runners.
+
+### Listing and cancelling tasks
+
+The bodies are types of [`api.schema.json`](../../schema/api.schema.json). Both requests need a client token.
+
+| Request | Answer |
+| --- | --- |
+| `GET /v1/tasks` | 200 with a `TaskList`: the tasks that have not ended, oldest first, each a `TaskSummary` with its id, state, project, creation time and reason. The steps of deliveries are in it |
+| `POST /v1/tasks/{task}/cancel` without a body | 200 with the `TaskSummary` after it. A queued task is `cancelled`; a task that a runner holds keeps its state and has `cancelling` set until the runner confirms or its lease ends. 404: there is no such task. 409: the task has ended, or it is a step of a delivery, which only `POST /v1/deliveries/{delivery}/cancel` ends, because the delivery would start the step again |
 
 ### Deliveries in the API
 

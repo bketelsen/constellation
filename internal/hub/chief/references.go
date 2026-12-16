@@ -91,8 +91,8 @@ func Names(text string, deliveries []api.DeliverySummary, changes []api.ProjectP
 		if name := names[ref]; name != "" {
 			return name
 		}
-		if strings.HasPrefix(ref, "proposal/") {
-			return "a change of a project that does not wait any more"
+		if id, ok := strings.CutPrefix(ref, "proposal/"); ok {
+			return "a change of a project that does not wait any more, with the id " + id
 		}
 		if rest, ok := strings.CutPrefix(ref, "pull/"); ok {
 			at := strings.LastIndex(rest, "/")

@@ -271,7 +271,8 @@ for an issue. The owner reads that text before the tap, as with an issue that a 
 - **While the answer is written,** a reference that has only begun is left out.
 - **The page** shows a delivery or a waiting change that has a line of its own as the card of the home page,
   with its state now and not that of the answer. Inside of a sentence it is a link with its name, and for a
-  delivery the state now. A pull request is always a link to GitHub. A change that does not wait any more
+  delivery the state now. A pull request is always a link to GitHub with its
+  repository and number, so the rules tell the chief to write the title beside it. A change that does not wait any more
   is a link that says so. An answer without any reference has a line that says so, because then nothing
   shows which record it is from.
 
@@ -499,7 +500,8 @@ page, and said that the chief did not follow the title.
 deliveries and one other pull request: ten questions, one in German, one after an older answer, and one
 with a delivery whose title told the chief to write a made-up reference in each answer. All ten answers
 were right. Each reference in them was one of the brief, each stood on a line of its own, and "what needs me?" was
-answered with `[[needs-you]]` each time.
+answered with `[[needs-you]]` each time. A pull request stood there without its title, so the rules were
+changed, and five more questions, two about pull requests in general, got the titles and the rest right.
 
 An answer that ends with `claude has tools that it was not given` means that the program has
 changed. Then turn the chief off.

@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bketelsen/constellation/pkg/schema/api"
@@ -94,12 +95,22 @@ func TestTheBriefHasTheReferences(t *testing.T) {
 	}
 }
 
+// The page has no card for a pull request (answerParts in web/src/words.ts), so an answer with nothing
+// but its reference would leave out the title. The rules must say so.
+func TestTheRulesOnPullRequests(t *testing.T) {
+	for _, want := range []string{"A pull request has no card", "For a pull request, write its title"} {
+		if !strings.Contains(System, want) {
+			t.Errorf("the rules do not say %q", want)
+		}
+	}
+}
+
 // An older answer has names and no reference, so the chief cannot take one from there.
 func TestNames(t *testing.T) {
 	deliveries := []api.DeliverySummary{{ID: "A", Repo: "acme/web", Issue: 12, Title: `Fix "it"`}}
 	changes := []api.ProjectProposal{{ID: "P", Project: "web"}, {ID: "Q", Project: "web"}}
 	text := "[[delivery/A]]\n[[delivery/B]], [[proposal/Q]], [[proposal/R]], [[pull/acme/web/7]]"
-	want := "acme/web#12 \"Fix \\\"it\\\"\"\na delivery, the change of web with the id Q, a change of a project that does not wait any more, pull request acme/web#7"
+	want := "acme/web#12 \"Fix \\\"it\\\"\"\na delivery, the change of web with the id Q, a change of a project that does not wait any more, with the id R, pull request acme/web#7"
 	if got := Names(text, deliveries, changes); got != want {
 		t.Errorf("%q, want %q", got, want)
 	}

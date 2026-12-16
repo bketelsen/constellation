@@ -158,6 +158,23 @@ func TestCancel(t *testing.T) {
 	}
 }
 
+// What fails since the task was cancelled, such as the model, can do so before the turn sees the
+// cancellation. The reason of the task is the cancellation then too.
+func TestCancelledIsTheReason(t *testing.T) {
+	e := newExecutor(t, t.TempDir())
+	fails := task("file:///none", "main")
+	fails.Spec.Model.Kind = sidecar.ModelKindClaude
+	const why = "claude runs only in a sandbox"
+	if _, err := e.Execute(t.Context(), fails, ignore); err == nil || err.Error() != why {
+		t.Errorf("a task that goes on: %v", err)
+	}
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(hubclient.ErrCancelled)
+	if _, err := e.Execute(ctx, fails, ignore); !errors.Is(err, hubclient.ErrCancelled) || err.Error() != "the task was cancelled; "+why {
+		t.Errorf("a cancelled task: %v", err)
+	}
+}
+
 // One runner has the work directory. The next one removes what a killed runner
 // left there, and nothing else.
 func TestWorkDirectory(t *testing.T) {

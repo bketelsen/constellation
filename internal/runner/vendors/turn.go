@@ -24,6 +24,9 @@ type turn struct {
 	// boxed is set when the program has said that its own sandbox is on.
 	boxed bool
 
+	// soFar is the text of the message that is being written.
+	soFar string
+
 	// resets is when the limit ends that the program told of last.
 	resets time.Time
 

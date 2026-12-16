@@ -1,0 +1,231 @@
+package hubclient_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/runner/hubclient"
+	"github.com/bketelsen/constellation/internal/runnerproto"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+)
+
+// chiefHub plays the Hub's side: it has one question, and the test decides about each request.
+type chiefHub struct {
+	t     *testing.T
+	fake  *clock.Fake
+	turn  runner.ChiefTurn
+	ended chan runner.ChiefDone
+	idle  chan struct{} // the runner asks for the question after this one
+
+	mu       sync.Mutex
+	given    int
+	answer   func(path string, n int) (status int, body string) // of the n-th request there
+	asked    map[string]int
+	progress []string
+}
+
+func newChiefHub(t *testing.T) *chiefHub {
+	return &chiefHub{t: t, fake: clock.NewFake(epoch), turn: runner.ChiefTurn{Run: newID(), Model: "sonnet", System: "Be short.", Prompt: "What needs me?"},
+		ended: make(chan runner.ChiefDone, 1), idle: make(chan struct{}, 1), asked: map[string]int{},
+		answer: func(string, int) (int, string) { return http.StatusOK, `{"goOn":true}` }}
+}
+
+func (h *chiefHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(r.Body)
+	path := strings.TrimPrefix(r.URL.Path, runnerproto.ChiefPath+"/")
+	if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer secret" {
+		h.t.Errorf("%s %s", r.Method, r.URL)
+	}
+	if path != "next" {
+		run, what, _ := strings.Cut(path, "/")
+		if run != string(h.turn.Run) {
+			h.t.Errorf("another run: %s", path)
+		}
+		path = what
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.asked[path]++
+	status, body := h.answer(path, h.asked[path])
+	if status != http.StatusOK {
+		http.Error(w, body, status)
+		return
+	}
+	switch path {
+	case "next":
+		if h.given++; h.given > 1 {
+			select {
+			case h.idle <- struct{}{}:
+			default:
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(h.turn)
+	case "progress":
+		var p runner.ChiefProgress
+		_ = json.Unmarshal(raw, &p)
+		h.progress = append(h.progress, p.Text)
+		_, _ = io.WriteString(w, body)
+	case "done":
+		var d runner.ChiefDone
+		if err := json.Unmarshal(raw, &d); err != nil {
+			h.t.Error(err)
+		}
+		w.WriteHeader(http.StatusNoContent)
+		h.ended <- d
+	}
+}
+
+// serve starts a runner with this program. The clock moves by itself.
+func (h *chiefHub) serve(answer func(ctx context.Context, turn runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error)) {
+	srv := httptest.NewServer(h)
+	stop := move(h.fake, 100*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	over := make(chan error, 1)
+	go func() {
+		over <- hubclient.Chief{URL: srv.URL, Token: "secret", Clock: h.fake, Logger: slog.New(slog.NewTextHandler(h.t.Output(), nil)), Answer: answer}.Run(ctx)
+	}()
+	h.t.Cleanup(func() {
+		cancel()
+		if err := <-over; err != nil {
+			h.t.Error(err)
+		}
+		stop()
+		srv.Close()
+	})
+}
+
+func (h *chiefHub) lastProgress() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.progress) == 0 {
+		return ""
+	}
+	return h.progress[len(h.progress)-1]
+}
+
+// untilSaid waits in the program until the Hub has the text.
+func (h *chiefHub) untilSaid(ctx context.Context, text string) {
+	for ctx.Err() == nil && h.lastProgress() != text {
+		select {
+		case <-ctx.Done():
+		case <-h.fake.At(h.fake.Now().Add(time.Second)):
+		}
+	}
+}
+
+// The text goes to the Hub while it is written, and lost requests do not matter.
+func TestTheChiefAnswers(t *testing.T) {
+	h := newChiefHub(t)
+	h.answer = func(path string, n int) (int, string) {
+		if n == 1 || path != "next" && n%2 == 0 {
+			return http.StatusBadGateway, "down"
+		}
+		return http.StatusOK, `{"goOn":true}`
+	}
+	long := strings.Repeat("ü", 20_000)
+	h.serve(func(ctx context.Context, turn runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error) {
+		if turn != h.turn {
+			t.Errorf("%+v", turn)
+		}
+		for _, text := range []string{"Two", "Two need"} {
+			say(text)
+			h.untilSaid(ctx, text)
+		}
+		return hubclient.ChiefAnswer{Text: long, Usage: events.Usage{Input: 7}}, nil
+	})
+	if d := get(t, h.ended, "the answer"); d.Status != "done" || len([]rune(d.Text)) != 16_000 || !strings.HasSuffix(d.Text, "ü …") || d.Usage.Input != 7 || d.Reason != nil || d.LimitedForMs != nil {
+		t.Errorf("%s, %d characters, %+v", d.Status, len([]rune(d.Text)), d.Usage)
+	}
+	get(t, h.idle, "the next request")
+}
+
+// A failure comes with what there was before it, and a limit with its length.
+func TestTheChiefFails(t *testing.T) {
+	h := newChiefHub(t)
+	h.serve(func(_ context.Context, _ runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error) {
+		say("Two")
+		return hubclient.ChiefAnswer{LimitedUntil: epoch.Add(1000 * time.Hour)}, errors.New("used up " + strings.Repeat("x", 3000))
+	})
+	if d := get(t, h.ended, "the answer"); d.Status != "failed" || d.Text != "Two" || !strings.HasPrefix(*d.Reason, "used up x") || len([]rune(*d.Reason)) != 2000 || *d.LimitedForMs < 3_500_000_000 {
+		t.Errorf("%+v", d)
+	}
+}
+
+// The program ends when nobody waits for it, and then there is no answer.
+func TestNobodyWaitsForTheChief(t *testing.T) {
+	for name, answer := range map[string]func(string, int) (int, string){
+		"stopped": func(_ string, n int) (int, string) {
+			if n > 2 {
+				return http.StatusOK, `{"goOn":false}`
+			}
+			return http.StatusOK, `{"goOn":true}`
+		},
+		"a Hub that does not know it": func(path string, _ int) (int, string) {
+			if path == "progress" {
+				return http.StatusNotFound, "no"
+			}
+			return http.StatusOK, ""
+		},
+		"a Hub that is gone": func(path string, _ int) (int, string) {
+			if path == "progress" {
+				return http.StatusBadGateway, "down"
+			}
+			return http.StatusOK, ""
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newChiefHub(t)
+			h.answer = answer
+			ended := make(chan time.Duration, 1)
+			h.serve(func(ctx context.Context, _ runner.ChiefTurn, _ func(string)) (hubclient.ChiefAnswer, error) {
+				<-ctx.Done()
+				ended <- h.fake.Now().Sub(epoch)
+				return hubclient.ChiefAnswer{}, ctx.Err()
+			})
+			if after := get(t, ended, "the end of the program"); name == "a Hub that is gone" && after < time.Minute {
+				t.Errorf("the runner gives up after %s", after)
+			}
+			get(t, h.idle, "the next request")
+			select {
+			case d := <-h.ended:
+				t.Errorf("an answer: %+v", d)
+			default:
+			}
+		})
+	}
+}
+
+// A Hub without a chief is asked again, but seldom.
+func TestAHubThatHasNoChief(t *testing.T) {
+	h := newChiefHub(t)
+	var first, second time.Time
+	twice := make(chan struct{})
+	h.answer = func(_ string, n int) (int, string) {
+		switch n {
+		case 1:
+			first = h.fake.Now()
+		case 2:
+			second = h.fake.Now()
+			close(twice)
+		}
+		return http.StatusNotFound, "404 page not found"
+	}
+	h.serve(nil)
+	get(t, twice, "a second request")
+	if d := second.Sub(first); d < 5*time.Minute {
+		t.Errorf("it asks again after %s", d)
+	}
+}

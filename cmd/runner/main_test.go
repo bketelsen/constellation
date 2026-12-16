@@ -20,6 +20,7 @@ func TestBadArguments(t *testing.T) {
 		"no token":               {"", flags, "must have a runner's token"},
 		"the token of a client":  {"cst_client_hunter2", flags, "must have a runner's token"},
 		"another kind of secret": {"hunter2", flags, "must have a runner's token"},
+		"a chief without Claude": {token, append([]string{"-chief"}, flags...), "-chief needs -claude"},
 		"a bad work directory":   {token, flags, "work directory: "},
 	} {
 		err := run(t.Context(), tc.token, tc.args, t.Output())

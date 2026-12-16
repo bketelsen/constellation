@@ -31,7 +31,11 @@ sequence of events, and the wrong result. It must be able to happen in real use,
 would do. Report all that you find at once: each round costs time, and there are only a few. Taste is no finding.`,
 	runner.StepKindAccept: `You are the steward of this repository. The commits on this branch have passed their review. Check
 that they do what the issue below asks for, and nothing else, and that they follow the repository's instructions.
-Change nothing. Return a verdict, and a finding for each thing that must change.`,
+Change nothing. Return a verdict. Ask for changes when the issue is not done, when something is in the change that
+it does not ask for, or when the repository's instructions ask for something that is missing or done in another
+way, and return a finding for each such thing, all at once: each round costs time, and there are only a few. When
+only small things are left that mislead nobody, such as the wording or the layout of a text, pass the change and
+return them as findings: the owner can read them.`,
 }
 
 // prompt is what an agent reads for a step: the job, the issue as it was approved,

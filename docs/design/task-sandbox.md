@@ -212,7 +212,8 @@ when the project has a newer one and its last task is over.
 - **The agent programs** are no part of the runner. Install fixed versions (tested with
   Claude Code 2.1.346 and Codex 0.171.0) in a directory that the runner's user cannot change,
   and name that directory with `-programs`. Codex needs a Node of its own there. Claude Code
-  needs `bwrap` and `socat` in `/usr`. Then sign in, as the runner's user, into a directory of
+  needs `bwrap` and `socat` in `/usr`, and must be 2.1.257 or later: the runner does not start
+  with an older one, which cannot keep its sub-agents to the model of the task. Then sign in, as the runner's user, into a directory of
   its own for each program, made for this runner only, and start the runner with them:
 
   ```

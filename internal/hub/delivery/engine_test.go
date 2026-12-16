@@ -690,6 +690,30 @@ func TestACoderKnowsThatAReviewBlocked(t *testing.T) {
 	}
 }
 
+// The steward can pass a change and still name small things. They send nothing back, and the
+// owner can read them.
+func TestAPassWithNotes(t *testing.T) {
+	w := newWorld(t)
+	w.level = "L2"
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		done := w.good(n, s)
+		if s.Kind == accept {
+			done.Result.Findings = runner.Findings{{Title: "a long line in the docs"}}
+		}
+		return done
+	}
+	id := w.admit()
+	d := w.run(id, ready)
+	w.wantKinds(code, review, accept)
+	results, err := w.db.DeliveryResults(ctx, id)
+	w.ok(err)
+	if d.Round != 1 || !slices.ContainsFunc(results, func(r store.DeliveryResult) bool {
+		return r.Kind == string(accept) && r.Pass && len(r.Findings) == 1
+	}) {
+		t.Errorf("round %d, %+v", d.Round, results)
+	}
+}
+
 // CI passes a commit after its reviewer has sent it back. That is no pass of a review.
 func TestCIIsNoReview(t *testing.T) {
 	w := newWorld(t)

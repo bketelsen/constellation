@@ -2237,4 +2237,13 @@ func TestAFailedGateIsKeptWhileGitHubIsDown(t *testing.T) {
 	if len(results) == 0 || results[len(results)-1].Kind != "code" || results[len(results)-1].Pass {
 		t.Errorf("the failed gate is not kept: %+v", results)
 	}
+	// When GitHub answers again, the commit that the coder pushed is still taken over.
+	w.gh.down = false
+	w.clock.Advance(time.Hour)
+	for range 5 {
+		w.pass()
+	}
+	if got := w.get(id).Head; got != w.gh.heads[delivery.Branch(w.get(id))] {
+		t.Errorf("the pushed commit is not taken over: the delivery is at %q", got)
+	}
 }

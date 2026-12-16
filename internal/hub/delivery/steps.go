@@ -189,7 +189,7 @@ func (e *Engine) found(ctx context.Context, d store.Delivery, named string) (sto
 		return d, nil, err
 	}
 	results, err := e.Store.DeliveryResults(ctx, d.ID)
-	if err != nil || head == "" || slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head == head }) {
+	if err != nil || head == "" || slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head == head && !lostGate(r, d) }) {
 		return d, nil, err
 	}
 	if head == named {
@@ -199,6 +199,12 @@ func (e *Engine) found(ctx context.Context, d store.Delivery, named string) (sto
 	}
 	d, evidence := unknown(d, results, head)
 	return d, evidence, nil
+}
+
+// lostGate tells a failed gate that was kept while GitHub could not be asked. It says
+// nothing of whether the delivery has taken over the commit, so found still adopts it.
+func lostGate(r store.DeliveryResult, d store.Delivery) bool {
+	return r.Kind == string(runner.StepKindCode) && !r.Pass && r.Head != d.Head
 }
 
 // said returns the newest result of a kind about a commit, or nil.

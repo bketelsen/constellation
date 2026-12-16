@@ -284,7 +284,7 @@ func TestTheTextGoesBackToo(t *testing.T) {
 	if w.gh.pulls[0].Title != "fix: number 4" {
 		t.Fatalf("title %q", w.gh.pulls[0].Title)
 	}
-	for _, back := range []string{first, own} {
+	for _, back := range []string{own, first} {
 		w.gh.push(w.gh.branches[0], back)
 		for range 3 {
 			w.clock.Advance(time.Minute)

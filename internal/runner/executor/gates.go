@@ -85,19 +85,27 @@ func (e *Executor) gate(ctx context.Context, task hubclient.Task, src source, ca
 	if err == nil {
 		return result, nil
 	}
-	how := ""
-	if exit, ok := errors.AsType[*session.ExitError](err); ok {
-		how = exit.State
-	} else if limited.Err() != nil {
-		how = fmt.Sprintf("it took longer than %s", most)
-	} else {
-		return result, err // it did not run, which says nothing about the commit
+	how, err := howFailed(limited, most, err)
+	if err != nil {
+		return result, err
 	}
 	if denied := proxy.Denied(); len(denied) > 0 {
 		how += "\nit asked for hosts that it may not reach: " + strings.Join(denied, ", ")
 	}
 	result.Output = new(fmt.Sprintf("%s: %s\n\n%s", *gate.Run, how, strings.ToValidUTF8(strings.TrimSpace(string(out)), "?")))
 	return result, nil
+}
+
+// howFailed says how a command ended that did not pass. One that did not run says nothing
+// about the commit, and so its error stays one.
+func howFailed(limited context.Context, most time.Duration, err error) (string, error) {
+	if exit, ok := errors.AsType[*session.ExitError](err); ok {
+		return exit.State, nil
+	}
+	if limited.Err() != nil {
+		return fmt.Sprintf("it took longer than %s", most), nil
+	}
+	return "", err
 }
 
 // hosts are those that the commands of a task can reach.

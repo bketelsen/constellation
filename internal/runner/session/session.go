@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -254,11 +255,16 @@ func Exec(ctx context.Context, p Program) error {
 	if ctx.Err() != nil {
 		return errors.Join(context.Cause(ctx), err)
 	}
-	if err == nil && state != "exit status 0" {
-		err = &ExitError{Program: filepath.Base(p.Command[0]), State: state}
+	if program := filepath.Base(p.Command[0]); err == nil && strings.HasPrefix(state, notStarted) {
+		err = fmt.Errorf("%s: %s", program, state)
+	} else if err == nil && state != "exit status 0" {
+		err = &ExitError{Program: program, State: state}
 	}
 	return err
 }
+
+// notStarted begins what the supervisor says about a program that never ran.
+const notStarted = "start: "
 
 // ExitError means that the program of Run or Exec ran, and ended by itself with something
 // else than the status 0.

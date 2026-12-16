@@ -319,7 +319,7 @@ func supervise(command []string) string {
 	// ends: init runs on the main thread, which lasts as long as the process.
 	sidecar.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	if err := sidecar.Start(); err != nil {
-		return reportEnded + "start: " + err.Error()
+		return reportEnded + notStarted + err.Error()
 	}
 	// The runner must see when the sidecar closes its end.
 	for _, file := range []*os.File{os.Stdin, os.Stdout, modelAuth} {

@@ -2,10 +2,13 @@ package executor
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/bketelsen/constellation/internal/runner/session"
 	"github.com/bketelsen/constellation/internal/runner/sidecartest"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -96,6 +99,40 @@ func TestAGateHasALimit(t *testing.T) {
 		t.Errorf("%+v, %v", result.Step, err)
 	}
 	s.clean()
+}
+
+// A gate that could not start is no finding about the change.
+func TestAGateThatDoesNotRun(t *testing.T) {
+	err := session.Run(t.Context(), t.TempDir(), nil, io.Discard, "/does/not/exist")
+	if how, kept := howFailed(t.Context(), time.Minute, err); err == nil || kept == nil {
+		t.Errorf("%v counts as %q", err, how)
+	}
+	err = session.Run(t.Context(), t.TempDir(), nil, io.Discard, "sh", "-c", "exit 4")
+	if how, kept := howFailed(t.Context(), time.Minute, err); how != "exit status 4" || kept != nil {
+		t.Errorf("%v counts as %q, %v", err, how, kept)
+	}
+}
+
+// What a gate writes to the tool cache is gone for the next one, and only a coder reads which
+// gates there are.
+func TestGatesAndTheirSurroundings(t *testing.T) {
+	s := newSteps(t)
+	s.program("claude")
+	// The prompt is the script that runs. What the runner adds to it ends up in the file.
+	task := vendorTask(s, "claude", `echo '{"type":"system","subtype":"init","sandbox_enabled":true}'
+trap 'git add seen; git commit --quiet --message seen; echo "{\"type\":\"result\",\"subtype\":\"success\",\"structured_output\":{\"blocked\":null,\"title\":\"feat: more\",\"body\":\"x\"}}"' EXIT
+cat > seen <<'END'
+`)
+	once := "test -e /cache/made && test ! -e /cache/left && touch /cache/left"
+	task.Spec.Project.Sandbox = &project.Sandbox{Prepare: new("touch /cache/made")}
+	task.Spec.Project.Gates = []project.Gate{{Name: new("one"), Run: &once}, {Name: new("two"), Run: &once}}
+	result, err := s.e.Execute(t.Context(), task, ignore)
+	if err != nil || len(result.Step.Gates) != 2 || !result.Step.Gates[0].Passed || !result.Step.Gates[1].Passed {
+		t.Fatalf("%+v, %v", result.Step, err)
+	}
+	if seen := sidecartest.Git(t, s.git.Dir, "show", branch+":seen"); strings.Count(seen, "- `"+once+"`") != 2 {
+		t.Errorf("the coder does not see the gates: %s", seen)
+	}
 }
 
 type writer func(string)

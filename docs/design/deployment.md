@@ -133,6 +133,9 @@ changes the setup of the VMs always needs the steps by hand.
 3. Run `install.sh` again and restart `constellation-hub`. Then start the runners, and end the
    drain.
 
+Both scripts change none of the programs when a file of `deploy/` or a program is missing, or while the
+updater works. Only `updater`, `gh` and `VERSION` may be missing, in a folder that is no release.
+
 A step back to an older Hub needs the database from before: a Hub refuses one whose schema a newer Hub
 has changed. So copy `/var/lib/constellation` while the Hub is stopped.
 
@@ -147,7 +150,8 @@ database.
 
 - **The runner does not start:** `journalctl -u constellation-runner` in the VM says why, for
   example which sign-in is missing. It tries again every 30 seconds.
-- **The runner does not reach the Hub:** on the VM's host, look at `constellation-hub-link.socket`,
+- **The runner does not reach the Hub:** `systemctl status constellation-runner` in the VM says whether it is
+  connected. If not, on the VM's host, look at `constellation-hub-link.socket`,
   at `getent hosts` for the Hub's name, and at `tailscale status`. An error about the certificate
   means that something else answered.
 - **The Hub runs, but its tailnet address does not answer:** it goes on without the address after

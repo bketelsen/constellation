@@ -7,6 +7,16 @@ set -eu
 host=$1 hub=$2
 cd "$(dirname "$0")"
 
+# Nothing changes when a file is not there. Only these can be missing, in a folder that is no release.
+while read -r source _; do
+  case $source in '' | '#'* | updater | gh | VERSION) continue ;; esac
+  [ -f "${source##*/}" ] || { echo "nothing is installed, because this file is missing: $source" >&2; exit 1; }
+done <files
+# And nothing changes while the updater works.
+install -d -m 0700 /var/lib/constellation-updater
+exec 9>/var/lib/constellation-updater/lock
+flock -n 9 || { echo "nothing is installed, because the updater runs: see journalctl -u constellation-updater" >&2; exit 1; }
+
 # Change these together, and then the versions in docs/design/task-sandbox.md.
 node=24.24.0 mise=2026.11.6 claude=2.1.346 codex=0.171.0
 case $(uname -m) in
@@ -71,9 +81,12 @@ while read -r source target mode _; do
     install -D -m "$mode" "$file" "$target.new"
     mv "$target.new" "$target"
   elif [ "$source" = VERSION ]; then
-    rm -f "$target" # these programs are no release, so the updater leaves them alone
+    rm -f "$target" # these programs are no release, so the updater installs nothing over them
+  else
+    echo "not there, so nothing changes: $target"
   fi
 done <files
+rm -f /var/lib/constellation-updater/state.json # an update that was cut off is over now
 install -d -m 0700 /etc/constellation
 [ -e /etc/constellation/runner.env ] ||
   printf 'CONSTELLATION_HUB=https://%s:7717\nRUNNER_ARGS=\n' "$hub" >/etc/constellation/runner.env

@@ -39,6 +39,7 @@ while read -r source _; do
     deploy/*) file=$here/../../$source ;;
     *) file=$programs/$source ;;
   esac
+  # setup.sh says what is missing, and changes nothing then.
   if [ -f "$file" ]; then incus file push -q "$file" "$vm/root/deploy/${source##*/}" </dev/null; fi
 done <"$here/files"
 incus exec "$vm" -- sh /root/deploy/setup.sh "$host" "$hub" </dev/null

@@ -1,7 +1,8 @@
 import type { DeliverySummary, Home } from "@constellation/schema/api";
+import { useState } from "preact/hooks";
 import type { Actions } from "./actions.ts";
-import { Card, type Now, Time } from "./card.tsx";
-import { clean, groups, sentence, standstill } from "./words.ts";
+import { Card, Link, type Now, Time } from "./card.tsx";
+import { clean, groups, others, pullState, sentence, standstill } from "./words.ts";
 
 export function HomePage({ value: home, now, actions }: { value: Home; now: Now; actions: Actions }) {
   const all = groups(home);
@@ -17,8 +18,43 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
       {home.movesDeliveries && <p><a href="#issues" class="button">Start an issue</a></p>}
       <Group title="Needs you" list={all.needsYou} now={now} />
       <Group title="Moving" list={all.moving} now={now} actions={home.movesDeliveries ? actions : undefined} />
+      {home.movesDeliveries && <OtherPulls home={home} now={now} />}
       <Group title="Recent" list={all.recent} now={now} />
     </main>
+  );
+}
+
+/** So many are there before the owner asks for all of them. */
+const few = 10;
+
+/** The Hub reads these in the background, so they have a time of their own. */
+function OtherPulls({ home, now }: { home: Home; now: Now }) {
+  const [whole, setWhole] = useState(false);
+  const repos = home.otherPulls;
+  if (!repos) return <h2>Other pull requests <span class="quiet">not read yet</span></h2>;
+  const all = others(home);
+  const oldest = repos.map((r) => r.at).filter((at) => at !== undefined).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+  const notes = repos.filter((r) => r.error || r.more);
+  return (
+    <section>
+      <h2>Other pull requests <span class="quiet">{all.length || "nothing"}{oldest && <>, as of <Time at={oldest} now={now} /></>}</span></h2>
+      {all.length > 0 && (
+        <ul class="steps pulls">
+          {(whole ? all : all.slice(0, few)).map((p) => (
+            <li key={`${p.repo}#${p.number}`}>
+              <Link to={`https://github.com/${p.repo}/pull/${p.number}`}>{clean(p.title)}</Link>
+              <span class="quiet about">{p.repo}#{p.number} by {clean(p.by)}, <Time at={p.createdAt} now={now} />: {pullState(p)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {all.length > few && !whole && <p><button type="button" class="plain" onClick={() => setWhole(true)}>Show all {all.length}</button></p>}
+      {notes.map((r) => (
+        <p class={r.error ? "notice text" : "quiet"} key={r.repo}>
+          {r.error ? `The pull requests of ${r.repo} cannot be read now: ${clean(r.error)}` : <>Only the newest of <Link to={`https://github.com/${r.repo}/pulls`}>{r.repo}</Link> are here.</>}
+        </p>
+      ))}
+    </section>
   );
 }
 

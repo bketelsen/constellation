@@ -20,6 +20,11 @@ type command struct {
 		Number      int
 		Title, Body string
 	}
+	Pull *struct { // an open pull request at GitHub: make it, or close it
+		Number    int
+		Title, By string
+		Closed    bool
+	}
 	Stop   bool // end all connections and answer none
 	Start  bool // at the same address, with what is stored
 	Revoke bool // the session of the browser

@@ -20,6 +20,7 @@ type deliveries struct {
 	app    *github.App
 	engine *delivery.Engine
 	intake *delivery.Intake
+	pulls  *delivery.PullWatch
 	users  []string // the owner's on the tailnet
 }
 
@@ -63,10 +64,12 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return &deliveries{app, engine, &delivery.Intake{Engine: engine, Issues: app, Label: s.Label}, s.Owner.Tailnet}, nil
+	return &deliveries{app, engine, &delivery.Intake{Engine: engine, Issues: app, Label: s.Label},
+		delivery.NewPullWatch(db, app, clock.Real{}, logger), s.Owner.Tailnet}, nil
 }
 
 func (d *deliveries) run(ctx context.Context, wg *sync.WaitGroup) {
 	wg.Go(func() { _ = d.engine.Run(ctx) }) // it returns only when ctx ends
 	wg.Go(func() { _ = d.intake.Run(ctx) })
+	wg.Go(func() { d.pulls.Run(ctx) })
 }

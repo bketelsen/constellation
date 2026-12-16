@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DeliverySummary, Home } from "@constellation/schema/api";
-import { clean, deliveryIn, distance, groups, pairingCode, sentence, standstill } from "../src/words.ts";
+import type { DeliverySummary, Home, PullLine } from "@constellation/schema/api";
+import { clean, deliveryIn, distance, groups, others, pairingCode, pullState, sentence, standstill } from "../src/words.ts";
 
 const at = "2026-12-16T12:00:00Z";
 const delivery = (id: string, waitsFor: DeliverySummary["status"]["waitsFor"], updatedAt = at): DeliverySummary => ({
@@ -20,6 +20,21 @@ test("each delivery is in one group, and the longest wait for the owner comes fi
   const ids = (list: DeliverySummary[]) => list.map((d) => d.id).join("");
   assert.deepEqual([ids(all.needsYou), ids(all.moving), ids(all.recent)], ["ab", "cd", "e"]);
   assert.equal(sentence(all), "2 need you, 2 are moving");
+});
+
+test("other pull requests: those that need a review come first, each oldest first", () => {
+  const pull = (number: number, hour: number, more: Partial<PullLine> = {}): PullLine => ({
+    number, title: "t", by: "bob", createdAt: `2026-12-16T${hour}:00:00Z`, draft: false, review: "needed", ...more,
+  });
+  const list = others(home([], { otherPulls: [
+    { repo: "acme/web", at, more: false, pulls: [pull(1, 13), pull(2, 10, { draft: true }), pull(3, 11, { review: "approved" })] },
+    { repo: "acme/api", at, more: false, pulls: [pull(4, 12)] },
+  ] }));
+  assert.deepEqual(list.map((p) => `${p.repo}#${p.number}`), ["acme/api#4", "acme/web#1", "acme/web#2", "acme/web#3"]);
+  assert.deepEqual(others(home([])), []);
+  assert.equal(pullState(pull(1, 10)), "needs a review");
+  assert.equal(pullState(pull(1, 10, { draft: true, checks: "running" })), "draft, checks run");
+  assert.equal(pullState(pull(1, 10, { review: "changes", checks: "failed" })), "changes requested, checks failed");
 });
 
 test("the first sentence", () => {

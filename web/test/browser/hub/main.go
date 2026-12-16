@@ -44,8 +44,24 @@ type scripted struct {
 
 // issues plays the open issues at GitHub.
 type issues struct {
-	mu  sync.Mutex
-	all []delivery.OpenIssue
+	mu    sync.Mutex
+	all   []delivery.OpenIssue
+	pulls []delivery.OpenPull
+}
+
+func (i *issues) OpenPulls(context.Context, string) ([]delivery.OpenPull, bool, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return slices.Clone(i.pulls), false, nil
+}
+
+func (i *issues) pull(number int, title, by string, closed bool) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.pulls = slices.DeleteFunc(i.pulls, func(p delivery.OpenPull) bool { return p.Number == number })
+	if !closed {
+		i.pulls = append(i.pulls, delivery.OpenPull{Number: number, Title: title, By: by, CreatedAt: time.Now(), Review: delivery.ReviewNeeded, Checks: delivery.ChecksFailed})
+	}
 }
 
 func (i *issues) OpenIssues(context.Context, string) ([]delivery.OpenIssue, bool, error) {
@@ -131,6 +147,9 @@ func (s *scripted) do(ctx context.Context, c command) error {
 		return s.db.Revoke(ctx, auth.Browser, "test")
 	case c.Issue != nil:
 		s.issues.set(c.Issue.Number, c.Issue.Title, c.Issue.Body)
+		return nil
+	case c.Pull != nil:
+		s.issues.pull(c.Pull.Number, c.Pull.Title, c.Pull.By, c.Pull.Closed)
 		return nil
 	case c.Task != nil:
 		return s.work(ctx, c)
@@ -258,7 +277,10 @@ func (s *scripted) start(ctx context.Context) error {
 	s.db, s.address = db, ln.Addr().String()
 	// The engine does not run, so a delivery that is started stays as it is.
 	desk := &delivery.Desk{Engine: &delivery.Engine{Config: delivery.Config{Store: db, Clock: clock.Real{}, Owner: "ann", Limits: delivery.Limits{GitHub: time.Hour}}}, GitHub: s.issues}
-	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)),
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	pulls := delivery.NewPullWatch(db, s.issues, clock.Real{}, logger)
+	pulls.Least = time.Millisecond
+	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls,
 		Match: hub.MatchProject, Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Browsers: hub.Browsers{Local: []string{s.address}}})
 	if err != nil {
 		return err
@@ -266,10 +288,13 @@ func (s *scripted) start(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	ended := make(chan error, 1)
 	go func() { ended <- h.Run(ctx) }()
+	read := make(chan struct{})
+	go func() { defer close(read); pulls.Run(ctx) }()
 	srv := &http.Server{Handler: h.Handler(), ReadHeaderTimeout: time.Minute}
 	go func() { _ = srv.Serve(ln) }() // it ends with an error when it is closed
 	s.stop = func() error {
 		cancel()
+		<-read
 		return errors.Join(srv.Close(), <-ended, db.Close())
 	}
 	return nil

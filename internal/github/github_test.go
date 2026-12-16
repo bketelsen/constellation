@@ -1,6 +1,7 @@
 package github_test
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -458,6 +459,56 @@ func TestOpenIssues(t *testing.T) {
 	}
 	if _, err := app.OpenIssue(ctx, repo, 10); err == nil || errors.Is(err, delivery.ErrNoIssue) {
 		t.Errorf("an error of GitHub: %v", err)
+	}
+}
+
+func TestOpenPulls(t *testing.T) {
+	s, app := newServer(t)
+	at := time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC)
+	node := func(number int, more obj) obj {
+		n := obj{"number": number, "title": "t", "createdAt": at, "author": person("bob"), "reviewDecision": nil,
+			"latestOpinionatedReviews": obj{"nodes": []obj{}}, "commits": obj{"nodes": []obj{{"commit": obj{"statusCheckRollup": nil}}}}}
+		for k, v := range more {
+			n[k] = v
+		}
+		return n
+	}
+	said := func(states ...string) (o obj) {
+		nodes := []obj{}
+		for _, s := range states {
+			nodes = append(nodes, obj{"state": s})
+		}
+		return obj{"nodes": nodes}
+	}
+	checks := func(state string) obj {
+		return obj{"nodes": []obj{{"commit": obj{"statusCheckRollup": obj{"state": state}}}}}
+	}
+	s.graph = func(string, obj) any {
+		return repository(obj{"pullRequests": obj{"pageInfo": obj{"hasNextPage": true}, "nodes": []obj{
+			node(1, obj{"isDraft": true, "author": nil, "headRefName": "fix", "isCrossRepository": true}),
+			node(2, obj{"latestOpinionatedReviews": said("APPROVED"), "commits": checks("SUCCESS")}),
+			node(3, obj{"latestOpinionatedReviews": said("APPROVED", "CHANGES_REQUESTED"), "commits": checks("ERROR")}),
+			node(4, obj{"latestOpinionatedReviews": said("APPROVED"), "reviewDecision": "REVIEW_REQUIRED", "commits": checks("PENDING")}),
+			node(5, obj{"headRefName": "fix", "reviewDecision": "CHANGES_REQUESTED", "commits": checks("FAILURE")}),
+		}}})
+	}
+	got, more, err := app.OpenPulls(ctx, repo)
+	want := []delivery.OpenPull{
+		{Number: 1, Draft: true, By: "a deleted account", Review: delivery.ReviewNeeded},
+		{Number: 2, Review: delivery.ReviewApproved, Checks: delivery.ChecksPassed},
+		{Number: 3, Review: delivery.ReviewChanges, Checks: delivery.ChecksFailed},
+		{Number: 4, Review: delivery.ReviewNeeded, Checks: delivery.ChecksRunning},
+		{Number: 5, Branch: "fix", Review: delivery.ReviewChanges, Checks: delivery.ChecksFailed},
+	}
+	for i := range want {
+		want[i].Title, want[i].CreatedAt, want[i].By = "t", at, cmp.Or(want[i].By, "bob")
+	}
+	if err != nil || !more || !slices.Equal(got, want) {
+		t.Errorf("%v, %v\ngot  %+v\nwant %+v", more, err, got, want)
+	}
+	s.graph = func(string, obj) any { return obj{"data": obj{"repository": nil}} }
+	if _, _, err := app.OpenPulls(ctx, repo); err == nil {
+		t.Error("a repository that GitHub does not show has no error")
 	}
 }
 

@@ -379,7 +379,7 @@ export interface CancelDelivery {
   changeId?: events.Ulid;
 }
 /**
- * Hub -> browser, the answer of GET /v1/home: all that the home page shows, from one moment.
+ * Hub -> browser, the answer of GET /v1/home: all that the home page shows. All of it is from one moment, except otherPulls.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "Home".
@@ -406,6 +406,58 @@ export interface Home {
    */
   runners: number;
   drain: Drain;
+  /**
+   * The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out before the first read, and when the Hub was started without -deliveries.
+   */
+  otherPulls?: RepoPulls[];
+}
+/**
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "RepoPulls".
+ */
+export interface RepoPulls {
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  /**
+   * When GitHub was asked for these. Left out when it has never answered.
+   */
+  at?: string;
+  /**
+   * Newest first. They are among the newest 100 open ones of the repository.
+   */
+  pulls: PullLine[];
+  /**
+   * GitHub has more open pull requests than the Hub reads.
+   */
+  more: boolean;
+  /**
+   * Why the last try to read them failed. The pull requests are those of the last answer then.
+   */
+  error?: string;
+}
+/**
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "PullLine".
+ */
+export interface PullLine {
+  number: number;
+  title: string;
+  /**
+   * The login of who opened it, with [bot] behind that of an app.
+   */
+  by: string;
+  createdAt: string;
+  draft: boolean;
+  /**
+   * As GitHub decides for the branch that it goes to. When GitHub makes no decision, because the branch requires no review: changes when somebody with write access asks for changes, else approved when one of them approves, else needed.
+   */
+  review: "needed" | "changes" | "approved";
+  /**
+   * Of the newest commit. Left out when it has no checks.
+   */
+  checks?: "passed" | "failed" | "running";
 }
 /**
  * Hub -> browser, the answer of GET /v1/issues: the open issues of each project with a repository at GitHub.

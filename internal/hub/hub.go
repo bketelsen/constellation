@@ -57,6 +57,8 @@ type Config struct {
 	Deliveries Deliveries
 	// Issues shows and starts issues, nil and settable like GitAccess.
 	Issues Issues
+	// Pulls has the open pull requests, nil and settable like GitAccess.
+	Pulls Pulls
 	// Browsers says in which ways a browser may come, settable like GitAccess.
 	Browsers Browsers
 }
@@ -73,6 +75,11 @@ type Issues interface {
 	Issues(ctx context.Context) ([]delivery.ProjectIssues, error)
 	Issue(ctx context.Context, project string, number int) (repo string, issue delivery.OpenIssue, err error)
 	Start(ctx context.Context, s delivery.Start) (store.Delivery, error)
+}
+
+// Pulls is what the home page shows of pull requests, see delivery.PullWatch.
+type Pulls interface {
+	Latest() []delivery.RepoPulls
 }
 
 // Hub runs tasks on runners. Create it with New, serve Handler and call Run.

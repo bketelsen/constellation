@@ -1,13 +1,19 @@
 package hub_test
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/bketelsen/constellation/internal/hub"
+	"github.com/bketelsen/constellation/internal/hub/delivery"
+	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
+	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
 
@@ -44,6 +50,85 @@ func TestHome(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("the Hub still counts a runner that is gone")
 		}
+	}
+}
+
+type pulls []delivery.RepoPulls
+
+func (p pulls) Latest() []delivery.RepoPulls { return p }
+
+// The other pull requests are those that no open delivery has.
+func TestOtherPulls(t *testing.T) {
+	f := start(t, hub.Limits{})
+	client := f.client("laptop")
+	home := func() (h api.Home) {
+		t.Helper()
+		_, answer := f.request(http.MethodGet, "/v1/home", client, "")
+		f.ok(wire.API.Decode([]byte(answer), &h))
+		return h
+	}
+	if h := home(); h.OtherPulls != nil {
+		t.Errorf("without GitHub: %+v", h.OtherPulls)
+	}
+	f.hub.Pulls = pulls(nil)
+	if h := home(); h.OtherPulls != nil {
+		t.Errorf("before the first read: %+v", h.OtherPulls)
+	}
+	at := f.clock.Now()
+	f.hub.Pulls = pulls{
+		{Repo: "acme/api", Err: errors.New("down")},
+		{Repo: "acme/web", At: at, More: true, Pulls: []delivery.OpenPull{
+			{Number: 8, Title: "Made by a delivery", By: "robot[bot]", CreatedAt: at, Draft: true, Review: delivery.ReviewNeeded},
+			{Number: 9, Title: "Other", By: "bob", CreatedAt: at, Review: delivery.ReviewApproved, Checks: delivery.ChecksPassed},
+		}},
+	}
+	numbers := func() string {
+		t.Helper()
+		all := home().OtherPulls
+		if len(all) != 2 || all[0].At != nil || *all[0].Error != "down" || len(all[0].Pulls) != 0 || !all[1].At.Equal(at) || !all[1].More || all[1].Error != nil {
+			t.Fatalf("%+v", all)
+		}
+		var found []string
+		for _, p := range all[1].Pulls {
+			found = append(found, fmt.Sprint(p.Number))
+		}
+		return strings.Join(found, " ")
+	}
+	if got := numbers(); got != "8 9" {
+		t.Errorf("without a delivery: %s", got)
+	}
+	d := f.admit("Title", "why") // with the pull request 9, as far as it knows
+	f.hub.Pulls.(pulls)[1].Pulls[0].Branch = delivery.Branch(d)
+	if got := numbers(); got != "" {
+		t.Errorf("with a delivery that does not know its new pull request: %s", got)
+	}
+	f.hub.Pulls.(pulls)[1].Pulls[0].Branch = ""
+	save := func(state events.DeliveryStateState, waits events.DeliveryStateWaitsFor) {
+		t.Helper()
+		d.State, d.WaitsFor, d.Until, d.Reason, d.Pull, d.Head = state, waits, time.Time{}, "", 8, strings.Repeat("a", 40)
+		if waits == events.DeliveryStateWaitsForOwner {
+			d.Reason, d.Resume = "look", events.DeliveryStateStateCoding
+		} else {
+			d.Resume = ""
+		}
+		var err error
+		d, err = f.db.SaveDelivery(context.Background(), store.DeliveryChange{Delivery: d})
+		f.ok(err)
+	}
+	save(events.DeliveryStateStateNeedsOwner, events.DeliveryStateWaitsForOwner)
+	if got := numbers(); got != "9" {
+		t.Errorf("with an open delivery: %s", got)
+	}
+	// It has ended after GitHub was asked, so nobody knows whether the pull request is still open.
+	save(events.DeliveryStateStateCancelled, events.DeliveryStateWaitsForNothing)
+	if got := numbers(); got != "9" {
+		t.Errorf("with a delivery that has just ended: %s", got)
+	}
+	// GitHub still has it open after that.
+	at = f.clock.Now().Add(time.Second)
+	f.hub.Pulls.(pulls)[1].At = at
+	if got := numbers(); got != "8 9" {
+		t.Errorf("with a cancelled delivery: %s", got)
 	}
 }
 

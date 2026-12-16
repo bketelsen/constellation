@@ -18,7 +18,7 @@ import (
 )
 
 // manyTasks makes a delivery of tasks, each with a stream of eventsEach events.
-func manyTasks(t testing.TB, tasks, eventsEach int) (*Store, string) {
+func manyTasks(t *testing.T, tasks, eventsEach int) (*Store, string) {
 	t.Helper()
 	ctx := context.Background()
 	s, err := Open(ctx, filepath.Join(t.TempDir(), "hub.db"), clock.NewFake(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)))
@@ -94,12 +94,44 @@ func TestDeliveryTasksPlan(t *testing.T) {
 	}
 }
 
-// BenchmarkDeliveryTasks reads a delivery of ten tasks with 5000 events each.
-func BenchmarkDeliveryTasks(b *testing.B) {
-	s, id := manyTasks(b, 10, 5000)
-	for b.Loop() {
-		if w, err := s.WholeDelivery(b.Context(), id); err != nil || len(w.Tasks) != 10 {
-			b.Fatal(len(w.Tasks), err)
+// A delivery of ten tasks of some thousand events each has all sums. No wall clock here: the plan
+// test shows that no query reads the whole log.
+func TestDeliveryTasksMany(t *testing.T) {
+	ctx := context.Background()
+	s, id := manyTasks(t, 10, 5000)
+	w, err := s.WholeDelivery(ctx, id)
+	tasks := w.Tasks
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 10 || tasks[9].Tokens.Total != 500 || tasks[9].Tokens.Input != 50 {
+		t.Fatalf("%d tasks, the last: %+v", len(tasks), tasks[len(tasks)-1])
+	}
+}
+
+// Valid reports near the schema maximum do not sum to more than the schema allows.
+func TestDeliveryTasksTokensClamped(t *testing.T) {
+	ctx := context.Background()
+	s, id := manyTasks(t, 1, 3)
+	w, err := s.WholeDelivery(ctx, id)
+	tasks := w.Tasks
+	if err != nil || len(tasks) != 1 {
+		t.Fatal(err, tasks)
+	}
+	big := `{"usage":{"input":9007199254740991,"output":9007199254740991,"cacheRead":9007199254740991,"cacheWrite":9007199254740991,"totalTokens":9007199254740991,"cost":0},"durationMs":1,"aborted":false}`
+	for seq := 10; seq <= 11; seq++ {
+		if _, err := s.write.ExecContext(ctx, "INSERT INTO events (id, stream, seq, ts, type, data) VALUES (?, ?, ?, ?, 'turn.finished', ?)",
+			ulid.Make().String(), "task/"+string(tasks[0].ID), seq, "2026-12-15T12:00:00Z", big); err != nil {
+			t.Fatal(err)
 		}
+	}
+	w, err = s.WholeDelivery(ctx, id)
+	tasks = w.Tasks
+	if err != nil {
+		t.Fatal(err)
+	}
+	const max = 9007199254740991
+	if tk := tasks[0].Tokens; tk.Input != max || tk.Output != max || tk.CacheRead != max || tk.CacheWrite != max || tk.Total != max {
+		t.Fatalf("tokens %+v, want each at most %d", tk, int64(max))
 	}
 }

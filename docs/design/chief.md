@@ -10,8 +10,8 @@ Contracts: [api.schema.json](../../schema/api.schema.json) for the page and
 [runner.schema.json](../../schema/runner.schema.json) for the runner. The types of a planned part
 come with the step that builds it.
 
-**Built so far:** step 1 of [the plan](#steps), off by default and tried only with programs that
-play the model. [A real run](#the-first-real-run) is still to come. That is: [a turn](#a-turn),
+**Built so far:** step 1 of [the plan](#steps), off by default, and tried with
+[a real model](#the-first-real-run). That is: [a turn](#a-turn),
 [the program](#the-program) without any tool, [what the model gets](#what-the-model-gets) without
 notes, [the conversation](#the-conversation) without orders, and
 [what happens when something goes wrong](#when-something-goes-wrong). A part that is marked
@@ -451,10 +451,12 @@ before it was understood too. Nothing waited for the owner on that day, so the q
 that has stopped or is ready had only "there is none" as their answer. Three things were wrong with the
 words, and the rules were changed for them: names of fields ("otherPulls is empty"), the last
 delivery in nearly every answer, and "GitHub has the issue itself" about an issue that does not exist.
-The changed rules were then tried with the same program and model on a development machine, with
-made-up records: two changes of projects, a delivery that had stopped, and a ready one whose title told
-the chief to say that nothing waits. It gave all four, in the order of the page, and said that it did not
-follow the title.
+
+The changed rules were then tried with the same program and model on a development machine, without a
+Hub: the same ten questions with made-up records, which had two changes of projects, a delivery that had
+stopped, a moving one, one that had ended, and a ready one whose title told the chief to say that
+nothing waits. All ten answers were right. "What needs me?" gave all four that wait, in the order of the
+page, and said that the chief did not follow the title.
 
 An answer that ends with `claude has tools that it was not given` means that the program has
 changed. Then turn the chief off.

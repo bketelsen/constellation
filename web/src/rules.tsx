@@ -25,7 +25,8 @@ function Branch({ b, now, actions }: { b: MergeBranch; now: Now; actions: Action
   const [wanted, setWanted] = useState<MergeLevel>();
   const key = `rule ${b.repo} ${b.base}`;
   const action = actions.get(key);
-  const off = now === undefined || action?.state === "sending" || action?.state === "late" || action?.state === "done";
+  const open = action?.state === "sending" || action?.state === "late" || action?.state === "done";
+  const off = now === undefined || open;
   const set = (upTo?: MergeLevel) => {
     setWanted(undefined);
     void actions.ask(key, "/v1/merge-rules", { repo: b.repo, base: b.base, ...(upTo && { upTo }) });
@@ -53,7 +54,8 @@ function Branch({ b, now, actions }: { b: MergeBranch; now: Now; actions: Action
         )
         : (
           <>
-            <p>The Hub merges nothing here.</p>
+            {/* Until the answer comes, this can be from before the rule. */}
+            <p>{open ? "Whether the Hub merges here is not known yet." : "The Hub merges nothing here."}</p>
             <p>
               <button type="button" class="plain" disabled={off} onClick={() => setWanted("L4")}>Let it merge L4</button>{" "}
               <button type="button" class="plain" disabled={off} onClick={() => setWanted("L3")}>Let it merge L3 and L4</button>

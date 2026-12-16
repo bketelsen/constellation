@@ -133,7 +133,7 @@ The other ways to `needs_owner`:
   on where the delivery stopped. A note from the owner goes to the coder as a finding, or
   to the steward when there is no plan yet. A `ready` delivery needs a note.
 - **A note with a client token** is not surely the owner's, so no [merge rule](#merging-by-a-rule) merges that
-  delivery after it.
+  delivery after it, and none from before there were rules, because the Hub did not store this then.
 - **Cancel** ends the delivery and its task. The pull request stays open.
 - **How.** [`hub delivery retry` and `hub delivery cancel`](cli.md#deliveries) do it, with a
   client token, and so does the page of a delivery in the [web app](web-app.md), with the session
@@ -198,13 +198,15 @@ Without a rule the Hub merges nothing, and there is none until the owner turns o
   stored first. The delivery stays in `verifying` and waits for the merge, without the label. A delivery that is
   `ready` already stays the owner's.
 - **The last look.** Each pass of the engine looks again at the pull request, its reviews and its CI, then at the rule, the
-  diff and its level, and at what GitHub says about a merge. Then it asks for a squash of exactly
+  diff and its level. With the token for the merge in hand it looks once more at the pull request and its base, and at what GitHub says about a merge. Then it asks for a squash of exactly
   this commit.
-- **Not now** for what can pass by itself, such as a check that has started again at GitHub: every 30 s for 15 minutes. After that, and at once for
+- **Not now** for what can pass by itself, such as a base that has just changed: every 30 s for 15 minutes. After that, and at once for
   what only a person can change, the commit is the owner's: the label is set, and the reason of `ready` goes on with `The Hub did not merge it: …`.
+- **CI that runs again** and does not end in that time, or a GitHub that does not answer, leads to `needs_owner` as for any
+  other step. A retry goes on with the merge, with an hour of time.
 - **A restart or a lost answer:** the next pass sees the pull request first, and whether it is merged.
 - **The record** is in the tables of [`merges.sql`](../../internal/hub/store/merges.sql): the rules that held once, with who turned
-  them on and off, and for each commit its rule, when GitHub was asked and why it is the owner's after all. The log of the Hub has
+  them on and off, and for each commit its rule, when GitHub was first asked (stored right before the request) and why it is the owner's after all. The log of the Hub has
   a line `the Hub merges` for each request.
 
 ### What each agent knows

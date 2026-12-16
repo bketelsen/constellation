@@ -31,7 +31,7 @@ func TestMergeRulesAreKept(t *testing.T) {
 	}
 	defer db.Close() //nolint:errcheck // the test is over
 	var history string
-	if err := db.QueryRowContext(ctx, "SELECT group_concat(up_to || ' ' || browser || ' ' || coalesce(ended_by, 'holds'), '; ') FROM merge_rules").Scan(&history); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT group_concat(up_to || ' ' || browser || ' ' || coalesce(ended_by, 'holds'), '; ' ORDER BY ord) FROM merge_rules").Scan(&history); err != nil {
 		t.Fatal(err)
 	}
 	if want := "L3 phoneL3 phoneL4; L4 phoneL4 phone; L3 phone holds"; history != want {
@@ -42,6 +42,24 @@ func TestMergeRulesAreKept(t *testing.T) {
 		if _, err := db.ExecContext(ctx, change); err == nil {
 			t.Errorf("%s: no error", change)
 		}
+	}
+
+	// Nobody knows whether a delivery of an older Hub had a note from a client token.
+	if d.Steered {
+		t.Error("a new delivery is taken for one with such a note")
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE deliveries SET state = 'cancelled', waits_for = 'nothing', until = NULL"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO deliveries (id, rev, project_id, repo, base, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, until, reason, resume, level)
+		SELECT 'older', 1, project_id, repo, base, issue, issue_title, issue_body, approved_by, created_at, 'admitted', 'event', 1, reason, resume, level FROM deliveries`); err != nil {
+		t.Fatal(err)
+	}
+	if older, err := s.Delivery(ctx, "older"); err != nil || !older.Steered {
+		t.Errorf("%+v: %v", older, err)
+	}
+	if d, err = s.Delivery(ctx, d.ID); err != nil {
+		t.Fatal(err)
 	}
 
 	// A commit that a rule has taken up is asked for only while this rule holds, and until it is

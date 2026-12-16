@@ -32,4 +32,5 @@ CREATE TABLE merge_tries (
 CREATE TRIGGER merge_tries_kept BEFORE DELETE ON merge_tries BEGIN SELECT RAISE(ABORT, 'merge tries are kept'); END;
 
 -- Set once somebody has sent a note to its agents with a client token, which can be that of an agent.
-ALTER TABLE deliveries ADD COLUMN steered INTEGER NOT NULL DEFAULT 0 CHECK (steered IN (0, 1));
+-- Nobody knows that of a delivery that a Hub before this version made, so it counts as set.
+ALTER TABLE deliveries ADD COLUMN steered INTEGER NOT NULL DEFAULT 1 CHECK (steered IN (0, 1));

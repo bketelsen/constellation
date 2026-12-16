@@ -33,12 +33,20 @@ type GitHub interface {
 	CI(ctx context.Context, repo string, number int, commit string) (CI, error)
 	// Diff returns what a commit changes, seen from a base branch.
 	Diff(ctx context.Context, repo, base, commit string) (Diff, error)
-	// MayMerge says whether GitHub would let this commit of a pull request be merged now, and
-	// nobody asks for changes. If not, it returns a Hindrance.
-	MayMerge(ctx context.Context, repo string, number int, commit string) error
-	// Merge merges a pull request as one commit with this title and text, if this commit is its newest one.
-	// It returns a Hindrance when GitHub refuses. After any other error it can be merged all the same.
-	Merge(ctx context.Context, repo string, number int, commit, title, text string) error
+	// Merge merges a pull request. Right before, it looks whether this is still what was checked, and
+	// whether GitHub would let it be merged and nobody asks for changes. With nothing left to do but
+	// the request it calls ask, and an error of that ends it. It returns a Hindrance when GitHub does
+	// not merge it. After any other error it can be merged all the same.
+	Merge(ctx context.Context, repo string, m Merge, ask func() error) error
+}
+
+// Merge is what was checked of a pull request, and how it is merged.
+type Merge struct {
+	Number                  int
+	Title, Body             string // of the pull request
+	Commit                  string
+	Base, BaseCommit        string // a branch, and the commit of it that the Diff was made with
+	SquashTitle, SquashText string
 }
 
 // Pull is a pull request as GitHub has it now.
@@ -81,6 +89,7 @@ type CI struct {
 
 // Diff is what a commit changes, seen from its base.
 type Diff struct {
+	Base    string // the commit of the base branch
 	Files   []File
 	Commits []Commit
 	// RiskPaths is the file RiskPathsFile on the base branch, nil without one. It is not the

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 )
@@ -19,10 +20,10 @@ type opinion struct {
 	Author *actor `json:"author"`
 }
 
-// MayMerge says whether GitHub would let a commit of a pull request be merged now, and nobody asks
-// for changes.
-func (a *App) MayMerge(ctx context.Context, repo string, number int, commit string) error {
-	vars, err := variables(repo, map[string]any{"number": number})
+// mayMerge says whether a pull request is still what was checked, GitHub would let it be merged now, and
+// nobody asks for changes. It returns a Hindrance when not.
+func (a *App) mayMerge(ctx context.Context, repo string, m delivery.Merge) error {
+	vars, err := variables(repo, map[string]any{"number": m.Number})
 	if err != nil {
 		return err
 	}
@@ -30,7 +31,15 @@ func (a *App) MayMerge(ctx context.Context, repo string, number int, commit stri
 		Repository *struct {
 			Squash      bool `json:"squashMergeAllowed"`
 			PullRequest *struct {
-				State          string `json:"state"`
+				State    string `json:"state"`
+				Title    string `json:"title"`
+				Body     string `json:"body"`
+				BaseName string `json:"baseRefName"`
+				Base     *struct {
+					Target struct {
+						OID string `json:"oid"`
+					} `json:"target"`
+				} `json:"baseRef"`
 				Head           string `json:"headRefOid"`
 				Draft          bool   `json:"isDraft"`
 				Merge          string `json:"mergeStateStatus"`
@@ -41,15 +50,19 @@ func (a *App) MayMerge(ctx context.Context, repo string, number int, commit stri
 					} `json:"pageInfo"`
 					Nodes []opinion `json:"nodes"`
 				} `json:"latestOpinionatedReviews"`
+				Drafts struct {
+					Nodes []struct{} `json:"nodes"`
+				} `json:"timelineItems"`
 			} `json:"pullRequest"`
 		} `json:"repository"`
 	}
 	if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name,followRenames:false){squashMergeAllowed
-		pullRequest(number:$number){state headRefOid isDraft mergeStateStatus reviewDecision latestOpinionatedReviews(first:100){pageInfo{hasNextPage} nodes{state author`+who+`}}}}}`, vars, &data); err != nil {
+		pullRequest(number:$number){state title body baseRefName baseRef{target{oid}} headRefOid isDraft mergeStateStatus reviewDecision
+		timelineItems(itemTypes:[CONVERT_TO_DRAFT_EVENT],first:1){nodes{__typename}} latestOpinionatedReviews(first:100){pageInfo{hasNextPage} nodes{state author`+who+`}}}}}`, vars, &data); err != nil {
 		return err
 	}
 	if data.Repository == nil || data.Repository.PullRequest == nil {
-		return fmt.Errorf("GitHub shows no pull request %d of %s", number, repo)
+		return fmt.Errorf("GitHub shows no pull request %d of %s", m.Number, repo)
 	}
 	p := data.Repository.PullRequest
 	stays := func(format string, args ...any) error {
@@ -59,9 +72,11 @@ func (a *App) MayMerge(ctx context.Context, repo string, number int, commit stri
 		return &delivery.Hindrance{Why: fmt.Sprintf(format, args...)}
 	}
 	switch {
-	case p.Head != commit || p.State != "OPEN":
+	case p.Head != m.Commit || p.State != "OPEN" || p.BaseName != m.Base || p.Title != m.Title || strings.TrimSpace(p.Body) != strings.TrimSpace(m.Body):
 		return waits("the pull request has changed")
-	case p.Draft:
+	case p.Base == nil || p.Base.Target.OID != m.BaseCommit: // and with it the list of risky paths, perhaps
+		return waits("%s has just changed", m.Base)
+	case p.Draft || len(p.Drafts.Nodes) > 0: // the Hub never makes one a draft again, but it ends a draft
 		return stays("somebody made the pull request a draft")
 	case !data.Repository.Squash:
 		return stays("the repository does not allow squash merges")
@@ -91,10 +106,10 @@ func (a *App) MayMerge(ctx context.Context, repo string, number int, commit stri
 	return nil
 }
 
-// Merge squashes a pull request into its base, if this commit is still its newest one. The call can
-// be made again: GitHub merges a pull request only once. The message is the title and the text that
-// were checked, and not those of the single commits.
-func (a *App) Merge(ctx context.Context, repo string, number int, commit, title, text string) error {
+// Merge squashes a pull request into its base. GitHub itself only makes sure that the commit is still the
+// newest one, so all else is looked at as late as possible. The call can be made again: GitHub merges a
+// pull request only once.
+func (a *App) Merge(ctx context.Context, repo string, m delivery.Merge, ask func() error) error {
 	_, name, err := split(repo)
 	if err != nil {
 		return err
@@ -109,10 +124,16 @@ func (a *App) Merge(ctx context.Context, repo string, number int, commit, title,
 	} else if err != nil {
 		return err
 	}
+	if err := a.mayMerge(ctx, repo, m); err != nil {
+		return err
+	}
+	if err := ask(); err != nil {
+		return err
+	}
 	var answer struct {
 		Merged bool `json:"merged"`
 	}
-	err = a.send(ctx, t.value, repo, "PUT", fmt.Sprintf("/repos/%s/pulls/%d/merge", repo, number), map[string]any{"sha": commit, "merge_method": "squash", "commit_title": title, "commit_message": text}, &answer)
+	err = a.send(ctx, t.value, repo, "PUT", fmt.Sprintf("/repos/%s/pulls/%d/merge", repo, m.Number), map[string]any{"sha": m.Commit, "merge_method": "squash", "commit_title": m.SquashTitle, "commit_message": m.SquashText}, &answer)
 	var said *Error
 	switch {
 	case err == nil && !answer.Merged:

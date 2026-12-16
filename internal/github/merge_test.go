@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -12,8 +13,39 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 )
 
-func TestMayMerge(t *testing.T) {
+const mergePath = "PUT /repos/acme/web/pulls/4/merge"
+
+// checked is what the Hub wants to have merged.
+var checked = delivery.Merge{Number: 4, Title: "fix: x", Body: "Text.\n\nCloses #7", Commit: sha, Base: "main", BaseCommit: strings.Repeat("d", 40),
+	SquashTitle: "fix: x (#4)", SquashText: "Text."}
+
+// mergeable is what GitHub says of it, with a change.
+func mergeable(change obj) func(string, obj) any {
+	p := obj{"state": "OPEN", "title": checked.Title, "body": checked.Body + "\n", "baseRefName": "main", "baseRef": obj{"target": obj{"oid": checked.BaseCommit}},
+		"headRefOid": sha, "isDraft": false, "mergeStateStatus": "CLEAN", "reviewDecision": nil, "latestOpinionatedReviews": reviews(), "timelineItems": obj{"nodes": []obj{}}}
+	maps.Copy(p, change)
+	return func(query string, _ obj) any {
+		shown := obj{}
+		for field, value := range p { // as GitHub does: only what was asked for
+			if regexp.MustCompile(`\b` + field + `\b`).MatchString(query) {
+				shown[field] = value
+			}
+		}
+		return repository(obj{"squashMergeAllowed": change["squash"] == nil, "pullRequest": shown})
+	}
+}
+
+func TestTheLookBeforeAMerge(t *testing.T) {
 	s, app := newServer(t)
+	s.answers[mergePath] = answer{200, nil, obj{"merged": true}}
+	merge := func() (asked bool, err error) {
+		before := s.count(mergePath)
+		err = app.Merge(ctx, repo, checked, func() error { asked = true; return nil })
+		if (s.count(mergePath) > before) != asked {
+			t.Errorf("asked %t, with %d requests", asked, s.count(mergePath)-before)
+		}
+		return asked, err
+	}
 	for name, c := range map[string]struct {
 		change obj // of what GitHub says of a pull request that can be merged
 		why    string
@@ -24,7 +56,13 @@ func TestMayMerge(t *testing.T) {
 		"approved":                   {change: obj{"reviewDecision": "APPROVED", "latestOpinionatedReviews": reviews("APPROVED")}},
 		"another commit":             {obj{"headRefOid": strings.Repeat("b", 40)}, "has changed", false},
 		"closed":                     {obj{"state": "CLOSED"}, "has changed", false},
+		"another base":               {obj{"baseRefName": "release"}, "has changed", false},
+		"another title":              {obj{"title": "feat: x"}, "has changed", false},
+		"another text":               {obj{"body": "Text.\n\nCloses #8"}, "has changed", false},
+		"a newer base":               {obj{"baseRef": obj{"target": obj{"oid": sha}}}, "main has just changed", false},
+		"no base":                    {obj{"baseRef": nil}, "main has just changed", false},
 		"a draft":                    {obj{"isDraft": true}, "draft", true},
+		"a draft before":             {obj{"timelineItems": obj{"nodes": []obj{{"__typename": "ConvertToDraftEvent"}}}}, "draft", true},
 		"changes asked for":          {obj{"reviewDecision": "CHANGES_REQUESTED"}, "asked for changes", true},
 		"changes, no rule":           {obj{"latestOpinionatedReviews": reviews("APPROVED", "CHANGES_REQUESTED")}, "bob asked for changes", true},
 		"more reviews than it reads": {obj{"latestOpinionatedReviews": obj{"pageInfo": obj{"hasNextPage": true}, "nodes": []obj{}}}, "too many reviews", true},
@@ -35,19 +73,25 @@ func TestMayMerge(t *testing.T) {
 		"not known yet":              {obj{"mergeStateStatus": "UNKNOWN"}, "UNKNOWN", false},
 		"a conflict":                 {obj{"mergeStateStatus": "DIRTY"}, "DIRTY", false},
 		"a state of later":           {obj{"mergeStateStatus": "NEW"}, "NEW", false},
+		"no squash":                  {obj{"squash": false}, "squash", true},
 	} {
-		p := obj{"state": "OPEN", "headRefOid": sha, "isDraft": false, "mergeStateStatus": "CLEAN", "reviewDecision": nil, "latestOpinionatedReviews": reviews()}
-		maps.Copy(p, c.change)
-		s.graph = func(string, obj) any { return repository(obj{"squashMergeAllowed": true, "pullRequest": p}) }
-		hindered(t, name, app.MayMerge(ctx, repo, 4, sha), c.why, c.stays)
+		s.graph = mergeable(c.change)
+		asked, err := merge()
+		hindered(t, name, err, c.why, c.stays)
+		if asked != (c.why == "") {
+			t.Errorf("%s: asked %t", name, asked)
+		}
 	}
-	s.graph = func(string, obj) any {
-		return repository(obj{"squashMergeAllowed": false, "pullRequest": obj{"state": "OPEN", "headRefOid": sha, "mergeStateStatus": "CLEAN"}})
-	}
-	hindered(t, "no squash", app.MayMerge(ctx, repo, 4, sha), "squash", true)
 	s.graph = func(string, obj) any { return repository(obj{"pullRequest": nil}) }
-	if err := app.MayMerge(ctx, repo, 4, sha); err == nil || errors.As(err, new(*delivery.Hindrance)) {
+	if asked, err := merge(); asked || err == nil || errors.As(err, new(*delivery.Hindrance)) {
 		t.Errorf("no pull request: %v", err)
+	}
+
+	// The rule has ended in the meantime.
+	s.graph = mergeable(nil)
+	before, ended := s.count(mergePath), errors.New("ended")
+	if err := app.Merge(ctx, repo, checked, func() error { return ended }); !errors.Is(err, ended) || s.count(mergePath) != before {
+		t.Errorf("%v, and %d requests", err, s.count(mergePath)-before)
 	}
 }
 
@@ -73,9 +117,10 @@ func hindered(t *testing.T, name string, err error, why string, stays bool) {
 
 func TestMerge(t *testing.T) {
 	s, app := newServer(t)
-	const path = "PUT /repos/acme/web/pulls/4/merge"
-	merge := func() error { return app.Merge(ctx, repo, 4, sha, "fix: x (#4)", "Text.") }
-	s.answers[path] = func(_ map[string][]string, in obj) answer {
+	s.graph = mergeable(nil)
+	asked := 0
+	merge := func() error { return app.Merge(ctx, repo, checked, func() error { asked++; return nil }) }
+	s.answers[mergePath] = func(_ map[string][]string, in obj) answer {
 		if want := (obj{"sha": sha, "merge_method": "squash", "commit_title": "fix: x (#4)", "commit_message": "Text."}); !maps.Equal(in, want) {
 			t.Errorf("asked for %v", in)
 		}
@@ -84,20 +129,19 @@ func TestMerge(t *testing.T) {
 	if err := merge(); err != nil {
 		t.Error(err)
 	}
-	if err := merge(); err != nil || !slices.Equal(s.access, []string{"map[contents:write]", "map[contents:write]"}) {
+	if err := merge(); err != nil || !slices.Equal(s.access, []string{"map[contents:write]", "map[contents:write]"}) || asked != 2 {
 		t.Errorf("%v, tokens with %v", err, s.access)
 	}
 	// The token for merges is for nothing else.
-	s.graph = func(string, obj) any { return repository(obj{"ref": nil}) }
-	if _, err := app.Head(ctx, repo, "b"); err != nil || s.tokens != 3 {
-		t.Errorf("%d tokens: %v", s.tokens, err)
+	if s.tokens != 3 {
+		t.Errorf("%d tokens, want one for each merge and one to look", s.tokens)
 	}
 
 	for status, c := range map[int]struct {
 		why   string
 		stays bool
 	}{403: {"Said so", true}, 404: {"Said so", true}, 422: {"Said so", true}, 405: {"Said so", false}, 409: {"Said so", false}} {
-		s.answers[path] = answer{status, nil, obj{"message": "Said so"}}
+		s.answers[mergePath] = answer{status, nil, obj{"message": "Said so"}}
 		hindered(t, fmt.Sprint(status), merge(), c.why, c.stays)
 	}
 	for name, a := range map[string]answer{
@@ -106,7 +150,7 @@ func TestMerge(t *testing.T) {
 		"half a answer": {200, nil, `{"merged":`},
 		"a pause":       {403, nil, obj{"message": "You have exceeded a secondary rate limit"}},
 	} {
-		s.answers[path] = a
+		s.answers[mergePath] = a
 		if err := merge(); err == nil || errors.As(err, new(*delivery.Hindrance)) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -114,9 +158,9 @@ func TestMerge(t *testing.T) {
 	}
 
 	s.lacks = true
-	before := s.count(path)
+	before := asked
 	hindered(t, "no permission", merge(), "permission to write contents", true)
-	if s.count(path) != before {
+	if asked != before {
 		t.Error("it asks for a merge without the permission")
 	}
 }

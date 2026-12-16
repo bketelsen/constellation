@@ -41,6 +41,9 @@ func (e *Engine) byRule(ctx context.Context, d store.Delivery, results []store.D
 		if err != nil || rule == nil {
 			return nil, "", err
 		}
+		if ci := said(results, d.Head, store.ResultCI); ci != nil && ci.Pass || d.Labelled && d.Reason == labelling {
+			return nil, "the rule was turned on only after this commit had passed", nil
+		}
 		// Stored before anything is asked for at GitHub. The owner's label is not set, because
 		// nothing waits for the owner.
 		t := store.MergeTry{Head: d.Head, Rule: *rule, Refused: uncovered(d, *rule, d.Level, results)}
@@ -108,20 +111,22 @@ func (e *Engine) merge(ctx context.Context, d store.Delivery, t store.MergeTry, 
 	if why := uncovered(d, t.Rule, e.Check(d, diff, nil).Level, results); why != "" {
 		return &Hindrance{why, true}
 	}
-	if err := e.GitHub.MayMerge(ctx, d.Approval.Repo, d.Pull, d.Head); err != nil {
-		return err
-	}
-	// From here to the answer no rule ends, so that one that the owner turned off merges nothing
-	// any more.
+	// The end of a rule waits for this, so that one that the owner has turned off merges nothing any
+	// more.
 	e.merging.Lock()
 	defer e.merging.Unlock()
-	if err := e.Store.AskMerge(ctx, d.ID, d.Head); errors.Is(err, store.ErrNoRule) {
-		return &Hindrance{err.Error(), true}
-	} else if err != nil {
-		return err
-	}
-	e.Logger.Info("the Hub merges", "delivery", d.ID, "repo", d.Approval.Repo, "pull", d.Pull, "commit", d.Head, "rule", t.Rule.ID)
-	return e.GitHub.Merge(ctx, d.Approval.Repo, d.Pull, d.Head, fmt.Sprintf("%s (#%d)", d.PullTitle, d.Pull), d.PullBody)
+	return e.GitHub.Merge(ctx, d.Approval.Repo, Merge{
+		Number: d.Pull, Title: d.PullTitle, Body: pullBody(d, results), Commit: d.Head, Base: d.Base, BaseCommit: diff.Base,
+		SquashTitle: fmt.Sprintf("%s (#%d)", d.PullTitle, d.Pull), SquashText: d.PullBody,
+	}, func() error {
+		if err := e.Store.AskMerge(ctx, d.ID, d.Head); errors.Is(err, store.ErrNoRule) {
+			return &Hindrance{err.Error(), true}
+		} else if err != nil {
+			return err
+		}
+		e.Logger.Info("the Hub merges", "delivery", d.ID, "repo", d.Approval.Repo, "pull", d.Pull, "commit", d.Head, "rule", t.Rule.ID)
+		return nil
+	})
 }
 
 // uncovered says why a rule does not cover the head of a delivery that has passed its reviews
@@ -135,7 +140,7 @@ func uncovered(d store.Delivery, rule store.MergeRule, level string, results []s
 	case d.Plan != "":
 		return "the issue was marked as L1 or L2"
 	case d.Steered:
-		return "a note for its agents came with a client token"
+		return "a client token may have sent a note to its agents"
 	case gates == nil || !gates.Pass || checked == nil || !checked.Pass:
 		// Such as a commit that somebody pushed.
 		return "no coder has reported this commit with its gates"
@@ -150,8 +155,15 @@ type Rule struct {
 	Rule       *store.MergeRule // nil when the Hub merges nothing there
 }
 
-// MergeRules returns the branches of the projects, and the rules that hold.
-func (e *Engine) MergeRules(ctx context.Context) (all []Rule, err error) {
+// MergeRules returns the branches of the projects, and the rules that hold. One that is missing merges
+// nothing any more, because this waits for a change of a rule that is not done.
+func (e *Engine) MergeRules(ctx context.Context) ([]Rule, error) {
+	e.ruling.Lock()
+	defer e.ruling.Unlock()
+	return e.rules(ctx)
+}
+
+func (e *Engine) rules(ctx context.Context) (all []Rule, err error) {
 	projects, err := e.Store.Projects(ctx)
 	if err != nil {
 		// One that cannot be read hides no rule, so that the owner can always turn one off.
@@ -191,7 +203,7 @@ func (e *Engine) SetMergeRule(ctx context.Context, repo, base, upTo, browser, ch
 		return err
 	}
 	if upTo != "" && !done {
-		all, err := e.MergeRules(ctx)
+		all, err := e.rules(ctx)
 		if err != nil {
 			return err
 		}
@@ -205,6 +217,9 @@ func (e *Engine) SetMergeRule(ctx context.Context, repo, base, upTo, browser, ch
 		}
 	}
 	// Nothing new is asked for now. A request that is on its way ends first.
+	if e.waits != nil {
+		e.waits()
+	}
 	e.merging.Lock()
 	defer e.merging.Unlock()
 	return nil

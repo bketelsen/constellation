@@ -440,24 +440,24 @@ func (g *github) CI(_ context.Context, _ string, number int, commit string) (del
 	return g.ci[commit], nil
 }
 
-func (g *github) MayMerge(_ context.Context, _ string, number int, _ string) error {
+func (g *github) Merge(_ context.Context, _ string, m delivery.Merge, ask func() error) error {
 	if g.down {
 		return errDown
 	}
+	p := g.pull(m.Number)
 	if g.mayMerge != nil {
-		return g.mayMerge()
+		if err := g.mayMerge(); err != nil {
+			return err
+		}
+	} else if p.Draft || p.State != delivery.PullOpen || p.Title != m.Title || p.Body != m.Body || p.Base != m.Base || m.BaseCommit != trunk {
+		return fmt.Errorf("pull request %d is %+v, and not %+v", m.Number, p, m)
 	}
-	if p := g.pull(number); p.Draft || p.State != delivery.PullOpen {
-		return fmt.Errorf("pull request %d is %s", number, p.State)
+	if err := ask(); err != nil {
+		return err
 	}
-	return nil
-}
-
-func (g *github) Merge(_ context.Context, _ string, number int, commit, title, _ string) error {
 	return g.act("merge", func() error {
-		p := g.pull(number)
-		g.merges = append(g.merges, commit+" "+title)
-		if head := g.heads[g.branches[slices.Index(g.pulls, p)]]; head != commit || p.State != delivery.PullOpen {
+		g.merges = append(g.merges, m.Commit+" "+m.SquashTitle)
+		if head := g.heads[g.branches[slices.Index(g.pulls, p)]]; head != m.Commit || p.State != delivery.PullOpen {
 			return &delivery.Hindrance{Why: "GitHub refuses the merge: it is at " + head}
 		}
 		done, err := true, error(nil)
@@ -471,6 +471,9 @@ func (g *github) Merge(_ context.Context, _ string, number int, commit, title, _
 	})
 }
 
+// trunk is the commit of the base branch.
+const trunk = "the commit of trunk"
+
 func (g *github) Diff(_ context.Context, _, base, commit string) (delivery.Diff, error) {
 	if g.down {
 		return delivery.Diff{}, errDown
@@ -478,5 +481,5 @@ func (g *github) Diff(_ context.Context, _, base, commit string) (delivery.Diff,
 	if base != "trunk" {
 		return delivery.Diff{}, fmt.Errorf("no branch %s", base)
 	}
-	return delivery.Diff{Commits: []delivery.Commit{{SHA: commit}}}, nil
+	return delivery.Diff{Base: trunk, Commits: []delivery.Commit{{SHA: commit}}}, nil
 }

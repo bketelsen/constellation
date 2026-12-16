@@ -101,6 +101,36 @@ func TestARuleIsNotForWhatIsReady(t *testing.T) {
 	if d := w.get(id); d.State != ready || len(w.gh.merges) != 0 {
 		t.Errorf("%s, merges %v", d.State, w.gh.merges)
 	}
+
+	// Also after it has stopped, at the same commit.
+	w.gh.pulls[0].Ready, w.gh.pulls[0].HiddenBy = false, "bot[bot]"
+	w.run(id, needsOwner)
+	_, err := w.engine.Retry(ctx, id, "", newID())
+	w.ok(err)
+	if d := w.run(id, ready); len(w.gh.merges) != 0 || !strings.Contains(d.Reason, "only after this commit had passed") {
+		t.Errorf("%q, merges %v", d.Reason, w.gh.merges)
+	}
+
+	// And when it was about to be ready.
+	w = newWorld(t)
+	id = w.admit()
+	w.gh.before = func(op string) {
+		if op == "show" {
+			w.gh.before = nil
+			w.rule("L3")
+		}
+	}
+	w.gh.refuses = true
+	for w.gh.before != nil {
+		next := w.pass()
+		if !w.work() {
+			w.clock.Advance(next.Sub(w.clock.Now()))
+		}
+	}
+	w.gh.refuses = false
+	if w.run(id, ready); len(w.gh.merges) != 0 {
+		t.Errorf("merges %v", w.gh.merges)
+	}
 }
 
 // Each of these is true only after the rule has taken the commit up, or is nothing that the reviews
@@ -296,6 +326,8 @@ func TestTheEndOfARuleWaitsForARequest(t *testing.T) {
 	w := newWorld(t)
 	w.rule("L3")
 	id := w.admit()
+	waits := make(chan struct{})
+	w.engine.OnWait(func() { waits <- struct{}{} })
 	var off atomic.Bool
 	ended := make(chan error, 1)
 	w.gh.merging = func() (bool, error) {
@@ -304,12 +336,8 @@ func TestTheEndOfARuleWaitsForARequest(t *testing.T) {
 			off.Store(true)
 			ended <- err
 		}()
-		for rules := 1; rules > 0; runtime.Gosched() {
-			all, err := w.db.MergeRules(ctx)
-			w.ok(err)
-			rules = len(all)
-		}
-		for range 10_000 {
+		<-waits            // after the end of the rule is stored, and before the answer
+		for range 10_000 { // time for an answer that does not wait
 			runtime.Gosched()
 		}
 		if off.Load() {

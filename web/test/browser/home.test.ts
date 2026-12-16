@@ -509,6 +509,20 @@ test("the owner lets the Hub merge, and stops it", async () => {
   await shows("The Hub merges nothing here.");
   await page.getByText("The Hub has not answered yet.").waitFor({ state: "detached", timeout: 5_000 });
   assert.deepEqual([sent.length, new Set(sent).size], [2, 1]);
+
+  // The same when it is turned on: the page does not say that the Hub merges nothing.
+  sent.length = 0;
+  await page.getByRole("button", { name: "Let it merge L4" }).click();
+  await page.getByRole("button", { name: "Yes, turn it on" }).click();
+  await shows("The Hub has not answered yet.");
+  await shows("Whether the Hub merges here is not known yet.");
+  assert.deepEqual(await stored(), ["acme/web main L4 test"]);
+  await page.clock.runFor(5_500);
+  await shows("The Hub merges L4 into main without asking you.");
+  await page.unroute("**/v1/merge-rules");
+  await page.getByRole("button", { name: "Turn it off" }).click();
+  await shows("The Hub merges nothing here.");
+  assert.deepEqual(await stored(), ["acme/web main undefined undefined"]);
   await page.goto(`${url}/#`);
   await shows("Start an issue");
   await same();

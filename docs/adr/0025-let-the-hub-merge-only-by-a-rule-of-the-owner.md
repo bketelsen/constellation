@@ -35,11 +35,11 @@ turned it on and the one that ended it. A project that moves to another branch d
 rule with it.
 
 **Which commits it counts for.** One that passes everything while the rule holds. What was ready
-before stays the owner's. The rule takes up each commit of a delivery once. After it has left one to the
+before stays the owner's, also when it stops and goes on at the same commit. The rule takes up each commit of a delivery once. After it has left one to the
 owner, only a new commit can be merged by a rule.
 
 **What must be true at the moment of the merge.** The engine looks at all of this again each time
-before it asks:
+before it asks, and at what GitHub says last, right before the request:
 
 - The rule is the same one as when it took up the commit.
 - The pull request is open, at exactly the commit that was checked, for the same base, with the title
@@ -49,8 +49,9 @@ before it asks:
 - CI of this commit has passed and is not empty
   ([when CI is over](../design/deliveries.md#github)).
 - The risk level is computed again, with the list that the base has now. The stricter one of both counts.
-- The issue was not marked as `L1` or `L2`, and no note for the agents came with a client token.
-- The pull request is no draft. Nobody asks for changes at GitHub, also nobody without the right to write. No
+- The issue was not marked as `L1` or `L2`, and no note for the agents can have come with a client token. Nobody knows
+  that of a delivery from before this decision, so those are the owner's.
+- The pull request is no draft, and nobody has made it one since the Hub opened it. Nobody asks for changes at GitHub, also nobody without the right to write. No
   review of a person that a rule of GitHub requires is missing. GitHub itself says that it can be merged.
 
 **How.** A squash of exactly that commit, with the checked title and text as its message. The token for it has only the
@@ -61,7 +62,7 @@ permission. Where it has less than the settings ask for, the delivery goes to th
 
 - What only somebody else can change, such as a request for changes or a missing permission, leaves the commit
   to the owner at once. What can pass by itself, such as a base that has just changed, is tried again for 15
-  minutes, and then the same happens. The delivery is then `ready` as without a rule, with its label, its
+  minutes, or for an hour after a retry, and then the same happens. The delivery is then `ready` as without a rule, with its label, its
   notification and the reason.
 - When GitHub does not answer for that long, or CI runs again and does not end, the delivery stops and needs
   the owner, as everywhere else. A retry goes on with the merge.
@@ -71,8 +72,8 @@ permission. Where it has less than the settings ask for, the delivery goes to th
 
 **How the owner stops it.** Turning the rule off ends it: when the page shows it as off, no merge by
 it is on its way and none will be asked for. The one exception is a request that GitHub never answered and may
-still do. For one change, the owner can make the pull request a draft, ask for changes at GitHub, or cancel
-the delivery.
+still do. For one change, the owner can at any time make the pull request a draft, ask for changes at GitHub, or
+cancel the delivery.
 
 **How it shows.** The database keeps for each commit which rule took it up, when GitHub was asked, and why the owner
 has it after all. The page of the delivery and `hub delivery show` have it.
@@ -88,6 +89,8 @@ has it after all. The page of the delivery and `hub delivery show` have it.
   conditions stay.
 - The level is only as good as the repository's list of risky paths. Without a list each path is `L3` or what the floor
   says, so a rule up to `L3` then merges nearly everything.
+- GitHub makes sure of the commit only. Somebody who asks for changes, or sends the pull request to another branch, in
+  the moment between the last look and the request comes too late, as with a merge by hand.
 - The base can have moved since CI ran, as with a merge by hand. Only a rule of GitHub that wants the
   branch up to date prevents that. The Hub does not update the branch, so the owner gets such a pull request.
 - Notes of a passing review are read by nobody before the merge. They stay on the page of the delivery.

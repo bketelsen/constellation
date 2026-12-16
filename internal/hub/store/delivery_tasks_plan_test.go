@@ -48,10 +48,10 @@ func manyTasks(t *testing.T, tasks, eventsEach int) (*Store, string) {
 		check(err)
 		for seq := 1; seq <= eventsEach; seq++ {
 			typ, data := "text.delta", `{"messageId":"m","delta":"x"}`
-			switch {
-			case seq%100 == 1:
+			switch seq % 100 {
+			case 1:
 				typ, data = "turn.started", `{"agentId":"coder","taskId":"`+d.TaskID+`"}`
-			case seq%100 == 99:
+			case 99:
 				typ, data = "turn.finished", `{"usage":{"input":1,"output":2,"cacheRead":3,"cacheWrite":4,"totalTokens":10,"cost":0},"durationMs":1,"aborted":false}`
 			}
 			_, err := stmt.ExecContext(ctx, ulid.Make().String(), "task/"+d.TaskID, seq, "2026-12-15T12:00:00Z", typ, data)

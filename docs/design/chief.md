@@ -1,7 +1,7 @@
 # Chief
 
 Living document. Rationale:
-[ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md) (proposed),
+[ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md) (what it may do),
 [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md) (who starts work),
 [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md) (agent programs in a
 sandbox), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (browsers, and
@@ -10,22 +10,21 @@ Contracts: [api.schema.json](../../schema/api.schema.json) for the page and
 [runner.schema.json](../../schema/runner.schema.json) for the runner. The types named here come with
 the step that builds them.
 
-**Nothing of this is built.** It is the plan for [Phase 5](../plans/roadmap.md#phase-5--the-chief),
-and the [open questions](#open-questions) are the owner's. Each step of [the plan](#steps) updates
-this document.
+**Nothing of this is built.** It is the plan for [Phase 5](../plans/roadmap.md#phase-5--the-chief).
+Each step of [the plan](#steps) updates this document.
 
 ## Overview
 
 The owner asks in the web app, and the chief answers from what the Hub has stored. When the owner
-asks for a change, the chief prepares it as a card, and the owner's tap does it. The chief itself
-can change nothing.
+asks for a change, the chief prepares it as a card, and the owner's tap does it. The one thing that
+the chief changes itself is the order of the work.
 
 ```
 phone ── question ──► Hub: chief_turns ◄── "next turn?" ── runner ──► sandbox: Claude Code
   ▲                    │   ▲                                 │          no shell, files or web
-  │                    │   └── tools: read, offer ◄── HTTP ──┴── socket ◄── MCP server
+  │                    │   └── read, offer, order ◄── HTTP ──┴── socket ◄── MCP server
   ├── answer, cards ◄──┘
-  └── tap on a card ──► the endpoints of the other pages: start, first, cancel, retry
+  └── tap on a card ──► the endpoints of the other pages: start, cancel, retry
 ```
 
 ## Design
@@ -144,17 +143,21 @@ characters, with a mark.
 | Tool | Prepares | What the Hub checks then |
 | --- | --- | --- |
 | `offer_start` (project, number) | a start of an issue | the issue is open and has no open delivery |
-| `offer_change` (delivery; first, cancel, or retry with a note) | one of the three | the delivery is open, and for a retry it waits for the owner |
+| `offer_change` (delivery; cancel, or retry with a note) | one of the two | the delivery is open, and for a retry it waits for the owner |
 | `offer_issue` (project, title, text) | a new issue and its start | the project is at GitHub, the sizes |
 | `offer_note` (for all or a project, one line) | a line for the notes | the size |
+
+| Tool | Changes | What the Hub checks then |
+| --- | --- | --- |
+| `order` (1 to 10 deliveries, which then come before all others, in this order) | [the order of the work](deliveries.md#the-order-of-the-work), at once | [see below](#the-order) |
 
 An offer is only stored with the turn. What a tap does:
 
 | Card | Shows, from the records | The tap calls | Its guard |
 | --- | --- | --- | --- |
 | Start | the title and the whole text of the issue, read at GitHub when the card opens | `POST /v1/issues/{project}/{number}/start` | a paired browser, with the digest of what was shown and the id of the change |
-| Do first, cancel | the card of the delivery, as on the home page | `…/first`, `…/cancel` | a paired browser with the id of the change, or a client token |
-| Retry | that card, and the note, which the owner can change | `…/retry` | the same |
+| Cancel | the card of the delivery, as on the home page | `POST /v1/deliveries/{delivery}/cancel` | a paired browser with the id of the change, or a client token |
+| Retry | that card, and the note, which the owner can change | `POST /v1/deliveries/{delivery}/retry` | the same |
 | New issue | the title and the text that the chief wrote, which the owner can change | `POST /v1/issues/{project}`, new | a paired browser, with the title, the text, the repository and the id of the change |
 | Note | the line, and where it goes | `POST /v1/chief/notes` | a paired browser, with the id of the change |
 
@@ -174,13 +177,35 @@ An offer is only stored with the turn. What a tap does:
   drain, and proposals, which come in [Phase 6](../plans/roadmap.md#phase-6--stewards-and-shifts).
   The chief then reads them and cannot approve them.
 
+### The order
+
+The chief can put waiting work into another order without a tap. A text that misleads it can so do
+one thing: work that the owner has approved comes later or earlier than it should. It starts nothing
+that was not approved and ends nothing, it stops no running task, and limits, checks and reviews
+stay as they are. These keep also that small:
+
+- **Only what moves.** Each delivery must be open and not wait for the owner, which is the group
+  "Moving" of the home page. If one of them is not, nothing changes, and the model gets the reason.
+- **Once in a turn.** The change is stored under the id of the turn, so a second call, also of a
+  second run, changes nothing. Only a question of the owner makes a turn.
+- **The owner sees it.** The answer gets a line from the Hub, and not from the chief: "The chief
+  changed the order", with the deliveries that came first. The home page has the same line above
+  "Moving".
+- **One tap puts it back.** The line has the button "Put the old order back". It is there for a day,
+  as long as nobody has changed the order since. Deliveries that came later stay at the end, and
+  those that have ended stay out of it.
+- **Who did it** is in the table `chief_orders`: the turn, the time, the places before and after,
+  and when and in which browser it was put back. With the turn it has the question and the browser
+  that asked. The Hub's log has the line too.
+
 ### What keeps it from acting
 
 Each line works also when the model does all that a stranger's text tells it.
 
-1. **No tool changes anything.** The package gets an interface that has only the methods that read,
-   not the engine of the deliveries. A test calls each tool with a Hub in use and compares all
-   tables before and after; only `chief_turns` can differ.
+1. **One method changes something.** The package gets an interface with the methods that read, and
+   one that changes the order, not the engine of the deliveries. A test calls each tool with a Hub
+   in use and compares all tables before and after. Only `chief_turns` can differ, and after `order`
+   also `chief_orders` and the places of the deliveries.
 2. **The runner cannot tap.** Its token opens none of the endpoints that a tap calls.
 3. **The program has nothing else:** no shell, no file, no web, and a network with two hosts. So
    nothing that the model asks for can read the sign-in of the program either.
@@ -215,11 +240,13 @@ for an issue. The owner reads that text before the tap, as with an issue that a 
 ### The conversation
 
 There is one conversation. "Start anew" makes the next question begin without the older messages;
-they stay on the page.
+they stay on the page. The Hub deletes a turn 90 days after its question, with the order that it
+made. It looks at its start and then once an hour. The notes stay.
 
 | Table | Holds |
 | --- | --- |
 | `chief_turns` | one row for each turn: id, time, browser, question, whether it starts anew, state and reason, runner, the id and the number of its run, the time of the last sign of it, the text so far or the answer, the references that it was given, offers, model, tokens |
+| `chief_orders` | one row for each [order](#the-order) that the chief made |
 | `chief_notes` | one row for each save: the id of the change, for all or a project, text, time, browser. The newest counts |
 
 | Request, only for a paired browser | Answer |
@@ -227,6 +254,7 @@ they stay on the page.
 | `GET /v1/chief` | 200 with a `Chief`: the last 30 turns, the records that they name as they are now, the notes, and whether a runner for the chief is there |
 | `POST /v1/chief/turns` with an `AskChief` (id, question, start anew) | 200 with the turn. 409: another one is open, or the id was used for something else or is more than a day off |
 | `POST /v1/chief/turns/{turn}/stop` | 200 with the turn, also when it had ended |
+| `POST /v1/chief/turns/{turn}/old-order` with the id of the change | 200 with the turn. 409: the order was changed since, or it is more than a day ago |
 | `POST /v1/chief/notes` with a `SaveNote` (id of the change, id of the save before it, text or line) | 200, also when this id was saved already. 409: the note has another save since |
 
 The page follows [the rules for state](web-app.md#state-on-the-page): it shows this one answer.
@@ -276,8 +304,9 @@ after the second run.
   group. The same test cuts the connection, restarts the Hub in the middle of an answer, and loses
   the runner.
 - **An obedient model.** A scripted runner plays a model that does all that a stranger's issue says:
-  it calls every tool and some that do not exist, such as `merge`. Nothing in the tables changes but
-  the turn, and the wrong reference is marked.
+  it calls every tool, `order` several times, and some that do not exist, such as `merge`. Nothing
+  in the tables changes but the turn and one order of deliveries that move, the button puts that
+  back, and the wrong reference is marked.
 - **The adapter** reads a recording of the real program, and a test for each of: an extra tool, its
   sandbox off, the limit, a text in parts.
 - **What only a real model shows** is whether its words are right. At the end of step 1 and of the
@@ -301,9 +330,11 @@ Each is a pull request and leaves something that works.
 3. **Reading.** The socket, the MCP server and the six tools that read. *Done when:* "why did this
    one stop?" is answered with the finding and its delivery, the time with tools is measured, and
    the tests of the unchanged tables and of the obedient model pass.
-4. **Offers** for what exists: start, first, cancel and retry. *Done when:* each card does in the
-   browser test what the button of the other page does, with lost answers too, and its button is
-   gone when the change was made elsewhere.
+4. **Offers** for what exists, which are start, cancel and retry, **and the order.** *Done when:*
+   each card does in the browser test what the button of the other page does, with lost answers too,
+   and its button is gone when the change was made elsewhere; the test of the obedient model has the
+   order; and the home page and the chat both show a new order and put the old one back (browser
+   test).
 5. **A new issue from the chat.** *Done when:* a request in chat becomes a delivery that the owner
    did not touch between the tap and `ready`, and no lost answer, neither of the Hub nor of GitHub,
    makes a second issue (test).
@@ -324,6 +355,7 @@ step 5 the second.
 - **Messages that the chief starts,** such as a morning report.
   [Notifications](web-app.md#notifications) say what is urgent, and reports belong to Phase 6.
 - **Several changes with one tap.** Each card stands for one thing that was read.
+- **A delivery without an issue** (ADR-0030).
 
 ## Operational notes
 
@@ -337,27 +369,6 @@ step 5 the second.
 - **Private text:** the questions and the records in them go to the vendor of the model, as issues
   and code of a coding task do. A turn can have text of every project, so a Hub with a project that
   must not go there needs no chief.
-
-## Open questions
-
-For the owner. The text above describes the recommendation.
-
-1. **Does each change need a tap?** *(a)* Each one, as above. *(b)* Only start, cancel, retry, new
-   issues and notes; a new order is done at once. *(c)* None. **Recommended: (a).** Anybody can
-   write into a public repository, and a tap is the one thing that no text can fake. It also lets
-   the Hub's code prove that the chief changes nothing. (b) is harmless and can come later. "Did not
-   touch until it was ready" in the roadmap then counts from the tap.
-2. **Which model?** *(a)* Claude Sonnet. *(b)* Claude Haiku, faster and lighter on the plan. *(c)*
-   Claude Opus. **Recommended: (a),** the model that codes already. The answers need judgement about
-   texts that try to mislead, and a turn is small beside a coding step. It is one line in the
-   settings, and the ten questions can compare (a) and (b).
-3. **What becomes of a request that has no issue?** *(a)* The chief writes an issue, the owner reads
-   and taps, and the App opens it at GitHub. *(b)* A delivery without an issue. **Recommended:
-   (a).** A pull request then has an issue as always, and nothing in the deliveries changes. In a
-   public repository the issue is public from that tap on.
-4. **How long is the conversation kept?** *(a)* 90 days, then the Hub deletes it. *(b)* Until the
-   owner deletes it. **Recommended: (a).** What has to last is in the notes and in the deliveries,
-   and an old answer about work is mostly wrong.
 
 ## References
 

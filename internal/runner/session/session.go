@@ -255,10 +255,19 @@ func Exec(ctx context.Context, p Program) error {
 		return errors.Join(context.Cause(ctx), err)
 	}
 	if err == nil && state != "exit status 0" {
-		err = fmt.Errorf("%s: %s", filepath.Base(p.Command[0]), state)
+		err = &ExitError{Program: filepath.Base(p.Command[0]), State: state}
 	}
 	return err
 }
+
+// ExitError means that the program of Run or Exec ran, and ended by itself with something
+// else than the status 0.
+type ExitError struct {
+	Program string
+	State   string // such as "exit status 1"
+}
+
+func (e *ExitError) Error() string { return e.Program + ": " + e.State }
 
 // Info says what the sidecar runs: versions, model and tools.
 func (s *Session) Info() sidecar.InitializeResult { return s.info }

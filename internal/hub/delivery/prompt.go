@@ -57,12 +57,17 @@ func prompt(d store.Delivery, kind runner.StepKind, results []store.DeliveryResu
 			b.WriteString("\n# What the last review asked for\n\nLook at first whether each of these is settled. Then read the whole change again.\n")
 			write(&b, before)
 		}
-	} else if len(d.Findings) > 0 {
-		b.WriteString("\n# Settle each of these\n\nWhen one is wrong, say why in your text.\n")
-		write(&b, d.Findings)
+	} else {
+		if d.PullTitle != "" {
+			fmt.Fprintf(&b, "\n# The title and the text until now\n\nReturn both again, with what you change.\n\n%s\n\n%s\n", d.PullTitle, cut(d.PullBody))
+		}
+		if len(d.Findings) > 0 {
+			b.WriteString("\n# Settle each of these\n\nWhen one is wrong, or when it comes from the place where a command runs and not from the change, make no new\ncommit for it and say why in your text. The owner then reads that.\n")
+			write(&b, d.Findings)
+		}
 	}
 	if failed != "" {
-		fmt.Fprintf(&b, "\n# The last attempt\n\nSomebody tried this step before you, and it did not end well. What they committed is on this branch. The reason:\n\n%s\n", cut(failed))
+		fmt.Fprintf(&b, "\n# The last attempt\n\nSomebody tried this step before you, and it did not end well. If they pushed commits, those are on this branch. The reason:\n\n%s\n", cut(failed))
 	}
 	return b.String()
 }
@@ -114,6 +119,9 @@ func earlier(d store.Delivery, results []store.DeliveryResult) runner.Findings {
 func pullBody(d store.Delivery, results []store.DeliveryResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\nFixes #%d\n\nRisk level: `level:%s`\n", strings.TrimSpace(d.PullBody), d.Approval.Issue, d.Level)
+	if said(results, d.Head, string(runner.StepKindCode)) == nil {
+		b.WriteString("\nNo coder reported this commit, so no gate of the project has run on it.\n")
+	}
 	const most = 50
 	strict := strictPaths(d, results)
 	for i, f := range strict {

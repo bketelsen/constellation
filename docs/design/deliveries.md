@@ -91,8 +91,9 @@ The other ways to `needs_owner`:
   lacks a field. The second task goes to the next model in the list, if there is one.
 - **Blocked.** An agent returns `blocked`, with what only the owner can decide.
 - **No new commit.** The coder answers findings without a commit. Its text is the reason. The
-  one exception: after findings of the checks, and before a review, another title or text goes
-  to `checking` again, because some findings are only about them.
+  exceptions are findings of the checks: another title or text goes to `checking` again, and so
+  does a commit whose failed gate passes now. A gate that fails again on the same commit goes to
+  the owner at once, with what the coder says about it.
 - **Cancelled task.** Somebody cancelled the task itself. A commit that its coder has pushed
   is kept, and does not start the delivery again. The same holds for a coder that was given
   up.
@@ -132,9 +133,11 @@ round, before a pull request opens and before a reviewer spends anything.
 - **The project's gates.** A [project spec](../../schema/project.schema.json) names commands in
   `gates`, such as `make verify`. After the push, the runner runs each one
   [on the commit](task-sandbox.md#the-projects-gates), and the result of the step has what it
-  said. A gate with `required: false` is only a hint: its failure is kept as a note. When the
+  said. A required gate that passed a commit and fails on it later counts as failed. A gate with
+  `required: false` is only a hint: its failure is kept as a note. When the
   runner says nothing about a gate, the result of the step cannot be used. A coder is told
-  at the start which commands will run.
+  at the start which commands will run. On a commit that no coder reported, such as one that the
+  owner pushed, no gate runs: CI and a review decide, and the text of the pull request says so.
 - **The risk level.** [`internal/hub/checks`](../../internal/hub/checks/risk.go) has the rules
   of frostyard/core
   ([spec](https://github.com/frostyard/core/blob/main/docs/specs/risk-paths.md)): the strictest
@@ -160,14 +163,15 @@ An agent starts fresh at each step, so its prompt has what the last ones found o
 | Agent | Beside the issue as it was approved |
 | --- | --- |
 | Steward, for the plan | the owner's note, if there is one |
-| Coder | the plan, each finding that is open, and the project's gates |
+| Coder | the plan, the title and the text until now, each finding that is open, and the project's gates |
 | Reviewer, and steward for the check | the plan, the command that shows the whole difference, the coder's title and text as a claim, the paths that are `L1` or `L2` and why, and what the last review of an older commit asked for |
 | Each, at a second try | why the first one was of no use |
 
 A reviewer asks for a change only when it can name what goes wrong without it.
 
-The text of the pull request ends with the line that closes the issue, the level, and the paths
-that are `L1` or `L2`, each with the reason that the repository gives.
+The text of the pull request ends with the line that closes the issue, the level, and the first
+50 paths that are `L1` or `L2`, each with the reason that the repository gives. When somebody
+sets the branch back to an older commit, the title and the text of that commit come back too.
 
 ### GitHub
 

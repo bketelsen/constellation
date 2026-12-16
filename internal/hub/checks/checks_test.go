@@ -99,6 +99,7 @@ func TestChange(t *testing.T) {
 		"no text":                        {"fix: ", text, small, nil, []string{"The title is no Conventional Commit"}},
 		"no space":                       {"fix:x", text, small, nil, []string{"The title is no Conventional Commit"}},
 		"an empty scope":                 {"fix(): x", text, small, nil, []string{"The title is no Conventional Commit"}},
+		"a scope of two lines":           {"fix(api\nclient): x", text, small, nil, []string{"The title is no Conventional Commit"}},
 		"two lines":                      {"fix: x\ny", text, small, nil, []string{"The title is no Conventional Commit"}},
 		"nothing":                        {good, text, delivery.Diff{}, nil, []string{"The commits change nothing"}},
 		"large":                          {good, text, large, nil, []string{tooLarge}},

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub checks",
+  "correction": "Read the risk list as one whole JSON document: Decoder.More says false before a closing bracket that is too much, so a list that is not valid counted as valid.",
+  "evidence": "bketelsen/constellation#85, cross-vendor review by Codex before the pull request opened, finding 2: a list with one more } gave L3 and not L1.",
+  "promoted_to": "internal/hub/checks/testdata/levels.json: \"a bracket too much\" and \"another bracket too much\", held by TestLevels and test/risk-levels.test.mjs"
+}

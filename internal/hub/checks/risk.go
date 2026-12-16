@@ -1,8 +1,6 @@
 package checks
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -49,17 +47,9 @@ var noList = riskList{byDefault: "L3"}
 // parseList reads a list of version 1 or 2. Like the workflow it takes nothing that it does
 // not know, because a misspelled word would silently make a path less strict.
 func parseList(raw []byte) (riskList, error) {
-	if err := jsonint.Check(raw); err != nil { // a name twice
-		return riskList{}, err
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
 	var value any
-	if err := dec.Decode(&value); err != nil {
+	if err := jsonint.Unmarshal(raw, &value); err != nil { // also for a name that is there twice
 		return riskList{}, err
-	}
-	if dec.More() {
-		return riskList{}, errors.New("more than one JSON value")
 	}
 	// A map and no struct: the names of a struct's fields also match in another case.
 	top, ok := value.(map[string]any)
@@ -67,8 +57,7 @@ func parseList(raw []byte) (riskList, error) {
 		return riskList{}, errors.New("no object")
 	}
 	list := riskList{byDefault: "L3"}
-	number, _ := top["schema_version"].(json.Number)
-	version, _ := number.Float64()
+	version, _ := top["schema_version"].(float64)
 	names, entryNames := []string{"paths", "schema_version"}, []string{"glob", "why"}
 	switch version {
 	case 1:
@@ -215,11 +204,29 @@ func matchParts(glob, parts []string) bool {
 			if g == "**" {
 				next[i] = at[i] || i > 0 && next[i-1]
 			} else if i > 0 && at[i-1] {
-				// Without [ and \, which no valid pattern has, path.Match knows the same signs.
-				next[i], _ = path.Match(g, parts[i-1])
+				next[i] = matchPart([]rune(g), []rune(parts[i-1]))
 			}
 		}
 		at = next
 	}
 	return at[len(parts)]
+}
+
+// matchPart matches one part of a path, by characters. path.Match also starts a match in the
+// middle of one that has more than one byte.
+func matchPart(glob, part []rune) bool {
+	at := make([]bool, len(part)+1)
+	at[0] = true
+	for _, g := range glob {
+		next := make([]bool, len(part)+1)
+		for i := range next {
+			if g == '*' {
+				next[i] = at[i] || i > 0 && next[i-1]
+			} else {
+				next[i] = i > 0 && at[i-1] && (g == '?' || g == part[i-1])
+			}
+		}
+		at = next
+	}
+	return at[len(part)]
 }

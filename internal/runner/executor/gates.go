@@ -85,9 +85,13 @@ func (e *Executor) gate(ctx context.Context, task hubclient.Task, src source, ca
 	if err == nil {
 		return result, nil
 	}
-	how := err.Error()
-	if limited.Err() != nil {
+	how := ""
+	if exit, ok := errors.AsType[*session.ExitError](err); ok {
+		how = exit.State
+	} else if limited.Err() != nil {
 		how = fmt.Sprintf("it took longer than %s", most)
+	} else {
+		return result, err // it did not run, which says nothing about the commit
 	}
 	if denied := proxy.Denied(); len(denied) > 0 {
 		how += "\nit asked for hosts that it may not reach: " + strings.Join(denied, ", ")

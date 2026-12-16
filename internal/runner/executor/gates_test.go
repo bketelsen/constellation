@@ -84,10 +84,10 @@ func TestAGateHasALimit(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	task = s.task(runner.StepKindCode, s.tip(branch), sidecartest.Bash(commit), sidecartest.Text(codeAnswer))
-	task.Spec.Project.Gates = []project.Gate{{Name: new("slow"), Run: new("sleep 600")}}
+	task.Spec.Project.Gates = []project.Gate{{Name: new("slow"), Run: new("curl --silent https://it-runs.invalid/; sleep 600")}}
 	before := s.tip(branch)
 	s.e.cfg.Logger = slog.New(slog.NewTextHandler(writer(func(line string) {
-		if strings.Contains(line, "gate started") {
+		if strings.Contains(line, "it-runs.invalid") {
 			cancel()
 		}
 	}), nil))

@@ -98,6 +98,9 @@ project's `gates`, one after the other, with
   proxy refused.
 - When the sandbox or the checkout itself does not work, the step is `failed`, with the commit:
   that says nothing about the change.
+- The tests of a project run in a sandbox here too, so one that needs what the sandbox lacks, such
+  as a container, root, or a host that is not allowed, can never pass. Such a test must skip
+  itself, or the gate needs another command.
 
 The Hub decides [what a failed gate means](deliveries.md#checks-of-a-change). A task that is no
 step of a delivery has no commit that anybody keeps, so no gate runs for it. The catalog
@@ -235,7 +238,7 @@ when the project has a newer one and its last task is over.
 - **A failed preparation** fails the task, with the end of what it printed. The next task tries
   it again.
 - **The work directory** should be on a disk with room for the checkouts, not on a `tmpfs`.
-- Tests that need a sandbox are skipped on a machine that cannot run one. With
+- Tests that need a sandbox are skipped on a machine that cannot run one, and in a sandbox. With
   `SANDBOX_TESTS=required`, as in CI, they fail there.
 
 ### Limits

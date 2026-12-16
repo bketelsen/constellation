@@ -154,6 +154,16 @@ func (e *Engine) compare(ctx context.Context, d store.Delivery, k *known, pull *
 	}
 	late := len(d.Trying) > 0
 	d, evidence := unknown(d, results, pull.Head)
+	// A review of this commit has read the text of that time, and no later one.
+	if task := textOf(results, d.Head); task != "" {
+		old, err := e.Store.Task(ctx, task)
+		if err != nil && !errors.Is(err, store.ErrUnreadable) {
+			return nil, err
+		}
+		if r := old.Result; r != nil && r.Title != nil && r.Body != nil {
+			d.PullTitle, d.PullBody = *r.Title, *r.Body
+		}
+	}
 	if late && d.State == events.DeliveryStateStateNeedsOwner {
 		// It can come from the coder that was stopped, so it decides nothing for the owner.
 		return &move{Delivery: d, results: evidence}, nil
@@ -162,6 +172,19 @@ func (e *Engine) compare(ctx context.Context, d store.Delivery, k *known, pull *
 	m := e.await(d, events.DeliveryStateStateChecking, e.Limits.GitHub, "the checks of the diff")
 	m.results = evidence
 	return m, nil
+}
+
+// textOf returns the coding task whose title and text a commit had when it was checked last,
+// or "" for a commit that is new.
+func textOf(results []store.DeliveryResult, head string) string {
+	checked := false
+	for _, r := range slices.Backward(results) {
+		checked = checked || r.Head == head && r.Kind == store.ResultChecks
+		if checked && r.Kind == string(runner.StepKindCode) {
+			return r.TaskID
+		}
+	}
+	return ""
 }
 
 // unknown moves a delivery to a commit of which nobody said what is in it. So it can
@@ -246,21 +269,32 @@ func (e *Engine) coded(ctx context.Context, d store.Delivery) (*move, error) {
 	if err != nil {
 		return nil, err
 	}
-	if string(*r.Head) == d.Head && said(results, d.Head, store.ResultChecks) != nil && !retold(d, results, r) {
-		return needsOwner(d, "the coder made no new commit: "+*r.Body, events.DeliveryStateStateCoding), nil
+	pass, findings := gates(r.project, r.Gates)
+	evidence := store.DeliveryResult{Kind: string(r.Kind), Head: string(*r.Head), Pass: pass, Findings: findings, TaskID: r.task, Model: r.model}
+	if string(*r.Head) == d.Head && said(results, d.Head, store.ResultChecks) != nil && !(pass && settled(d, results, r)) {
+		m = needsOwner(d, "the coder made no new commit: "+*r.Body, events.DeliveryStateStateCoding)
+		if !pass { // a commit that passed its gates before does not keep that
+			m.results = []store.DeliveryResult{evidence}
+		}
+		return m, nil
 	}
 	d = wrote(d, results, string(*r.Head))
 	d.PullTitle, d.PullBody, d.Findings = *r.Title, *r.Body, nil
 	m = e.await(d, events.DeliveryStateStateChecking, e.Limits.GitHub, "the checks of the diff")
-	pass, findings := gates(r.project, r.Gates)
-	m.results = []store.DeliveryResult{{Kind: string(r.Kind), Head: d.Head, Pass: pass, Findings: findings, TaskID: r.task, Model: r.model, Coders: d.Coders}}
+	evidence.Coders = d.Coders
+	m.results = []store.DeliveryResult{evidence}
 	return m, nil
 }
 
-// retold says whether a coder that made no new commit has answered the checks with another
-// title or text. Once the checks have passed the commit, only a new one can settle something.
-func retold(d store.Delivery, results []store.DeliveryResult, r *result) bool {
-	return !said(results, d.Head, store.ResultChecks).Pass && (*r.Title != d.PullTitle || *r.Body != d.PullBody)
+// settled says whether a coder has answered the checks without a new commit: with another
+// title or text, or because a gate that failed passes now. Once the checks have passed the
+// commit, only a new one can settle something.
+func settled(d store.Delivery, results []store.DeliveryResult, r *result) bool {
+	if said(results, d.Head, store.ResultChecks).Pass {
+		return false
+	}
+	gates := said(results, d.Head, string(runner.StepKindCode))
+	return *r.Title != d.PullTitle || *r.Body != d.PullBody || gates != nil && !gates.Pass
 }
 
 // gates returns a finding for each gate that the commit did not pass. When only gates failed

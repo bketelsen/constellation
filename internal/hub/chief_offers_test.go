@@ -159,7 +159,7 @@ func TestTheChiefPreparesANewIssue(t *testing.T) {
 	// The next question has the draft in its conversation.
 	a.ask("Make it shorter.", "")
 	next := a.nextWithTools()
-	for _, want := range []string{`"newIssues":[{"project":"web","title":"Another thing","text":"The first text.","opened":false},`, `stays\nopen.","opened":true}]`} {
+	for _, want := range []string{`"newIssues":[{"project":"web","title":"Another thing","text":"The first text.","state":"not tapped"},`, `stays\nopen.","state":"nobody knows yet whether GitHub has opened it"}]`} {
 		if !strings.Contains(next.Prompt, want) {
 			t.Errorf("no %s in %s", want, next.Prompt)
 		}
@@ -174,6 +174,12 @@ func TestTheChiefPreparesANewIssue(t *testing.T) {
 	if got := card(); got.Open || got.Unsure != nil || *got.Number != 21 || got.Delivery != nil {
 		t.Errorf("when it is there: %+v", got)
 	}
+	a.ask("And now?", "")
+	if next = a.nextWithTools(); !strings.Contains(next.Prompt, `"state":"opened"}]`) {
+		t.Errorf("the chief does not hear that it is there: %s", next.Prompt)
+	}
+	a.done(string(next.Run), `"status":"failed","reason":"lost","text":""`)
+	turn++
 	d := a.moving(21)
 	if got := card(); got.Open || *got.Number != 21 || string(*got.Delivery) != d.ID {
 		t.Errorf("after the start: %+v", got)

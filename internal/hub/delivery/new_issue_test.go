@@ -47,12 +47,13 @@ var errLost = errors.New("the connection was lost")
 func TestTheOwnerOpensAnIssue(t *testing.T) {
 	o := newOpener(t)
 	n := o.card()
+	n.Body = "    It stays open.\n"
 	d, err := o.desk.Open(ctx, n)
 	o.ok(err)
 	if a := d.Approval; a.By != owner || a.Title != n.Title || a.Body != n.Body || a.Repo != "acme/web" || a.Issue != 40 || a.Browser != "" {
 		t.Errorf("%+v", a)
 	}
-	if got := o.gh.opened[0]; got.Title != n.Title || got.Body != "It stays open.\n\n<!-- constellation "+n.ChangeID+" -->" {
+	if got := o.gh.opened[0]; got.Title != n.Title || got.Body != "    It stays open.\n\n\n<!-- constellation "+n.ChangeID+" -->" {
 		t.Errorf("%+v", got)
 	}
 	_, err = o.engine.Cancel(ctx, d.ID, "")
@@ -213,4 +214,45 @@ func TestAnOpenedIssueThatDidNotStart(t *testing.T) {
 		}
 	}
 	o.has(2, 0)
+}
+
+// An issue that was opened and not started can start later, from its page or by the label. The agents then get the
+// words that the owner approved, without the mark.
+func TestAnOpenedIssueStartsLater(t *testing.T) {
+	o := newOpener(t)
+	for at, body := range []string{"", "Text", "    Text\n", "Text\r\n\r\nMore", "<!-- constellation x -->", delivery.Mark("01JF8Z5Y0Q4M3V7K2N6P9R1T3W") + " is the mark"} {
+		n := o.card()
+		n.Body = body
+		o.gh.next = func(open func() int) (int, error) { open(); return 0, errLost }
+		if _, err := o.desk.Open(ctx, n); !errors.Is(err, delivery.ErrUnsure) {
+			t.Errorf("%v", err)
+		}
+		issue := o.gh.opened[at]
+		o.gh.all = map[string]delivery.OpenIssue{"acme/web#7": {Number: 7, Title: issue.Title, Body: issue.Body}}
+		repo, shown, err := o.desk.Issue(ctx, "web", 7)
+		o.ok(err)
+		d, err := o.desk.Start(ctx, delivery.Start{Project: "web", Number: 7, Digest: shown.Digest(repo), Browser: "phone", ChangeID: o.id()})
+		o.ok(err)
+		if shown.Body != body || d.Approval.Body != body {
+			t.Errorf("%q: the page shows %q, and the delivery has %q", body, shown.Body, d.Approval.Body)
+		}
+		_, err = o.engine.Cancel(ctx, d.ID, "")
+		o.ok(err)
+
+		byLabel := labelled(8+at, owner, "")
+		byLabel.Body = issue.Body
+		(&delivery.Intake{Engine: o.engine, Issues: &issues{all: map[string][]delivery.Issue{"acme/web": {byLabel}}}, Label: "go"}).Pass(ctx)
+		ids, err := o.db.DeliveriesToMove(ctx)
+		o.ok(err)
+		if len(ids) != 1 {
+			t.Fatalf("%q: the label started %d deliveries", body, len(ids))
+		}
+		d, err = o.db.Delivery(ctx, ids[0])
+		o.ok(err)
+		if d.Approval.Body != body {
+			t.Errorf("%q: by the label the delivery has %q", body, d.Approval.Body)
+		}
+		_, err = o.engine.Cancel(ctx, d.ID, "")
+		o.ok(err)
+	}
 }

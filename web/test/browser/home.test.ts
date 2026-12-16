@@ -788,6 +788,11 @@ test("a request in the chat becomes one issue and one delivery, whichever answer
   await newest().getByLabel("Title").fill(" ");
   assert.ok(await button("Open it and start it").isDisabled());
   await newest().getByLabel("Title").fill("Close the menu on a tap");
+  await text.fill("It stays \u202eopen\u200b.");
+  assert.equal(await text.inputValue(), "It stays \\u202eopen\\u200b.", "what the owner pastes can hide something");
+  await newest().getByLabel("Title").fill("Close the menu\u2066");
+  assert.equal(await newest().getByLabel("Title").inputValue(), "Close the menu\\u2066");
+  await newest().getByLabel("Title").fill("Close the menu on a tap");
   await text.fill("It stays open.");
   const sent = JSON.parse(await losing("**/v1/issues/web", () => button("Open it and start it").click()));
   assert.deepEqual([sent.title, sent.text, sent.repo], ["Close the menu on a tap", "It stays open.", "acme/web"]);

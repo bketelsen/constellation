@@ -153,7 +153,7 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
   question asks for, that nothing prepared is done yet, and how to draft [an issue](#a-new-issue).
 - **The owner's [notes](#notes)** (planned).
 - **The newest messages** of the conversation, at most 20 and 24,000 characters, from the last 30
-  turns. An answer has the new issues that were prepared with it, and whether the owner has tapped them, so that the owner can ask for a change of one. A question without a whole answer is not among them. In place of a reference an older answer
+  turns. An answer has the new issues that were prepared with it, and whether the owner has tapped them and GitHub has opened them, so that the owner can ask for a change of one. A question without a whole answer is not among them. In place of a reference an older answer
   has the name, such as `acme/web#12 "Fix the menu"`, or for a change of a project its id, because the chief could take an old reference
   for one that it may use now.
 - **The brief:** what `GET /v1/home` answers at this moment, in JSON, in the groups and the order of
@@ -235,7 +235,8 @@ show, asks for what agents would have to guess, and prepares nothing while it do
 
 - **The App opens it** at GitHub. The owner approves the title and the text that were on the screen, and
   the delivery stores exactly these. At GitHub the text also ends with a comment, which GitHub does
-  not show, with the id of the change.
+  not show, with the id of the change. When such an issue starts in another way, from its page or by the label, the Hub takes that comment off again.
+- **What the owner pastes** cannot hide anything: the fields show characters that hide or turn text [as escapes](deliveries.md#on-the-home-page), and send them so.
 - **One request opens at most one.** The Hub stores the request in `new_issues` right before it asks GitHub, and asks GitHub
   only once for each id. When it does not learn the outcome, the same request again, which the page sends every few seconds, looks for that comment at the end of the newest
   100 issues, also closed ones, and starts the delivery when it is there. This holds after a restart of the Hub too.

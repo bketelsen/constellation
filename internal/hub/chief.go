@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -442,8 +441,16 @@ func (h *Hub) draftsOf(ctx context.Context, t store.ChiefTurn) (all []chief.NewI
 		if err != nil {
 			return nil, err
 		}
-		all = append(all, chief.NewIssue{Project: o.Project, Title: o.Title, Text: o.Text,
-			Opened: slices.ContainsFunc(asked, func(a store.NewIssue) bool { return a.Refused == "" })})
+		state := chief.DraftWaits
+		for _, a := range asked {
+			if a.Number != 0 {
+				state = chief.DraftOpened
+				break
+			} else if a.Unknown() {
+				state = chief.DraftAsked
+			}
+		}
+		all = append(all, chief.NewIssue{Project: o.Project, Title: o.Title, Text: o.Text, State: state})
 	}
 	return all, nil
 }

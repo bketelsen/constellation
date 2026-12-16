@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "What the Hub adds to a text at GitHub has to go again on every way back: the page of the issue, its start, and the label. Agents get only the words that the owner approved.",
+  "evidence": "bketelsen/constellation#176, cross-review of head cf25640f827d6be41f4671351d96915157c80783",
+  "promoted_to": "internal/hub/delivery/new_issue_test.go"
+}

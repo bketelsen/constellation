@@ -140,6 +140,6 @@ func (i *Intake) take(ctx context.Context, project, repo, name string, issue Iss
 		return i.Issues.Refuse(ctx, repo, issue.Number, i.Label,
 			fmt.Sprintf("Constellation did not start: %s changed this issue after it got the label `%s`. Read it again, and set the label again if you still approve it.", issue.ChangedBy, i.Label))
 	}
-	_, _, err = i.Engine.Admit(ctx, store.Approval{Key: issue.Key, By: issue.By, Project: project, Repo: repo, Issue: issue.Number, Title: issue.Title, Body: issue.Body, Level: issue.Level})
+	_, _, err = i.Engine.Admit(ctx, store.Approval{Key: issue.Key, By: issue.By, Project: project, Repo: repo, Issue: issue.Number, Title: issue.Title, Body: unmarked(issue.Body), Level: issue.Level})
 	return err
 }

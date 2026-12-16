@@ -67,7 +67,10 @@ function Change({ o, d, about, name, fresh, actions }: { o: ChiefOffer; d: Deliv
 /** So many rows show the whole text also on a phone, because the owner has to read all of what they approve. */
 const rows = (text: string) => text.split("\n").reduce((n, line) => n + 1 + Math.floor(line.length / 36), 1);
 
-/** An issue that is not at GitHub yet. The owner reads it here, and nowhere else before it is public. */
+/**
+ * An issue that is not at GitHub yet. The owner reads it here, and nowhere else before it is public. So what they paste must not
+ * hide anything either: the field shows it as the Hub then gets it.
+ */
 function NewIssue({ o, now, actions }: { o: ChiefOffer; now: Now; actions: Actions }) {
   const name = `offer ${o.id}`;
   const action = actions.get(name);
@@ -80,9 +83,9 @@ function NewIssue({ o, now, actions }: { o: ChiefOffer; now: Now; actions: Actio
       <p class="top"><Link to={`https://github.com/${o.repo}/issues`}>{o.repo}</Link></p>
       <h3 id={name}>A new issue</h3>
       <label for={`${name} title`}>Title</label>
-      <input id={`${name} title`} type="text" maxLength={256} value={title} disabled={waits} onInput={(e) => actions.write(`${name} title`, e.currentTarget.value)} />
+      <input id={`${name} title`} type="text" maxLength={256} value={title} disabled={waits} onInput={(e) => actions.write(`${name} title`, clean(e.currentTarget.value))} />
       <label for={`${name} text`}>Text. The chief wrote it, and you can change it</label>
-      <textarea id={`${name} text`} rows={rows(text)} maxLength={60_000} value={text} disabled={waits} onInput={(e) => actions.write(name, e.currentTarget.value)} />
+      <textarea id={`${name} text`} rows={rows(text)} maxLength={60_000} value={text} disabled={waits} onInput={(e) => actions.write(name, clean(e.currentTarget.value))} />
       <p class="quiet">It opens at GitHub, for everybody who can see this repository. Agents get exactly this title and text, and work on it until a pull request is ready for you.</p>
       {o.unsure && <p class="bad">Nobody knows whether GitHub has opened this issue already. <Link to={`https://github.com/${o.repo}/issues`}>Look at its issues</Link> before you open it again.</p>}
       {o.open

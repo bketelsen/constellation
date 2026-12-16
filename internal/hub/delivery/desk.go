@@ -122,6 +122,7 @@ func (d *Desk) Issue(ctx context.Context, project string, number int) (repo stri
 	ctx, cancel := context.WithTimeout(ctx, listing)
 	defer cancel()
 	issue, err = d.GitHub.OpenIssue(ctx, repo, number)
+	issue.Body = unmarked(issue.Body)
 	return repo, issue, err
 }
 

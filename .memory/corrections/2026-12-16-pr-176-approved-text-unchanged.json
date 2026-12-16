@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "What the owner approved goes out without a trim: leading spaces have a meaning in Markdown. Only the mark is added.",
+  "evidence": "bketelsen/constellation#176, cross-review of head cf25640f827d6be41f4671351d96915157c80783",
+  "promoted_to": "internal/hub/delivery/new_issue_test.go"
+}

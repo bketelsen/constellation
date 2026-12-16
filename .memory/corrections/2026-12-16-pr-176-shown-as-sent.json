@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "A text field in which the owner approves words has to show what is sent, also after a paste. Clean hidden and turning characters on input, not only in the draft of the chief.",
+  "evidence": "bketelsen/constellation#176, cross-review of head cf25640f827d6be41f4671351d96915157c80783",
+  "promoted_to": "web/test/browser/home.test.ts"
+}

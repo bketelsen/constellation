@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -60,6 +61,19 @@ func (n NewIssue) change() store.Change {
 // Mark ends the text of an issue that the Hub opens. GitHub does not show it. It has the id of the change, by which the
 // Hub finds the issue when the answer of GitHub was lost.
 func Mark(changeID string) string { return "<!-- constellation " + changeID + " -->" }
+
+var marked = regexp.MustCompile(`(\r?\n){0,2}<!-- constellation [0-9A-HJKMNP-TV-Z]{26} -->\s*$`)
+
+// unmarked is the text of an issue without the mark, which is nothing for an agent. So an issue that the Hub has
+// opened can start later with the words that the owner approved.
+func unmarked(body string) string { return marked.ReplaceAllString(body, "") }
+
+func (n NewIssue) marked() string {
+	if n.Body == "" {
+		return Mark(n.ChangeID)
+	}
+	return n.Body + "\n\n" + Mark(n.ChangeID)
+}
 
 // Open opens an issue at GitHub and starts a delivery of it. It asks GitHub only once for each id. While
 // the outcome is not known, it returns ErrUnsure, and the same request again looks whether the issue is there.
@@ -129,7 +143,7 @@ func (d *Desk) open(ctx context.Context, n NewIssue, c store.Change) (int, error
 	sent := false
 	ctx, cancel := context.WithTimeout(ctx, opening)
 	defer cancel()
-	number, err := d.GitHub.NewIssue(ctx, n.Repo, n.Title, strings.TrimSpace(n.Body+"\n\n"+Mark(n.ChangeID)), func() error {
+	number, err := d.GitHub.NewIssue(ctx, n.Repo, n.Title, n.marked(), func() error {
 		err := d.Engine.Store.AskNewIssue(ctx, store.NewIssue{Change: c, Offer: n.Offer, Project: n.Project, Repo: n.Repo, Browser: n.Browser})
 		sent = err == nil
 		return err

@@ -526,6 +526,18 @@ tasks are left out. A client continues with `Last-Event-ID` set to the snapshot
 shows it. If that id is not in the log, the stream
 sends `reset` as for any unknown id.
 
+
+### The log of hubd
+
+`GET /v1/logs` streams the lines that `hubd` logs, as server-sent events, for a paired browser or a client token. The Hub
+keeps the newest 1000 lines in memory, so a restart empties them. A line is cut after 4096 bytes. The stream starts with
+a `: connected` comment and the newest `?last=N` lines, 100 by default and at most 1000, oldest first, and then sends each new
+line. The `data` of a message is the line as a JSON string, and its `id` counts up from 1 for each line. A client that
+sends the id back as `Last-Event-ID` gets the lines after it, so it can stop and go on without a gap, as far as the Hub
+still keeps them. After a restart of the Hub the ids begin again, so for an id that is ahead of the log the Hub says
+`reset` and starts with the newest lines. A comment comes every 15 seconds on a quiet stream. 400: `last` or
+`Last-Event-ID` is not a number in range. 404: the Hub keeps no log.
+
 ### Merge rules in the API
 
 Only a paired browser can use these, for the same reason as [issues](#issues-in-the-api). What a rule does is in
@@ -608,7 +620,7 @@ A browser of the owner has a session instead of a token
   code works once and for 10 minutes. `POST /v1/session` with a `NewSession` trades it for a
   session, which comes as a cookie, and answers with a `Session`. Pairing a name again ends the
   session that it had. The Hub keeps only hashes, in tables of their own.
-- **What a session opens:** `GET /v1/home`, `GET /v1/events`, `GET /v1/deliveries`,
+- **What a session opens:** `GET /v1/home`, `GET /v1/events`, [`GET /v1/logs`](#the-log-of-hubd), `GET /v1/deliveries`,
   `GET /v1/deliveries/{delivery}`, a retry, a cancel and the order of a delivery, and
   [issues](#issues-in-the-api), [merge rules](#merge-rules-in-the-api), [its notifications](#notifications), and [changes of projects that need
   an approval](#changes-that-need-an-approval). What changes a delivery or decides on such a change needs a `changeId` and a body of the type

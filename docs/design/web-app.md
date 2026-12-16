@@ -169,6 +169,10 @@ says what the Hub merges there by itself: nothing, until the owner turns a rule 
   reader says where it is. "Cancel", "No" and "Show all" go away when they are pressed, and give the focus to what
   comes instead.
 
+### The log
+
+The home page links to `/#logs`, which shows the log of `hubd` as [`GET /v1/logs`](hub-core.md#the-log-of-hubd) streams it: the newest 100 lines when it opens, then each new line, newest first. The page keeps at most 1000. The Pause button ends the stream, and the Resume button opens it again after the last line that the page has, so nothing is missed while it waited, as far as the Hub still keeps it. The page has no view and takes no signals: it reads its own stream.
+
 ### State on the page
 
 The rule of [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md): the page

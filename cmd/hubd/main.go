@@ -27,6 +27,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
+	"github.com/bketelsen/constellation/internal/hub/logbuf"
 	"github.com/bketelsen/constellation/internal/hub/notify"
 	"github.com/bketelsen/constellation/internal/hub/push"
 	"github.com/bketelsen/constellation/internal/hub/store"
@@ -233,8 +234,9 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 			return fmt.Errorf("%s: %w", limitsFile, err)
 		}
 	}
-	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Limits: limits, Version: version, Match: hub.MatchProject, Heartbeat: heartbeat})
+	logs := logbuf.New()
+	logger := slog.New(slog.NewTextHandler(io.MultiWriter(stderr, logs), nil))
+	h, err := hub.New(ctx, hub.Config{Logs: logs, Store: db, Clock: clock.Real{}, Logger: logger, Limits: limits, Version: version, Match: hub.MatchProject, Heartbeat: heartbeat})
 	if err != nil {
 		return err
 	}

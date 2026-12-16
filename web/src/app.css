@@ -84,3 +84,5 @@ mark { background: none; color: var(--quiet); border: 1px dashed var(--quiet); b
   .choice { display: inline-block; padding: .7rem 0; }
 }
 footer { margin: 2rem 0 0; }
+
+pre.log { max-height: 70vh; }

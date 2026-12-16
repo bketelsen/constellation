@@ -7,6 +7,7 @@ import { Frame } from "./frame.tsx";
 import { HomePage } from "./home.tsx";
 import { IssuePage, IssuesPage } from "./issues.tsx";
 import { ProposalPage, proposal, proposalIn } from "./proposals.tsx";
+import { LogsPage } from "./logs.tsx";
 import { RulesPage } from "./rules.tsx";
 import { type Answer, type Env, type Shown, View } from "./view.ts";
 import { Signals, change, chief, delivery, home, issue, issues, pair, rules } from "./hub.ts";
@@ -72,8 +73,17 @@ function open(): void {
   const id = deliveryIn(location.hash);
   const one = issueIn(location.hash);
   const change = proposalIn(location.hash);
-  signalled = !one && location.hash !== "#issues" && location.hash !== "#chief";
-  if (id) {
+  signalled = !one && location.hash !== "#issues" && location.hash !== "#chief" && location.hash !== "#logs";
+  if (location.hash === "#logs") {
+    // It reads its own stream, so it has no view and no signals.
+    view?.close();
+    view = undefined;
+    signals.close();
+    draw = () => {
+      document.title = "Hub log";
+      render(<LogsPage />, root);
+    };
+  } else if (id) {
     show<Delivery>(
       (signal) => delivery(id, signal),
       (shown) => (

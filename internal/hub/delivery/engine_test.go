@@ -584,11 +584,39 @@ func TestAUsedUpPlan(t *testing.T) {
 	}
 }
 
+// A coder pushes a commit, and then its plan is used up. The next one goes on from the
+// commit, and the reviewer is of neither of their vendors.
+func TestAUsedUpPlanAfterAPush(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = append(w.models[code], model("two", "other coder"))
+	// The vendor of the first coder has a way around the limit, which no reviewer may take.
+	around := model("one", "same")
+	around.Provider = new("router")
+	w.models[review] = []delivery.Model{around, model("two", "other"), model("three", "third")}
+	w.boot()
+	id := w.admit()
+	var pushed string
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if n == 1 {
+			pushed = w.push(s.Branch)
+			done := limited(time.Hour)
+			done.Result = &runner.StepResult{Kind: s.Kind, Head: new(runner.Commit(pushed))}
+			return done
+		}
+		return w.good(n, s)
+	}
+	w.run(id, ready)
+	if len(w.asked) != 3 || w.asked[1].model != "other coder" || w.asked[1].Head == nil || string(*w.asked[1].Head) != pushed || w.asked[2].model != "third" {
+		t.Errorf("after the commit %s, asked %+v", pushed, w.asked)
+	}
+}
+
 // When every plan is used up, the task is for the one that comes back first. The step still
 // ends at the time that its first task had.
 func TestEveryPlanIsUsedUp(t *testing.T) {
 	w := newWorld(t)
 	w.models[code] = append(w.models[code], model("two", "other coder"))
+	w.limits.Task = 4 * time.Hour
 	w.boot()
 	id := w.admit()
 	start := w.clock.Now()
@@ -600,10 +628,61 @@ func TestEveryPlanIsUsedUp(t *testing.T) {
 		return limited(2 * time.Hour)
 	}
 	d := w.run(id, needsOwner)
-	if took := w.clock.Now().Sub(start); !strings.Contains(d.Reason, "took too long") || took < time.Hour || took > 70*time.Minute {
+	if took := w.clock.Now().Sub(start); !strings.Contains(d.Reason, "took too long") || took != 4*time.Hour {
 		t.Errorf("after %s: %s", took, d.Reason)
 	}
-	if len(w.asked) < 4 || w.asked[2].model != "other coder" {
+	var models []string
+	for _, a := range w.asked {
+		models = append(models, a.model)
+	}
+	if want := []string{"coder", "other coder", "other coder", "coder", "other coder"}; !slices.Equal(models, want) {
+		t.Errorf("models %v, want %v", models, want)
+	}
+}
+
+// Looking for a commit at GitHub takes nothing from the time of the step, and adds nothing.
+func TestALimitWhileGitHubIsDown(t *testing.T) {
+	w := newWorld(t)
+	w.boot()
+	id := w.admit()
+	start := w.clock.Now()
+	w.agents = func(int, runner.Step) *runner.TaskDone {
+		w.clock.Advance(50 * time.Minute)
+		w.gh.down = true
+		return limited(time.Minute)
+	}
+	w.run(id, coding)
+	w.work()
+	w.pass()
+	if d := w.get(id); d.Until.Equal(start.Add(time.Hour)) {
+		t.Errorf("it does not look for a commit: %s", d.Reason)
+	}
+	w.clock.Advance(2 * time.Minute)
+	w.gh.down = false
+	w.pass()
+	if d := w.get(id); !d.Until.Equal(start.Add(time.Hour)) {
+		t.Errorf("the step has time until %s, and it began at %s", d.Until, start)
+	}
+}
+
+// Each model of the list gets its turn, also when a limit has changed the order.
+func TestAFailureAfterALimitGoesToTheNextModel(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = []delivery.Model{model("one", "a"), model("two", "b"), model("three", "c")}
+	w.models[review] = []delivery.Model{model("four", "reviewer")}
+	w.boot()
+	id := w.admit()
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		switch n {
+		case 1:
+			return limited(6 * time.Hour)
+		case 2:
+			return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Artifacts: []string{}}
+		}
+		return w.good(n, s)
+	}
+	w.run(id, ready)
+	if len(w.asked) != 4 || w.asked[1].model != "b" || w.asked[2].model != "c" {
 		t.Errorf("asked %+v", w.asked)
 	}
 }

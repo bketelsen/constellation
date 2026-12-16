@@ -6,6 +6,7 @@ package vendors
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -78,6 +79,13 @@ func (r Runtime) Hosts() []string {
 	return v.hosts
 }
 
+// Hidden are the names in the checkout that git does not show after a task, unless a commit
+// has them.
+func (r Runtime) Hidden() []string {
+	v, _ := r.vendor()
+	return v.clutter
+}
+
 // Task is one prompt for a program.
 type Task struct {
 	// Box is the sandbox, with its network. Run adds the program's sign-in and settings.
@@ -96,9 +104,9 @@ type Task struct {
 
 // LimitError says that the plan or the key of a program has reached its limit.
 type LimitError struct {
-	// For is how long that lasts, or a guess when the program does not say it.
-	For  time.Duration
-	Text string
+	// Until is when that ends, or a guess when the program does not say it.
+	Until time.Time
+	Text  string
 }
 
 func (e *LimitError) Error() string { return "the plan has reached its limit: " + e.Text }
@@ -159,7 +167,8 @@ func (r Runtime) Run(ctx context.Context, task Task) (string, error) {
 	case t.refused != nil:
 		return "", t.refused
 	case ctx.Err() != nil:
-		return "", err
+		// The program can have ended by itself in the same moment, without an error.
+		return "", cmp.Or(err, context.Cause(ctx))
 	case t.limit != nil:
 		return "", t.limit
 	case t.failure != "":
@@ -183,7 +192,12 @@ func exclude(checkout string, names []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = file.WriteString("\n/" + strings.Join(names, "\n/") + "\n")
+	// Not a directory with the same name: that is never from the sandbox.
+	for _, name := range names {
+		if _, err = fmt.Fprintf(file, "\n/%s\n!/%[1]s/\n", name); err != nil {
+			break
+		}
+	}
 	return errors.Join(err, file.Close())
 }
 

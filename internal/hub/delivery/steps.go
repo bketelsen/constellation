@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 // Branch is the branch of a delivery. It is made from the approval alone, so the
@@ -460,13 +462,13 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 	} else if task.Limited {
 		// It did not fail at its work, so it counts as no try. All such tasks of a step share
 		// the time of the first one.
-		if m = e.ask(d, kind); m.task != nil && d.Reason != lookingUp {
-			m.Until = d.Until
+		if m = e.ask(d, kind, task.Spec.Model); m.task != nil && !d.StepUntil.IsZero() {
+			m.Until, m.StepUntil = d.StepUntil, d.StepUntil
 		}
 	} else if d.Tries++; d.Tries >= e.Limits.Tries {
 		m = needsOwner(d, fmt.Sprintf("%s failed %d times, the last time with: %s", kind, d.Tries, problem), d.State)
 	} else {
-		m = e.ask(d, kind)
+		m = e.ask(d, kind, task.Spec.Model)
 	}
 	m.results = evidence
 	return nil, m, nil
@@ -500,12 +502,12 @@ func (e *Engine) code(d store.Delivery) *move {
 // start begins a step with a first task.
 func (e *Engine) start(d store.Delivery, kind runner.StepKind) *move {
 	d.Tries = 0
-	return e.ask(d, kind)
+	return e.ask(d, kind, sidecar.Model{})
 }
 
-// ask makes a task for a step. After a task without a usable result, it prefers
-// the next model.
-func (e *Engine) ask(d store.Delivery, kind runner.StepKind) *move {
+// ask makes a task for a step. After a task without a usable result, it prefers the model
+// after the one that had that task.
+func (e *Engine) ask(d store.Delivery, kind runner.StepKind, last sidecar.Model) *move {
 	agent, models := "steward", e.Models[kind]
 	switch kind {
 	case runner.StepKindPlan:
@@ -518,13 +520,18 @@ func (e *Engine) ask(d store.Delivery, kind runner.StepKind) *move {
 	if len(models) == 0 {
 		return needsOwner(d, fmt.Sprintf("no model may review the code of %s: it must be of another vendor", strings.Join(d.Coders, " and ")), d.State)
 	}
-	first := d.Tries % len(models)
+	first := 0
+	if d.Tries > 0 {
+		// 0 too when the task could not be read, or the settings have changed since.
+		first = (slices.IndexFunc(models, func(m Model) bool { return reflect.DeepEqual(m.Model, last) }) + 1) % len(models)
+	}
 	models = slices.Concat(models[first:], models[:first])
 	step := runner.Step{DeliveryID: events.Ulid(d.ID), Kind: kind, Base: d.Base, Branch: Branch(d)}
 	if d.Head != "" {
 		step.Head = new(runner.Commit(d.Head))
 	}
 	d.WaitsFor, d.TaskID, d.Until, d.Resume = events.DeliveryStateWaitsForTask, "", e.Clock.Now().Add(e.Limits.Task), ""
+	d.StepUntil = d.Until
 	d.Reason = fmt.Sprintf("the %s (%s)", agent, kind)
 	return &move{Delivery: d, models: models, task: &store.DeliveryTask{Step: step,
 		Task: api.NewTask{AgentID: agent, Project: project.Name(d.Approval.Project), Prompt: prompt(d, kind)}}}

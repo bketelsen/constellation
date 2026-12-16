@@ -135,7 +135,7 @@ func (e *Executor) Execute(ctx context.Context, task hubclient.Task, emit func(e
 		log.Warn("task did not finish", "error", err)
 		result = hubclient.Result{Step: result.Step}
 		if limit, ok := errors.AsType[*vendors.LimitError](err); ok {
-			result.LimitedFor = limit.For
+			result.LimitedUntil = limit.Until
 		}
 		return result, err
 	}

@@ -60,10 +60,11 @@ func TestALimitIsReported(t *testing.T) {
 		cancel bool
 		ms     int
 	}{
-		"failed":    {hubclient.Result{LimitedFor: time.Hour}, errors.New("used up"), false, 3600_000},
+		"failed":    {hubclient.Result{LimitedUntil: epoch.Add(time.Hour)}, errors.New("used up"), false, 3600_000},
+		"over":      {hubclient.Result{LimitedUntil: epoch.Add(-time.Hour)}, errors.New("used up"), false, 1},
 		"no limit":  {hubclient.Result{}, errors.New("no"), false, 0},
-		"done":      {hubclient.Result{Status: "done", LimitedFor: time.Hour}, nil, false, 0},
-		"cancelled": {hubclient.Result{LimitedFor: time.Hour}, hubclient.ErrCancelled, true, 0},
+		"done":      {hubclient.Result{Status: "done", LimitedUntil: epoch.Add(time.Hour)}, nil, false, 0},
+		"cancelled": {hubclient.Result{LimitedUntil: epoch.Add(time.Hour)}, hubclient.ErrCancelled, true, 0},
 	} {
 		f := newFence(t)
 		run := f.take(time.Hour)

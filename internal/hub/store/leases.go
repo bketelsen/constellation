@@ -175,8 +175,9 @@ func (s *Store) Lease(ctx context.Context, taskID string, version int, runnerID 
 	leaseID := ulid.Make().String()
 	err := s.tx(ctx, func(tx *tx) error {
 		ok, err := update(ctx, tx, `UPDATE tasks SET state = 'leased', pinned = 1, reason = '', attempts = attempts + 1, runner_id = ?1, lease_id = ?2, lease_until = ?3
-			WHERE id = ?4 AND state = 'queued' AND project_version = ?5 AND EXISTS (SELECT 1 FROM tokens WHERE id = ?1 AND revoked_at IS NULL)`,
-			runnerID, leaseID, until.UnixMilli(), taskID, version)
+			WHERE id = ?4 AND state = 'queued' AND project_version = ?5 AND EXISTS (SELECT 1 FROM tokens WHERE id = ?1 AND revoked_at IS NULL)
+			AND NOT EXISTS (SELECT 1 FROM provider_pauses WHERE provider = tasks.provider AND until > ?6)`,
+			runnerID, leaseID, until.UnixMilli(), taskID, version, s.clock.Now().UnixMilli())
 		if err != nil {
 			return err
 		}

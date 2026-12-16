@@ -80,7 +80,7 @@ func readCodex(t *turn, raw []byte) {
 		if text == "" {
 			text = line.Message
 		}
-		t.complete = false
+		t.complete, t.failure, t.limit = false, "", nil // the last one counts
 		if strings.Contains(strings.ToLower(text), "usage limit") {
 			t.limited(text)
 		} else {

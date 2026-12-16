@@ -65,6 +65,9 @@ type Delivery struct {
 	WaitsFor events.DeliveryStateWaitsFor
 	TaskID   string
 	Until    time.Time
+	// StepUntil is when the last step that had a task has to end. The tasks that follow a
+	// limited one share it.
+	StepUntil time.Time
 	// Reason says in words what it waits for.
 	Reason string
 	// Resume is the state in which a retry goes on, while it waits for the owner.
@@ -232,10 +235,14 @@ func (s *Store) SaveDelivery(ctx context.Context, c DeliveryChange) (Delivery, e
 		if !d.Until.IsZero() {
 			until = new(d.Until.UnixMilli())
 		}
+		var stepUntil int64
+		if !d.StepUntil.IsZero() {
+			stepUntil = d.StepUntil.UnixMilli()
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET rev = rev + 1, state = ?, waits_for = ?, task_id = nullif(?, ''), until = ?, reason = ?, resume = ?, round = ?, tries = ?,
-			level = ?, plan = ?, findings = ?, head = ?, pull_title = ?, pull_body = ?, pull = nullif(?, 0), coders = ?, trying = ?, labelled = ? WHERE id = ?`,
+			level = ?, plan = ?, findings = ?, head = ?, pull_title = ?, pull_body = ?, pull = nullif(?, 0), coders = ?, trying = ?, labelled = ?, step_until = ? WHERE id = ?`,
 			string(d.State), string(d.WaitsFor), d.TaskID, until, d.Reason, string(d.Resume), d.Round, d.Tries,
-			d.Level, d.Plan, findings, d.Head, d.PullTitle, d.PullBody, d.Pull, formatList(d.Coders), formatList(d.Trying), d.Labelled, d.ID); err != nil {
+			d.Level, d.Plan, findings, d.Head, d.PullTitle, d.PullBody, d.Pull, formatList(d.Coders), formatList(d.Trying), d.Labelled, stepUntil, d.ID); err != nil {
 			return err
 		}
 		return s.reportDelivery(ctx, tx, d.ID, d)
@@ -339,7 +346,7 @@ type querier interface {
 
 func deliveries(ctx context.Context, db querier, where string, args ...any) ([]Delivery, error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, rev, project_id, repo, base, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, coalesce(task_id, ''), coalesce(until, 0),
-		reason, resume, round, tries, level, plan, findings, head, pull_title, pull_body, coalesce(pull, 0), coders, trying, labelled FROM deliveries `+where, args...)
+		reason, resume, round, tries, level, plan, findings, head, pull_title, pull_body, coalesce(pull, 0), coders, trying, labelled, step_until FROM deliveries `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -348,10 +355,10 @@ func deliveries(ctx context.Context, db querier, where string, args ...any) ([]D
 	for rows.Next() {
 		var d Delivery
 		var findings, coders, trying string
-		var created, until int64
+		var created, until, stepUntil int64
 		if err := rows.Scan(&d.ID, &d.Rev, &d.Approval.Project, &d.Approval.Repo, &d.Base, &d.Approval.Issue, &d.Approval.Title, &d.Approval.Body, &d.Approval.By, &created,
 			&d.State, &d.WaitsFor, &d.TaskID, &until, &d.Reason, &d.Resume, &d.Round, &d.Tries, &d.Level, &d.Plan, &findings, &d.Head,
-			&d.PullTitle, &d.PullBody, &d.Pull, &coders, &trying, &d.Labelled); err != nil {
+			&d.PullTitle, &d.PullBody, &d.Pull, &coders, &trying, &d.Labelled, &stepUntil); err != nil {
 			return nil, err
 		}
 		d.Findings = readFindings(findings)
@@ -364,6 +371,9 @@ func deliveries(ctx context.Context, db querier, where string, args ...any) ([]D
 		d.CreatedAt = time.UnixMilli(created).UTC()
 		if until > 0 {
 			d.Until = time.UnixMilli(until).UTC()
+		}
+		if stepUntil > 0 {
+			d.StepUntil = time.UnixMilli(stepUntil).UTC()
 		}
 		out = append(out, d)
 	}

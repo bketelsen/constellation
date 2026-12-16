@@ -29,6 +29,7 @@ type leased struct {
 	*store.Store
 	t                    *testing.T
 	clock                *clock.Fake
+	path                 string
 	task, runner, stream string
 	lease                events.Ulid
 }
@@ -37,7 +38,8 @@ func lease(t *testing.T) *leased {
 	t.Helper()
 	l := &leased{t: t, clock: clock.NewFake(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)), runner: ulid.Make().String()}
 	var err error
-	l.Store, err = store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), l.clock)
+	l.path = filepath.Join(t.TempDir(), "hub.db")
+	l.Store, err = store.Open(ctx, l.path, l.clock)
 	l.ok(err)
 	t.Cleanup(func() { l.ok(l.Close()) })
 	l.ok(l.AddToken(ctx, store.Token{ID: l.runner, Kind: "runner", Name: "a", Hash: []byte("h")}, &store.Trust{Isolation: project.RunnerIsolationSandbox}))
@@ -117,6 +119,17 @@ func TestLimits(t *testing.T) {
 		l.ok(err)
 		if got := board.Usage.Paused["claude"]; task.Limited != (tc.pause > 0) || tc.pause == 0 && len(board.Usage.Paused) > 0 || tc.pause > 0 && !got.Equal(l.clock.Now().Add(tc.pause)) {
 			t.Errorf("%s: limited %v, paused %v", name, task.Limited, board.Usage.Paused)
+		}
+		if tc.pause > 0 {
+			// The scheduler may have looked before the pause, and a restart does not end it.
+			next, err := l.CreateTask(ctx, api.NewTask{AgentID: "coder", Project: "web", Prompt: "go", Model: tc.model}, store.UserStarted)
+			l.ok(err)
+			l.ok(l.Close())
+			l.Store, err = store.Open(ctx, l.path, l.clock)
+			l.ok(err)
+			if _, err := l.Lease(ctx, next.ID, next.Spec.ProjectVersion, l.runner, l.until()); !errors.Is(err, store.ErrNotQueued) {
+				t.Errorf("%s: a paused provider got a task: %v", name, err)
+			}
 		}
 		l.clock.Advance(tc.pause)
 		if paused, err := l.Pauses(ctx); err != nil || len(paused) != 0 {

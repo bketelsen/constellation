@@ -87,7 +87,7 @@ A plan or a review has no steps 5 and 6. What its agent commits ends with the sa
 | What happens | The result |
 | --- | --- |
 | The commit is on the branch | `done`, with the commit, the title and the text |
-| The commit is on the branch, but the model failed, the time was over, or the last message cannot be used | `failed`, with the commit |
+| The commit is on the branch, but the model failed, the time was over, the last message cannot be used, or a new file that git hides is not in it | `failed`, with the commit |
 | The runner did not see how its push ended | `failed`, with the commit |
 | It was cancelled while it pushed | `cancelled`, with the commit |
 | The branch has moved, or the history was rewritten | `failed`, and nothing is pushed |
@@ -130,7 +130,9 @@ programs.
   reach the hosts of the program, but without its sign-in.
 - **Files in the checkout.** Claude Code's sandbox puts empty files such as `.mcp.json` there
   while a command runs. The runner adds their names to the checkout's `.git/info/exclude`, so
-  that no commit has them.
+  that no commit has them. A directory with such a name, such as `.vscode`, is not excluded.
+  When the agent writes a file with such a name and does not commit it, the step fails after
+  its push, and names the file.
 - **The key for pi** goes to the sidecar as in
   [Runner and sidecar](runner-sidecar.md#installing-the-sidecar), and only the one for the
   provider of the task.

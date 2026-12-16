@@ -127,9 +127,14 @@ git config --global advice.detachedHead false
 git clone --quiet --branch="$1" ` + sandbox.Source + ` ` + sandbox.Work + `
 git remote set-url origin "$2"`
 
-	// commitsScript puts the new commits into a file, or says what is not committed. It
-	// runs git where an agent could change everything, so nothing that it says counts.
+	// commitsScript puts the new commits into a file, or says what is not committed. In both
+	// cases it names the new files that git did not show to the agent: after the commit to
+	// start from, its arguments are the names that can be such files. It runs git where an
+	// agent could change everything, so nothing that it says counts.
 	commitsScript = `set -e
+for name in "${@:2}"; do
+	if [ -f "$name" ] && [ -s "$name" ] && [ -n "$(git ls-files --others --exclude-per-directory=.gitignore -- "$name")" ]; then echo "$name"; fi
+done
 if [ "$(git rev-parse HEAD)" = "$1" ]; then git status --short | head -n 20; exit; fi
 git bundle create --quiet ` + sandbox.Out + `/commits HEAD "^$1"`
 )

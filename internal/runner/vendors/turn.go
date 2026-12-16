@@ -130,9 +130,10 @@ func count(n int) int { return min(max(n, 0), 1<<50) }
 
 // limited ends the turn at a limit.
 func (t *turn) limited(text string) {
-	t.limit = &LimitError{For: unknownLimit, Text: text}
-	if left := t.resets.Sub(t.task.Clock.Now()); !t.resets.IsZero() && left > 0 {
-		t.limit.For = left
+	now := t.task.Clock.Now()
+	t.limit = &LimitError{Until: now.Add(unknownLimit), Text: text}
+	if t.resets.After(now) {
+		t.limit.Until = t.resets
 	}
 }
 

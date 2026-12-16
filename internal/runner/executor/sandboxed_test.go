@@ -754,7 +754,25 @@ git add -A; git commit --quiet --message look
 echo '{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"used up"}'; exit 1`)
 	task.Spec.Step.Head = new(runner.Commit(before))
 	result, err = s.e.Execute(t.Context(), task, ignore)
-	if err == nil || !strings.Contains(err.Error(), "used up") || result.LimitedFor != 30*time.Minute || result.Step == nil || string(*result.Step.Head) != s.tip(branch) || s.tip(branch) == before {
+	if err == nil || !strings.Contains(err.Error(), "used up") || result.LimitedUntil.IsZero() || result.Step == nil || string(*result.Step.Head) != s.tip(branch) || s.tip(branch) == before {
+		t.Errorf("%+v, %v", result, err)
+	}
+	s.clean()
+}
+
+// Claude Code's sandbox makes git ignore some names in the checkout. What an agent really
+// writes there is in the commit, or the step says that it is not.
+func TestNamesThatGitDoesNotShow(t *testing.T) {
+	s := newSteps(t)
+	s.program("claude")
+	result, err := s.e.Execute(t.Context(), vendorTask(s, "claude", `echo '{"type":"system","subtype":"init","sandbox_enabled":true}'
+mkdir .vscode .claude; echo '{}' > .vscode/tasks.json; : > .bashrc; echo '.profile' > .gitignore; echo mine > .profile; echo '{}' > .ripgreprc; echo '{}' > .mcp.json
+git add --force .ripgreprc; git add -A; git commit --quiet --message work
+echo '{"type":"result","subtype":"success","structured_output":{"blocked":null,"title":"feat: more","body":"It is more."}}'`), ignore)
+	if files := sidecartest.Git(t, s.git.Dir, "ls-tree", "-r", "--name-only", branch); files != ".gitignore\n.ripgreprc\n.vscode/tasks.json\nname.txt" {
+		t.Errorf("the commit has %q", files)
+	}
+	if err == nil || !strings.HasSuffix(err.Error(), "git add --force: .mcp.json") || result.Step == nil || string(*result.Step.Head) != s.tip(branch) {
 		t.Errorf("%+v, %v", result, err)
 	}
 	s.clean()

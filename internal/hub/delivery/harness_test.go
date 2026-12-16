@@ -188,6 +188,14 @@ func (w *world) run(id string, want events.DeliveryStateState) store.Delivery {
 		if w.work() || !next.After(w.clock.Now()) && !next.IsZero() {
 			continue
 		}
+		// The scheduler wakes up for the end of a pause.
+		paused, err := w.db.Pauses(ctx)
+		w.ok(err)
+		for _, until := range paused {
+			if until.Before(next) {
+				next = until
+			}
+		}
 		if next.IsZero() {
 			w.t.Fatalf("stuck in %s, waiting for %s: %s; want %s", d.State, d.WaitsFor, d.Reason, want)
 		}
@@ -203,8 +211,10 @@ func (w *world) work() (did bool) {
 	w.t.Helper()
 	tasks, err := w.db.OpenTasks(ctx)
 	w.ok(err)
+	paused, err := w.db.Pauses(ctx)
+	w.ok(err)
 	for _, task := range tasks {
-		if task.State != events.TaskStateQueued {
+		if task.State != events.TaskStateQueued || !paused[store.Provider(task.Spec.Model)].IsZero() {
 			continue
 		}
 		done := w.agents(len(w.asked)+1, *task.Spec.Step)

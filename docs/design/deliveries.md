@@ -174,8 +174,8 @@ pauses the provider of its model for the time that the runner told, but for at l
 at most 6 h: `claude`, `codex`, or the provider of a model of pi. The next task of the step is
 for the first model in the list that fits and is not paused. When all are paused, it is for
 the one that comes back first, and waits in the queue with the reason. All tasks of the step
-that come after a limit share the time limit that the first one had, so the owner hears of a
-step that waits too long. A queued task of somebody else for the same provider waits too, and
+that come after a limit share the time limit that the first one had, also when the engine has
+to look for a commit at GitHub in between, so the owner hears of a step that waits too long. A queued task of somebody else for the same provider waits too, and
 the pause stays after a restart of the Hub.
 
 ### Results

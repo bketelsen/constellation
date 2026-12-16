@@ -172,6 +172,10 @@ func TestHowATurnEnds(t *testing.T) {
 {"type":"turn.failed","error":{"message":"` + codexLimit + `"}}
 !exit 1
 `, err: "try again at Dec 16th"},
+		{name: "a failure after a limit of codex", kind: "codex", prompt: `{"type":"error","message":"` + codexLimit + `"}
+{"type":"turn.failed","error":{"message":"no such model"}}
+!exit 1
+`, err: "codex failed: no such model"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -189,7 +193,7 @@ func TestHowATurnEnds(t *testing.T) {
 			}
 			limit := time.Duration(0)
 			if l, ok := errors.AsType[*LimitError](err); ok {
-				limit = l.For
+				limit = l.Until.Sub(noon)
 			}
 			if limit != tc.limit {
 				t.Errorf("the limit lasts %s", limit)
@@ -247,6 +251,19 @@ func TestRecordOfATurn(t *testing.T) {
 	if !errors.Is(err, over) {
 		t.Errorf("after the end of the task: %v", err)
 	}
+
+	// The program has ended by itself, and the time is over before all of it is read.
+	b, dir = box(t, r)
+	ctx, cancel = context.WithCancelCause(t.Context())
+	if answer, err := r.Run(ctx, Task{Box: b, Dir: dir, ID: "01ARZ3NDEKTSV4RRFFQ69G5FAX", AgentID: "coder", Model: "m", Prompt: claudeStarts,
+		Stderr: t.Output(), Clock: clock.NewFake(noon), Emit: func(e events.Body) error {
+			if e.Type == events.EventTypeTurnFinished {
+				cancel(over)
+			}
+			return nil
+		}}); answer != "" || !errors.Is(err, over) {
+		t.Errorf("at the end of the task: %q, %v", answer, err)
+	}
 }
 
 // What the runner asks of each program. The files are those that the program finds in its
@@ -278,7 +295,7 @@ func TestSettings(t *testing.T) {
 	if got := read(filepath.Join(b.Work, "answer.schema.json")); got != `{"type":"object"}` {
 		t.Error(got)
 	}
-	if got := read(filepath.Join(b.Work, "exclude")); !strings.Contains(got, "\n/.mcp.json\n") {
+	if got := read(filepath.Join(b.Work, "exclude")); !strings.Contains(got, "\n/.mcp.json\n!/.mcp.json/\n") {
 		t.Errorf("git would see what the sandbox adds: %s", got)
 	}
 	arguments := read(filepath.Join(b.Work, "arguments"))

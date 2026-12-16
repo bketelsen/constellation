@@ -112,7 +112,8 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 	if err := os.Mkdir(box.Out, 0o700); err != nil {
 		return result, err
 	}
-	open, err := inside(save, box, dir, commitsScript, src.start)
+	program, _ := e.cfg.Sandbox.vendor(task.Spec.Model.Kind)
+	open, err := inside(save, box, dir, commitsScript, append([]string{src.start}, program.Hidden()...)...)
 	if err != nil {
 		return result, errors.Join(failure, fmt.Errorf("read the new commits: %w", err))
 	}
@@ -134,6 +135,9 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 	maybe, err := e.push(ctx, task, src, commit)
 	if maybe {
 		result.Step = &runner.StepResult{Kind: step.Kind, Head: new(runner.Commit(commit))}
+	}
+	if open = strings.TrimSpace(open); open != "" {
+		badAnswer = errors.Join(badAnswer, fmt.Errorf("new files are in no commit, because git ignores these names here without git add --force: %s", strings.Join(strings.Fields(open), ", ")))
 	}
 	if err = errors.Join(err, badAnswer); err == nil {
 		said.Head, result.Step = new(runner.Commit(commit)), said

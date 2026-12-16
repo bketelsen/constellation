@@ -383,7 +383,8 @@ each step. Each ends the same, with one pull request.
 - **The App** needs these permissions for repositories: read and write for contents, issues,
   pull requests and workflows, and read for actions, checks and commit statuses. It needs no
   webhook. It must be installed on each repository.
-- **A repository with two projects:** labels start nothing in it, and the Hub's log says so.
+- **A repository with two projects:** labels start nothing in it, and the Hub's log says so. A
+  project that the Hub cannot read counts too, when what is stored still names its repository.
 
 ### What can go wrong
 

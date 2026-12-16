@@ -101,7 +101,7 @@ repository, its title and its text, and the owner starts exactly that:
   delivery.
 - When the issue changes while the owner reads it, or the project gets another repository, the page
   says so and keeps what is on the screen, until the owner asks for the new one. Nothing can be
-  started before that. A page from before an update of the Hub can have a digest of another form: its
+  started before that. When there is no such open issue any more, the page says only that. A page from before an update of the Hub can have a digest of another form: its
   start is refused the same way.
 
 **Other actions:**

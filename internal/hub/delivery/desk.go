@@ -46,7 +46,9 @@ type OpenIssue struct {
 // Digest stands for the repository, the title and the text. A start names it, so that the owner
 // starts only what was on the screen, also when the project has got another repository since.
 func (i OpenIssue) Digest(repo string) string {
-	sum := sha256.Sum256([]byte(repo + "\n" + i.Title + "\n" + i.Body)) // the first two have only one line
+	// The first two have only one line. The digests of before began with the title, which is never
+	// empty, so none of them can be one of these.
+	sum := sha256.Sum256([]byte("\n" + repo + "\n" + i.Title + "\n" + i.Body))
 	return hex.EncodeToString(sum[:])
 }
 

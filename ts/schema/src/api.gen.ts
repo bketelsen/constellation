@@ -411,7 +411,7 @@ export interface Home {
   runners: number;
   drain: Drain;
   /**
-   * The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out until GitHub has answered for one of them, and when the Hub was started without -deliveries.
+   * The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out while the Hub waits for the first answer of GitHub, and when the Hub was started without -deliveries.
    */
   otherPulls?: RepoPulls[];
 }
@@ -425,7 +425,7 @@ export interface RepoPulls {
    */
   repo?: string;
   /**
-   * A project that the Hub cannot read, and whose repository it does not know. Then there are no pull requests, and error says why.
+   * A project that the Hub cannot read, when what is stored does not say its repository either. Then there are no pull requests, and error says why.
    */
   project?: project.Name;
   /**

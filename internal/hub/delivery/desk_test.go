@@ -3,6 +3,7 @@ package delivery_test
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -69,12 +70,18 @@ func TestTheIssuesOfAllProjects(t *testing.T) {
 	}
 }
 
-// broken makes a project unreadable, as one that a newer Hub has stored can be.
-func (w *world) broken(project string) {
+// What a broken project has stored, in SQL.
+const (
+	fromNewerHub = "json_set(spec, '$.future', 1)"
+	noSpec       = "'x'"
+)
+
+// broken makes a project unreadable.
+func (w *world) broken(project, spec string) {
 	w.t.Helper()
 	db, err := sql.Open("sqlite", w.path)
 	w.ok(err)
-	_, err = db.ExecContext(ctx, "DROP TRIGGER IF EXISTS project_versions_no_update; UPDATE project_versions SET spec = 'x' WHERE project_id = ?", project)
+	_, err = db.ExecContext(ctx, "DROP TRIGGER IF EXISTS project_versions_no_update; UPDATE project_versions SET spec = "+spec+" WHERE project_id = ?", project)
 	w.ok(errors.Join(err, db.Close()))
 	if _, err := w.db.Project(ctx, project, 0); err == nil {
 		w.t.Fatal("the project can be read")
@@ -88,7 +95,7 @@ func TestTheIssuesBesideABadProject(t *testing.T) {
 		for _, name := range []string{"a", "b", "c", "z"} {
 			w.project(name, "https://github.com/acme/"+name+".git")
 		}
-		w.broken("b")
+		w.broken("b", fromNewerHub)
 		gh := &shelf{down: map[string]bool{"acme/a": true}, slow: map[string]bool{"acme/c": true}, all: map[string]delivery.OpenIssue{"acme/web#7": {Number: 7}, "acme/z#8": {Number: 8}}}
 		desk := &delivery.Desk{Engine: w.engine, GitHub: gh}
 		began := time.Now()
@@ -143,6 +150,11 @@ func TestAStartStaysInItsRepository(t *testing.T) {
 		return issue.Digest(repo)
 	}
 	old := read()
+	// A page from before an update of the Hub sends a digest without the repository. No words make
+	// one of these from it.
+	if (delivery.OpenIssue{Title: "Fix it", Body: "Please."}).Digest("acme/new") == fmt.Sprintf("%x", sha256.Sum256([]byte("acme/new\nFix it\nPlease."))) {
+		t.Error("a digest of before can be one of now")
+	}
 	w.project("web", "https://github.com/acme/new.git")
 	if err := ask(old); !errors.Is(err, delivery.ErrIssueChanged) {
 		t.Errorf("the issue of the old repository: %v", err)

@@ -365,8 +365,9 @@ project at GitHub, at most the newest 100 of each:
 - `at` is when GitHub was asked. When a try fails, the pull requests of the last answer stay with
   their time, and `error` says why. They are kept in memory only.
 - One repository holds up no other. Each has its place in the answer as soon as GitHub has answered for one of them, and
-  `error` says which are still missing, for at most 30 seconds. A project that the Hub cannot read keeps the pull requests
-  of its repository, with an `error`; when the Hub has not read it since its start, it has an entry with `project` and no `repo`.
+  `error` says which are still missing, for at most 30 seconds. For a project that the Hub cannot read, its
+  repository has the `error` and the last pull requests, unless another project has the same repository. When
+  what is stored does not say the repository either, the entry has `project` and no `repo`.
 - One belongs to a delivery by its number, or by its branch, because it is at GitHub a moment before the
   delivery knows its number.
 - One whose delivery has ended is left out when the delivery has changed since `at`, because it can
@@ -374,7 +375,7 @@ project at GitHub, at most the newest 100 of each:
 - `review` is GitHub's own decision. For a branch that requires no review GitHub makes none, and then
   the last reviews of people with write access count, of the first 100 of them: `changes` when one asks for changes, else
   `approved` when one approves, else `needed`.
-- `otherPulls` is left out before the first answer, and when the Hub was started without `-deliveries`.
+- `otherPulls` is left out while the Hub waits for the first answer, and when the Hub was started without `-deliveries`.
 
 `GET /` and `GET /app/{file}` are the files of the [web app](web-app.md), at the addresses that
 [a browser](#browsers) may use. They are the same for everybody, so they need no session. 403: the

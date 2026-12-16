@@ -163,7 +163,9 @@ type UnreadableProjects []UnreadableProject
 // UnreadableProject is a project that is there, and why it cannot be read.
 type UnreadableProject struct {
 	Project string
-	Err     error
+	// Repo is the clone URL in what is stored, "" when that does not say one either.
+	Repo string
+	Err  error
 }
 
 func (u UnreadableProjects) Error() string { return errors.Join(u.Unwrap()...).Error() }
@@ -197,12 +199,14 @@ func (s *Store) Projects(ctx context.Context) (all []api.ProjectVersion, err err
 	}
 	var unreadable UnreadableProjects
 	for _, id := range ids {
-		p, err := s.Project(ctx, id, 0)
+		p, err := scanProject(s.read.QueryRowContext(ctx, projectQuery+"p.version", id))
 		if err != nil {
-			unreadable = append(unreadable, UnreadableProject{Project: id, Err: err})
+			var spec struct{ Repo string }
+			_ = json.Unmarshal([]byte(p.raw), &spec) // a spec of a newer Hub has one
+			unreadable = append(unreadable, UnreadableProject{Project: id, Repo: spec.Repo, Err: err})
 			continue
 		}
-		all = append(all, p)
+		all = append(all, p.ProjectVersion)
 	}
 	if len(unreadable) > 0 {
 		return all, unreadable

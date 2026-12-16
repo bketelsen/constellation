@@ -55,7 +55,7 @@ type OpenPulls interface {
 // RepoPulls are the open pull requests of one repository.
 type RepoPulls struct {
 	Repo string
-	// Project is set only for a project that cannot be read, when nobody knows its repository.
+	// Project is set only for a project that cannot be read and does not say its repository.
 	Project string
 	// At is when GitHub was asked for them, zero when it has never answered.
 	At    time.Time
@@ -81,16 +81,13 @@ type PullWatch struct {
 	Every, Least time.Duration
 
 	wanted chan struct{}
-	// repos has the repository of each project that was read once, "" for one that is not at
-	// GitHub. Only Run uses it.
-	repos map[string]string
-	mu    sync.Mutex
-	last  []RepoPulls
+	mu     sync.Mutex
+	last   []RepoPulls
 }
 
 // NewPullWatch makes a PullWatch. It knows nothing before Run.
 func NewPullWatch(db *store.Store, gh OpenPulls, c clock.Clock, logger *slog.Logger) *PullWatch {
-	return &PullWatch{Store: db, GitHub: gh, Clock: c, Logger: logger, wanted: make(chan struct{}, 1), repos: map[string]string{}}
+	return &PullWatch{Store: db, GitHub: gh, Clock: c, Logger: logger, wanted: make(chan struct{}, 1)}
 }
 
 // Latest returns what was read last, nil before the first answer, and asks for a new read.
@@ -154,9 +151,7 @@ func (w *PullWatch) read(ctx context.Context) (began time.Time) {
 		all = append(all, known)
 	}
 	for _, p := range projects {
-		repo := repourl.GitHub(p.Spec.Repo)
-		w.repos[string(p.Spec.Project)] = repo
-		add(repo, nil)
+		add(repourl.GitHub(p.Spec.Repo), nil)
 	}
 	readable := len(all)
 	var unreadable store.UnreadableProjects
@@ -167,8 +162,8 @@ func (w *PullWatch) read(ctx context.Context) (began time.Time) {
 		}
 	}
 	for _, u := range unreadable {
-		if repo, ok := w.repos[u.Project]; ok {
-			add(repo, u.Err)
+		if u.Repo != "" {
+			add(repourl.GitHub(u.Repo), u.Err)
 		} else {
 			all = append(all, RepoPulls{Project: u.Project, Err: u.Err})
 		}

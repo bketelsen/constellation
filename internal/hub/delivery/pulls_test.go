@@ -117,7 +117,7 @@ func TestPullRequestsBesideAnUnreadableProject(t *testing.T) {
 			t.Fatal("no list")
 		}
 	}
-	w.broken("api")
+	w.broken("api", fromNewerHub)
 	w.clock.Advance(time.Minute)
 	if got := read(); got[0] != "acme/web" {
 		t.Fatalf("asked for %q", got)
@@ -151,7 +151,7 @@ func TestPullRequestsBesideASlowRepository(t *testing.T) {
 		w := newWorld(t)
 		w.project("old", "https://github.com/acme/old.git")
 		w.project("slow", "https://github.com/acme/slow.git")
-		w.broken("old") // before the Hub has ever read it
+		w.broken("old", noSpec)
 		watch := delivery.NewPullWatch(w.db, crowd{"acme/slow"}, w.clock, slog.New(slog.DiscardHandler))
 		run, stop := context.WithCancel(ctx)
 		defer stop()

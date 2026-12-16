@@ -622,8 +622,8 @@ type Home struct {
 	// The open pull requests that belong to no open delivery, as they were at the
 	// time that each repository has, for each repository of a project at GitHub. The
 	// Hub reads them in the background, so they are older than the rest. Left out
-	// until GitHub has answered for one of them, and when the Hub was started without
-	// -deliveries.
+	// while the Hub waits for the first answer of GitHub, and when the Hub was
+	// started without -deliveries.
 	OtherPulls []RepoPulls `json:"otherPulls,omitzero"`
 
 	// How many runners are connected.
@@ -1387,8 +1387,8 @@ type RepoPulls struct {
 	// GitHub has more open pull requests than the Hub reads.
 	More bool `json:"more"`
 
-	// A project that the Hub cannot read, and whose repository it does not know. Then
-	// there are no pull requests, and error says why.
+	// A project that the Hub cannot read, when what is stored does not say its
+	// repository either. Then there are no pull requests, and error says why.
 	Project *project.Name `json:"project,omitzero"`
 
 	// Newest first. They are among the newest 100 open ones of the repository.

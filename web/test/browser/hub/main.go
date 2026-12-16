@@ -7,7 +7,6 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -25,19 +24,6 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 )
-
-// command is one line of the input. Only one of the fields is there.
-type command struct {
-	Delivery *struct { // make it, or change it
-		Issue  int
-		Title  string
-		State  events.DeliveryStateState
-		Reason string
-	}
-	Stop   bool // end all connections and answer none
-	Start  bool // at the same address, with what is stored
-	Revoke bool // the session of the browser
-}
 
 type scripted struct {
 	dir, address string
@@ -67,11 +53,11 @@ func run(ctx context.Context, dir string) error {
 	}
 	fmt.Printf("{\"url\":%q,\"code\":%q}\n", "http://"+s.address, code)
 	for lines := bufio.NewScanner(os.Stdin); lines.Scan(); fmt.Println("{}") {
-		var c command
-		if err := json.Unmarshal(lines.Bytes(), &c); err != nil {
-			return err
+		c, err := parse(lines.Bytes())
+		if err == nil {
+			err = s.do(ctx, c)
 		}
-		if err := s.do(ctx, c); err != nil {
+		if err != nil {
 			return fmt.Errorf("%s: %w", lines.Text(), err)
 		}
 	}
@@ -87,7 +73,7 @@ func (s *scripted) do(ctx context.Context, c command) error {
 	case c.Revoke:
 		return s.db.Revoke(ctx, auth.Browser, "test")
 	}
-	return s.deliver(ctx, c.Delivery.Issue, c.Delivery.Title, c.Delivery.State, c.Delivery.Reason)
+	return s.deliver(ctx, c.Delivery.Issue, c.Delivery.Title, events.DeliveryStateState(c.Delivery.State), c.Delivery.Reason)
 }
 
 func (s *scripted) deliver(ctx context.Context, issue int, title string, state events.DeliveryStateState, reason string) error {

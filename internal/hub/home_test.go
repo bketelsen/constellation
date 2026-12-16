@@ -2,7 +2,6 @@ package hub_test
 
 import (
 	"net/http"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -40,13 +39,10 @@ func TestHome(t *testing.T) {
 		t.Errorf("with work: %+v", h)
 	}
 	_ = m.ws.CloseNow()
-	// A dropped connection writes nothing to the log, so f.until would not wake for it: wait on the
-	// condition itself, with no sleep.
-	for deadline := time.After(30 * time.Second); home().Runners != 0; runtime.Gosched() {
-		select {
-		case <-deadline:
-			t.Fatal("still not: no runner")
-		default:
+	// The end of a connection stores no event that f.until could wait for.
+	for deadline := time.Now().Add(patience); home().Runners != 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("the Hub still counts a runner that is gone")
 		}
 	}
 }

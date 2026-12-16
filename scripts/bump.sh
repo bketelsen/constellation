@@ -4,6 +4,7 @@
 set -eu
 die() { echo "bump: $*" >&2; exit 1; }
 
+node "$(dirname "$0")/check-tag-rules.mjs" || die "nothing is released"
 [ -t 0 ] || die "only a person at a terminal makes a release"
 [ "$(git symbolic-ref --quiet --short HEAD)" = main ] || die "switch to main first"
 [ -z "$(git status --porcelain)" ] || die "the working tree is not clean"

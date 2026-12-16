@@ -1,6 +1,7 @@
-# The release (ADR-0027, which is Proposed). Only the owner's tag starts it: `make bump`
-# makes the tag, a ruleset keeps tags from everybody else, and the environment `release`
-# waits for the owner's approval. A merge releases nothing. Actions are pinned by commit
+# The release (ADR-0027, which is Proposed). `make bump` makes the tag that starts it. A tag
+# runs the workflow of its own commit, so nothing in this file keeps anybody else from a
+# release: only the ruleset for the tags v* does. The job `allowed` and the environment
+# `release` stop mistakes. A merge releases nothing. Actions are pinned by commit
 # and each job has the least permissions (core ADR-0021). The file's name is part of what
 # an installed machine checks (internal/updater), so it cannot change without an ADR.
 name: Release

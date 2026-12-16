@@ -114,7 +114,8 @@ must not be used before its status is Accepted.
 - Tag format (proposed): `vMAJOR.MINOR.PATCH`.
 - How a release starts (proposed): the owner runs `make bump` at a terminal,
   and approves the run of `.github/workflows/release.yml` that the tag starts.
-  A merge to `main` releases nothing.
+  A merge to `main` releases nothing. `make bump` refuses while GitHub has no
+  ruleset that keeps the tags `v*` from everybody but the repository admin.
 - Who tags: only the owner. Agents never tag, push tags, run `make bump`, approve
   the environment `release` or create a release.
 - Version rule (proposed): `svu next` over the Conventional Commits, with the

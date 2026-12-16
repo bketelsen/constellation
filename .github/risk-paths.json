@@ -18,7 +18,7 @@
       "why": "publish: who can start a release, and which job may write and attest it"
     },
     {
-      "glob": "{scripts/release.sh,scripts/bump.sh,.svu.yml}",
+      "glob": "{scripts/release.sh,scripts/bump.sh,scripts/check-tag-rules.mjs,.svu.yml}",
       "level": "L1",
       "why": "publish: what is in a release, the program that checks its origin, and the tag that starts it"
     },

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LogFeed, most } from "../src/logs.ts";
+import { LogFeed, connectionText, most } from "../src/logs.ts";
 
 test("the newest line is first, and the oldest ones go", () => {
   let changes = 0;
@@ -19,4 +19,18 @@ test("a reset forgets the lines, and data that is no text is not a line", () => 
   assert.deepEqual(feed.lines.map((l) => l.text), ["a"]);
   feed.reset();
   assert.deepEqual(feed.lines, []);
+});
+
+test("the feed tells when the Hub refuses or is gone, and says so in words", () => {
+  let changes = 0;
+  const feed = new LogFeed(() => changes++);
+  assert.equal(feed.connection, "connecting");
+  feed.state("open");
+  feed.state("open");
+  assert.equal(changes, 1);
+  feed.state(401);
+  assert.match(connectionText(feed.connection), /not paired/);
+  feed.state("down");
+  assert.match(connectionText(feed.connection), /Disconnected/);
+  assert.equal(connectionText("open"), "Streaming, newest line first.");
 });

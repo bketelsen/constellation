@@ -173,3 +173,22 @@ test("a character is whole when its bytes come in two parts", async () => {
   stop.abort();
   await ended;
 });
+
+test("the reader is told when the Hub refuses, answers or is gone", async () => {
+  const { connections, deps, reader, refuse, pass } = hub();
+  const states: unknown[] = [];
+  reader.state = (s) => states.push(s);
+  const stop = new AbortController();
+  refuse(401);
+  const ended = follow("/x", reader, stop.signal, deps);
+  await settled();
+  assert.deepEqual(states, [401]);
+  refuse(200);
+  await pass(refused);
+  assert.deepEqual(states, [401, "open"]);
+  await connections[0]!.end();
+  assert.deepEqual(states, [401, "open", "down"]);
+  stop.abort();
+  await ended;
+  assert.deepEqual(states, [401, "open", "down"]);
+});

@@ -3,6 +3,8 @@
 package logbuf
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"strings"
 	"sync"
 )
@@ -24,6 +26,7 @@ type Line struct {
 // not usable: make one with New.
 type Buffer struct {
 	mu      sync.Mutex
+	gen     string // names this log: the ids of another Buffer mean nothing here
 	lines   []Line // the last lines, oldest first
 	last    int64
 	partial []byte // a line that has no end yet
@@ -31,7 +34,15 @@ type Buffer struct {
 }
 
 // New returns an empty Buffer.
-func New() *Buffer { return &Buffer{changed: make(chan struct{})} }
+func New() *Buffer {
+	g := make([]byte, 8)
+	_, _ = rand.Read(g)
+	return &Buffer{gen: hex.EncodeToString(g), changed: make(chan struct{})}
+}
+
+// Generation names this Buffer. IDs begin at 1 in each one, so an id is only
+// the position in the log of the generation that goes with it.
+func (b *Buffer) Generation() string { return b.gen }
 
 // Write takes the text of the log. It never fails.
 func (b *Buffer) Write(p []byte) (int, error) {

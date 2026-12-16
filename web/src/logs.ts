@@ -15,6 +15,8 @@ export interface LogLine {
 export class LogFeed implements Reader {
   last = "";
   lines: LogLine[] = [];
+  /** How the connection is: a number is the status that the Hub refused with. */
+  connection: "connecting" | "open" | "down" | number = "connecting";
   readonly #changed: () => void;
 
   constructor(changed: () => void) {
@@ -28,6 +30,12 @@ export class LogFeed implements Reader {
     this.#changed();
   }
 
+  state(state: LogFeed["connection"]): void {
+    if (state === this.connection) return;
+    this.connection = state;
+    this.#changed();
+  }
+
   reset(): void {
     this.lines = [];
     this.#changed();
@@ -35,3 +43,12 @@ export class LogFeed implements Reader {
 }
 
 export const logsPath = `/v1/logs?last=${first}`;
+
+/** What the page says about the connection. */
+export function connectionText(connection: LogFeed["connection"]): string {
+  if (connection === 401) return "The Hub refused the stream: this browser is not paired, or its session ended. Pair it again with a link from the Hub, then reload.";
+  if (typeof connection === "number") return `The Hub refused the stream (status ${connection}). Trying again.`;
+  if (connection === "down") return "Disconnected from the Hub. Trying again; the lines shown may be old.";
+  if (connection === "connecting") return "Connecting to the Hub.";
+  return "Streaming, newest line first.";
+}

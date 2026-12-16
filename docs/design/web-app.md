@@ -171,7 +171,7 @@ says what the Hub merges there by itself: nothing, until the owner turns a rule 
 
 ### The log
 
-The home page links to `/#logs`, which shows the log of `hubd` as [`GET /v1/logs`](hub-core.md#the-log-of-hubd) streams it: the newest 100 lines when it opens, then each new line, newest first. The page keeps at most 1000. The Pause button ends the stream, and the Resume button opens it again after the last line that the page has, so nothing is missed while it waited, as far as the Hub still keeps it. The page has no view and takes no signals: it reads its own stream.
+The home page links to `/#logs`, which shows the log of `hubd` as [`GET /v1/logs`](hub-core.md#the-log-of-hubd) streams it: the newest 100 lines when it opens, then each new line, newest first. The page keeps at most 1000. The Pause button ends the stream, and the Resume button opens it again after the last line that the page has, so nothing is missed while it waited, as far as the Hub still keeps it. The page says when the Hub refuses the stream (for a browser that is not paired, or whose session ended, it says to pair again) or is gone, and it does not say "Streaming" then. The page has no view and takes no signals: it reads its own stream.
 
 ### State on the page
 

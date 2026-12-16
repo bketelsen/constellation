@@ -532,11 +532,11 @@ sends `reset` as for any unknown id.
 `GET /v1/logs` streams the lines that `hubd` logs, as server-sent events, for a paired browser or a client token. The Hub
 keeps the newest 1000 lines in memory, so a restart empties them. A line is cut after 4096 bytes. The stream starts with
 a `: connected` comment and the newest `?last=N` lines, 100 by default and at most 1000, oldest first, and then sends each new
-line. The `data` of a message is the line as a JSON string, and its `id` counts up from 1 for each line. A client that
+line. The `data` of a message is the line as a JSON string, and its `id` is the generation of the Hub's log, a random name that is new at each start, a dash and the number of the line, which counts up from 1. A client that
 sends the id back as `Last-Event-ID` gets the lines after it, so it can stop and go on without a gap, as far as the Hub
-still keeps them. After a restart of the Hub the ids begin again, so for an id that is ahead of the log the Hub says
-`reset` and starts with the newest lines. A comment comes every 15 seconds on a quiet stream. 400: `last` or
-`Last-Event-ID` is not a number in range. 404: the Hub keeps no log.
+still keeps them. After a restart of the Hub the numbers begin again, so for an id of another generation the Hub says
+`reset` and starts with the newest lines, however low the number is. The Hub checks that the token is active before each line, so a revoked client gets no more. A comment comes every 15 seconds on a quiet stream. 400: `last` or
+`Last-Event-ID` is not a generation and a number. 404: the Hub keeps no log.
 
 ### Merge rules in the API
 

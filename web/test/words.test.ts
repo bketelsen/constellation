@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { ChiefTurn, DeliverySummary, Home, PullLine } from "@constellation/schema/api";
-import { clean, deliveryIn, distance, groups, others, pairingCode, pullState, sentence, standstill, turnCost, turnState } from "../src/words.ts";
+import { answerParts, clean, deliveryIn, distance, groups, others, pairingCode, pullState, sentence, standstill, turnCost, turnState } from "../src/words.ts";
 
 const at = "2026-12-16T12:00:00Z";
 const delivery = (id: string, waitsFor: DeliverySummary["status"]["waitsFor"], updatedAt = at): DeliverySummary => ({
@@ -98,4 +98,18 @@ test("text cannot hide or turn itself around", () => {
   assert.equal(clean("a‮b\u0007\u001b[2J﻿ "), "a\\u202eb\\u0007\\u001b[2J\\ufeff\\u2028");
   assert.equal(clean("\u{e0041}"), "\\U000e0041");
   assert.equal(clean("👩‍💻 می‌خواهم"), "👩‍💻 می‌خواهم");
+});
+
+test("an answer has the records that it names: alone as a card, in a sentence as a name", () => {
+  const id = "01M9Z5WDFDYFVJEA317RDF5AG3";
+  const d = { kind: "delivery", id };
+  assert.deepEqual(answerParts(`One thing:\n[[delivery/${id}]]\n\n- [[proposal/${id}]]\nFirst [[delivery/${id}]], then [[pull/acme/web.js/7]].\nBye`), [
+    { text: ["One thing:"] }, { card: d }, { card: { kind: "proposal", id } },
+    { text: ["First ", d, ", then ", { kind: "pull", repo: "acme/web.js", number: 7 }, ".", "\n", "Bye"] },
+  ]);
+  // A pull request has no card, also when it is alone.
+  assert.deepEqual(answerParts("- [[pull/acme/web/7]]"), [{ text: ["- ", { kind: "pull", repo: "acme/web", number: 7 }, ""] }]);
+  assert.deepEqual(answerParts("a\n\n  b"), [{ text: ["a", "\n", "", "\n", "  b"] }]);
+  assert.deepEqual(answerParts(""), []);
+  for (const text of ["[[delivery/x]]", `[[delivery/${id}`, "[[pull/acme/web/0]]", "[[pull/../web/a]]", "[[issue/web/83]]", "[[javascript:x]]"]) assert.deepEqual(answerParts(text), [{ text: [text] }]);
 });

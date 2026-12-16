@@ -22,8 +22,9 @@ export function Link({ to, button, children }: { to: string; button?: boolean; c
   return <a href={to} class={button ? "button" : undefined} target="_blank" rel="noreferrer">{children}</a>;
 }
 
-/** Where a delivery is. On the home page its title leads to its own page. */
-export function Card({ d, now, whole, children }: { d: DeliverySummary; now: Now; whole?: boolean; children?: ComponentChildren }) {
+/** Where a delivery is. Its title leads to its own page, but on that. A page that can have it more than once says where this one is. */
+export function Card({ d, now, whole, within = "", children }: { d: DeliverySummary; now: Now; whole?: boolean; within?: string; children?: ComponentChildren }) {
+  const name = `title-${within}${d.id}`;
   const { state, reason, pull, level, round, until } = d.status;
   const github = `https://github.com/${d.repo}`;
   const title = clean(d.title);
@@ -36,7 +37,7 @@ export function Card({ d, now, whole, children }: { d: DeliverySummary; now: Now
         {pull !== undefined && state !== "ready" && <Link to={`${github}/pull/${pull}`}>Pull request {pull}</Link>}
         {level && <span class="quiet">{level}</span>}
       </p>
-      {whole ? <h1 tabIndex={-1}>{title}</h1> : <h3 id={`title-${d.id}`}><a href={`#delivery/${d.id}`}>{title}</a></h3>}
+      {whole ? <h1 tabIndex={-1}>{title}</h1> : <h3 id={name}><a href={`#delivery/${d.id}`}>{title}</a></h3>}
       {state === "ready" && pull !== undefined
         ? (
           <>
@@ -50,7 +51,7 @@ export function Card({ d, now, whole, children }: { d: DeliverySummary; now: Now
       {d.task && (
         <p class="quiet">Task {d.task.state}{d.task.model && ` with ${clean(d.task.model)}`}{d.task.reason && `: ${clean(d.task.reason)}`}</p>
       )}
-      {state === "needs_owner" && !whole && <p><a href={`#delivery/${d.id}`} class="button" aria-describedby={`title-${d.id}`}>Decide</a></p>}
+      {state === "needs_owner" && !whole && <p><a href={`#delivery/${d.id}`} class="button" aria-describedby={name}>Decide</a></p>}
       <p class="quiet">
         {round > 0 && `Coding round ${round}. `}Changed <Time at={d.updatedAt} now={now} />.
         {until && <> Needs you if nothing comes: <Time at={until} now={now} />.</>}

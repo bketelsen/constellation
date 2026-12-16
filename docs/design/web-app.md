@@ -15,7 +15,7 @@ Contracts: [api.schema.json](../../schema/api.schema.json),
 [pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) with all other open pull requests, the page of a
 [delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it, and the
 [open issues](hub-core.md#issues-in-the-api), where the owner starts one, [notifications](#notifications) and the [merge rules](#merge-rules). Beside the steps, the owner
-[approves changes of projects](#what-the-owner-sees), and there is the first step of [the chief](chief.md), which is
+[approves changes of projects](#what-the-owner-sees), and there are the first two steps of [the chief](chief.md), which is
 off by default.
 
 ## Overview
@@ -73,7 +73,8 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
   because work then stands still for a reason that no single card explains.
 
 **The chief's page,** `/#chief`, is there when [the Hub has a chief](chief.md#the-program). The owner asks a
-question and reads the answer while it is written. The page says when the question waits, when no
+question and reads the answer while it is written. A delivery or a change of a project that the answer
+names is there as the card of the home page, [with its state now](chief.md#where-an-answer-comes-from). The page says when the question waits, when no
 runner is there, and why there is no answer, and it can stop one. [Chief](chief.md#when-something-goes-wrong)
 has each case.
 

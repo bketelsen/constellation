@@ -109,6 +109,14 @@ type Chief struct {
 	// The time of the answer, by the Hub's clock.
 	At time.Time `json:"at"`
 
+	// Those that the turns refer to, as they are now. One that the Hub does not have
+	// any more is left out.
+	Deliveries []DeliverySummary `json:"deliveries"`
+
+	// As in Home, and empty when there is none. A turn can refer to one that does not
+	// wait any more.
+	Proposals []ProjectProposal `json:"proposals"`
+
 	// Whether a runner for the chief has asked for work in the last minute, or works
 	// on a turn.
 	Runner bool `json:"runner"`
@@ -148,7 +156,10 @@ type ChiefTurn struct {
 	// State corresponds to the JSON schema field "state".
 	State ChiefTurnState `json:"state"`
 
-	// The answer, or as much of it as there is.
+	// The answer, or as much of it as there is. A record of the Hub is in it as
+	// [[delivery/ID]], [[proposal/ID]] or [[pull/OWNER/NAME/NUMBER]]. The Hub lets
+	// only those through that it gave to the chief with this question, and says so of
+	// any other one.
 	Text string `json:"text"`
 
 	// Tokens corresponds to the JSON schema field "tokens".
@@ -250,6 +261,12 @@ func (j *Chief) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["at"]; raw != nil && !ok {
 		return fmt.Errorf("field at in Chief: required")
+	}
+	if _, ok := raw["deliveries"]; raw != nil && !ok {
+		return fmt.Errorf("field deliveries in Chief: required")
+	}
+	if _, ok := raw["proposals"]; raw != nil && !ok {
+		return fmt.Errorf("field proposals in Chief: required")
 	}
 	if _, ok := raw["runner"]; raw != nil && !ok {
 		return fmt.Errorf("field runner in Chief: required")

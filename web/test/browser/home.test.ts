@@ -494,20 +494,31 @@ test("no text of a client looks like a sign or a word of the page", async () => 
   await same();
 });
 
-test("the owner asks the chief, and nothing that gets lost leaves them without an answer", async () => {
-  const asks = () => tell({ chief: { runner: true } });
-  const turn = page.locator("article.turn").first();
-  const has = (text: string) => turn.getByText(text, { exact: true }).waitFor({ timeout: 10_000 });
-  const ask = async (question: string, meanwhile = async () => {}) => {
-    await page.getByLabel("It knows what the home page shows").fill(question);
-    await page.getByRole("button", { name: "Ask", exact: true }).click();
-    await meanwhile();
-    await turn.getByRole("heading", { name: question, exact: true }).waitFor({ timeout: 5_000 });
-  };
+/** The newest question of the chief's page. */
+const newest = () => page.locator("article.turn").first();
+const has = (text: string) => newest().getByText(text, { exact: true }).waitFor({ timeout: 10_000 });
 
-  // No runner is there, the owner stops, and the next question is free.
+async function toChief(): Promise<void> {
   await page.getByRole("link", { name: "Ask the chief" }).click();
   await focused("h1", "Ask the chief");
+}
+
+async function ask(question: string, meanwhile = async () => {}): Promise<void> {
+  await page.getByLabel("It knows what the home page shows").fill(question);
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await meanwhile();
+  await newest().getByRole("heading", { name: question, exact: true }).waitFor({ timeout: 5_000 });
+}
+
+async function toHome(): Promise<void> {
+  await page.getByRole("link", { name: "All deliveries" }).click();
+  await shows("Start an issue");
+}
+
+test("the owner asks the chief, and nothing that gets lost leaves them without an answer", async () => {
+  const turn = newest();
+  // No runner is there, the owner stops, and the next question is free.
+  await toChief();
   await ask("Is anybody there?");
   await has("No runner for the chief is connected. The question waits for one, but not for long.");
   assert.ok(await page.getByRole("button", { name: "Ask", exact: true }).isDisabled());
@@ -515,7 +526,7 @@ test("the owner asks the chief, and nothing that gets lost leaves them without a
   await has("Stopped.");
 
   // The answer comes while it is written. The text of an agent does nothing in the page.
-  await asks();
+  await tell({ chief: { runner: true } });
   await ask("What needs me?");
   await tell({ chief: { say: "Two\u200b \u202e<b>need" } }); // hidden, and turned around
   await has("Two\\u200b \\u202e<b>need");
@@ -553,17 +564,79 @@ test("the owner asks the chief, and nothing that gets lost leaves them without a
   assert.equal(lost, 2);
   assert.equal(await page.locator("article.turn").count(), before + 1);
 
-  // The owner asks it again, and the plan is used up.
+  // The owner asks it again.
   await turn.getByRole("button", { name: "Ask again" }).click();
   await turn.getByRole("button", { name: "Stop" }).waitFor({ timeout: 5_000 });
+  await tell({ chief: { done: "Now it works." } });
+  await has("Now it works.");
+  await toHome();
+  await same();
+});
+
+test("an answer has the cards of the home page, with the state of now", async () => {
+  // The cards in their order, each with its title and its state. A change of a project has no state.
+  const cards = (where: string) => page.locator(where).evaluateAll((all) => all.map((c) => `${c.querySelector("h3")!.textContent} ${c.querySelector(".state")?.textContent ?? ""}`));
+  const home = "section:has(> .proposal) > .proposal, section:has(> article.ready) > article, section:has(> article.needs_owner) > article";
+  const answered = async (question: string, answer: string) => {
+    await ask(question);
+    await tell({ chief: { done: answer } });
+    await newest().getByText(/^sonnet, /).waitFor({ timeout: 5_000 });
+  };
+
+  await deliver(15, "Waits for a merge", "ready", "a decision on it");
+  await deliver(16, "Has stopped", "needs_owner", "Which one?");
+  await tell({ propose: "later.example", reason: "for later" });
+  await shows("A change of web");
+  await shows("Has stopped");
+  const before = await cards(home);
+  assert.ok(before.length >= 3 && before[0] === "A change of web ", before.join());
+  await toChief();
+  await answered("What needs me?", "Merge first:\n[[needs-you]]\nSee [[delivery/01JF8Z5Y0Q4M3V7K2N6P9R1T3A]].");
+  const inAnswer = "article.turn:nth-of-type(1) > :is(article, .proposal)";
+  assert.deepEqual(await cards(inAnswer), before);
+  await newest().getByText("See delivery/01JF8Z5Y0Q4M3V7K2N6P9R1T3A (not in the records).", { exact: true }).waitFor({ timeout: 5_000 });
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await fits("the chief with cards");
+  await devtools.detach();
+  // A name in a sentence leads to the same page as the title of the card.
+  await page.getByRole("link", { name: "Has stopped" }).first().click();
+  await focused("h1", "Has stopped");
+  await page.goBack();
+  await focused("h1", "Ask the chief");
+
+  // One is merged, and the owner rejects the change. The old answer says so, and a new one has the new group.
+  await deliver(15, "Waits for a merge", "merged");
+  await page.getByRole("link", { name: "A change of web" }).first().click();
+  await focused("h1", "A change of web");
+  await page.getByRole("button", { name: "Reject it" }).click();
+  await shows("Rejected by test");
+  await page.goBack();
+  await focused("h1", "Ask the chief");
+  await newest().getByText("A change of a project that does not wait any more").waitFor({ timeout: 5_000 });
+  const changed = before.slice(1).map((c) => c.replace("Waits for a merge Ready for you", "Waits for a merge Merged"));
+  assert.notDeepEqual(changed, before.slice(1));
+  assert.deepEqual(await cards(inAnswer), changed);
+  await answered("And now?", "[[needs-you]]");
+  const now = await cards(inAnswer);
+  assert.deepEqual(now, before.slice(1).filter((c) => !c.startsWith("Waits for a merge")));
+  await answered("What can you do?", "I only answer.");
+  await newest().getByText("This answer names no record of the Hub.").waitFor({ timeout: 5_000 });
+  await toHome();
+  assert.deepEqual(await cards(home), now);
+  await same();
+});
+
+test("the chief at the limit of the plan", async () => {
+  await toChief();
+  await ask("What next?");
   await tell({ chief: { fail: "429", used: true } });
   await has("The plan of Claude Code has reached its limit.");
   await shows("Try again in 2 h");
   await ask("Still?");
   await has("The plan of Claude Code has reached its limit.");
   await tell({ chief: { runner: false } });
-  await page.getByRole("link", { name: "All deliveries" }).click();
-  await shows("Start an issue");
+  await toHome();
   await same();
 });
 

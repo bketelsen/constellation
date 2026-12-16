@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +50,7 @@ func (c chiefs) ask(question string) store.ChiefTurn {
 
 func (c chiefs) take(id, runner string) store.ChiefTurn {
 	c.Helper()
-	turn, ok, err := c.TakeChief(ctx, id, runner, "sonnet")
+	turn, ok, err := c.TakeChief(ctx, id, runner, "sonnet", store.ChiefRefs{})
 	if err != nil || !ok {
 		c.Fatalf("%s does not get the turn: %v", runner, err)
 	}
@@ -83,7 +84,7 @@ func TestAskTheChiefOnce(t *testing.T) {
 	c := newChiefs(t)
 	first := c.ask("What needs me?")
 	again, err := c.AskChief(ctx, first.ID, "phone", "What needs me?", false)
-	if err != nil || again != first {
+	if err != nil || !reflect.DeepEqual(again, first) {
 		t.Errorf("the same question again: %+v, %v", again, err)
 	}
 	for name, tc := range map[string]struct {
@@ -115,7 +116,7 @@ func TestALateWordChangesNothing(t *testing.T) {
 	c := newChiefs(t)
 	id := c.ask("What needs me?").ID
 	one := c.take(id, "a")
-	if _, ok, err := c.TakeChief(ctx, id, "b", "sonnet"); ok || err != nil {
+	if _, ok, err := c.TakeChief(ctx, id, "b", "sonnet", store.ChiefRefs{}); ok || err != nil {
 		t.Fatalf("two runners have it: %v", err)
 	}
 	c.now.Advance(2 * time.Second)
@@ -195,7 +196,7 @@ func TestAQuestionEnds(t *testing.T) {
 	if two := c.take(id, "a"); two.RunID == one.RunID || c.say("a", one.RunID, "x") || !c.say("a", two.RunID, "y") {
 		t.Error("the second run is not the one that counts")
 	}
-	if _, ok, err := c.TakeChief(ctx, id, "a", "sonnet"); ok || err != nil {
+	if _, ok, err := c.TakeChief(ctx, id, "a", "sonnet", store.ChiefRefs{}); ok || err != nil {
 		t.Errorf("a third run: %v", err)
 	}
 	c.is("failed", "y", "lost twice")
@@ -224,13 +225,13 @@ func TestARevokedRunner(t *testing.T) {
 	if _, ok, err := c.EndChief(ctx, "a", turn.RunID, store.ChiefEnd{Text: "No"}); ok || err != nil {
 		t.Errorf("it ends the turn: %v", err)
 	}
-	if _, ok, err := c.TakeChief(ctx, turn.ID, "a", "sonnet"); ok || !errors.Is(err, store.ErrNoToken) {
+	if _, ok, err := c.TakeChief(ctx, turn.ID, "a", "sonnet", store.ChiefRefs{}); ok || !errors.Is(err, store.ErrNoToken) {
 		t.Errorf("it gets its turn again: %t, %v", ok, err)
 	}
 	c.is("running", "Two", "")
 	c.now.Advance(store.ChiefPatience)
 	c.is("waiting", "", "")
-	if _, ok, err := c.TakeChief(ctx, turn.ID, "a", "sonnet"); ok || !errors.Is(err, store.ErrNoToken) {
+	if _, ok, err := c.TakeChief(ctx, turn.ID, "a", "sonnet", store.ChiefRefs{}); ok || !errors.Is(err, store.ErrNoToken) {
 		t.Errorf("it gets a turn that waits: %t, %v", ok, err)
 	}
 	c.take(turn.ID, "b")

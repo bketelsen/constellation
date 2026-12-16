@@ -132,15 +132,24 @@ func (h *Hub) serveChief(w http.ResponseWriter, r *http.Request, token store.Tok
 	}
 	now := h.Clock.Now()
 	out := api.Chief{At: now.UTC(), App: h.app.Version(), Turns: []api.ChiefTurn{}, Runner: h.chief.there(now)}
+	var named []string
 	for _, t := range turns {
-		out.Turns = append(out.Turns, chiefTurnOf(t))
+		turn := chiefTurnOf(t)
+		named = append(named, chief.Deliveries(turn.Text)...)
+		out.Turns = append(out.Turns, turn)
 		out.Runner = out.Runner || t.State == api.ChiefTurnStateRunning
 	}
+	// As they are now, and not as they were when the chief spoke of them.
+	if out.Deliveries, out.Proposals, err = h.Store.Named(r.Context(), named); err != nil {
+		h.failed(w, token, "chief", err)
+		return
+	}
+	out.Proposals = append([]api.ProjectProposal{}, out.Proposals...)
 	h.writeJSON(w, http.StatusOK, token, out)
 }
 
 func chiefTurnOf(t store.ChiefTurn) api.ChiefTurn {
-	out := api.ChiefTurn{ID: events.Ulid(t.ID), At: t.At, Question: t.Question, Fresh: t.Fresh, State: t.State, Text: t.Answer}
+	out := api.ChiefTurn{ID: events.Ulid(t.ID), At: t.At, Question: t.Question, Fresh: t.Fresh, State: t.State, Text: written(t)}
 	if t.Reason != "" {
 		out.Reason = &t.Reason
 	}
@@ -161,6 +170,11 @@ func chiefTurnOf(t store.ChiefTurn) api.ChiefTurn {
 		out.Tokens = &api.TaskTokens{Input: t.Input, Output: t.Output, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite, Total: sum}
 	}
 	return out
+}
+
+// written is the answer with the references that its run was given, and no other.
+func written(t store.ChiefTurn) string {
+	return chief.Refs(t.Refs).Write(t.Answer, t.State == api.ChiefTurnStateDone)
 }
 
 // serveAskChief takes a question. The same request again finds its turn.
@@ -268,11 +282,15 @@ func (h *Hub) giveChief(ctx context.Context, token store.Token, turns []store.Ch
 	if err != nil {
 		return out, false, err
 	}
-	prompt, err := chief.Prompt(home, saidBefore(turns), turns[0].Question)
+	before, err := h.saidBefore(ctx, turns)
 	if err != nil {
 		return out, false, err
 	}
-	t, ok, err := h.Store.TakeChief(ctx, turns[0].ID, token.ID, h.Chief)
+	prompt, refs, err := chief.Prompt(home, before, turns[0].Question)
+	if err != nil {
+		return out, false, err
+	}
+	t, ok, err := h.Store.TakeChief(ctx, turns[0].ID, token.ID, h.Chief, store.ChiefRefs(refs))
 	if err != nil || !ok {
 		return out, false, err
 	}
@@ -281,14 +299,23 @@ func (h *Hub) giveChief(ctx context.Context, token store.Token, turns []store.Ch
 }
 
 // saidBefore is the conversation before the first one of these turns, which are the newest first. It
-// has only questions with a whole answer.
-func saidBefore(turns []store.ChiefTurn) (all []chief.Message) {
+// has only questions with a whole answer, and names in place of the references.
+func (h *Hub) saidBefore(ctx context.Context, turns []store.ChiefTurn) (all []chief.Message, err error) {
+	var named []string
 	for i := 1; i < len(turns) && !turns[i-1].Fresh; i++ {
 		if t := turns[i]; t.State == api.ChiefTurnStateDone {
-			all = append([]chief.Message{{By: "owner", At: t.At, Text: t.Question}, {By: "chief", At: t.Ended, Text: t.Answer}}, all...)
+			answer := written(t)
+			named = append(named, chief.Deliveries(answer)...)
+			all = append([]chief.Message{{By: "owner", At: t.At, Text: t.Question}, {By: "chief", At: t.Ended, Text: answer}}, all...)
 		}
 	}
-	return all
+	deliveries, _, err := h.Store.Named(ctx, named)
+	for i := range all {
+		if all[i].By == "chief" {
+			all[i].Text = chief.Names(all[i].Text, deliveries)
+		}
+	}
+	return all, err
 }
 
 // serveChiefProgress takes what a run has written so far, and says whether it goes on.

@@ -26,19 +26,24 @@ export function Proposals({ list, now }: { list: ProjectProposal[]; now: Now }) 
   return (
     <section>
       <h2>Changes of projects <span class="quiet">{list.length}</span></h2>
-      {list.map((p) => (
-        <div class="proposal" key={p.id}>
-          <h3><a href={`#proposal/${p.id}`}>{title(p)}</a></h3>
-          <Why p={p} />
-          <p class="quiet">Asked for by {clean(p.author)}, <Time at={p.createdAt} now={now} />.</p>
-          <p><a href={`#proposal/${p.id}`} class="button">Decide</a></p>
-        </div>
-      ))}
+      {list.map((p) => <Proposal key={p.id} p={p} now={now} />)}
     </section>
   );
 }
 
-const title = (p: ProjectProposal): string => (p.baseVersion === 0 ? `A new project: ${p.project}` : `A change of ${p.project}`);
+/** A change that waits. */
+export function Proposal({ p, now }: { p: ProjectProposal; now: Now }) {
+  return (
+    <div class="proposal">
+      <h3><a href={`#proposal/${p.id}`}>{title(p)}</a></h3>
+      <Why p={p} />
+      <p class="quiet">Asked for by {clean(p.author)}, <Time at={p.createdAt} now={now} />.</p>
+      <p><a href={`#proposal/${p.id}`} class="button">Decide</a></p>
+    </div>
+  );
+}
+
+export const title = (p: ProjectProposal): string => (p.baseVersion === 0 ? `A new project: ${p.project}` : `A change of ${p.project}`);
 
 function Why({ p }: { p: ProjectProposal }) {
   return <ul>{p.weakens.map((w) => <li key={`${w.field} ${w.why}`}><code>{clean(w.field)}</code>: {clean(w.why)}</li>)}</ul>;

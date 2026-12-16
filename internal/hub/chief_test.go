@@ -19,6 +19,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
+	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/wire"
@@ -175,6 +176,59 @@ func TestAskTheChief(t *testing.T) {
 		if strings.Contains(a.log.String(), text) {
 			t.Errorf("the log has the text %q", text)
 		}
+	}
+}
+
+// An answer names the records that the chief was given, and the page gets them as they are now. What the
+// model makes up is no record.
+func TestTheRecordsOfAnAnswer(t *testing.T) {
+	a := startChief(t)
+	d := a.admit("Fix the menu", "no more rounds")
+	ref := "[[delivery/" + d.ID + "]]"
+	a.ask("What needs me?", "")
+	given := a.next()
+	if !strings.Contains(given.Prompt, `"needsYou":[{"ref":"delivery/`+d.ID+`"`) {
+		t.Error(given.Prompt)
+	}
+	a.say(string(given.Run), `This one:\n[[needs-you]]\n[[deliv`)
+	if c := a.chief(); c.Turns[0].Text != "This one:\n"+ref+"\n" || len(c.Deliveries) != 1 || string(c.Deliveries[0].ID) != d.ID {
+		t.Errorf("while it is written: %+v", c)
+	}
+	made := "[[delivery/01JF8Z5Y0Q4M3V7K2N6P9R1T3A]]"
+	a.done(string(given.Run), `"status":"done","text":"[[needs-you]]\n`+made+`"`)
+	want := ref + "\ndelivery/01JF8Z5Y0Q4M3V7K2N6P9R1T3A (not in the records)"
+	if c := a.chief(); c.Turns[0].Text != want || len(c.Deliveries) != 1 || c.Deliveries[0].Status.State != "needs_owner" || c.Proposals == nil {
+		t.Errorf("%+v", c)
+	}
+
+	// The delivery has ended, so the old answer says so, and the next one has nothing that needs the owner.
+	d.State, d.WaitsFor, d.Resume, d.Reason = events.DeliveryStateStateCancelled, events.DeliveryStateWaitsForNothing, "", ""
+	_, err := a.db.SaveDelivery(t.Context(), store.DeliveryChange{Delivery: d})
+	a.ok(err)
+	a.ask("And now?", "")
+	given = a.next()
+	if said := `acme/web#7 \"Fix the menu\"\ndelivery/01JF8Z5Y0Q4M3V7K2N6P9R1T3A (not in the records)`; !strings.Contains(given.Prompt, said) || strings.Contains(given.Prompt, "[[") {
+		t.Errorf("the conversation has a reference, or no name: %s", given.Prompt)
+	}
+	a.done(string(given.Run), `"status":"done","text":"[[needs-you]]"`)
+	if c := a.chief(); c.Turns[0].Text != "Nothing needs you." || c.Turns[1].Text != want || len(c.Deliveries) != 1 || c.Deliveries[0].Status.State != "cancelled" {
+		t.Errorf("%+v", c)
+	}
+}
+
+// A second run has the records of its own time, and no reference of the first one.
+func TestTheReferencesOfASecondRun(t *testing.T) {
+	a := startChief(t)
+	d := a.admit("Fix the menu", "no more rounds")
+	a.ask("What needs me?", "")
+	a.next()
+	d.State, d.WaitsFor, d.Resume, d.Reason = events.DeliveryStateStateCancelled, events.DeliveryStateWaitsForNothing, "", ""
+	_, err := a.db.SaveDelivery(t.Context(), store.DeliveryChange{Delivery: d})
+	a.ok(err)
+	second := a.next() // the same runner, which has started again
+	a.done(string(second.Run), `"status":"done","text":"[[needs-you]]"`)
+	if c := a.chief(); c.Turns[0].Text != "Nothing needs you." {
+		t.Errorf("%+v", c.Turns[0])
 	}
 }
 

@@ -36,6 +36,11 @@ func TestEventsAfterPlan(t *testing.T) {
 		}
 		_ = rows.Close()
 		t.Logf("%v: %s", streams, strings.Join(plan, " | "))
+		// Each whole name must be read from the cursor on (a seek on pos), and
+		// not from the start of its stream.
+		if len(plan) > 0 && strings.Contains(strings.Join(plan, " "), "stream=?") && !strings.Contains(strings.Join(plan, " "), "pos>?") {
+			t.Errorf("%v: %v reads whole streams", streams, plan)
+		}
 		for _, d := range plan {
 			if strings.HasPrefix(d, "SCAN events") && !strings.Contains(d, "INDEX") {
 				// A scan of the primary key is only fine from the cursor on.

@@ -165,5 +165,8 @@ func (s *Store) Position(ctx context.Context, id string) (pos int64, ok bool, er
 	return pos, err == nil, err
 }
 
+//go:embed names.sql
+var namesSQL string
+
 //go:embed kinds.sql
 var kindsSQL string

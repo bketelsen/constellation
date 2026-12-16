@@ -287,7 +287,8 @@ character, and `*` is special only as the last character after a `/`: any other
 error. `%` and `_` have no special meaning. The filter is part of the database
 query, not applied after it: the index `events_kind` (the first name of the
 stream, then the position) lets the query read only the events of that kind after
-the reader's place.
+the reader's place; the index `events_stream_pos` (stream, then position) does
+the same for whole names, so a long stream is not read again from its start.
 
 The SSE `id` is the event's id. With `Last-Event-ID` the stream goes on after that
 event. Without it, it starts at the first event, or, with `?from=end`, after the

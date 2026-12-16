@@ -1,5 +1,10 @@
 {
   "valid": [
+    {"name": "turn of the chief", "def": "ChiefTurn", "value": {"run": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "model": "sonnet", "system": "Answer.", "prompt": "What needs me?"}},
+    {"name": "progress of the chief", "def": "ChiefProgress", "value": {"text": ""}},
+    {"name": "end of a run of the chief", "def": "ChiefGoOn", "value": {"goOn": false}},
+    {"name": "answer of the chief", "def": "ChiefDone", "value": {"status": "done", "text": "Nothing.", "usage": {"input": 1, "output": 2, "cacheRead": 3, "cacheWrite": 4, "totalTokens": 10, "cost": 0.1}}},
+    {"name": "limit of the chief", "def": "ChiefDone", "value": {"status": "failed", "text": "", "reason": "used up", "limitedForMs": 1000, "usage": {"input": 1, "output": 2, "cacheRead": 3, "cacheWrite": 4, "totalTokens": 10, "cost": 0.1}}},
     {"name": "hello", "value": {"type": "hello", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"runnerId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Z", "version": "0.1.0", "slots": 2, "facts": {"os": "linux", "arch": "amd64", "cpus": 8, "memoryMiB": 16000, "tools": {"go": "1.27.5", "git": ""}}, "labels": ["os:linux", "tool:go", "gpu"]}}},
     {"name": "hello without tools or labels", "value": {"type": "hello", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"runnerId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Z", "version": "0.1.0", "slots": 2, "facts": {"os": "linux", "arch": "amd64", "cpus": 8, "memoryMiB": 0, "tools": {}}, "labels": []}}},
     {"name": "welcome", "value": {"type": "welcome", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"config": {"heartbeatMs": 5000, "slots": 2}}}},
@@ -24,6 +29,7 @@
     {"name": "task.ack", "value": {"type": "task.ack", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y"}}}
   ],
   "invalid": [
+    {"name": "turn of the chief without a model", "def": "ChiefTurn", "value": {"run": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "model": "", "system": "Answer.", "prompt": "What needs me?"}},
     {"name": "hello that claims isolation", "value": {"type": "hello", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"runnerId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Z", "version": "0.1.0", "slots": 2, "facts": {"os": "linux", "arch": "amd64", "cpus": 8, "memoryMiB": 16000, "tools": {"go": "1.27.5", "git": ""}}, "labels": ["os:linux", "tool:go", "gpu"], "isolation": "sandbox"}}},
     {"name": "hello that claims trust", "value": {"type": "hello", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"runnerId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Z", "version": "0.1.0", "slots": 2, "facts": {"os": "linux", "arch": "amd64", "cpus": 8, "memoryMiB": 16000, "tools": {"go": "1.27.5", "git": ""}}, "labels": ["os:linux", "tool:go", "gpu"], "trust": {"isolation": "sandbox"}}}},
     {"name": "hello that claims allowList", "value": {"type": "hello", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"runnerId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Z", "version": "0.1.0", "slots": 2, "facts": {"os": "linux", "arch": "amd64", "cpus": 8, "memoryMiB": 16000, "tools": {"go": "1.27.5", "git": ""}}, "labels": ["os:linux", "tool:go", "gpu"], "allowList": {"owners": ["acme"]}}}},

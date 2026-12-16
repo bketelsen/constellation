@@ -307,6 +307,49 @@
         "authorEmail": { "type": "string", "minLength": 1 }
       }
     },
+    "ChiefTurn": {
+      "description": "Hub -> runner, the answer of POST /v1/runner/chief/next: one question of the owner for the chief (ADR-0030). It is no task and takes no slot. Not a message of the WebSocket, like the other Chief types.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "model", "system", "prompt"],
+      "properties": {
+        "run": { "$ref": "events.schema.json#/$defs/Ulid", "description": "Names this run in the later requests. A turn that is given out again gets another one, and nothing with the older one counts." },
+        "model": { "type": "string", "minLength": 1, "description": "A model of Claude Code." },
+        "system": { "type": "string", "minLength": 1, "description": "The rules, instead of those that the program has for coding." },
+        "prompt": { "type": "string", "minLength": 1 }
+      }
+    },
+    "ChiefProgress": {
+      "description": "Runner -> Hub, POST /v1/runner/chief/{run}/progress, once a second while the text grows and every 5 seconds otherwise.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 16000, "description": "All of the answer so far." }
+      }
+    },
+    "ChiefGoOn": {
+      "description": "Hub -> runner, the answer of POST /v1/runner/chief/{run}/progress.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["goOn"],
+      "properties": {
+        "goOn": { "type": "boolean", "description": "False when this run is over, such as after a stop. The runner then ends the program and sends nothing more." }
+      }
+    },
+    "ChiefDone": {
+      "description": "Runner -> Hub, POST /v1/runner/chief/{run}/done: how a run ended.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "text", "usage"],
+      "properties": {
+        "status": { "enum": ["done", "failed"] },
+        "text": { "type": "string", "maxLength": 16000, "description": "The answer, or as much of it as there was." },
+        "reason": { "type": "string", "maxLength": 2000, "description": "Why it failed." },
+        "usage": { "$ref": "events.schema.json#/$defs/Usage" },
+        "limitedForMs": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The plan has reached its limit, for this long as far as the runner knows. Only with failed." }
+      }
+    },
     "LeaseOffer": {
       "description": "Hub -> runner: run this task. The slot is held until the runner answers or the lease ends.",
       "type": "object",

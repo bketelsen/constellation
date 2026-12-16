@@ -678,3 +678,70 @@ export interface GitAccess {
   authorName: string;
   authorEmail: string;
 }
+/**
+ * Hub -> runner, the answer of POST /v1/runner/chief/next: one question of the owner for the chief (ADR-0030). It is no task and takes no slot. Not a message of the WebSocket, like the other Chief types.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "ChiefTurn".
+ */
+export interface ChiefTurn {
+  /**
+   * Names this run in the later requests. A turn that is given out again gets another one, and nothing with the older one counts.
+   */
+  run: events.Ulid;
+  /**
+   * A model of Claude Code.
+   */
+  model: string;
+  /**
+   * The rules, instead of those that the program has for coding.
+   */
+  system: string;
+  prompt: string;
+}
+/**
+ * Runner -> Hub, POST /v1/runner/chief/{run}/progress, once a second while the text grows and every 5 seconds otherwise.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "ChiefProgress".
+ */
+export interface ChiefProgress {
+  /**
+   * All of the answer so far.
+   */
+  text: string;
+}
+/**
+ * Hub -> runner, the answer of POST /v1/runner/chief/{run}/progress.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "ChiefGoOn".
+ */
+export interface ChiefGoOn {
+  /**
+   * False when this run is over, such as after a stop. The runner then ends the program and sends nothing more.
+   */
+  goOn: boolean;
+}
+/**
+ * Runner -> Hub, POST /v1/runner/chief/{run}/done: how a run ended.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "ChiefDone".
+ */
+export interface ChiefDone {
+  status: "done" | "failed";
+  /**
+   * The answer, or as much of it as there was.
+   */
+  text: string;
+  /**
+   * Why it failed.
+   */
+  reason?: string;
+  usage: events.Usage;
+  /**
+   * The plan has reached its limit, for this long as far as the runner knows. Only with failed.
+   */
+  limitedForMs?: number;
+}

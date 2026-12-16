@@ -6,11 +6,44 @@ import (
 	"fmt"
 
 	"github.com/bketelsen/constellation/internal/hub/delivery"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 // vendors are the makers of the models that a vendor's own program uses.
 var vendors = map[sidecar.ModelKind]string{sidecar.ModelKindClaude: "anthropic", sidecar.ModelKindCodex: "openai"}
+
+// withDefault names the model of an entry without an id: the default of its provider for this
+// kind of step. The plan takes the model for code, and the steward's check (accept) the one
+// for reviews. An entry with an id is left as it is.
+func (m modelSettings) withDefault(kind runner.StepKind, providers map[string]providerSettings) (modelSettings, error) {
+	if m.ID != "" {
+		return m, nil
+	}
+	name, field := cmp.Or(m.Runtime, m.Provider), "code"
+	if kind == runner.StepKindReview || kind == runner.StepKindAccept {
+		field = "review"
+	}
+	if name == "" {
+		return m, errors.New("a model needs an id, or a provider with a default")
+	}
+	p, ok := providers[name]
+	if !ok {
+		return m, fmt.Errorf("a model needs an id: provider %q has no default, and is not in providers", name)
+	}
+	if m.Runtime != "" && m.Provider != "" || m.Vendor != "" && m.Vendor != p.Vendor {
+		return m, fmt.Errorf("an entry for provider %q that names no id has no vendor of its own and no other provider", name)
+	}
+	if m.ID = map[string]string{"code": p.Code, "review": p.Review}[field]; m.ID == "" {
+		return m, fmt.Errorf("provider %q has no default model for %s: set providers.%s.%s, or name an id", name, field, name, field)
+	}
+	if _, own := vendors[sidecar.ModelKind(name)]; own {
+		m.Runtime, m.Provider, m.Vendor = name, "", ""
+	} else {
+		m.Runtime, m.Provider, m.Vendor = "", name, p.Vendor
+	}
+	return m, nil
+}
 
 func (m modelSettings) model() (delivery.Model, error) {
 	kind := sidecar.ModelKind(cmp.Or(m.Runtime, string(sidecar.ModelKindPi)))
@@ -28,4 +61,19 @@ func (m modelSettings) model() (delivery.Model, error) {
 		return delivery.Model{}, errors.New("a model of pi needs a vendor and a provider")
 	}
 	return delivery.Model{Vendor: m.Vendor, Model: sidecar.Model{Kind: kind, Provider: &m.Provider, ID: &m.ID}}, nil
+}
+
+// checkProviders refuses a vendor for a program, whose vendor is known, and a provider of pi
+// without one.
+func checkProviders(providers map[string]providerSettings) error {
+	for name, p := range providers {
+		_, own := vendors[sidecar.ModelKind(name)]
+		switch {
+		case own && p.Vendor != "":
+			return fmt.Errorf("provider %s has no vendor here: it is always the same", name)
+		case !own && p.Vendor == "":
+			return fmt.Errorf("provider %s of pi needs a vendor", name)
+		}
+	}
+	return nil
 }

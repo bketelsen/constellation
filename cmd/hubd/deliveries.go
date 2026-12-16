@@ -43,6 +43,10 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 			return nil, fmt.Errorf("%s: there is no step %q", path, kind)
 		}
 		for _, m := range list {
+			m, err := m.withDefault(runner.StepKind(kind), s.Providers)
+			if err != nil {
+				return nil, fmt.Errorf("%s: models for %s: %w", path, kind, err)
+			}
 			model, err := m.model()
 			if err != nil {
 				return nil, fmt.Errorf("%s: models for %s: %w", path, kind, err)

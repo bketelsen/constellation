@@ -14,8 +14,11 @@ var claude = vendor{
 	signIn: ".credentials.json",
 	home:   "CLAUDE_CONFIG_DIR",
 	env:    []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"},
-	hosts:  []string{"api.anthropic.com", "platform.claude.com"},
-	tools:  []string{"bwrap", "socat"},
+	// The sub-agents that its Task tool starts use the model of the task, not the one that
+	// Claude Code picks for them.
+	perModel: func(model string) []string { return []string{"CLAUDE_CODE_SUBAGENT_MODEL=" + model} },
+	hosts:    []string{"api.anthropic.com", "platform.claude.com"},
+	tools:    []string{"bwrap", "socat"},
 	// Its sandbox covers the files that could change what a shell, git or itself does.
 	clutter: []string{".bash_profile", ".bashrc", ".claude/agents", ".claude/commands", ".claude/hooks", ".claude/launch.json", ".claude/loop.md", ".claude/output-styles",
 		".claude/routines", ".claude/scheduled_tasks.json", ".claude/settings.json", ".claude/settings.local.json", ".claude/skills", ".claude/workflows",

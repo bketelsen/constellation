@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -60,24 +61,66 @@ func TestDeliverySettings(t *testing.T) {
 		mode     os.FileMode
 		want     string
 	}{
-		"a misspelled name":        {strings.Replace(goodSettings, `"owner"`, `"owners"`, 1), 0o600, "owners"},
-		"no owner":                 {strings.Replace(goodSettings, `"ann"`, `""`, 1), 0o600, "required"},
-		"an owner without an id":   {strings.Replace(goodSettings, `, "id": 1`, ``, 1), 0o600, "required"},
-		"no models":                {`{"owner": {"login": "ann", "id": 1}, "app": {"id": 7, "key": "app.pem"}}`, 0o600, "no model for plan"},
-		"an unknown step":          {strings.Replace(goodSettings, `"accept"`, `"merge"`, 1), 0o600, `no step "merge"`},
-		"a reviewer that coded":    {strings.Replace(goodSettings, `"two"`, `"one"`, 1), 0o600, "another vendor"},
-		"a model without an id":    {strings.Replace(goodSettings, `"n"`, `""`, 1), 0o600, "a model needs an id"},
-		"a model without a vendor": {strings.Replace(goodSettings, `"vendor": "two", `, ``, 1), 0o600, "needs a vendor and a provider"},
-		"an unknown runtime":       {strings.Replace(goodSettings, `"vendor": "two"`, `"runtime": "gemini"`, 1), 0o600, `no runtime "gemini"`},
-		"a program with a vendor":  {strings.Replace(goodSettings, `"vendor": "two"`, `"runtime": "codex"`, 1), 0o600, "has no vendor and no provider here"},
-		"the same vendor, in pi":   {strings.Replace(programs, `"runtime": "codex"`, `"vendor": "Anthropic", "provider": "openrouter"`, 1), 0o600, "another vendor"},
-		"a model twice":            {strings.Replace(programs, `{"runtime": "claude", "id": "opus"}, {"runtime": "codex"`, `{"runtime": "codex", "id": "gpt"}, {"runtime": "codex"`, 1), 0o600, "twice"},
-		"a key for everybody":      {goodSettings, 0o644, "chmod 600"},
+		"a misspelled name":                    {strings.Replace(goodSettings, `"owner"`, `"owners"`, 1), 0o600, "owners"},
+		"no owner":                             {strings.Replace(goodSettings, `"ann"`, `""`, 1), 0o600, "required"},
+		"an owner without an id":               {strings.Replace(goodSettings, `, "id": 1`, ``, 1), 0o600, "required"},
+		"no models":                            {`{"owner": {"login": "ann", "id": 1}, "app": {"id": 7, "key": "app.pem"}}`, 0o600, "no model for plan"},
+		"an unknown step":                      {strings.Replace(goodSettings, `"accept"`, `"merge"`, 1), 0o600, `no step "merge"`},
+		"a reviewer that coded":                {strings.Replace(goodSettings, `"two"`, `"one"`, 1), 0o600, "another vendor"},
+		"a model without an id":                {strings.Replace(goodSettings, `"n"`, `""`, 1), 0o600, "a model needs an id"},
+		"a model without a vendor":             {strings.Replace(goodSettings, `"vendor": "two", `, ``, 1), 0o600, "needs a vendor and a provider"},
+		"an unknown runtime":                   {strings.Replace(goodSettings, `"vendor": "two"`, `"runtime": "gemini"`, 1), 0o600, `no runtime "gemini"`},
+		"a program with a vendor":              {strings.Replace(goodSettings, `"vendor": "two"`, `"runtime": "codex"`, 1), 0o600, "has no vendor and no provider here"},
+		"the same vendor, in pi":               {strings.Replace(programs, `"runtime": "codex"`, `"vendor": "Anthropic", "provider": "openrouter"`, 1), 0o600, "another vendor"},
+		"a model twice":                        {strings.Replace(programs, `{"runtime": "claude", "id": "opus"}, {"runtime": "codex"`, `{"runtime": "codex", "id": "gpt"}, {"runtime": "codex"`, 1), 0o600, "twice"},
+		"no default for the step":              {defaults(`{"claude": {"review": "opus"}}`, `{"runtime": "claude"}`, `{"runtime": "codex"}`), 0o600, `provider "claude" has no default model for code`},
+		"a provider not listed":                {defaults(`{"claude": {"code": "s", "review": "o"}}`, `{"runtime": "claude"}`, `{"runtime": "codex"}`), 0o600, `provider "codex" has no default`},
+		"no id and no provider":                {defaults(`{}`, `{}`, `{}`), 0o600, "a model needs an id, or a provider"},
+		"pi provider no vendor":                {defaults(`{"x": {"code": "a", "review": "b"}}`, `{"provider": "x"}`, `{"provider": "x"}`), 0o600, "needs a vendor"},
+		"a program with a vendor in providers": {defaults(`{"claude": {"vendor": "v", "code": "a", "review": "b"}}`, `{"runtime": "claude"}`, `{"runtime": "claude"}`), 0o600, "always the same"},
+		"a key for everybody":                  {goodSettings, 0o644, "chmod 600"},
 	} {
 		path := writeSettings(t, c.settings, c.mode)
 		err := run(context.Background(), []string{"serve", "-db", filepath.Join(t.TempDir(), "hub.db"), "-listen", "127.0.0.1:0", "-deliveries", path}, io.Discard, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want %q", name, err, c.want)
+		}
+	}
+}
+
+// defaults has a plan of providers, with these entries for code and for review.
+func defaults(providers, code, review string) string {
+	return `{"owner": {"login": "ann", "id": 1}, "app": {"id": 7, "key": "app.pem"}, "providers": ` + providers + `, "models": {
+	"plan": [` + code + `], "code": [` + code + `], "review": [` + review + `], "accept": [` + review + `]}}`
+}
+
+// The default of a provider names the model for a kind of step; an entry can name another.
+func TestProviderDefaults(t *testing.T) {
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "hub.db"), clock.Real{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close() //nolint:errcheck // the test is over
+	settings := defaults(`{"claude": {"code": "sonnet", "review": "opus"}, "codex": {"code": "gc", "review": "gr"}, "ds": {"vendor": "deepseek", "code": "dc", "review": "dr"}}`,
+		`{"runtime": "claude"}, {"provider": "ds"}, {"runtime": "claude", "id": "haiku"}`, `{"runtime": "codex"}, {"provider": "ds"}, {"runtime": "claude"}`)
+	d, err := newDeliveries(db, writeSettings(t, settings, 0o600), "", nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := func(kind runner.StepKind) (got []string) {
+		for _, m := range d.engine.Models[kind] {
+			got = append(got, m.Vendor+":"+*m.ID)
+		}
+		return got
+	}
+	for kind, want := range map[runner.StepKind][]string{
+		runner.StepKindPlan:   {"anthropic:sonnet", "deepseek:dc", "anthropic:haiku"},
+		runner.StepKindCode:   {"anthropic:sonnet", "deepseek:dc", "anthropic:haiku"},
+		runner.StepKindReview: {"openai:gr", "deepseek:dr", "anthropic:opus"},
+		runner.StepKindAccept: {"openai:gr", "deepseek:dr", "anthropic:opus"},
+	} {
+		if got := ids(kind); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", kind, got, want)
 		}
 	}
 }

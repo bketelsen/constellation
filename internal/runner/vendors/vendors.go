@@ -45,7 +45,10 @@ type vendor struct {
 	signIn string // the file with the sign-in
 	home   string // the variable that names the folder of it
 	env    []string
-	hosts  []string // that the program itself needs
+	// perModel is the environment that depends on the model. A program must not choose
+	// another for the agents that it starts, which would be a vendor's default.
+	perModel func(model string) []string
+	hosts    []string // that the program itself needs
 	// settings is the settings file, for a program that takes one.
 	settings func(hosts []string) ([]byte, error)
 	// command runs one prompt, which comes from the standard input. schema is the JSON
@@ -147,6 +150,9 @@ func (r Runtime) Run(ctx context.Context, task Task) (string, error) {
 	box := task.Box
 	box.Config, box.SignIn = config, r.SignIn
 	box.Env = append(box.Env[:len(box.Env):len(box.Env)], v.environment()...)
+	if v.perModel != nil {
+		box.Env = append(box.Env, v.perModel(task.Model)...)
+	}
 	command, err := box.Command(v.command(r.Program, task.Model, task.Schema)...)
 	if err != nil {
 		return "", err

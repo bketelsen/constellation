@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Constellation",
+  "short_name": "Constellation",
+  "description": "What needs you, what moves, and who has the next step.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1b2a41",
+  "theme_color": "#1b2a41",
+  "icons": [
+    { "src": "/app/icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/app/icon.png", "type": "image/png", "sizes": "512x512" },
+    { "src": "/app/icon.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ]
+}

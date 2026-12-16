@@ -343,6 +343,53 @@ test("other pull requests", async () => {
   await same();
 });
 
+test("notifications", async () => {
+  // The browser of a test has no push service, so it gets a subscription that looks like one.
+  await page.context().grantPermissions(["notifications"], { origin: url });
+  await page.evaluate(async () => {
+    const { publicKey } = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const text = (raw: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(raw))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+    const keys = { p256dh: text(await crypto.subtle.exportKey("raw", publicKey)), auth: text(new ArrayBuffer(16)) };
+    let made: object | null = null;
+    PushManager.prototype.getSubscription = async () => made as PushSubscription | null;
+    PushManager.prototype.subscribe = async (options) => {
+      if (new Uint8Array(options!.applicationServerKey as ArrayBuffer).length !== 65) throw new Error("no key of the Hub");
+      made = { endpoint: "https://web.push.apple.com/x", toJSON: () => ({ keys }), unsubscribe: async () => ((made = null), true) };
+      return made as PushSubscription;
+    };
+  });
+  await page.getByRole("button", { name: "Tell me when a delivery needs me" }).click();
+  await shows("This browser tells you when a delivery is ready or has stopped.");
+
+  // What the Hub sends becomes a notification.
+  const link = (await page.locator("section", { hasText: "Needs you" }).locator("h3 a").first().getAttribute("href"))!;
+  const message = { title: "Ready: a\u202eb", body: "acme/web#13", to: link, tag: "13", count: 2 };
+  const devtools = await page.context().newCDPSession(page);
+  const registered = new Promise<string>((done) =>
+    devtools.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => registrations[0] && done(registrations[0].registrationId)));
+  await devtools.send("ServiceWorker.enable");
+  await devtools.send("ServiceWorker.deliverPushMessage", { origin: url, registrationId: await registered, data: JSON.stringify(message) });
+  const there = () => page.evaluate(async () =>
+    (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.title, n.body, n.tag, n.data as string]));
+  let got = await there();
+  for (let i = 0; i < 1_000 && got.length === 0; i++) got = await there();
+  assert.deepEqual(got, [["Ready: a\\u202eb", "acme/web#13", "13", link]]);
+
+  // A click on it opens its delivery in the page that is there.
+  const worker = page.context().serviceWorkers()[0]!;
+  await worker.evaluate(async () => {
+    const worker = self as unknown as { registration: ServiceWorkerRegistration };
+    const [notification] = await worker.registration.getNotifications();
+    const click = new (self as unknown as { NotificationEvent: new (type: string, init: object) => Event }).NotificationEvent("notificationclick", { notification });
+    self.dispatchEvent(click);
+  });
+  await page.waitForURL(`${url}/${link}`, { timeout: 5_000 });
+  await page.goBack();
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await page.getByRole("button", { name: "Tell me when a delivery needs me" }).waitFor({ timeout: 5_000 });
+  await same();
+});
+
 test("a session that was ended shows nothing", async () => {
   await tell({ revoke: true });
   await page.clock.runFor(31_000);

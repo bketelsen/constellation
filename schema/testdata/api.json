@@ -17,6 +17,9 @@
     {"name": "issue", "def": "Issue", "value": {"at": "2026-12-16T12:00:00Z", "app": "", "project": "web", "repo": "acme/web", "number": 7, "title": "Fix it", "body": "", "by": "ann", "createdAt": "2026-12-16T11:00:00Z", "level": "L2", "digest": "abababababababababababababababababababababababababababababababab"}},
     {"name": "issues", "def": "IssueList", "value": {"at": "2026-12-16T12:00:00Z", "app": "", "projects": [{"project": "web", "repo": "acme/web", "issues": [{"number": 7, "title": "Fix it", "createdAt": "2026-12-16T11:00:00Z"}], "more": false}, {"project": "api", "repo": "acme/api", "issues": [], "more": false, "error": "GitHub answers 500"}]}},
     {"name": "home with other pull requests", "def": "Home", "value": {"at": "2026-12-16T12:00:00Z", "app": "", "deliveries": [], "movesDeliveries": true, "runners": 1, "drain": {"on": false, "running": 0}, "otherPulls": [{"repo": "acme/web", "at": "2026-12-16T11:59:00Z", "pulls": [{"number": 7, "title": "Bump x", "by": "dependabot[bot]", "createdAt": "2026-12-16T11:00:00Z", "draft": false, "review": "needed", "checks": "passed"}], "more": false}, {"repo": "acme/api", "pulls": [], "more": false, "error": "GitHub answers 500"}]}},
+    {"name": "notifications that are off", "def": "PushState", "value": {"key": "BA1-_x"}},
+    {"name": "turn notifications on", "def": "PushSubscription", "value": {"endpoint": "https://web.push.apple.com/x", "publicKey": "BA1-_x", "auth": "c2VjcmV0"}},
+    {"name": "a notification", "def": "PushMessage", "value": {"title": "Ready: Fix it", "body": "acme/web#7", "to": "#delivery/01M9Z5WDFDYFVJEA317RDF5AG3", "tag": "01M9Z5WDFDYFVJEA317RDF5AG3", "count": 1}},
     {"name": "retry without a note", "def": "RetryDelivery", "value": {}}
   ],
   "invalid": [

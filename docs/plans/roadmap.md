@@ -102,7 +102,8 @@ agent that worked for the owner set the labels, read each change and merged it.
 The web app, for a phone and a desktop browser. It replaces the status page. The design, with
 the steps, is in [Web app](../design/web-app.md), and follows
 [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md) and
-[ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md).
+[ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), and for the notifications
+[ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md).
 
 - **Needs me, moving, stuck, recent:** across all repositories. It also shows open pull
   requests that Constellation did not make, so that one page is enough.

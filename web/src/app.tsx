@@ -7,6 +7,7 @@ import { HomePage } from "./home.tsx";
 import { IssuePage, IssuesPage } from "./issues.tsx";
 import { type Answer, type Env, type Shown, View } from "./view.ts";
 import { Signals, change, delivery, home, issue, issues, pair } from "./hub.ts";
+import { badge, opened } from "./push.tsx";
 import { clean, deliveryIn, groups, issueIn, pairingCode } from "./words.ts";
 
 const root = document.getElementById("app")!;
@@ -92,6 +93,7 @@ function open(): void {
       (shown) => <Frame key="home" shown={shown} notice={notice}>{(value, now) => <HomePage value={value} now={now} actions={actions} />}</Frame>,
       (value) => {
         const needs = groups(value).needsYou.length;
+        badge(needs);
         return needs > 0 ? `(${needs}) Constellation` : "Constellation";
       },
     );
@@ -152,6 +154,7 @@ async function start(): Promise<void> {
 }
 
 document.addEventListener("visibilitychange", front);
+opened((to) => (location.hash = to));
 window.addEventListener("online", () => view?.ask());
 window.addEventListener("hashchange", () => void start());
 void start();

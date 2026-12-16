@@ -307,7 +307,7 @@ The Hub tells browsers when a delivery starts to wait for the owner
 | Request | Answer |
 | --- | --- |
 | `GET /v1/push` | 200 with a `PushState`: the Hub's public key, and the addresses where the notifications of this session go. 404: the Hub was started without `-deliveries` |
-| `POST /v1/push` with a `PushSubscription` | 204 when the push service has taken a first notification. 400: the address is at no known push service, or the keys are wrong. 502: the service did not take it, and nothing is stored. 500: the service took it, and the Hub could not store it |
+| `POST /v1/push` with a `PushSubscription` | 204 when the push service has taken a first notification. 400: the address is at no known push service, or the keys are wrong. 502: the service refused it or its answer did not come, and nothing is stored. 500: the service took it, and the Hub could not store it. 404 as above |
 | `DELETE /v1/push` with an `EndPush` | 204, also when they were off at this address |
 
 - **What is new to a browser:** a delivery that waits for the owner and came into its state after the

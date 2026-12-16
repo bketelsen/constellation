@@ -173,7 +173,9 @@ rest is in
 - After one, the next comes a minute later at the earliest, with all that has begun to wait in
   between. One that does not wait any more is not in it. For several, it has the titles of the first 4
   without the reasons, and a click opens the home page.
-- The page looks again whether they are on when it comes back to the front.
+- The page looks again whether they are on when it comes back to the front. When it cannot know, it
+  says so. A browser that was paired anew by another name can still get them from before; then
+  the page offers to end that or to turn them on for the new name.
 - They go through the browser's push service, encrypted for that browser. The service learns
   that there was a message, when, and for which browser.
 - The number of deliveries that need the owner is on the app's icon, where the browser can do that. A

@@ -298,6 +298,42 @@ client token can be that of an agent. What a start does is in
 - The [id of a change](#deliveries-in-the-api) has the same rules here. A start that is sent again
   gets its delivery without a look at GitHub, also when that delivery has ended.
 
+### Notifications
+
+The Hub tells browsers when a delivery starts to wait for the owner
+([ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md),
+[Web app](web-app.md#notifications)). Only a paired browser can use these, and only for itself.
+
+| Request | Answer |
+| --- | --- |
+| `GET /v1/push` | 200 with a `PushState`: the Hub's public key, and the addresses where the notifications of this session go. 404: the Hub was started without `-deliveries` |
+| `POST /v1/push` with a `PushSubscription` | 204 when the push service has taken a first notification. 400: the address is at no known push service, or the keys are wrong. 502: the service refused it or its answer did not come, and nothing is stored. 500: the service took it, and the Hub could not store it. 404 as above |
+| `DELETE /v1/push` with an `EndPush` | 204, also when they were off at this address |
+
+- **What is new to a browser:** a delivery that waits for the owner and came into its state after the
+  place in the log that is stored with the subscription. A change within the state, such as
+  that of the label, is not new. The Hub looks at each change of the log and reads all from one
+  moment of the database.
+- **One session can have several addresses,** because Safari gives a copy of its session to an app that is
+  installed from it. An address belongs to the session that has named it last. Naming it again
+  loses nothing that was not sent yet.
+- **After a notification** the Hub stores the new place. The next one for this address waits a minute.
+  It is sent twice only when the answer of the service gets lost, or when the Hub ends between the
+  answer and the store.
+- **When the service does not answer, or refuses,** the Hub tries again after 1, 2, 4 and so on up to
+  60 minutes, with what waits then. A Hub that starts again does not wait for the rest of such a time, or
+  of the minute. The Hub asks the service to keep a message for a day when the browser is away; it can
+  keep it for less.
+- **404 or 410 from the service** means that the browser has ended its subscription, and the Hub forgets
+  it.
+- `hubd token revoke browser NAME`, and pairing the name again, ends the notifications too.
+- **Known services:** those of Apple, Google, Mozilla and Microsoft, by the name of the host, over HTTPS and
+  without redirects. The list is in [`message.go`](../../internal/hub/push/message.go).
+- The proof of the Hub's key changes at 0 and 12 hours UTC and stays the same over a restart, because
+  Apple refuses a new one for each message.
+- The log of the Hub never has the address of a browser at its service, because whoever knows it can try to
+  write to it.
+
 ### The home page
 
 `GET /v1/home` answers a paired browser or a client token with a `Home`: the open deliveries in
@@ -453,8 +489,8 @@ A browser of the owner has a session instead of a token
   session that it had. The Hub keeps only hashes, in tables of their own.
 - **What a session opens:** `GET /v1/home`, `GET /v1/events`, `GET /v1/deliveries`,
   `GET /v1/deliveries/{delivery}`, a retry, a cancel and the order of a delivery, and
-  [issues](#issues-in-the-api). What changes something needs a `changeId` and a body of the type
-  `application/json`. All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
+  [issues](#issues-in-the-api), and [its notifications](#notifications). What changes a delivery needs a `changeId` and a body of the type
+  `application/json`, as each `POST` and `DELETE` does. All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
   that header is never taken for one of a browser.
 - **The door.** Before the Hub looks at a code or a session, the request must have come in one of
   two ways. Any other gets 403 with the reason:
@@ -524,7 +560,7 @@ an address of this machine.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Plugin host](plugin-host.md), and [Deployment](deployment.md), which puts the Hub on a machine ([ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md))
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)

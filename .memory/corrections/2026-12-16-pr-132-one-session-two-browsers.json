@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub, web",
+  "correction": "A session of a browser does not stand for one browser: Safari copies it into an app that is installed from a page. What belongs to one browser, such as its address for notifications, is stored by its own name and not one for each session.",
+  "evidence": "bketelsen/constellation#132, cross-review of head 484534af3d53c4aced4839b1e035cca506992803",
+  "promoted_to": "internal/hub/push_test.go"
+}

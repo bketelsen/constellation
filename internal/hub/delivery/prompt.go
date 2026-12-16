@@ -34,8 +34,8 @@ that they do what the issue below asks for, and nothing else, and that they foll
 Change nothing. Return a verdict. Ask for changes when the issue is not done, when something is in the change that
 it does not ask for, or when the repository's instructions ask for something that is missing or done in another
 way, and return a finding for each such thing, all at once: each round costs time, and there are only a few. When
-only small things are left that mislead nobody, such as the wording or the layout of a text, pass the change and
-return them as findings: the owner can read them.`,
+none of that is the case and only small things are left that mislead nobody, such as the wording or the layout of a
+text, pass the change and return them as findings: the owner can read them.`,
 }
 
 // prompt is what an agent reads for a step: the job, the issue as it was approved,

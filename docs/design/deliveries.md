@@ -41,7 +41,7 @@ the App, the label that starts a delivery, pull requests and CI. The
 | `planning` | A steward returns a plan | its task | `coding` |
 | `coding` | A coder commits, and the runner pushes | its task | `checking` |
 | `checking` | The Hub reads the diff: the risk level, and what is wrong | GitHub | `verifying`, or `coding` with findings |
-| `verifying` | A draft pull request opens. CI and the review run, for the same commit, and then the draft ends. For `L1` and `L2` a steward then checks the change against the issue | the task of the review, then CI | `ready`, or `coding` with all findings |
+| `verifying` | A draft pull request opens. CI and the review run, for the same commit, and then the draft ends. For `L1` and `L2` a steward then checks the change against the issue | the task of the review, then CI | `ready`, or `coding` with all findings that ask for a change |
 | `ready` | The pull request has `ready-for-human` | the owner | `merged`, `closed` or `coding` |
 | `needs_owner` | Nothing, and the reason says why | the owner | where it stopped |
 | `merged`, `closed`, `cancelled` | The end | nothing | |
@@ -86,7 +86,7 @@ none or with two (the `CHECK` in
 
 The other ways to `needs_owner`:
 
-- **Rounds.** Findings remain after 3 coding rounds.
+- **Rounds.** Findings that ask for a change remain after 3 coding rounds.
 - **Tries.** 2 tasks for one step ended without a usable result: they failed, or
   returned nothing, a result of another kind or about another commit, or a result that
   lacks a field. The second task goes to the next model in the list, if there is one.

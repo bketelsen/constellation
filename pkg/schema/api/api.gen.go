@@ -536,3 +536,85 @@ func (j *TaskCreated) UnmarshalJSON(value []byte) error {
 	*j = TaskCreated(plain)
 	return nil
 }
+
+// Hub -> client, the answer of GET /v1/tasks: the tasks that have not ended,
+// oldest first.
+type TaskList struct {
+	// Tasks corresponds to the JSON schema field "tasks".
+	Tasks []TaskSummary `json:"tasks"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TaskList) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["tasks"]; raw != nil && !ok {
+		return fmt.Errorf("field tasks in TaskList: required")
+	}
+	type Plain TaskList
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = TaskList(plain)
+	return nil
+}
+
+// Hub -> client: where a task is. The answer of POST /v1/tasks/{task}/cancel, and
+// an item of a TaskList.
+type TaskSummary struct {
+	// True when a runner holds the task and has been told to stop, and the task has
+	// not ended yet.
+	Cancelling bool `json:"cancelling"`
+
+	// CreatedAt corresponds to the JSON schema field "createdAt".
+	CreatedAt time.Time `json:"createdAt"`
+
+	// ID corresponds to the JSON schema field "id".
+	ID events.Ulid `json:"id"`
+
+	// Project corresponds to the JSON schema field "project".
+	Project project.Name `json:"project"`
+
+	// Why it is in this state, such as what a queued task waits for. It can have a
+	// runner's words.
+	Reason *string `json:"reason,omitzero"`
+
+	// State corresponds to the JSON schema field "state".
+	State events.TaskState `json:"state"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TaskSummary) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["cancelling"]; raw != nil && !ok {
+		return fmt.Errorf("field cancelling in TaskSummary: required")
+	}
+	if _, ok := raw["createdAt"]; raw != nil && !ok {
+		return fmt.Errorf("field createdAt in TaskSummary: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in TaskSummary: required")
+	}
+	if _, ok := raw["project"]; raw != nil && !ok {
+		return fmt.Errorf("field project in TaskSummary: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in TaskSummary: required")
+	}
+	type Plain TaskSummary
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	*j = TaskSummary(plain)
+	return nil
+}

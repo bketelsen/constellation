@@ -91,6 +91,28 @@ func (c *Client) NewTask(ctx context.Context, n api.NewTask) (string, error) {
 	return string(task.ID), err
 }
 
+// Tasks returns the tasks that have not ended, oldest first.
+func (c *Client) Tasks(ctx context.Context) ([]api.TaskSummary, error) {
+	_, raw, err := c.call(ctx, http.MethodGet, c.url.JoinPath("v1/tasks"), nil)
+	if err != nil {
+		return nil, err
+	}
+	var list api.TaskList
+	err = wire.API.Decode(raw, &list)
+	return list.Tasks, err
+}
+
+// CancelTask cancels a task and returns where it is after that.
+func (c *Client) CancelTask(ctx context.Context, id string) (t api.TaskSummary, err error) {
+	ctx, cancel := context.WithTimeout(ctx, changeTimeout)
+	defer cancel()
+	_, raw, err := c.call(ctx, http.MethodPost, c.url.JoinPath("v1/tasks", url.PathEscape(id), "cancel"), nil)
+	if err != nil {
+		return t, err
+	}
+	return t, wire.API.Decode(raw, &t)
+}
+
 // Deliveries returns the open deliveries and the last ones that have ended.
 func (c *Client) Deliveries(ctx context.Context) ([]api.DeliverySummary, error) {
 	_, raw, err := c.call(ctx, http.MethodGet, c.url.JoinPath("v1/deliveries"), nil)

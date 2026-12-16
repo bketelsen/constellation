@@ -13,6 +13,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
 )
 
 func (f *fixture) request(method, path, token, body string) (int, string) {
@@ -94,5 +95,92 @@ func TestStartTask(t *testing.T) {
 	f.ok(err)
 	if len(snap.Tasks) != 1 {
 		t.Errorf("%d tasks, want only the first", len(snap.Tasks))
+	}
+}
+
+func TestListAndCancelTasks(t *testing.T) {
+	f := start(t, hub.Limits{Global: 1})
+	m := f.connected("a", 2)
+	client := f.client("laptop")
+	running := f.create(spec("acme", "web"))
+	waiting := f.create(spec("acme", "web"))
+	lease := m.accept(running).LeaseID
+
+	type summary struct {
+		ID, State, Project, Reason string
+		Cancelling                 bool
+	}
+	list := func() (out []summary) {
+		f.t.Helper()
+		status, answer := f.request(http.MethodGet, "/v1/tasks", client, "")
+		var body struct{ Tasks []summary }
+		if err := json.Unmarshal([]byte(answer), &body); err != nil || status != http.StatusOK {
+			f.t.Fatalf("status %d: %s", status, answer)
+		}
+		return body.Tasks
+	}
+	if got := list(); len(got) != 2 || got[0].ID != running || got[0].State != "running" && got[0].State != "leased" || got[1].ID != waiting || got[1].State != "queued" || got[1].Project != "web" || got[1].Reason == "" {
+		t.Errorf("the list is %+v, want the running task and then the waiting one", got)
+	}
+
+	// A queued task ends at once and leaves the list.
+	status, answer := f.request(http.MethodPost, "/v1/tasks/"+waiting+"/cancel", client, "")
+	if status != http.StatusOK || !strings.Contains(answer, `"state":"cancelled"`) || !strings.Contains(answer, `"cancelling":false`) {
+		t.Errorf("cancel of a queued task: %d %s", status, answer)
+	}
+	if got := list(); len(got) != 1 || got[0].ID != running {
+		t.Errorf("the list is %+v, want only the running task", got)
+	}
+
+	// A running task keeps its state until its runner stops it.
+	status, answer = f.request(http.MethodPost, "/v1/tasks/"+running+"/cancel", client, "")
+	if status != http.StatusOK || !strings.Contains(answer, `"cancelling":true`) || strings.Contains(answer, `"state":"cancelled"`) {
+		t.Errorf("cancel of a running task: %d %s", status, answer)
+	}
+	expect[runner.TaskCancel](m)
+	m.end(lease, runner.TaskDoneStatusCancelled, "")
+	f.untilState(running, events.TaskStateCancelled, "")
+	if got := list(); len(got) != 0 {
+		t.Errorf("the list is %+v, want none", got)
+	}
+
+	// A task that has ended or does not exist is refused.
+	runnerToken := f.register("box", 1, store.Trust{}).token
+	for name, tc := range map[string]struct {
+		id, token string
+		status    int
+		text      string
+	}{
+		"an ended task":   {waiting, client, 409, "already ended"},
+		"an unknown task": {string(newID()), client, 404, "does not have this task"},
+		"no token":        {waiting, "", 401, "token"},
+		"runner's token":  {waiting, runnerToken, 403, "cannot use this endpoint"},
+	} {
+		if status, answer := f.request(http.MethodPost, "/v1/tasks/"+tc.id+"/cancel", tc.token, ""); status != tc.status || !strings.Contains(answer, tc.text) {
+			t.Errorf("%s: %d %s, want %d with %q", name, status, answer, tc.status, tc.text)
+		}
+	}
+	if status, _ := f.request(http.MethodGet, "/v1/tasks", runnerToken, ""); status != http.StatusForbidden {
+		t.Errorf("list with a runner's token: %d", status)
+	}
+	if status, _ := f.request(http.MethodGet, "/v1/tasks", "", ""); status != http.StatusUnauthorized {
+		t.Errorf("list without a token: %d", status)
+	}
+}
+
+// A step of a delivery is not cancelled alone, because the delivery would start it again.
+func TestCancelOfADeliveryStep(t *testing.T) {
+	f := start(t, hub.Limits{Global: 1})
+	client := f.client("laptop")
+	step := f.deliver(runner.StepKindCode, 7)
+	status, answer := f.request(http.MethodPost, "/v1/tasks/"+step+"/cancel", client, "")
+	if status != http.StatusConflict || !strings.Contains(answer, "hub delivery cancel") {
+		t.Errorf("cancel of a step: %d %s", status, answer)
+	}
+	if got := f.task(step); got.State == events.TaskStateCancelled || got.Cancelling {
+		t.Errorf("the step was cancelled: %+v", got)
+	}
+	if status, answer := f.request(http.MethodGet, "/v1/tasks", client, ""); status != http.StatusOK || !strings.Contains(answer, step) {
+		t.Errorf("the list has no step: %d %s", status, answer)
 	}
 }

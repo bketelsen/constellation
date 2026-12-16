@@ -165,6 +165,15 @@ is 201 with a `TaskCreated`, the task's id. The events of the task are in the st
 - Each client token can change each project and start a task for it, with each
   repository. So a client token is worth as much as access to the runners.
 
+### Listing and cancelling tasks
+
+The bodies are types of [`api.schema.json`](../../schema/api.schema.json). Both requests need a client token.
+
+| Request | Answer |
+| --- | --- |
+| `GET /v1/tasks` | 200 with a `TaskList`: the tasks that have not ended, oldest first, each a `TaskSummary` with its id, state, project, creation time and reason. The steps of deliveries are in it |
+| `POST /v1/tasks/{task}/cancel` without a body | 200 with the `TaskSummary` after it. A queued task is `cancelled`; a task that a runner holds keeps its state and has `cancelling` set until the runner confirms or its lease ends. 404: there is no such task. 409: the task has ended, or it is a step of a delivery, which only `POST /v1/deliveries/{delivery}/cancel` ends, because the delivery would start the step again |
+
 ### Deliveries in the API
 
 The bodies are types of [`api.schema.json`](../../schema/api.schema.json). What a delivery is and

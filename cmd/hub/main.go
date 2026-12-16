@@ -32,6 +32,8 @@ const (
 
 	usage = `usage:
   hub task new [-hub URL] -project NAME (-model PROVIDER/ID | -model-file FILE) [-agent ID] PROMPT
+  hub task list [-hub URL]
+  hub task cancel [-hub URL] TASK
   hub tail [-hub URL] TASK
   hub project apply [-hub URL] -f FILE [-reason TEXT]
   hub project get [-hub URL] [-version N] NAME
@@ -43,6 +45,8 @@ const (
 DELIVERY is an id, PROJECT#ISSUE or OWNER/REPO#ISSUE, such as web#57. A retry lets a
 delivery go on that waits for you. NOTE tells the coder what to do; a delivery that is
 ready needs one. A cancelled delivery is over, and its pull request stays open.
+hub task list shows the tasks that have not ended. hub task cancel does not take a task
+that is a step of a delivery: use hub delivery cancel for it.
 
 PROVIDER is a model provider of pi, or claude or codex for a model of Claude Code or
 Codex.
@@ -139,11 +143,11 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 		arguments = 0
 	case "project get":
 		flags.IntVar(&version, "version", 0, "")
-	case "delivery list":
+	case "delivery list", "task list":
 		arguments = 0
 	case "delivery retry":
 		flags.StringVar(&note, "note", "", "")
-	case "tail", "delivery show", "delivery cancel":
+	case "tail", "task cancel", "delivery show", "delivery cancel":
 	case "-h", "-help", "--help", "help":
 		return flag.ErrHelp
 	default:
@@ -219,6 +223,9 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 		}
 		_, err = fmt.Fprintln(stdout, id)
 		return err
+
+	case "task list", "task cancel":
+		return task(ctx, c, args[1], flags.Arg(0), stdout)
 
 	case "tail":
 		state, err := c.Tail(ctx, flags.Arg(0), newPrinter(stdout).show)

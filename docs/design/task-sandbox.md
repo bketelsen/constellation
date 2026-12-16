@@ -261,9 +261,10 @@ when the project has a newer one and its last task is over.
   one, the task fails like any other.
 - A model server in a private network cannot be reached, because the proxy refuses its
   address.
-- In the sandbox of Claude Code, a command cannot open a Unix socket. Tests that need one
-  fail there, and the agent has to leave them to CI. The same goes for tests that need files
-  of another user, with every runtime.
+- In the sandbox of Claude Code, a command cannot open a Unix socket. The proxy tests that
+  need one skip there (see the tests above), so they do not fail a local gate; CI runs them.
+  Any other test that needs a Unix socket fails there, and the agent has to leave it to CI.
+  The same goes for tests that need files of another user, with every runtime.
 - The program itself can read its sign-in, so a flaw in its own file tools would show it. That
   its commands cannot read it rests on a sandbox that Anthropic does not call a security
   boundary (ADR-0019).

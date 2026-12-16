@@ -1,7 +1,7 @@
 {
   "date": "2026-12-16",
   "scope": "deploy",
-  "correction": "A change of a file with hand behind it in deploy/hub/files or deploy/runner/files keeps every machine on its version until somebody installs the release there by hand. One more package is no reason for that.",
-  "evidence": "bketelsen/constellation#170, review of the first commit: a package added to deploy/runner/setup.sh would have stopped the updates of all runners",
-  "promoted_to": "AGENTS.md, the rule \"Files that stop the updater\""
+  "correction": "A change of a file with hand behind it in deploy/hub/files or deploy/runner/files keeps every machine on its version until somebody installs the release there by hand. One more package is no reason for that. A list in a doc that another doc leads to must be the list of the code.",
+  "evidence": "bketelsen/constellation#170, review of the first commit: a package added to deploy/runner/setup.sh would have stopped the updates of all runners; second review: the list of tool files in docs/design/task-sandbox.md lacked three",
+  "promoted_to": "AGENTS.md, the rule \"Files that stop the updater\", and TestTheDocHasAllToolFiles in internal/runner/executor/tools_test.go"
 }

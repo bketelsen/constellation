@@ -225,8 +225,8 @@ it has no tools.
 ### Tools and dependencies
 
 A tool cache is a directory `constellation-tools-<project>-<sum>` in the work directory. The
-sum is over the files of the base branch that name tools: `mise.toml`, `mise.lock`,
-`.tool-versions`, `go.mod`, `go.sum`, `package.json` and `package-lock.json`, in each
+sum is over the files of the base branch that name tools: `mise.toml`, `.mise.toml`, `mise.lock`,
+`.tool-versions`, `go.mod`, `go.sum`, `go.work`, `go.work.sum`, `package.json` and `package-lock.json`, in each
 directory, and over the project's `sandbox.prepare`. When there is none for a sum, the runner
 makes it, one at a time, in a sandbox that can reach every public host and has no agent and
 no sign-in:

@@ -16,6 +16,10 @@ type command struct {
 		}
 		End bool
 	}
+	Issue *struct { // an open issue at GitHub: make it, or change it
+		Number      int
+		Title, Body string
+	}
 	Stop   bool // end all connections and answer none
 	Start  bool // at the same address, with what is stored
 	Revoke bool // the session of the browser

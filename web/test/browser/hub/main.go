@@ -14,7 +14,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -37,6 +39,43 @@ type scripted struct {
 	stop         func() error
 	runner       string
 	tasks        map[int]*task // those that run, by the number of the issue
+	issues       *issues
+}
+
+// issues plays the open issues at GitHub.
+type issues struct {
+	mu  sync.Mutex
+	all []delivery.OpenIssue
+}
+
+func (i *issues) OpenIssues(context.Context, string) ([]delivery.OpenIssue, bool, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return slices.Clone(i.all), false, nil
+}
+
+func (i *issues) OpenIssue(_ context.Context, _ string, number int) (delivery.OpenIssue, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if at := i.index(number); at >= 0 {
+		return i.all[at], nil
+	}
+	return delivery.OpenIssue{}, delivery.ErrNoIssue
+}
+
+func (i *issues) index(number int) int {
+	return slices.IndexFunc(i.all, func(o delivery.OpenIssue) bool { return o.Number == number })
+}
+
+func (i *issues) set(number int, title, body string) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	o := delivery.OpenIssue{Number: number, Title: title, Body: body, By: "bob", CreatedAt: time.Now()}
+	if at := i.index(number); at >= 0 {
+		i.all[at] = o
+		return
+	}
+	i.all = append(i.all, o)
 }
 
 type task struct {
@@ -52,7 +91,7 @@ func main() {
 }
 
 func run(ctx context.Context, dir string) error {
-	s := &scripted{dir: dir, address: "127.0.0.1:0", tasks: map[int]*task{}}
+	s := &scripted{dir: dir, address: "127.0.0.1:0", tasks: map[int]*task{}, issues: &issues{}}
 	if err := s.start(ctx); err != nil {
 		return err
 	}
@@ -90,6 +129,9 @@ func (s *scripted) do(ctx context.Context, c command) error {
 		return s.start(ctx)
 	case c.Revoke:
 		return s.db.Revoke(ctx, auth.Browser, "test")
+	case c.Issue != nil:
+		s.issues.set(c.Issue.Number, c.Issue.Title, c.Issue.Body)
+		return nil
 	case c.Task != nil:
 		return s.work(ctx, c)
 	}
@@ -209,8 +251,10 @@ func (s *scripted) start(ctx context.Context) error {
 		return err
 	}
 	s.db, s.address = db, ln.Addr().String()
+	// The engine does not run, so a delivery that is started stays as it is.
+	desk := &delivery.Desk{Engine: &delivery.Engine{Config: delivery.Config{Store: db, Clock: clock.Real{}, Owner: "ann", Limits: delivery.Limits{GitHub: time.Hour}}}, GitHub: s.issues}
 	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)),
-		Match: hub.MatchProject, Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Browsers: hub.Browsers{Local: []string{s.address}}})
+		Match: hub.MatchProject, Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Browsers: hub.Browsers{Local: []string{s.address}}})
 	if err != nil {
 		return err
 	}

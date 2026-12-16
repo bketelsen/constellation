@@ -54,6 +54,9 @@ var goTypes = map[string]func() any{
 	"api#Delivery":             func() any { return new(api.Delivery) },
 	"api#RetryDelivery":        func() any { return new(api.RetryDelivery) },
 	"api#CancelDelivery":       func() any { return new(api.CancelDelivery) },
+	"api#StartIssue":           func() any { return new(api.StartIssue) },
+	"api#IssueList":            func() any { return new(api.IssueList) },
+	"api#Issue":                func() any { return new(api.Issue) },
 }
 
 // payloads names, per schema, the tag and payload fields of the root union

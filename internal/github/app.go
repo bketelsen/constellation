@@ -209,6 +209,7 @@ func (a *App) query(ctx context.Context, repo, text string, variables map[string
 	var answer struct {
 		Data   json.RawMessage `json:"data"`
 		Errors []struct {
+			Type    string `json:"type"`
 			Message string `json:"message"`
 		} `json:"errors"`
 	}
@@ -216,6 +217,9 @@ func (a *App) query(ctx context.Context, repo, text string, variables map[string
 		return err
 	}
 	if len(answer.Errors) > 0 {
+		if e := answer.Errors[0]; e.Type == "NOT_FOUND" {
+			return &Error{http.StatusNotFound, e.Message}
+		}
 		return &Error{http.StatusOK, answer.Errors[0].Message}
 	}
 	return json.Unmarshal(answer.Data, out)

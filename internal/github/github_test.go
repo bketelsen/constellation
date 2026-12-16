@@ -1,6 +1,7 @@
 package github_test
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -422,6 +423,41 @@ func TestLabelled(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestOpenIssues(t *testing.T) {
+	s, app := newServer(t)
+	at := time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC)
+	seven := obj{"number": 7, "title": "t", "body": "b", "state": "OPEN", "createdAt": at, "author": person("bob"), "labels": names("level:L3", "risk:high")}
+	s.graph = func(_ string, vars obj) any {
+		switch vars["number"] {
+		case nil:
+			return repository(obj{"issues": obj{"pageInfo": obj{"hasNextPage": true}, "nodes": []obj{{"number": 7, "title": "t", "createdAt": at}}}})
+		case 7.0:
+			return repository(obj{"issue": seven})
+		case 8.0:
+			return repository(obj{"issue": obj{"number": 8, "state": "CLOSED"}})
+		case 9.0:
+			return obj{"errors": []obj{{"type": "NOT_FOUND", "message": "Could not resolve to an Issue with the number of 9."}}}
+		}
+		return obj{"errors": []obj{{"type": "FORBIDDEN", "message": "no"}}}
+	}
+	issues, more, err := app.OpenIssues(ctx, repo)
+	if err != nil || !more || len(issues) != 1 || issues[0].Number != 7 || issues[0].Title != "t" || !issues[0].CreatedAt.Equal(at) {
+		t.Errorf("%+v, %v, %v", issues, more, err)
+	}
+	got, err := app.OpenIssue(ctx, repo, 7)
+	if want := (delivery.OpenIssue{Number: 7, Title: "t", Body: "b", By: "bob", CreatedAt: at, Level: "L2"}); err != nil || got != want {
+		t.Errorf("%+v, %v", got, err)
+	}
+	for _, n := range []int{8, 9} {
+		if _, err := app.OpenIssue(ctx, repo, n); !errors.Is(err, delivery.ErrNoIssue) {
+			t.Errorf("issue %d: %v", n, err)
+		}
+	}
+	if _, err := app.OpenIssue(ctx, repo, 10); err == nil || errors.Is(err, delivery.ErrNoIssue) {
+		t.Errorf("an error of GitHub: %v", err)
 	}
 }
 

@@ -2,21 +2,24 @@
 import type { ComponentChildren } from "preact";
 import { clock, type Now } from "./card.tsx";
 import type { Shown } from "./view.ts";
+import { clean } from "./words.ts";
 
 interface Props<T> {
   shown: Shown<T>;
   notice: string | undefined;
-  /** The page is not the first one. */
-  inner: boolean;
+  /** Where the page before this one is. The first one has none. */
+  back?: { to: string; text: string };
+  /** What the Hub does not have when it says 404. */
+  missing?: string;
   children: (value: T, now: Now) => ComponentChildren;
 }
 
-export function Frame<T extends { at: string }>({ shown, notice, inner, children }: Props<T>) {
+export function Frame<T extends { at: string }>({ shown, notice, back, missing, children }: Props<T>) {
   return (
     <>
-      <header><h1>{inner ? <a href="#">← All deliveries</a> : "Constellation"}</h1></header>
+      <header><h1>{back ? <a href={back.to}>← {back.text}</a> : "Constellation"}</h1></header>
       {notice && <p class="notice" role="status">{notice}</p>}
-      {shown.refused ? <Refused {...shown.refused} /> : <Connection shown={shown} />}
+      {shown.refused ? <Refused {...shown.refused} missing={missing} /> : <Connection shown={shown} />}
       {shown.value && children(shown.value, shown.fresh ? shown.value.at : undefined)}
     </>
   );
@@ -28,8 +31,9 @@ function Connection({ shown }: { shown: Shown<unknown> }) {
   return <p class="notice bar" role="status">{text}</p>;
 }
 
-function Refused({ code, text }: { code: number; text: string }) {
-  if (code === 404) return <main><h2>The Hub does not have this delivery</h2></main>;
+function Refused({ code, text, missing }: { code: number; text: string; missing: string | undefined }) {
+  if (code === 404) return <main><h2>{missing}</h2></main>;
+  if (code === 502) return <main><h2>GitHub does not answer</h2><p class="text">{clean(text)}</p></main>;
   return (
     <main>
       <h2>{code === 401 ? "This browser is not paired" : "The Hub does not let this browser in"}</h2>

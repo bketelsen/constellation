@@ -133,9 +133,9 @@
       "why": "auth: the guarded endpoint that starts a task for a client token"
     },
     {
-      "glob": "internal/hub/{deliveries,home}.go",
+      "glob": "internal/hub/{deliveries,home,issues}.go",
       "level": "L1",
-      "why": "auth: the guarded endpoints that show, retry and cancel deliveries for a client token, and what the home page of a paired browser gets"
+      "why": "auth: the guarded endpoints that show, start, retry and cancel deliveries, and what a paired browser gets"
     },
     {
       "glob": "internal/hub/webapp/**",

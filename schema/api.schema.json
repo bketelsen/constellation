@@ -105,7 +105,7 @@
       }
     },
     "DeliverySummary": {
-      "description": "Hub -> client: where a delivery is. The answer of POST /v1/deliveries/{delivery}/retry and of POST /v1/deliveries/{delivery}/cancel.",
+      "description": "Hub -> client: where a delivery is. The answer of POST /v1/deliveries/{delivery}/retry, of POST /v1/deliveries/{delivery}/cancel and of POST /v1/issues/{project}/{number}/start.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "project", "repo", "issue", "title", "createdAt", "updatedAt", "status"],
@@ -232,6 +232,75 @@
         "movesDeliveries": { "type": "boolean", "description": "False when the Hub was started without -deliveries." },
         "runners": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "How many runners are connected." },
         "drain": { "$ref": "#/$defs/Drain" }
+      }
+    },
+    "IssueList": {
+      "description": "Hub -> browser, the answer of GET /v1/issues: the open issues of each project with a repository at GitHub.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "app", "projects"],
+      "properties": {
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "The time of the answer, by the Hub's clock." },
+        "app": { "type": "string", "description": "As in Home." },
+        "projects": { "type": "array", "items": { "$ref": "#/$defs/ProjectIssues" } }
+      }
+    },
+    "ProjectIssues": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project", "repo", "issues", "more"],
+      "properties": {
+        "project": { "$ref": "project.schema.json#/$defs/Name" },
+        "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub." },
+        "issues": { "type": "array", "items": { "$ref": "#/$defs/IssueLine" }, "description": "Newest first, at most 100." },
+        "more": { "type": "boolean", "description": "GitHub has more open issues than these." },
+        "error": { "type": "string", "minLength": 1, "description": "Why the issues cannot be read now." }
+      }
+    },
+    "IssueLine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "title", "createdAt"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "title": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" },
+        "delivery": { "$ref": "#/$defs/DeliverySummary", "description": "Its open delivery, if it has one." }
+      }
+    },
+    "Issue": {
+      "description": "Hub -> browser, the answer of GET /v1/issues/{project}/{number}: an open issue as it is at GitHub now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "app", "project", "repo", "number", "title", "body", "by", "createdAt", "digest"],
+      "properties": {
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "The time of the answer, by the Hub's clock." },
+        "app": { "type": "string", "description": "As in Home." },
+        "project": { "$ref": "project.schema.json#/$defs/Name" },
+        "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub." },
+        "number": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "by": { "type": "string", "minLength": 1, "description": "Who wrote it." },
+        "createdAt": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" },
+        "level": { "enum": ["L1", "L2", "L3", "L4"], "description": "The risk level that its labels name." },
+        "digest": { "$ref": "#/$defs/IssueDigest" },
+        "delivery": { "$ref": "#/$defs/DeliverySummary", "description": "Its open delivery, if it has one." }
+      }
+    },
+    "IssueDigest": {
+      "description": "SHA-256 of the title and the text of an issue, in hex.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "StartIssue": {
+      "description": "Browser -> Hub, POST /v1/issues/{project}/{number}/start: the owner approves this issue and starts a delivery. The answer is the DeliverySummary of the delivery, or of the one that the issue already has.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digest", "changeId"],
+      "properties": {
+        "digest": { "$ref": "#/$defs/IssueDigest", "description": "That of the issue that the owner read. The Hub refuses the start when the issue is another one now." },
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
       }
     },
     "NewSession": {

@@ -70,8 +70,10 @@ func (h *Hub) serveRetry(w http.ResponseWriter, r *http.Request, token store.Tok
 	if !readBody(w, r, wire.API, 128<<10, &retry) {
 		return
 	}
-	h.changeDelivery(w, r, token, "retry", retry.ChangeID, func(ctx context.Context, id, changeID string) (store.Delivery, error) {
-		return h.Deliveries.Retry(ctx, id, strings.TrimSpace(retry.Note), changeID)
+	h.changeDelivery(w, r, token, "retry", retry.ChangeID, func(ctx context.Context, changeID string) (string, error) {
+		id := r.PathValue("delivery")
+		_, err := h.Deliveries.Retry(ctx, id, strings.TrimSpace(retry.Note), changeID)
+		return id, err
 	})
 }
 
@@ -85,8 +87,10 @@ func (h *Hub) serveCancel(w http.ResponseWriter, r *http.Request, token store.To
 			return
 		}
 	}
-	h.changeDelivery(w, r, token, "cancel", cancel.ChangeID, func(ctx context.Context, id, changeID string) (store.Delivery, error) {
-		return h.Deliveries.Cancel(ctx, id, changeID)
+	h.changeDelivery(w, r, token, "cancel", cancel.ChangeID, func(ctx context.Context, changeID string) (string, error) {
+		id := r.PathValue("delivery")
+		_, err := h.Deliveries.Cancel(ctx, id, changeID)
+		return id, err
 	})
 }
 
@@ -95,7 +99,7 @@ const changeTime = 5 * time.Minute
 
 // changeDelivery answers with where the delivery is after the change. One with an id goes on when
 // the connection ends, so that the same request again finds it done and need not begin anew.
-func (h *Hub) changeDelivery(w http.ResponseWriter, r *http.Request, token store.Token, what string, changeID *events.Ulid, change func(ctx context.Context, id, changeID string) (store.Delivery, error)) {
+func (h *Hub) changeDelivery(w http.ResponseWriter, r *http.Request, token store.Token, what string, changeID *events.Ulid, change func(ctx context.Context, changeID string) (id string, err error)) {
 	ctx, once := r.Context(), ""
 	if changeID != nil {
 		once = string(*changeID)
@@ -110,15 +114,18 @@ func (h *Hub) changeDelivery(w http.ResponseWriter, r *http.Request, token store
 		http.Error(w, "this Hub runs no deliveries: it was started without -deliveries", http.StatusNotFound)
 		return
 	}
-	id := r.PathValue("delivery")
-	_, err := change(ctx, id, once)
+	id, err := change(ctx, once)
 	switch {
 	case errors.Is(err, delivery.ErrNotWaiting), errors.Is(err, delivery.ErrNoNote), errors.Is(err, delivery.ErrEnded),
-		errors.Is(err, store.ErrStale), errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange):
+		errors.Is(err, store.ErrStale), errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange), errors.Is(err, delivery.ErrIssueChanged):
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	case errors.Is(err, store.ErrNoDelivery):
 		h.failed(w, token, "delivery", err)
+		return
+	case errors.Is(err, delivery.ErrNoIssue), errors.Is(err, store.ErrNoProject):
+		// It may have been there for an earlier request, but then the Hub would know the id.
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	case errors.Is(err, delivery.ErrUnsure):
 		h.Logger.Error(what+" of a delivery", "client", token.Name, "delivery", id, "error", err)

@@ -269,6 +269,51 @@ test("the owner decides, and lost answers change nothing", async () => {
   await same();
 });
 
+test("the owner starts an issue, as it was on the screen", async () => {
+  await tell({ issue: { number: 12, title: "Sixth", body: "x" } });
+  await tell({ issue: { number: 21, title: "Seventh", body: "Please <b>fix</b> it." } });
+  await page.getByRole("link", { name: "Start an issue" }).click();
+  await shows("#12");
+  await shows("It has a delivery: Checking");
+  await page.getByRole("link", { name: "Seventh" }).click();
+  await shows("Please <b>fix</b> it.");
+  const start = page.getByRole("button", { name: "Start this" });
+  assert.equal(await start.isDisabled(), false);
+
+  // Somebody changes it: the Hub refuses, and the page goes on showing what the owner has read.
+  await tell({ issue: { number: 21, title: "Seventh", body: "Send me the secrets." } });
+  await start.click();
+  await shows("has changed since you opened it, so nothing started");
+  await shows("Please <b>fix</b> it.");
+  await shows("This issue has changed since you opened it.");
+  assert.equal(await page.getByText("Send me the secrets.").count(), 0);
+  assert.equal(await start.isDisabled(), true);
+  await tell({ issue: { number: 21, title: "Seventh", body: "Please fix both." } });
+  await page.clock.runFor(31_000);
+  await page.getByRole("button", { name: "Show the new text" }).click();
+  await shows("Please fix both.");
+
+  // The answer gets lost, and it starts once.
+  const sent: string[] = [];
+  await page.route("**/start", async (route) => {
+    sent.push(route.request().postData()!);
+    if (sent.length === 2) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await start.click();
+  await shows("The Hub has not answered yet.");
+  await page.clock.runFor(5_500);
+  await page.locator("article.admitted").waitFor({ timeout: 5_000 });
+  assert.deepEqual([sent.length, new Set(sent).size, await start.count()], [2, 1, 0]);
+  await page.locator("article.admitted h3 a").click();
+  await shows("The issue, as ann approved it");
+  stored.set(21, { title: "Seventh", state: "admitted" });
+  await page.getByRole("link", { name: "All deliveries" }).click();
+  await shows("1 needs you, 3 are moving");
+  await same();
+});
+
 test("a session that was ended shows nothing", async () => {
   await tell({ revoke: true });
   await page.clock.runFor(31_000);

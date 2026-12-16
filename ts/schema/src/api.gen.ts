@@ -5,6 +5,14 @@ import type * as runner from "./runner.gen.ts";
 import type * as sidecar from "./sidecar.gen.ts";
 
 /**
+ * SHA-256 of the title and the text of an issue, in hex.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "IssueDigest".
+ */
+export type IssueDigest = string;
+
+/**
  * Bodies of the Hub's client API that no other contract defines. The root is Hub -> client: one version of a project in the registry (design section 10.1), the answer of POST /v1/projects and of GET /v1/projects/{project}. A version never changes.
  */
 export interface ProjectVersion {
@@ -146,7 +154,7 @@ export interface DeliveryList {
   deliveries: DeliverySummary[];
 }
 /**
- * Hub -> client: where a delivery is. The answer of POST /v1/deliveries/{delivery}/retry and of POST /v1/deliveries/{delivery}/cancel.
+ * Hub -> client: where a delivery is. The answer of POST /v1/deliveries/{delivery}/retry, of POST /v1/deliveries/{delivery}/cancel and of POST /v1/issues/{project}/{number}/start.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "DeliverySummary".
@@ -398,6 +406,167 @@ export interface Home {
    */
   runners: number;
   drain: Drain;
+}
+/**
+ * Hub -> browser, the answer of GET /v1/issues: the open issues of each project with a repository at GitHub.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "IssueList".
+ */
+export interface IssueList {
+  /**
+   * The time of the answer, by the Hub's clock.
+   */
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
+  projects: ProjectIssues[];
+}
+/**
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ProjectIssues".
+ */
+export interface ProjectIssues {
+  project: project.Name;
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  /**
+   * Newest first, at most 100.
+   */
+  issues: IssueLine[];
+  /**
+   * GitHub has more open issues than these.
+   */
+  more: boolean;
+  /**
+   * Why the issues cannot be read now.
+   */
+  error?: string;
+}
+/**
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "IssueLine".
+ */
+export interface IssueLine {
+  number: number;
+  title: string;
+  createdAt: string;
+  delivery?: DeliverySummary1;
+}
+/**
+ * Hub -> client: where a delivery is. The answer of POST /v1/deliveries/{delivery}/retry, of POST /v1/deliveries/{delivery}/cancel and of POST /v1/issues/{project}/{number}/start.
+ */
+export interface DeliverySummary1 {
+  /**
+   * Id of the delivery. Its events are in the stream delivery/<id>.
+   */
+  id: events.Ulid;
+  project: project.Name;
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  issue: number;
+  /**
+   * The issue's title, as the owner approved it.
+   */
+  title: string;
+  createdAt: string;
+  /**
+   * When the delivery last changed.
+   */
+  updatedAt: string;
+  status: events.DeliveryState;
+  task?: DeliveryTask;
+  /**
+   * How many notes the delivery has: see Delivery.notes. Only a delivery that is ready has it, and only with at least one.
+   */
+  notes?: number;
+}
+/**
+ * Hub -> browser, the answer of GET /v1/issues/{project}/{number}: an open issue as it is at GitHub now.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Issue".
+ */
+export interface Issue {
+  /**
+   * The time of the answer, by the Hub's clock.
+   */
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
+  project: project.Name;
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  number: number;
+  title: string;
+  body: string;
+  /**
+   * Who wrote it.
+   */
+  by: string;
+  createdAt: string;
+  /**
+   * The risk level that its labels name.
+   */
+  level?: "L1" | "L2" | "L3" | "L4";
+  digest: IssueDigest;
+  delivery?: DeliverySummary2;
+}
+/**
+ * Hub -> client: where a delivery is. The answer of POST /v1/deliveries/{delivery}/retry, of POST /v1/deliveries/{delivery}/cancel and of POST /v1/issues/{project}/{number}/start.
+ */
+export interface DeliverySummary2 {
+  /**
+   * Id of the delivery. Its events are in the stream delivery/<id>.
+   */
+  id: events.Ulid;
+  project: project.Name;
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  issue: number;
+  /**
+   * The issue's title, as the owner approved it.
+   */
+  title: string;
+  createdAt: string;
+  /**
+   * When the delivery last changed.
+   */
+  updatedAt: string;
+  status: events.DeliveryState;
+  task?: DeliveryTask;
+  /**
+   * How many notes the delivery has: see Delivery.notes. Only a delivery that is ready has it, and only with at least one.
+   */
+  notes?: number;
+}
+/**
+ * Browser -> Hub, POST /v1/issues/{project}/{number}/start: the owner approves this issue and starts a delivery. The answer is the DeliverySummary of the delivery, or of the one that the issue already has.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "StartIssue".
+ */
+export interface StartIssue {
+  /**
+   * SHA-256 of the title and the text of an issue, in hex.
+   */
+  digest: string;
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
 }
 /**
  * Browser -> Hub, POST /v1/session: trade the code of hubd browser for a session. The session itself comes as a cookie.

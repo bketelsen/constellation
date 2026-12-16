@@ -1,12 +1,13 @@
 import { type ComponentChild, render } from "preact";
-import type { Delivery, Home } from "@constellation/schema/api";
+import type { Delivery, Home, Issue, IssueList } from "@constellation/schema/api";
 import { Actions } from "./actions.ts";
 import { DeliveryPage } from "./delivery.tsx";
 import { Frame } from "./frame.tsx";
 import { HomePage } from "./home.tsx";
+import { IssuePage, IssuesPage } from "./issues.tsx";
 import { type Answer, type Env, type Shown, View } from "./view.ts";
-import { Signals, change, delivery, home, pair } from "./hub.ts";
-import { clean, deliveryIn, groups, pairingCode } from "./words.ts";
+import { Signals, change, delivery, home, issue, issues, pair } from "./hub.ts";
+import { clean, deliveryIn, groups, issueIn, pairingCode } from "./words.ts";
 
 const root = document.getElementById("app")!;
 const env: Env = {
@@ -20,6 +21,8 @@ let notice: string | undefined;
 const version = document.querySelector<HTMLMetaElement>("meta[name=version]")!.content;
 let view: Pick<View<unknown>, "open" | "close" | "signal" | "ask"> | undefined;
 let draw = () => {};
+/** Each answer about issues is a question to GitHub, so their pages ask only at intervals. */
+let signalled = true;
 const actions = new Actions(env, sessionStorage, change, () => draw(), () => view?.ask());
 
 /** Makes the view of a page, which then gets the answers and the signals. */
@@ -30,6 +33,8 @@ function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<A
   const inTurn = async (signal: AbortSignal) => {
     const turn = actions.turn();
     const answer = await ask(signal);
+    // What is on the page stays while GitHub does not answer.
+    if (answer.status === "refused" && answer.code === 502 && shown.value) throw new Error(answer.text);
     if (answer.status === "ok") turns.set(answer.value, turn);
     return answer;
   };
@@ -40,7 +45,7 @@ function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<A
     // It waits while the owner writes, or while the outcome of an action is not known.
     if (next.value?.app && next.value.app !== version && !actions.busy) location.reload();
     if (next.value) actions.answered(turns.get(next.value)!);
-    if (next.refused && next.refused.code !== 404) signals.close();
+    if (next.refused && next.refused.code !== 404 && next.refused.code !== 502) signals.close();
     else if (next.fresh && !document.hidden) signals.open(); // also after a browser gave up on the stream
     draw();
   });
@@ -53,16 +58,38 @@ function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<A
 
 function open(): void {
   const id = deliveryIn(location.hash);
+  const one = issueIn(location.hash);
+  signalled = !one && location.hash !== "#issues";
   if (id) {
     show<Delivery>(
       (signal) => delivery(id, signal),
-      (shown) => <Frame key={id} shown={shown} notice={notice} inner>{(value, now) => <DeliveryPage value={value} now={now} actions={actions} />}</Frame>,
+      (shown) => (
+        <Frame key={id} shown={shown} notice={notice} back={{ to: "#", text: "All deliveries" }} missing="The Hub does not have this delivery">
+          {(value, now) => <DeliveryPage value={value} now={now} actions={actions} />}
+        </Frame>
+      ),
       ({ summary }) => `#${summary.issue} ${clean(summary.title)}`,
+    );
+  } else if (one) {
+    show<Issue>(
+      (signal) => issue(one.project, one.number, signal),
+      (shown) => (
+        <Frame key={location.hash} shown={shown} notice={notice} back={{ to: "#issues", text: "Open issues" }} missing="There is no such open issue">
+          {(value, now) => <IssuePage value={value} now={now} actions={actions} />}
+        </Frame>
+      ),
+      (value) => `#${value.number} ${clean(value.title)}`,
+    );
+  } else if (location.hash === "#issues") {
+    show<IssueList>(
+      issues,
+      (shown) => <Frame key="issues" shown={shown} notice={notice} back={{ to: "#", text: "All deliveries" }}>{(value, now) => <IssuesPage value={value} now={now} />}</Frame>,
+      () => "Open issues",
     );
   } else {
     show<Home>(
       home,
-      (shown) => <Frame key="home" shown={shown} notice={notice} inner={false}>{(value, now) => <HomePage value={value} now={now} />}</Frame>,
+      (shown) => <Frame key="home" shown={shown} notice={notice}>{(value, now) => <HomePage value={value} now={now} />}</Frame>,
       (value) => {
         const needs = groups(value).needsYou.length;
         return needs > 0 ? `(${needs}) Constellation` : "Constellation";
@@ -73,7 +100,7 @@ function open(): void {
   draw();
 }
 
-const signals = new Signals(() => view?.signal(), () => view?.ask());
+const signals = new Signals(() => signalled && view?.signal(), () => signalled && view?.ask());
 
 function front(): void {
   if (document.hidden) {

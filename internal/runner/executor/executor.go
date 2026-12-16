@@ -124,6 +124,15 @@ func New(cfg Config) (*Executor, error) {
 // Close gives the work directory free. No task may run.
 func (e *Executor) Close() { _ = e.lock.Close() }
 
+// because returns err with the reason why ctx ended, if it has. What the end of the context cuts
+// short can fail in its own way before anybody looks at the context.
+func because(ctx context.Context, err error) error {
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(err, cause) {
+		return fmt.Errorf("%w; %w", cause, err)
+	}
+	return err
+}
+
 // Execute runs one task. The result is done, with the agent's last answer, only
 // when all of it worked: the clone, the turn, the record of each event, and the
 // end of the session with nothing left running.
@@ -143,9 +152,14 @@ func (e *Executor) Execute(ctx context.Context, task hubclient.Task, emit func(e
 	return result, nil
 }
 
-func (e *Executor) run(ctx context.Context, task hubclient.Task, emit func(events.Body) error) (hubclient.Result, error) {
+func (e *Executor) run(ctx context.Context, task hubclient.Task, emit func(events.Body) error) (_ hubclient.Result, err error) {
 	work, cancel := context.WithTimeoutCause(ctx, e.cfg.TaskTime, fmt.Errorf("the task took longer than %s", e.cfg.TaskTime))
 	defer cancel()
+	defer func() {
+		if err != nil {
+			err = because(work, err)
+		}
+	}()
 	if e.cfg.Sandbox != nil {
 		return e.runSandboxed(ctx, work, task, emit)
 	}

@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/skip2/go-qrcode"
@@ -49,16 +48,27 @@ func pairBrowser(ctx context.Context, db *store.Store, name string, onLoopback b
 }
 
 // localHosts are the names under which a browser on this machine reaches an address to listen
-// on, with the port. There are none when the address is not on loopback.
+// on, with the port, the best one first. There are none when the address is not on loopback.
 func localHosts(address net.Addr) []string {
 	tcp, ok := address.(*net.TCPAddr)
-	if !ok || !tcp.IP.IsLoopback() && !tcp.IP.IsUnspecified() {
+	if !ok {
 		return nil
 	}
-	port := fmt.Sprintf("%d", tcp.Port)
-	hosts := []string{net.JoinHostPort("localhost", port)}
-	for _, ip := range []string{"127.0.0.1", "::1"} {
-		hosts = append(hosts, strings.ToLower(net.JoinHostPort(ip, port)))
+	var hosts []string
+	switch four, six := net.IPv4(127, 0, 0, 1), net.IPv6loopback; {
+	case tcp.IP.IsUnspecified():
+		hosts = []string{"localhost", four.String(), "[" + six.String() + "]"}
+	case tcp.IP.Equal(four):
+		hosts = []string{"localhost", four.String()}
+	case tcp.IP.Equal(six):
+		hosts = []string{"localhost", "[" + six.String() + "]"}
+	case tcp.IP.IsLoopback():
+		hosts = []string{tcp.IP.String()}
+	}
+	if tcp.Port != 80 { // browsers leave it out
+		for i := range hosts {
+			hosts[i] += fmt.Sprintf(":%d", tcp.Port)
+		}
 	}
 	return hosts
 }

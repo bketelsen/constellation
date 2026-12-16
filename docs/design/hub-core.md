@@ -351,7 +351,7 @@ pages of the [web app](web-app.md) come next.
 
   | Way | `Host` | Cookie | Also |
   | --- | --- | --- | --- |
-  | loopback, without TLS | `localhost`, `127.0.0.1` or `[::1]` with the port of `-listen` | `constellation` | |
+  | loopback, without TLS | the address of `-listen` with its port, and `localhost` for `127.0.0.1` and `[::1]` | `constellation` | |
   | the Hub's node on the tailnet | the node's full name | `__Host-constellation`, only with TLS | the device belongs to a user in `owner.tailnet` of the [settings](deliveries.md#settings) |
 
   The headers `Origin` and `Sec-Fetch-Site` must not name another page, and a `POST` must have

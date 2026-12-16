@@ -96,7 +96,8 @@ Hosts that every task needs, such as `proxy.golang.org`, go into `RUNNER_ARGS` i
 `RUNNER_ARGS=-hosts proxy.golang.org,sum.golang.org`.
 
 **A browser** is paired with the link from `sudo -u constellation hubd browser -db
-/var/lib/constellation/hub.db NAME` ([Browsers](hub-core.md#browsers)).
+/var/lib/constellation/hub.db NAME` ([Browsers](hub-core.md#browsers)), once the web app has pages.
+Until then the [status page](deliveries.md#the-status-page) takes a client token.
 
 **The command line** needs a token of its own: `sudo -u constellation hubd token client -db
 /var/lib/constellation/hub.db NAME`. [`hub`](cli.md) takes it from `CONSTELLATION_CLIENT_TOKEN`, and

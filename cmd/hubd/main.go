@@ -46,8 +46,8 @@ A runner's trust (isolation, owners, projects and slot limit) is stored on the
 Hub at registration. A runner's labels, such as sandbox or isolation:sandbox,
 are hints for matching and are not trust.
 
-hubd browser prints a link that opens the web app in a browser and pairs it, once
-and within 10 minutes. The session that a browser of this name had before ends.
+hubd browser prints a link that pairs a browser with the Hub, once and within 10
+minutes. It is for the web app, whose pages are not there yet. The session that a browser of this name had before ends.
 With -local, the link is for a browser on the Hub's machine.
 
 hubd plugin approve shows what the plugin.yaml in DIR asks for. Only with the

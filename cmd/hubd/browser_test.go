@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -85,10 +86,17 @@ func TestPairABrowserWithTheHub(t *testing.T) {
 	}
 }
 
+// The names are those that a browser sends, so none has the port 80.
 func TestLocalHosts(t *testing.T) {
-	all := []string{"localhost:80", "127.0.0.1:80", "[::1]:80"}
-	for address, want := range map[string][]string{"127.0.0.1": all, "::1": all, "0.0.0.0": all, "192.0.2.1": nil} {
-		if got := localHosts(&net.TCPAddr{IP: net.ParseIP(address), Port: 80}); !slices.Equal(got, want) {
+	for address, want := range map[string][]string{
+		"127.0.0.1:8484": {"localhost:8484", "127.0.0.1:8484"},
+		"[::1]:8484":     {"localhost:8484", "[::1]:8484"},
+		"0.0.0.0:8484":   {"localhost:8484", "127.0.0.1:8484", "[::1]:8484"},
+		"127.0.0.1:80":   {"localhost", "127.0.0.1"},
+		"127.0.0.2:8484": {"127.0.0.2:8484"},
+		"192.0.2.1:8484": nil,
+	} {
+		if got := localHosts(net.TCPAddrFromAddrPort(netip.MustParseAddrPort(address))); !slices.Equal(got, want) {
 			t.Errorf("%s: %v", address, got)
 		}
 	}

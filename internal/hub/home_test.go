@@ -39,7 +39,12 @@ func TestHome(t *testing.T) {
 		t.Errorf("with work: %+v", h)
 	}
 	_ = m.ws.CloseNow()
-	f.until("no runner", func() bool { return home().Runners == 0 })
+	// The end of a connection stores no event that f.until could wait for.
+	for deadline := time.Now().Add(patience); home().Runners != 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("the Hub still counts a runner that is gone")
+		}
+	}
 }
 
 // The files of the app need no session, and only the addresses of the app have them.

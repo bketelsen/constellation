@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "ci",
+  "correction": "A step of a workflow runs without pipefail, so a command that fails before a pipe does not end it. Write its output to a file in the job that publishes.",
+  "evidence": "bketelsen/constellation#140, Codex review of head b64f4c6",
+  "promoted_to": "test/release.test.mjs"
+}

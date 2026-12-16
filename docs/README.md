@@ -39,6 +39,7 @@ Docs are split by the question they answer:
 - [0024 — Notify the owner through the browser's push service](adr/0024-notify-the-owner-through-the-browsers-push-service.md)
 - [0025 — Let the Hub merge only by a rule of the owner](adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)
 - [0026 — Remove only the transcripts of work that ended long ago](adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
+- [0027 — Release by the owner's tag, and update machines from attested archives](adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md) (Proposed)
 - [0029 — Run git where the sign-in is not](adr/0029-run-git-where-the-sign-in-is-not.md)
 - [0030 — Let the chief read and prepare, and the owner tap](adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md)
 - [0031 — Let the owner approve what weakens a project](adr/0031-let-the-owner-approve-what-weakens-a-project.md)
@@ -63,6 +64,7 @@ Docs are split by the question they answer:
 - [Web app](design/web-app.md) — the page that says what needs the owner: what it shows, how it stays right, and how a browser signs in
 - [Chief](design/chief.md) — planned: the chat with one chief of staff, what it can read and prepare, and what only the owner's tap does
 - [Deployment](design/deployment.md) — the Hub as a service, runners in VMs, the first start, and a new version
+- [Updater](design/updater.md) — how a machine takes a new release by itself, goes back from a bad one, and survives being killed
 - [Command-line client](design/cli.md) — the `hub` commands, how it follows a task, its output and exit codes
 - [Plugin host](design/plugin-host.md) — how a plugin is approved, started, watched and stopped, and what it may ask the Hub for
 

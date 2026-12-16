@@ -1,0 +1,28 @@
+# Installs a new release when no task runs, see docs/design/updater.md. Only the timer starts it.
+[Unit]
+Description=Constellation updater
+Documentation=https://github.com/bketelsen/constellation/blob/main/docs/design/updater.md
+Wants=network-online.target
+After=network-online.target constellation-hub.service constellation-runner.service
+
+[Service]
+Type=oneshot
+# UPDATER_ARGS, CONSTELLATION_HUB and CONSTELLATION_CLIENT_TOKEN. Only root can read it.
+EnvironmentFile=/etc/constellation/updater.env
+ExecStart=/usr/local/lib/constellation/updater $UPDATER_ARGS
+StateDirectory=constellation-updater
+StateDirectoryMode=0700
+UMask=0077
+# One that was killed left a step half done, and the next start ends it or takes it back.
+Restart=on-abnormal
+RestartSec=5
+# A signal to stop does not interrupt the steps from the stop of the service to its new start.
+TimeoutStopSec=15min
+KillMode=mixed
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictRealtime=yes

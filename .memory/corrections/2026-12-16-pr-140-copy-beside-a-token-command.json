@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "updater",
+  "correction": "The Hub has stopped, but a command such as hubd token can still write to its database. A copy of the file and of its changes counts only when neither has changed since the copy began.",
+  "evidence": "bketelsen/constellation#140, Codex review of head b64f4c6",
+  "promoted_to": "internal/updater/updater_test.go"
+}

@@ -1,6 +1,6 @@
 NODE_MAJOR := $(shell node -p "process.versions.node.split('.')[0]" 2>/dev/null)
 
-.PHONY: verify check ci generate check-generated test-go test-ts web test-web sidecar test-sidecar test-keys test-pi-result
+.PHONY: verify check ci generate check-generated test-go test-ts web test-web sidecar test-sidecar test-keys release-files bump test-pi-result
 
 verify:
 	@if ! command -v node >/dev/null 2>&1; then echo "FAIL: make verify requires Node.js 22 or later and make; run: mise install"; exit 1; fi
@@ -64,6 +64,16 @@ test-keys: sidecar
 	sudo install -m 0711 sidecar/dist/constellation-sidecar $(KEYS_DIR)
 	SIDECAR_KEYS_CMD="$(KEYS_DIR)/node --disable-sigusr1 --no-global-search-paths $(KEYS_DIR)/sidecar/src/main.ts" $(KEYS_TEST)
 	SIDECAR_KEYS_CMD=$(KEYS_DIR)/constellation-sidecar $(KEYS_TEST)
+
+# Builds the archive of a release for this platform in dist/, as the release workflow does
+# (ADR-0027). It publishes nothing. A VERSION that is no tag is never taken for a release.
+VERSION := local
+release-files:
+	./scripts/release.sh "$(VERSION)"
+
+# Makes and pushes the tag of the next release. For the owner only, at a terminal.
+bump:
+	./scripts/bump.sh
 
 # Asks a real model of pi for 20 reviews, each in a sandbox, and says how many come back in
 # the right form. It costs money. MODEL is provider/id, and KEYS the file auth.json of pi.

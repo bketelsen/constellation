@@ -13,6 +13,21 @@
       "why": "governance: CI, the risk-paths caller and token permissions"
     },
     {
+      "glob": ".github/workflows/release.yml",
+      "level": "L1",
+      "why": "publish: who can start a release, and which job may write and attest it"
+    },
+    {
+      "glob": "{scripts/release.sh,scripts/bump.sh,scripts/check-tag-rules.mjs,.svu.yml}",
+      "level": "L1",
+      "why": "publish: what is in a release, the program that checks its origin, and the tag that starts it"
+    },
+    {
+      "glob": "{cmd,internal}/updater/**",
+      "level": "L1",
+      "why": "signing and destructive operations: runs as root, decides which release is genuine, and replaces the programs and the Hub's database"
+    },
+    {
       "glob": "Makefile",
       "level": "L2",
       "why": "governance: the verify gate"

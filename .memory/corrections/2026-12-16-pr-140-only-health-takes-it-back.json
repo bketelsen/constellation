@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "updater",
+  "correction": "An error of a tool around a new version, such as systemctl, says nothing about the version. Take a version back, and its database with it, only when a look at the running service says that it does not work, and undo a failed installation without the database.",
+  "evidence": "bketelsen/constellation#140, Codex review of head 483502d",
+  "promoted_to": "internal/updater/updater_test.go"
+}

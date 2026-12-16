@@ -1,0 +1,10 @@
+# What is on the Hub's machine: SOURCE TARGET MODE. install.sh and the updater put it in place.
+# The first is the program of the service, which the updater changes last.
+hubd /usr/local/bin/hubd 0755
+hub /usr/local/bin/hub 0755
+updater /usr/local/lib/constellation/updater 0755
+gh /usr/local/lib/constellation/gh 0755
+deploy/hub/constellation-hub.service /etc/systemd/system/constellation-hub.service 0644
+deploy/updater/constellation-updater.service /etc/systemd/system/constellation-updater.service 0644
+deploy/updater/constellation-updater.timer /etc/systemd/system/constellation-updater.timer 0644
+VERSION /usr/local/lib/constellation/VERSION 0644

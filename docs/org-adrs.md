@@ -31,7 +31,7 @@ and where it lives in this repository.
 
 Some decisions apply only when the repository gains a certain kind of code:
 
-- [ADR-0012 — svu-derived versions, make bump, and the rolling dev prerelease](https://github.com/frostyard/core/blob/main/docs/adr/0012-svu-versioning-and-rolling-dev-prerelease.md) and [ADR-0053 — Name the svu config file `.svu.yml`](https://github.com/frostyard/core/blob/main/docs/adr/0053-name-the-svu-config-svu-yml.md) — when this repository has a release, add `.svu.yml` and a `bump` target that runs `svu next`. It has no tags or releases yet.
+- [ADR-0012 — svu-derived versions, make bump, and the rolling dev prerelease](https://github.com/frostyard/core/blob/main/docs/adr/0012-svu-versioning-and-rolling-dev-prerelease.md) and [ADR-0053 — Name the svu config file `.svu.yml`](https://github.com/frostyard/core/blob/main/docs/adr/0053-name-the-svu-config-svu-yml.md) — [`.svu.yml`](../.svu.yml) and the target `bump` are there for the first release. This repository has no tags or releases yet, and [ADR-0027](adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md), which is Proposed, wants no rolling `dev` prerelease. Core has to allow that first.
 - [ADR-0070 — Build tool docs sites with ProperDocs and MaterialX on GitHub Pages](https://github.com/frostyard/core/blob/main/docs/adr/0070-build-tool-docs-sites-with-materialx-on-github-pages.md) — when this repository gains a user-facing docs site, add a `site/` site.
 
 Constellation is a Go repository; it uses the Go minor and the golangci-lint

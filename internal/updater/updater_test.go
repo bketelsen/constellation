@@ -1031,6 +1031,58 @@ func TestATryInVainIsNotRepeatedAtOnce(t *testing.T) {
 	}
 }
 
+// The new runner does not work, and others have work after the drain. The way back needs a drain, and while that is
+// in vain, it must not stop the others all the time.
+func TestAWayBackInVainIsNotRepeatedAtOnce(t *testing.T) {
+	w := newWorld(t, RunnerRole)
+	w.broken = alone
+	for kill := 1; w.get("/usr/local/bin/runner") != newVersion+" runner "+alone || !w.active; kill++ {
+		w = newWorld(t, RunnerRole)
+		w.broken = alone
+		if _, dead := w.run(kill); !dead {
+			t.Fatal("the new version never ran")
+		}
+	}
+	w.drainUntil, w.busyUntil = time.Time{}, w.now.Add(20*time.Hour)
+	w.log = nil
+	begin := w.now
+	for w.now.Before(begin.Add(18 * time.Hour)) {
+		if err, _ := w.run(0); err == nil || !strings.Contains(err.Error(), "does not work here") {
+			t.Fatalf("after %v: %v", w.now.Sub(begin), err)
+		}
+		w.now = w.now.Add(15 * time.Minute)
+	}
+	drains := 0
+	for _, line := range w.log {
+		if strings.HasSuffix(line, "start the drain") {
+			drains++
+		}
+	}
+	if drains < 2 || drains > 3 { // each is 3 hours long and 3 hours away from the next
+		t.Errorf("%d drains in 18 hours", drains)
+	}
+	w.now = w.busyUntil.Add(holdTime)
+	_, _ = w.run(0)
+	w.works(oldVersion)
+}
+
+// A download that fills the disk goes away before the note that keeps the next one off.
+func TestTheHoldAfterADownloadThatFillsTheDisk(t *testing.T) {
+	w := newWorld(t, RunnerRole)
+	w.refuse = errors.New("no space left on device")
+	w.meanwhile = func(what string) {
+		switch what {
+		case "download":
+			w.full = laterFile
+		case "remove all of " + staging:
+			w.full = ""
+		}
+	}
+	if _, _ = w.run(0); w.get(laterFile) == "" {
+		t.Errorf("the next start downloads it again:\n%s", strings.Join(w.log, "\n"))
+	}
+}
+
 // The drain of another updater ends soon, so this one waits for its turn.
 func TestDrainOfAnotherUpdater(t *testing.T) {
 	w := newWorld(t, RunnerRole)

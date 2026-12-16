@@ -263,7 +263,7 @@ func (u *Updater) update(ctx context.Context) error {
 		return u.later(ctx, release, errors.Join(err, u.Disk.remove(stateFile)))
 	}
 	if err := u.replace(ctx, s); err != nil {
-		return errors.Join(err, u.hold(ctx, release))
+		return errors.Join(err, u.hold(ctx, release.Version))
 	}
 	return nil
 }
@@ -271,14 +271,8 @@ func (u *Updater) update(ctx context.Context) error {
 // notYet says why this machine does not take the release now, or "". It costs nothing to ask again soon.
 func (u *Updater) notYet(ctx context.Context, r Release) (why string, err error) {
 	now := u.Clock.Now()
-	noted, err := u.Disk.readLine(laterFile)
-	if err != nil {
-		return "", err
-	}
-	version, text, _ := strings.Cut(noted, " ")
-	// A time that is further away comes from a clock that was wrong.
-	if until, err := time.Parse(time.RFC3339, text); err == nil && version == r.Version && now.Before(until) && until.Sub(now) <= holdTime {
-		return fmt.Sprintf("it was tried in vain, and is tried again from %s; remove %s to try it now", text, laterFile), nil
+	if until, err := u.held(r.Version); err != nil || until != "" {
+		return "it was tried in vain, and is tried again from " + until + "; remove " + laterFile + " to try it now", err
 	}
 	// Asked before the drain: a runner that is missing because of its own update is then seen by its drain.
 	wait := ""
@@ -322,15 +316,31 @@ func (u *Updater) runnersWithout(ctx context.Context, version string) string {
 
 // later ends a try that has changed nothing.
 func (u *Updater) later(ctx context.Context, r Release, err error) error {
-	return errors.Join(err, u.hold(ctx, r), u.Disk.removeAll(staging))
+	// First the download goes away, which can have filled the disk.
+	return errors.Join(err, u.Disk.removeAll(staging), u.hold(ctx, r.Version))
 }
 
-// hold leaves the release alone for a while. A signal to stop says nothing about the release.
-func (u *Updater) hold(ctx context.Context, r Release) error {
+// hold leaves the version alone for a while. A signal to stop says nothing about the version.
+func (u *Updater) hold(ctx context.Context, version string) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	return u.Disk.write(laterFile, []byte(r.Version+" "+u.Clock.Now().Add(holdTime).UTC().Format(time.RFC3339)+"\n"))
+	return u.Disk.write(laterFile, []byte(version+" "+u.Clock.Now().Add(holdTime).UTC().Format(time.RFC3339)+"\n"))
+}
+
+// held returns until when hold leaves the version alone, or "".
+func (u *Updater) held(version string) (until string, err error) {
+	noted, err := u.Disk.readLine(laterFile)
+	if err != nil {
+		return "", err
+	}
+	of, text, _ := strings.Cut(noted, " ")
+	end, err := time.Parse(time.RFC3339, text)
+	// A time that is further away comes from a clock that was wrong.
+	if now := u.Clock.Now(); err != nil || of != version || !now.Before(end) || end.Sub(now) > holdTime {
+		return "", nil
+	}
+	return text, nil
 }
 
 // forHand fails when the release needs a person, because it changes what no updater puts in place.
@@ -556,10 +566,15 @@ func (u *Updater) start(ctx context.Context, s state) error {
 			"The updater changes nothing more and installs nothing: you decide whether %s comes back, see https://github.com/%s/blob/main/docs/design/updater.md#when-you-have-to-decide",
 			s.To, s.Why, s.From, repository)
 	}
+	// Other machines go on with their work, so this one does not drain the Hub for it all the time.
+	if until, err := u.held(s.To); err != nil || until != "" {
+		return errors.Join(fmt.Errorf("release %s does not work here: %s. The old version %s comes back when no task runs, and the next try begins at %s; remove %s to try it now",
+			s.To, s.Why, s.From, until, laterFile), err)
+	}
 	// Tasks may run again, also on this machine. After the wait for them, it may do well.
 	if ready, err := u.drain(ctx, &s); !ready {
-		return errors.Join(fmt.Errorf("release %s does not work here: %s. The old version %s comes back when no task runs, and this was not so in time: the next start of the updater tries it again",
-			s.To, s.Why, s.From), err)
+		return errors.Join(fmt.Errorf("release %s does not work here: %s. The old version %s comes back when no task runs, and this was not so in time: the updater tries it again in %v",
+			s.To, s.Why, s.From, holdTime), err, u.hold(ctx, s.To))
 	}
 	return u.start(ctx, s)
 }

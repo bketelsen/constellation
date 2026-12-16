@@ -63,7 +63,7 @@ The program is [`cmd/updater`](../../cmd/updater/main.go), and its work is in
      until the time of the drain is over. After that the Hub may have new work, which the copy does not
      have. So the updater [leaves the decision to you](#when-you-have-to-decide).
    - A runner has no database. Its updater drains the Hub again, waits until no task runs, looks once more,
-     and only then goes back.
+     and only then goes back. When tasks run for too long, it tries that again 3 hours later, and not at each start.
 8. The drain ends last.
 
 A release that changes a file with `hand` behind it in the list, such as the setup of the VM or its

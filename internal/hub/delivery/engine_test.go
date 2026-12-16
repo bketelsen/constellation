@@ -665,14 +665,21 @@ func TestACoderKnowsThatAReviewBlocked(t *testing.T) {
 	w.run(w.admit(), ready)
 	w.wantKinds(code, code, review, code, code, review)
 	for i, want := range []bool{false, false, false, true, true, false} {
-		if got := strings.Contains(w.asked[i].prompt, "# What the repository asks for after a blocking finding"); got != want {
+		if got := strings.Contains(w.asked[i].prompt, "# What the repository asks for after a blocking finding") && strings.Contains(w.asked[i].prompt, "- review, at 0000000000000000000000000000000000000002: an error is dropped\n"); got != want {
 			t.Errorf("step %d: %t, want %t", i+1, got, want)
 		}
 	}
 
+	// Only the steward sends this one back.
+	w, id := hard(t)
+	w.run(id, ready)
+	if p := w.asked[7].prompt; w.asked[7].Kind != code || !strings.Contains(p, "- accept, at 0000000000000000000000000000000000000003: half of the issue is missing\n") {
+		t.Errorf("after the steward's check, the coder reads %s", p)
+	}
+
 	// The owner sends back what the reviewer has passed.
 	w = newWorld(t)
-	id := w.admit()
+	id = w.admit()
 	w.run(id, ready)
 	_, err := w.engine.Retry(ctx, id, "Less.")
 	w.ok(err)

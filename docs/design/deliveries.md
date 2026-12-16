@@ -182,7 +182,8 @@ for example because the steward then asked for something, the next reviewer gets
 still reads the whole change, but asks for a change in the older part only when that does real
 harm. It ignores the pass when the branch does not contain that commit any more. After a review or
 the steward has sent a commit back, each later coder is told to look for what the repository
-asks for after a blocking finding, beside the fix, and to say what it added.
+asks for after a blocking finding, beside the fix, and to say what it added. It gets the title of
+each such finding until then, with the commit.
 
 The text of the pull request ends with the line that closes the issue, the level, and at
 most the first 50 paths that are `L1` or `L2`, each with the reason that the repository gives. The title

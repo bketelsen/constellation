@@ -74,8 +74,13 @@ func prompt(d store.Delivery, kind runner.StepKind, results []store.DeliveryResu
 			b.WriteString("\n# Settle each of these\n\nWhen one is wrong, or when it comes from the place where a command runs and not from the change, make no new\ncommit for it and say why in your text. The owner then reads that.\n")
 			write(&b, d.Findings)
 		}
-		if blocked(results) {
-			b.WriteString("\n# What the repository asks for after a blocking finding\n\nA review of this branch has found something that blocks. Look in the repository's instructions for what they ask\nfor then beside the fix, such as a test or a file that records the finding. Search them for \"review\" and \"block\".\nAdd what this branch still lacks, also for findings that are fixed already. Your text says what you added, or that\nthe instructions ask for nothing more.\n")
+		if before := blocked(results); len(before) > 0 {
+			b.WriteString("\n# What the repository asks for after a blocking finding\n\nReviews of this branch have found something that blocks. Look in the repository's instructions for what they ask\nfor then beside the fix, such as a test or a file that records the finding. Search them for \"review\" and \"block\".\nAdd what this branch still lacks, also for findings that are fixed already. Your text says what you added, or that\nthe instructions ask for nothing more. What the reviews found until now:\n\n")
+			for _, r := range before {
+				for _, f := range r.Findings {
+					fmt.Fprintf(&b, "- %s, at %s: %s\n", r.Kind, r.Head, f.Title)
+				}
+			}
 		}
 	}
 	if failed != "" {
@@ -113,11 +118,14 @@ func strictPaths(d store.Delivery, results []store.DeliveryResult) runner.Findin
 	return nil
 }
 
-// blocked says whether a review or the steward's check has sent any commit of the delivery back.
-func blocked(results []store.DeliveryResult) bool {
-	return slices.ContainsFunc(results, func(r store.DeliveryResult) bool {
-		return !r.Pass && (r.Kind == string(runner.StepKindReview) || r.Kind == string(runner.StepKindAccept))
-	})
+// blocked returns the reviews and the steward's checks that have sent a commit back.
+func blocked(results []store.DeliveryResult) (out []store.DeliveryResult) {
+	for _, r := range results {
+		if !r.Pass && (r.Kind == string(runner.StepKindReview) || r.Kind == string(runner.StepKindAccept)) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // passed returns the commit of the last review of another commit, when that one passed, or "".

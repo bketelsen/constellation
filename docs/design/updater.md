@@ -82,7 +82,7 @@ the machine. It then goes by the state:
 | `save` | the service may be stopped | starts the old version |
 | `install`, with the old program | some files are new, and the new program never ran | puts the old files back, not the database |
 | `return`, with the old program | the old version may have done new work | the same |
-| both, with the program of the release | the new version may have run, and may have new work | puts its files in place again, and looks whether it is well; if not, see 7 |
+| both, with the program of the release | the new version may have run, and may have new work | puts the files in place that are not there yet, starts the service if it does not run, and looks whether it is well; if not, see 7. It looks at each start, also in the 3 hours after a try in vain |
 | both, with any other program | somebody has installed another version by hand | forgets the update, leaves that version as it is, and begins from the start |
 | `return`, without the program | the database is half back | puts the copy and the old files back |
 
@@ -228,7 +228,7 @@ Nobody is told. The Hub's page shows the drain with its reason, and nothing else
 | tasks ran for too long, the Hub drained for somebody else, or somebody ended the drain | ends well | `the update waits` | nothing; it tries again after 3 hours. When it is so each time, raise `-wait`. Until it gives up, no new task starts |
 | the release did not work, and the old version is back | fails once | `release … does not work here, and … is back`, with the reason | look at the log of the service from that time |
 | the same release after that | ends well | a warning: `this release did not work here and is not tried again` | wait for the next release, or remove the file `/var/lib/constellation-updater/refused` to try it again |
-| the release is not attested, GitHub or the Hub does not answer, or the disk is full | fails | `release … is not installed`, with the reason | it tries it again after 3 hours |
+| the release is not attested, GitHub or the Hub does not answer, or the disk is full | fails | `release … is not installed`, with the reason | it tries it again after 3 hours. At the next start, when GitHub did not even name the release, or when the disk has no room for the note of the 3 hours: the download then ends at its first write |
 | the release changes a file with `hand` | fails each 3 hours | `it has to be installed by hand` | run `create.sh`. Until then this runner stays on its version, and the Hub takes the release after 36 hours |
 | the programs are no release | fails each time | `the programs on this machine are no release` | install a release by hand, or turn the timer off |
 | you installed another version after an update that was cut off | goes on | a warning: `somebody has installed another version since then` | nothing |

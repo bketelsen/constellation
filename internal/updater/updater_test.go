@@ -1057,6 +1057,9 @@ func TestAWayBackInVainIsNotRepeatedAtOnce(t *testing.T) {
 		if strings.HasSuffix(line, "start the drain") {
 			drains++
 		}
+		if strings.Contains(line, " /usr/local/") || strings.Contains(line, " stop ") {
+			t.Fatalf("a look at the new version does more than look: %s", line)
+		}
 	}
 	if drains < 2 || drains > 3 { // each is 3 hours long and 3 hours away from the next
 		t.Errorf("%d drains in 18 hours", drains)

@@ -197,8 +197,13 @@ func (u *Updater) recoverFiles(ctx context.Context, s state) (done bool, err err
 		return true, u.refuse(steps, s)
 	case release:
 		// It may do well by now, and have new work: what failed may have been the machine.
-		if err := u.place(steps); err != nil {
+		// VERSION is the last file, so with it all are in place, and each start only looks.
+		if installed, err := u.Disk.readLine(versionFile); err != nil {
 			return true, err
+		} else if installed != s.To {
+			if err := u.place(steps); err != nil {
+				return true, err
+			}
 		}
 		return true, u.start(ctx, s)
 	}

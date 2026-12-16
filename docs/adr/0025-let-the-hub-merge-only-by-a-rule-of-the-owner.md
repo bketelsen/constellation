@@ -109,5 +109,5 @@ has it after all. The page of the delivery and `hub delivery show` have it.
 
 ## References
 
-- Shapes: [Deliveries](../design/deliveries.md#merging-by-a-rule), [Web app](../design/web-app.md#merge-rules), [Hub core](../design/hub-core.md#merge-rules-in-the-api), [Product vision](../design/vision.md#scope), [Roadmap](../plans/roadmap.md#phase-4--what-needs-me)
+- Shapes: [Deliveries](../design/deliveries.md#merging-by-a-rule), [Web app](../design/web-app.md#merge-rules), [Hub core](../design/hub-core.md#merge-rules-in-the-api), [Product vision](../design/vision.md#scope), [Roadmap](../plans/roadmap.md#phase-4--what-needs-me), [schema/README.md](../../schema/README.md)
 - Builds on: [ADR-0018](0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](0022-pair-each-browser-and-let-events-only-signal.md)

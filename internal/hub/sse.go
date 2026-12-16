@@ -18,13 +18,17 @@ const (
 	batch     = 256
 	// sendTimeout is how long a client may take to read a batch.
 	sendTimeout = 30 * time.Second
+	// reset tells a client to forget what it has. The log comes from its first event.
+	reset = "id:\nevent: reset\ndata: {}\n\n"
 )
 
 // serveEvents streams the log: what is in it and then what comes. With
 // ?stream=... (repeatable) it sends only those streams. The id of each message
 // is the event's id. A client that sends it back as Last-Event-ID gets exactly
 // what follows; one that sends none starts at the first event. For an id that
-// the log does not have, the Hub says "reset" and starts at the first event.
+// the log does not have, the Hub says "reset" and starts at the first event. It
+// does the same, also in the middle of a stream, when something that the client
+// should have got next was removed from the log (ADR-0026).
 // A name KIND/* matches each stream that starts with KIND/. ?from=end starts
 // after the newest event that the log has now; Last-Event-ID wins over it. With
 // from=end, or a filter that matches nothing yet, ": connected" comes at once;
@@ -33,6 +37,9 @@ const (
 func (h *Hub) serveEvents(w http.ResponseWriter, r *http.Request, token store.Token) {
 	ctx := r.Context()
 	var pos int64
+	// The newest removal that this client began after. One that comes back can have
+	// missed any of them.
+	var known int64
 	var greeting string
 	streams := r.URL.Query()["stream"]
 	for _, name := range streams {
@@ -55,7 +62,7 @@ func (h *Hub) serveEvents(w http.ResponseWriter, r *http.Request, token store.To
 			return
 		}
 		if pos = p; !ok {
-			greeting = "id:\nevent: reset\ndata: {}\n\n"
+			greeting = reset
 		}
 	} else if len(from) == 1 {
 		// The place is fixed before the comment: an event written after the
@@ -88,9 +95,27 @@ func (h *Hub) serveEvents(w http.ResponseWriter, r *http.Request, token store.To
 			break
 		}
 		changed := h.Store.Changed() // before the read, so nothing is missed
+		if pos == 0 {
+			if known, err = h.Store.LastRemoval(ctx); err != nil { // the client has nothing yet
+				break
+			}
+		}
 		var entries []store.Entry
 		if entries, err = h.Store.EventsAfter(ctx, pos, streams, batch); err != nil {
 			break
+		}
+		// After the read: if something was missing in it, this says so. A client that has nothing yet
+		// has nothing to forget.
+		gone := false
+		if pos > 0 {
+			if gone, err = h.Store.RemovedAfter(ctx, pos, streams, known); err != nil {
+				break
+			}
+		}
+		if gone {
+			pos, first = 0, len(streams) > 0
+			err = send(reset)
+			continue
 		}
 		for _, e := range entries {
 			// Again for each event: a slow client can take long over a batch.

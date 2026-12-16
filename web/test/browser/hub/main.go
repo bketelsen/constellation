@@ -146,6 +146,9 @@ func (s *scripted) do(ctx context.Context, c command) error {
 		return s.start(ctx)
 	case c.Revoke:
 		return s.db.Revoke(ctx, auth.Browser, "test")
+	case c.Prune != "":
+		_, err := s.db.RemoveTranscript(ctx, c.Prune, 1000)
+		return err
 	case c.Issue != nil:
 		s.issues.set(c.Issue.Number, c.Issue.Title, c.Issue.Body)
 		return nil
@@ -172,7 +175,7 @@ func (s *scripted) deliver(ctx context.Context, issue int, title string, state e
 		return err
 	}
 	d.State, d.Reason, d.Round = state, cmp.Or(reason, string(state)), 1
-	d.WaitsFor, d.Until, d.Resume = events.DeliveryStateWaitsForEvent, time.Now().Add(time.Hour), ""
+	d.WaitsFor, d.TaskID, d.Until, d.Resume = events.DeliveryStateWaitsForEvent, "", time.Now().Add(time.Hour), ""
 	switch state {
 	case events.DeliveryStateStateReady, events.DeliveryStateStateNeedsOwner:
 		d.WaitsFor, d.Until, d.Resume = events.DeliveryStateWaitsForOwner, time.Time{}, events.DeliveryStateStateCoding

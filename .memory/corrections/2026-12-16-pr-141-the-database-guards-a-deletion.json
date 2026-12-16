@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A trigger that lets some rows go has to refuse all the others, whoever asks: also the rows before the mark that are kept, the last one, and a mark that is changed or moved back.",
+  "evidence": "bketelsen/constellation#141, cross-review of head before it was pushed",
+  "promoted_to": "internal/hub/store/removals_test.go"
+}

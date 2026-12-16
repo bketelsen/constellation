@@ -7,7 +7,8 @@ Living document. Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-thro
 [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md),
 [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md),
 [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md),
-[ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md).
+[ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md),
+[ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
@@ -32,7 +33,7 @@ The client in this repository is [`hub`](cli.md).
 - **[`internal/hub/store`](../../internal/hub/store/store.go)** is the database.
   A change of a task and its event are one transaction. Streams: the runner
   writes `task/<id>`, the Hub writes the task's states to `task-state/<id>`.
-  `seq` has no gaps within a stream. From a runner, the store takes only the
+  `seq` has no gaps within a stream, but where an [old transcript](#old-transcripts) was removed. From a runner, the store takes only the
   types in [`RunnerMayWrite`](../../internal/runnerproto/events.go):
   `turn.started`, `turn.finished`, `text.delta`, `thinking.delta`,
   `message.completed`, `tool.started`, `tool.output` and `tool.finished`. It
@@ -254,7 +255,9 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
     `turn.started` without its `turn.finished`, or an attempt that ended without a report (the
     Hub took its lease back, `lease N of M lost`). A page says `at least` then.
   - `lastEvent`: the id of the newest event of `task/<id>`, left out when it has none. A page
-    knows by it that it has the whole transcript.
+    knows by it that it has the whole transcript, unless that was removed.
+  - `transcriptRemoved`: true when the Hub has removed the [old transcript](#old-transcripts), else
+    left out. All else in the answer stays as it was.
   Each sum is one read of the stream by the index of `(stream, seq)`, so the cost is that of the
   events of the delivery's tasks and not of the log; a test checks the query plans. A one-off
   measurement (no test asserts it): a delivery of 10 tasks of 5000 events each answered in 14 to 18 ms
@@ -433,8 +436,14 @@ The SSE `id` is the event's id. With `Last-Event-ID` the stream goes on after th
 event. Without it, it starts at the first event, or, with `?from=end`, after the
 newest event that the log has when the request arrives; each later event is sent.
 Other values of `from` get 400. `Last-Event-ID` wins when both are given, so a
-reconnect loses nothing. For an id that the log does not have, the Hub sends an
+reconnect goes on where it was. For an id that the log does not have, the Hub sends an
 SSE event `reset` and starts at the first event.
+
+It does the same for a client that has missed something that was [removed](#old-transcripts) from one of
+the streams that it asked for, also in the middle of a connection, and before it sends anything from after the gap. Its
+`Last-Event-ID` can be in the log still. A client that asks for other streams gets no `reset`, and neither does
+one that began after the removal, as long as it stays connected. One that has got no event yet has nothing to forget, and gets
+what is left.
 
 A client that has no event to wait for learns at once that it is connected: with
 `from=end`, or with a filter that matches nothing yet, the Hub sends the headers
@@ -470,6 +479,28 @@ Only a paired browser can use these, for the same reason as [issues](#issues-in-
 - When a 200 comes, no merge by the rule before is on its way, except one that GitHub never answered. So the answer can take as long as GitHub needs for the
   one that was.
 - `merges` of a `Delivery` says what rules did about its commits.
+
+### Old transcripts
+
+With `-keep-transcripts DAYS` the Hub removes the transcripts of work that ended more than so many days ago
+([ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)). **It is off
+without the flag,** and what is removed cannot come back. It takes 7 days or more.
+
+- **What goes:** the events of `task/<id>`, but not `turn.started` and `turn.finished`, which have the
+  tokens, and not the last event. The events of the Hub all stay.
+- **When:** the work has ended when the task has, and for a step when its delivery has. The age is from the
+  later one. A delivery that waits for the owner keeps all its transcripts. The view `ended_work` in
+  [`removals.sql`](../../internal/hub/store/removals.sql) is this rule.
+- **Days are counted.** Once a day, the Hub writes the end of the log into the table `days`. Old is what had
+  ended at the row from so many days before ([`OldTranscripts`](../../internal/hub/store/removals.go)). The time in an
+  event says nothing. A day begins at least 24 hours after the last one, also over a restart, and a change of the time of day while the Hub runs makes none shorter. So nothing goes in the first DAYS days after the
+  flag is there, and days without the Hub do not count. A start without the flag forgets the count.
+- **How:** at the begin of each day, the oldest first, in transactions of at most 500
+  events. The Hub's log says how many went. What fails is tried again the next day.
+- **The table `removals`** has one row for each stream, written in the same transaction. Triggers refuse the
+  deletion of an event without it and of one with tokens, and the row for work that has not ended.
+- **A runner that repeats an event** of a task that has ended, and whose event was removed, gets `lease.lost`
+  instead of an acknowledgement, and drops the lease. Nothing is stored.
 
 ### Access to a repository
 
@@ -543,6 +574,11 @@ A browser of the owner has a session instead of a token
   [an address on the tailnet](#the-address-on-the-tailnet), or put a proxy with TLS in
   front of another address. `-limits FILE` reads the slot
   limits, and `-deliveries FILE` the [settings for deliveries](deliveries.md#settings).
+- `-keep-transcripts DAYS` removes [old transcripts](#old-transcripts) for good. Make a copy of the database
+  before you turn it on. The file does not get smaller, but the free space in it is used again. To
+  give it back to the disk, stop the Hub and run `sqlite3 hub.db VACUUM`, which can need
+  free space of twice the size of the file. The removal does not erase a secret: the bytes can stay in the file and
+  in its copies.
 - `-heartbeat TIME` sets the time between a runner's heartbeats, 5 seconds by
   default. A lease is three of them. A task goes on without a connection for one
   to two of them, so a longer time helps with unstable connections, and the task
@@ -587,7 +623,7 @@ an address of this machine.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Plugin host](plugin-host.md), and [Deployment](deployment.md), which puts the Hub on a machine ([ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md))
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)

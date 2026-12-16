@@ -25,12 +25,16 @@ type command struct {
 		Title, By string
 		Closed    bool
 	}
-	Propose string // an agent asks for this host in the project
-	Reason  string // of the agent
-	Prune   string // remove the transcript of the task with this id
-	Stop    bool   // end all connections and answer none
-	Start   bool   // at the same address, with what is stored
-	Revoke  bool   // the session of the browser
+	Propose string    // an agent asks for this host in the project
+	Reason  string    // of the agent
+	Project *struct { // make it, or give it another repository
+		Name, Repo string
+		Broken     bool // so that the Hub cannot read it
+	}
+	Prune  string // remove the transcript of the task with this id
+	Stop   bool   // end all connections and answer none
+	Start  bool   // at the same address, with what is stored
+	Revoke bool   // the session of the browser
 }
 
 func parse(line []byte) (c command, err error) {

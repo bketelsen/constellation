@@ -161,10 +161,8 @@ An offer is only stored with the turn. What a tap does:
 | New issue | the title and the text that the chief wrote, which the owner can change | `POST /v1/issues/{project}`, new | a paired browser, with the title, the text, the repository and the id of the change |
 | Note | the line, and where it goes | `POST /v1/chief/notes` | a paired browser, with the id of the change |
 
-- The first three rows use what is there, with one addition: a start also names the repository that
-  was on the screen. Today the digest is only of the title and the text, so a project that has got
-  another repository in between could start an issue there that has the same number and the same
-  words. A card has no state of its own: it shows where the issue or the delivery is now, so after
+- The first three rows use what is there. The digest of a start also covers the repository that was
+  on the screen, so nothing starts when the project has got another one in between. A card has no state of its own: it shows where the issue or the delivery is now, so after
   the tap, or after the same change elsewhere, its button is gone.
 - **A new issue** is made by the App. The owner approves the title and the text in the request, and
   the delivery stores exactly these. At GitHub the text also ends with a comment, which GitHub does

@@ -9,6 +9,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/project"
 )
 
 // recentShown is how many of the deliveries that have ended the home page has.
@@ -47,7 +48,13 @@ func otherPulls(all []delivery.RepoPulls, deliveries []api.DeliverySummary) []ap
 	}
 	out := []api.RepoPulls{}
 	for _, r := range all {
-		repo := api.RepoPulls{Repo: r.Repo, Pulls: []api.PullLine{}, More: r.More}
+		repo := api.RepoPulls{Pulls: []api.PullLine{}, More: r.More}
+		if r.Repo != "" {
+			repo.Repo = &r.Repo
+		}
+		if r.Project != "" {
+			repo.Project = new(project.Name(r.Project))
+		}
 		if !r.At.IsZero() {
 			repo.At = &r.At
 		}

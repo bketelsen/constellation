@@ -47,8 +47,7 @@ func (i *issues) Refuse(_ context.Context, repo string, issue int, label, why st
 
 func (w *world) project(name, repo string) {
 	w.t.Helper()
-	_, _, err := w.db.ApplyProject(ctx, project.ProjectSpec{Project: project.Name(name), Owner: "acme", Repo: repo, Branch: "trunk"}, "test", "test")
-	w.ok(err)
+	w.save(project.ProjectSpec{Project: project.Name(name), Owner: "acme", Repo: repo, Branch: "trunk"})
 }
 
 func (w *world) open() (out []string) {
@@ -117,6 +116,20 @@ func TestALabelStartsADelivery(t *testing.T) {
 	}
 	if level != "L2" {
 		t.Errorf("the level of the issue is %q at its delivery", level)
+	}
+}
+
+// A project that cannot be read starts nothing, stops no other one, and still has its repository:
+// a label there says not which of two projects it is for.
+func TestLabelsBesideAnUnreadableProject(t *testing.T) {
+	w := newWorld(t)
+	w.project("same", "git@github.com:Acme/Web.git")
+	w.project("api", "https://github.com/acme/api.git")
+	w.broken("same", fromNewerHub)
+	gh := &issues{all: map[string][]delivery.Issue{"acme/web": {labelled(1, owner, "")}, "acme/api": {labelled(2, owner, "")}}}
+	(&delivery.Intake{Engine: w.engine, Issues: gh, Label: "go"}).Pass(ctx)
+	if got := w.open(); !slices.Equal(got, []string{"acme/api#2 Fix it"}) {
+		t.Errorf("deliveries %q", got)
 	}
 }
 

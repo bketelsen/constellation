@@ -197,7 +197,29 @@ func (s *Store) Project(ctx context.Context, id string, version int) (api.Projec
 	return p.ProjectVersion, err
 }
 
-// Projects returns the current version of each project, by name.
+// UnreadableProjects is the error of Projects for those that it could not read, by name.
+type UnreadableProjects []UnreadableProject
+
+// UnreadableProject is a project that is there, and why it cannot be read.
+type UnreadableProject struct {
+	Project string
+	// Repo is the clone URL in what is stored, "" when that does not say one either.
+	Repo string
+	Err  error
+}
+
+func (u UnreadableProjects) Error() string { return errors.Join(u.Unwrap()...).Error() }
+
+// Unwrap returns the error of each project, with its name.
+func (u UnreadableProjects) Unwrap() (all []error) {
+	for _, p := range u {
+		all = append(all, fmt.Errorf("project %s: %w", p.Project, p.Err))
+	}
+	return all
+}
+
+// Projects returns the current version of each project, by name. One that cannot be read hides no
+// other: the error is then UnreadableProjects, and the others are there.
 func (s *Store) Projects(ctx context.Context) (all []api.ProjectVersion, err error) {
 	rows, err := s.read.QueryContext(ctx, "SELECT id FROM projects ORDER BY id")
 	if err != nil {
@@ -215,15 +237,23 @@ func (s *Store) Projects(ctx context.Context) (all []api.ProjectVersion, err err
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	var unreadable UnreadableProjects
 	for _, id := range ids {
-		p, readErr := s.Project(ctx, id, 0)
-		if readErr != nil {
-			err = errors.Join(err, fmt.Errorf("project %s: %w", id, readErr))
+		p, err := s.Project(ctx, id, 0)
+		if err != nil {
+			u := UnreadableProject{Project: id, Err: err}
+			// A spec of a newer Hub has one. Without an answer it stays empty.
+			_ = s.read.QueryRowContext(ctx, `SELECT coalesce(v.spec ->> '$.repo', '') FROM projects p JOIN project_versions v ON v.project_id = p.id AND v.version = p.version
+				WHERE p.id = ? AND json_valid(v.spec)`, id).Scan(&u.Repo)
+			unreadable = append(unreadable, u)
 			continue
 		}
 		all = append(all, p)
 	}
-	return all, err
+	if len(unreadable) > 0 {
+		return all, unreadable
+	}
+	return all, nil
 }
 
 const projectQuery = `SELECT p.owner, v.version, v.spec, v.author, v.reason, v.created_at

@@ -15,7 +15,11 @@ import (
 const (
 	forwardName = "constellation-sandbox-run"
 	serveName   = "constellation-sandbox-forward"
+	toolsName   = "constellation-sandbox-tools"
 )
+
+// ToolsCommand, started in a sandbox with Tools, connects its input and output to that socket.
+var ToolsCommand = []string{initPath, toolsName}
 
 // StartFailed is the exit status of a sandbox that could not start its program or the
 // forwarder, after it printed Sandbox.StartMark. The program never ran, so it says nothing
@@ -34,6 +38,13 @@ func init() {
 	if len(os.Args) == 2 && os.Args[1] == serveName {
 		forward(os.NewFile(3, "listener"))
 		os.Exit(1)
+	}
+	if len(os.Args) == 2 && os.Args[1] == toolsName {
+		if err := pipeTools(); err != nil {
+			fmt.Fprintln(os.Stderr, "sandbox:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
 }
 
@@ -59,6 +70,20 @@ func become(program []string) error {
 		return err
 	}
 	return syscall.Exec(path, program, os.Environ())
+}
+
+// pipeTools ends when the other side has closed the socket, after what was asked has its answer.
+func pipeTools() error {
+	conn, err := net.Dial("unix", toolsPath)
+	if err != nil {
+		return err
+	}
+	go func() {
+		_, _ = io.Copy(conn, os.Stdin)
+		_ = conn.(*net.UnixConn).CloseWrite()
+	}()
+	_, err = io.Copy(os.Stdout, conn)
+	return err
 }
 
 func forward(file *os.File) {

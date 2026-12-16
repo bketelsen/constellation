@@ -94,9 +94,15 @@ func Names(text string, deliveries []api.DeliverySummary, changes []api.ProjectP
 		if id, ok := strings.CutPrefix(ref, "proposal/"); ok {
 			return "a change of a project that does not wait any more, with the id " + id
 		}
-		if rest, ok := strings.CutPrefix(ref, "pull/"); ok {
-			at := strings.LastIndex(rest, "/")
+		kind, rest, _ := strings.Cut(ref, "/")
+		at := strings.LastIndex(rest, "/")
+		switch kind {
+		case "pull":
 			return "pull request " + rest[:max(at, 0)] + "#" + rest[at+1:]
+		case "issue":
+			return "issue " + rest[at+1:] + " of the project " + rest[:max(at, 0)]
+		case "project":
+			return "the project " + rest
 		}
 		return "a delivery"
 	})

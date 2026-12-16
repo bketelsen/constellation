@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -15,9 +16,11 @@ import (
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
+	"github.com/bketelsen/constellation/internal/runner/mcp"
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/wire"
 )
 
 // chiefHub plays the Hub's side: it has one question, and the test decides about each request.
@@ -79,6 +82,12 @@ func (h *chiefHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(raw, &p)
 		h.progress = append(h.progress, p.Text)
 		_, _ = io.WriteString(w, body)
+	case "tool":
+		var c runner.ChiefToolCall
+		if err := wire.Runner.Decode(raw, &c); err != nil {
+			h.t.Error(err)
+		}
+		_, _ = io.WriteString(w, `{"text":"`+c.Name+` has it","failed":false}`)
 	case "done":
 		var d runner.ChiefDone
 		if err := json.Unmarshal(raw, &d); err != nil {
@@ -99,7 +108,7 @@ func (l logged) Write(p []byte) (int, error) {
 }
 
 // serve starts a runner with this program. The clock moves by itself.
-func (h *chiefHub) serve(answer func(ctx context.Context, turn runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error)) {
+func (h *chiefHub) serve(answer func(ctx context.Context, turn runner.ChiefTurn, say func(string), call mcp.Call) (hubclient.ChiefAnswer, error)) {
 	srv := httptest.NewServer(h)
 	stop := move(h.fake, 100*time.Millisecond)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -146,8 +155,8 @@ func TestTheChiefAnswers(t *testing.T) {
 		return http.StatusOK, `{"goOn":true}`
 	}
 	long := strings.Repeat("ü", 20_000)
-	h.serve(func(ctx context.Context, turn runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error) {
-		if turn != h.turn {
+	h.serve(func(ctx context.Context, turn runner.ChiefTurn, say func(string), _ mcp.Call) (hubclient.ChiefAnswer, error) {
+		if !reflect.DeepEqual(turn, h.turn) {
 			t.Errorf("%+v", turn)
 		}
 		for _, text := range []string{"Two", "Two need"} {
@@ -166,7 +175,7 @@ func TestTheChiefAnswers(t *testing.T) {
 // words, because they can be of the answer.
 func TestTheChiefFails(t *testing.T) {
 	h := newChiefHub(t)
-	h.serve(func(_ context.Context, _ runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error) {
+	h.serve(func(_ context.Context, _ runner.ChiefTurn, say func(string), _ mcp.Call) (hubclient.ChiefAnswer, error) {
 		say("Two")
 		return hubclient.ChiefAnswer{LimitedUntil: epoch.Add(1000 * time.Hour)}, errors.New("used up " + strings.Repeat("x", 3000))
 	})
@@ -206,7 +215,7 @@ func TestNobodyWaitsForTheChief(t *testing.T) {
 			h := newChiefHub(t)
 			h.answer = answer
 			ended := make(chan time.Duration, 1)
-			h.serve(func(ctx context.Context, _ runner.ChiefTurn, _ func(string)) (hubclient.ChiefAnswer, error) {
+			h.serve(func(ctx context.Context, _ runner.ChiefTurn, _ func(string), _ mcp.Call) (hubclient.ChiefAnswer, error) {
 				<-ctx.Done()
 				ended <- h.fake.Now().Sub(epoch)
 				return hubclient.ChiefAnswer{}, ctx.Err()
@@ -260,5 +269,30 @@ func TestAHubThatRefusesTheChief(t *testing.T) {
 			t.Errorf("the log has a %d %d times", status, n)
 		}
 		h.mu.Unlock()
+	}
+}
+
+// The call of a tool outlives a restart of the Hub, and ends when the Hub refuses it.
+func TestCallsOfTools(t *testing.T) {
+	h := newChiefHub(t)
+	h.answer = func(path string, n int) (int, string) {
+		switch {
+		case path == "tool" && n < 3:
+			return http.StatusServiceUnavailable, "the Hub ends"
+		case path == "tool" && n > 3:
+			return http.StatusConflict, "this run is over"
+		}
+		return http.StatusOK, `{"goOn":true}`
+	}
+	h.serve(func(ctx context.Context, _ runner.ChiefTurn, _ func(string), call mcp.Call) (hubclient.ChiefAnswer, error) {
+		first, failed := call(ctx, "issue", map[string]any{"number": 7.0})
+		second, refused := call(ctx, "pulls", nil)
+		if failed || !refused {
+			t.Errorf("failed %t, refused %t", failed, refused)
+		}
+		return hubclient.ChiefAnswer{Text: first + ", then " + second}, nil
+	})
+	if d := <-h.ended; d.Text != "issue has it, then the Hub gives no answer" {
+		t.Errorf("%+v", d)
 	}
 }

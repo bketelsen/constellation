@@ -130,14 +130,15 @@ A chat with one chief of staff, in the web app. The design, with the steps, is i
 [Chief](../design/chief.md), and follows
 [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md).
 
-**State on 2026-12-16:** step 1, "ask and answer", and step 2, the cards of the records that an answer
-names, are built and off by default.
+**State on 2026-12-16:** step 1, "ask and answer", step 2, the cards of the records that an answer
+names, and step 3, the tools with which it reads more, are built and off by default.
 [The first real run](../design/chief.md#the-first-real-run) had ten questions with Sonnet, of about 3,800
 tokens each, and a median of 1.1 s to the first words. The facts of the deliveries were right, and three
 things in the words were wrong: names of fields, the last delivery where nobody had asked for it, and the
 claim that GitHub has an issue that does not exist. The rules were changed for them, and then all
 ten answers about made-up deliveries were right. After step 2
-"what needs me?" has the cards of the page, in its order. Everything below that needs tools, offers or notes is planned.
+"what needs me?" has the cards of the page, in its order. After step 3 "why did this one stop?" is answered with the finding, in a trial with made-up
+records after 3 to 4 s. Everything below that needs offers, the order or notes is planned.
 
 - The chief reads deliveries and projects through tools of the Hub, and cites the record it
   answers from. Proposals come with Phase 6.

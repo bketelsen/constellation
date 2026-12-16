@@ -679,6 +679,18 @@ export interface GitAccess {
   authorEmail: string;
 }
 /**
+ * Runner -> Hub, POST /v1/runner/chief/next: the runner waits for a question. An older Hub does not read it.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "ChiefNext".
+ */
+export interface ChiefNext {
+  /**
+   * This runner can pass on the calls of tools. Without it a question comes without any.
+   */
+  tools?: boolean;
+}
+/**
  * Hub -> runner, the answer of POST /v1/runner/chief/next: one question of the owner for the chief (ADR-0030). It is no task and takes no slot. Not a message of the WebSocket, like the other Chief types.
  *
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
@@ -698,6 +710,54 @@ export interface ChiefTurn {
    */
   system: string;
   prompt: string;
+  /**
+   * All that the program may have. Left out for a runner that did not ask for them.
+   */
+  tools?: ChiefTool[];
+}
+/**
+ * A tool of the Hub for the chief. The runner offers it to the program and passes each call on.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "ChiefTool".
+ */
+export interface ChiefTool {
+  name: string;
+  description: string;
+  /**
+   * The JSON Schema of the arguments.
+   */
+  input: {
+    [k: string]: unknown;
+  };
+}
+/**
+ * Runner -> Hub, POST /v1/runner/chief/{run}/tool: the program calls a tool. 409: this run is over.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "ChiefToolCall".
+ */
+export interface ChiefToolCall {
+  name: string;
+  /**
+   * As the model wrote them.
+   */
+  args: {
+    [k: string]: unknown;
+  };
+}
+/**
+ * Hub -> runner, the answer of POST /v1/runner/chief/{run}/tool, for the model.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "ChiefToolResult".
+ */
+export interface ChiefToolResult {
+  text: string;
+  /**
+   * The text says why there is no result.
+   */
+  failed: boolean;
 }
 /**
  * Runner -> Hub, POST /v1/runner/chief/{run}/progress, once a second while the text grows and every 5 seconds otherwise.

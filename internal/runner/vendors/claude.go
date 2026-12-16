@@ -3,6 +3,7 @@ package vendors
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,16 +66,27 @@ var claude = vendor{
 
 	// With its sandbox as in a task, although there is no command that would run in it: what the
 	// settings ask for is then the same, and the program says whether it has read them.
-	chat: func(program, model, system string) []string {
-		return []string{program, "-p", "--model", model, "--effort", "low", "--permission-mode", "bypassPermissions", "--setting-sources", "", "--strict-mcp-config",
+	chat: func(program, model, system string, tools bool) []string {
+		args := []string{program, "-p", "--model", model, "--effort", "low", "--permission-mode", "bypassPermissions", "--setting-sources", "", "--strict-mcp-config",
 			"--system-prompt", system, "--settings", sandbox.Config + "/" + settingsFile, "--tools", "", "--no-session-persistence",
 			"--output-format", "stream-json", "--include-partial-messages", "--verbose"}
+		if tools {
+			args = append(args, "--mcp-config", sandbox.Config+"/"+toolsFile)
+		}
+		return args
 	},
+	server: func(command []string) ([]byte, error) {
+		return json.Marshal(map[string]any{"mcpServers": map[string]any{claudeServer: map[string]any{"type": "stdio", "command": command[0], "args": command[1:]}}})
+	},
+	toolName: func(name string) string { return "mcp__" + claudeServer + "__" + name },
 
 	read: readClaude,
 }
 
 const claudeInstructions = "Before anything else, read CLAUDE.md in the checkout, or AGENTS.md when there is none, and follow it as the instructions of this project, also for the directories that you change. Skills of the project are in .claude/skills or .agents/skills: read the SKILL.md of one when its task is yours. Git does not show new files with some names here, such as .mcp.json and .claude/settings.json: when your change needs one, add it with git add --force. Your home is /home/agent: your file tools need that path, and ~ means it only in a command."
+
+// claudeServer is the name of our tools there.
+const claudeServer = "hub"
 
 const claudeTools = "Bash,Read,Edit,Write,NotebookEdit,Glob,Grep,Task,TaskStop,Skill"
 
@@ -89,7 +101,7 @@ type claudeLine struct {
 	Event struct {
 		Type         string
 		Delta        struct{ Type, Text string }
-		ContentBlock struct{ Type string } `json:"content_block"`
+		ContentBlock struct{ Type, Name string } `json:"content_block"`
 	}
 	// assistant and user
 	Message struct {
@@ -128,7 +140,7 @@ type claudeBlock struct {
 
 var errNoSandbox = errors.New("claude runs without its sandbox, or does not say that it has one, so the agent could read its sign-in")
 
-var errTools = errors.New("claude has tools that it was not given, or does not say that it has none, so it does not answer here")
+var errTools = errors.New("claude has tools that it was not given, or not those that it was given, so it does not answer here")
 
 func readClaude(t *turn, raw []byte) {
 	var line claudeLine
@@ -142,14 +154,14 @@ func readClaude(t *turn, raw []byte) {
 			t.boxed = line.SandboxEnabled != nil && *line.SandboxEnabled
 			if !t.boxed {
 				t.stop(errNoSandbox)
-			} else if t.task.bare && (line.Tools == nil || len(*line.Tools) > 0) {
+			} else if t.task.bare && !t.hasOnlyOurs(line.Tools) {
 				t.stop(errTools)
 			}
 		}
 	case "stream_event":
 		switch {
 		case !t.task.bare || !t.boxed || t.refused != nil:
-		case isCall(line.Event.ContentBlock.Type):
+		case t.forbids(line.Event.ContentBlock.Type, line.Event.ContentBlock.Name):
 			t.stop(errTools)
 		case line.Event.Type == "message_start":
 			t.soFar = "" // the last message is the answer
@@ -163,7 +175,7 @@ func readClaude(t *turn, raw []byte) {
 			return // a text of the user, which is our own prompt
 		}
 		for _, b := range blocks {
-			if t.task.bare && isCall(b.Type) {
+			if t.task.bare && t.forbids(b.Type, b.Name) {
 				t.stop(errTools) // whatever its first line said
 				return
 			}
@@ -209,8 +221,15 @@ func readClaude(t *turn, raw []byte) {
 	}
 }
 
-// isCall says whether a block is a call of a tool, also of one that runs at the vendor.
-func isCall(block string) bool { return strings.HasSuffix(block, "tool_use") }
+// hasOnlyOurs says whether the program has exactly the tools that it was given. A nil list says nothing.
+func (t *turn) hasOnlyOurs(has *[]string) bool {
+	return has != nil && slices.Equal(slices.Sorted(slices.Values(*has)), slices.Sorted(slices.Values(t.task.has)))
+}
+
+// forbids says whether a block is a call of a tool that is not ours, also of one that runs at the vendor.
+func (t *turn) forbids(block, name string) bool {
+	return strings.HasSuffix(block, "tool_use") && (block != "tool_use" || !slices.Contains(t.task.has, name))
+}
 
 // claudeText returns the text of a tool's result: a string, or a list of blocks.
 func claudeText(raw json.RawMessage) string {

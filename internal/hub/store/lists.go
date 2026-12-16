@@ -1,6 +1,9 @@
 package store
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+)
 
 // Lists of plain strings are stored as JSON, also two in one object. They are not wire input, and this
 // file does not import pkg/schema, so it may decode them by itself.
@@ -41,3 +44,11 @@ func (r ChiefRefs) format() string {
 }
 
 func (r *ChiefRefs) parse(raw string) error { return json.Unmarshal([]byte(raw), r) }
+
+func (r *ChiefRefs) add(refs []string) {
+	for _, ref := range refs {
+		if !slices.Contains(r.All, ref) {
+			r.All = append(r.All, ref)
+		}
+	}
+}

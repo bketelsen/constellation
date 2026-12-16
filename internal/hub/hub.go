@@ -167,6 +167,7 @@ func (h *Hub) routes(mux interface {
 	mux.HandleFunc("POST "+runnerproto.ChiefPath+"/next", h.guardChiefRunner(h.serveChiefNext))
 	mux.HandleFunc("POST "+runnerproto.ChiefPath+"/{run}/progress", h.guardChiefRunner(h.serveChiefProgress))
 	mux.HandleFunc("POST "+runnerproto.ChiefPath+"/{run}/done", h.guardChiefRunner(h.serveChiefDone))
+	mux.HandleFunc("POST "+runnerproto.ChiefPath+"/{run}/tool", h.guardChiefRunner(h.serveChiefTool))
 	mux.HandleFunc("POST /v1/session", h.servePair)
 	mux.HandleFunc("GET /v1/events", h.guardOwner(h.serveEvents))
 	mux.HandleFunc("GET /v1/snapshot", h.guard(auth.Client, h.serveSnapshot))

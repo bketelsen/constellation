@@ -1,6 +1,12 @@
 {
   "valid": [
     {"name": "turn of the chief", "def": "ChiefTurn", "value": {"run": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "model": "sonnet", "system": "Answer.", "prompt": "What needs me?"}},
+    {"name": "turn of the chief with tools", "def": "ChiefTurn", "value": {"run": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "model": "sonnet", "system": "Answer.", "prompt": "What needs me?", "tools": [
+      {"name": "issue", "description": "One open issue.", "input": {"type": "object", "properties": {"number": {"type": "integer"}}, "required": ["number"]}}]}},
+    {"name": "a runner that has tools", "def": "ChiefNext", "value": {"tools": true}},
+    {"name": "a runner from before the tools", "def": "ChiefNext", "value": {}},
+    {"name": "call of a tool of the chief", "def": "ChiefToolCall", "value": {"name": "issue", "args": {"project": "web", "number": 7}}},
+    {"name": "result of a tool of the chief", "def": "ChiefToolResult", "value": {"text": "there is no such tool", "failed": true}},
     {"name": "progress of the chief", "def": "ChiefProgress", "value": {"text": ""}},
     {"name": "end of a run of the chief", "def": "ChiefGoOn", "value": {"goOn": false}},
     {"name": "answer of the chief", "def": "ChiefDone", "value": {"status": "done", "text": "Nothing.", "usage": {"input": 1, "output": 2, "cacheRead": 3, "cacheWrite": 4, "totalTokens": 10, "cost": 0.1}}},
@@ -29,6 +35,8 @@
     {"name": "task.ack", "value": {"type": "task.ack", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"leaseId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Y"}}}
   ],
   "invalid": [
+    {"name": "call of a tool of the chief without arguments", "def": "ChiefToolCall", "value": {"name": "issue"}},
+    {"name": "result of a tool of the chief that does not say whether it failed", "def": "ChiefToolResult", "value": {"text": "fine"}},
     {"name": "turn of the chief without a model", "def": "ChiefTurn", "value": {"run": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "model": "", "system": "Answer.", "prompt": "What needs me?"}},
     {"name": "hello that claims isolation", "value": {"type": "hello", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"runnerId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Z", "version": "0.1.0", "slots": 2, "facts": {"os": "linux", "arch": "amd64", "cpus": 8, "memoryMiB": 16000, "tools": {"go": "1.27.5", "git": ""}}, "labels": ["os:linux", "tool:go", "gpu"], "isolation": "sandbox"}}},
     {"name": "hello that claims trust", "value": {"type": "hello", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "data": {"runnerId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3Z", "version": "0.1.0", "slots": 2, "facts": {"os": "linux", "arch": "amd64", "cpus": 8, "memoryMiB": 16000, "tools": {"go": "1.27.5", "git": ""}}, "labels": ["os:linux", "tool:go", "gpu"], "trust": {"isolation": "sandbox"}}}},

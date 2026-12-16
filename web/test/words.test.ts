@@ -110,8 +110,9 @@ test("an answer has the records that it names: alone as a card, in a sentence as
   // A pull request has no card, also when it is alone.
   assert.deepEqual(answerParts("- [[pull/acme/web/7]]"), [{ text: ["- ", { kind: "pull", repo: "acme/web", number: 7 }, ""] }]);
   assert.deepEqual(answerParts("a\n\n  b"), [{ text: ["a", "\n", "", "\n", "  b"] }]);
+  assert.deepEqual(answerParts("[[issue/web/83]]\n[[project/my-web]]"), [{ text: ["", { kind: "issue", project: "web", number: 83 }, "", "\n", "", { kind: "project", project: "my-web" }, ""] }]);
   // A second time it is a name, so that an answer cannot fill the page with cards.
   assert.deepEqual(answerParts(`[[delivery/${id}]]\n[[delivery/${id}]]\n[[proposal/${id}]]`), [{ card: d }, { text: ["", d, ""] }, { card: { kind: "proposal", id } }]);
   assert.deepEqual(answerParts(""), []);
-  for (const text of ["[[delivery/x]]", `[[delivery/${id}`, "[[pull/acme/web/0]]", "[[pull/../web/a]]", "[[issue/web/83]]", "[[javascript:x]]"]) assert.deepEqual(answerParts(text), [{ text: [text] }]);
+  for (const text of ["[[delivery/x]]", `[[delivery/${id}`, "[[pull/acme/web/0]]", "[[pull/../web/a]]", "[[issue/web/0]]", "[[issue/../83]]", "[[project/]]", "[[project/a b]]", "[[javascript:x]]"]) assert.deepEqual(answerParts(text), [{ text: [text] }]);
 });

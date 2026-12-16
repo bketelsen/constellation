@@ -82,6 +82,8 @@ function Answer({ turn, chief, now }: { turn: ChiefTurn; chief: Chief; now: Now 
 /** A record inside of a sentence. */
 function Name({ r, chief }: { r: Ref; chief: Chief }) {
   if (r.kind === "pull") return <Link to={`https://github.com/${r.repo}/pull/${r.number}`}>{r.repo}#{r.number}</Link>;
+  if (r.kind === "issue") return <a href={`#issue/${r.project}/${r.number}`}>{r.project}#{r.number}</a>;
+  if (r.kind === "project") return <>{r.project}</>;
   if (r.kind === "proposal") {
     const p = chief.proposals.find((p) => p.id === r.id);
     return <a href={`#proposal/${r.id}`}>{p ? title(p) : "A change of a project that does not wait any more"}</a>;

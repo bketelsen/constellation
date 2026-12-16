@@ -307,6 +307,14 @@
         "authorEmail": { "type": "string", "minLength": 1 }
       }
     },
+    "ChiefNext": {
+      "description": "Runner -> Hub, POST /v1/runner/chief/next: the runner waits for a question. An older Hub does not read it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tools": { "type": "boolean", "default": false, "description": "This runner can pass on the calls of tools. Without it a question comes without any." }
+      }
+    },
     "ChiefTurn": {
       "description": "Hub -> runner, the answer of POST /v1/runner/chief/next: one question of the owner for the chief (ADR-0030). It is no task and takes no slot. Not a message of the WebSocket, like the other Chief types.",
       "type": "object",
@@ -316,7 +324,39 @@
         "run": { "$ref": "events.schema.json#/$defs/Ulid", "description": "Names this run in the later requests. A turn that is given out again gets another one, and nothing with the older one counts." },
         "model": { "type": "string", "minLength": 1, "description": "A model of Claude Code." },
         "system": { "type": "string", "minLength": 1, "description": "The rules, instead of those that the program has for coding." },
-        "prompt": { "type": "string", "minLength": 1 }
+        "prompt": { "type": "string", "minLength": 1 },
+        "tools": { "type": "array", "items": { "$ref": "#/$defs/ChiefTool" }, "description": "All that the program may have. Left out for a runner that did not ask for them." }
+      }
+    },
+    "ChiefTool": {
+      "description": "A tool of the Hub for the chief. The runner offers it to the program and passes each call on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "input"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z_]{0,39}$" },
+        "description": { "type": "string", "minLength": 1 },
+        "input": { "type": "object", "additionalProperties": true, "description": "The JSON Schema of the arguments." }
+      }
+    },
+    "ChiefToolCall": {
+      "description": "Runner -> Hub, POST /v1/runner/chief/{run}/tool: the program calls a tool. 409: this run is over.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "args"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 200 },
+        "args": { "type": "object", "additionalProperties": true, "description": "As the model wrote them." }
+      }
+    },
+    "ChiefToolResult": {
+      "description": "Hub -> runner, the answer of POST /v1/runner/chief/{run}/tool, for the model.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "failed"],
+      "properties": {
+        "text": { "type": "string" },
+        "failed": { "type": "boolean", "description": "The text says why there is no result." }
       }
     },
     "ChiefProgress": {

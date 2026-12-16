@@ -15,6 +15,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/bketelsen/constellation/internal/hub"
+	"github.com/bketelsen/constellation/internal/hub/chief"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runner/executor"
 	"github.com/bketelsen/constellation/internal/runner/sandbox/sandboxtest"
@@ -152,12 +153,16 @@ func TestChiefOfTheRunner(t *testing.T) {
 	s, _, _ := newStoppedSystem(t, time.Minute, func(h *hub.Hub) { h.Chief = "sonnet" })
 	signIn, bin, alive := t.TempDir(), t.TempDir(), newPipe(t)
 	claude := filepath.Join(bin, "claude")
+	var names []string
+	for _, tool := range chief.Tools() {
+		names = append(names, `"mcp__hub__`+tool.Name+`"`)
+	}
 	write := func(answer string) {
 		t.Helper()
 		err := os.WriteFile(claude, []byte(`#!/bin/bash
 			[ "$1" = --version ] && { echo '2.1.346 (Claude Code)'; exit; }
 			prompt=$(cat)
-			echo '{"type":"system","subtype":"init","sandbox_enabled":true,"tools":[]}'
+			echo '{"type":"system","subtype":"init","sandbox_enabled":true,"tools":[`+strings.Join(names, ",")+`]}'
 			[[ $prompt == *"What needs me?"* ]] || exit 1
 			`+answer+"\n"), 0o700)
 		if err != nil {
@@ -185,7 +190,12 @@ func TestChiefOfTheRunner(t *testing.T) {
 	wait(t, box.ended, "the runner")
 	wait(t, alive.gone, "the end of the program")
 
-	write(`echo '{"type":"result","subtype":"success","result":"One needs you.","usage":{"output_tokens":4}}'`)
+	// A call of a tool goes from the sandbox through the runner to the Hub and back.
+	write(`coproc tools { /run/constellation/init constellation-sandbox-tools; }
+			echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"projects","arguments":{}}}' >&${tools[1]}
+			read -r line <&${tools[0]}
+			[[ $line == *'"isError":false'* && $line == *cannotBeRead* ]] || exit 1
+			echo '{"type":"result","subtype":"success","result":"One needs you.","usage":{"output_tokens":4}}'`)
 	again := start()
 	var turn store.ChiefTurn
 	for end := time.Now().Add(patience); ; {
@@ -197,7 +207,7 @@ func TestChiefOfTheRunner(t *testing.T) {
 			break
 		}
 	}
-	if turn.State != api.ChiefTurnStateDone || turn.Answer != "One needs you." {
+	if turn.State != api.ChiefTurnStateDone || turn.Answer != "One needs you." || turn.Calls != 1 {
 		t.Errorf("%+v", turn)
 	}
 	if err := again.Process.Signal(os.Interrupt); err != nil {

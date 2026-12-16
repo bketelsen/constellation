@@ -122,6 +122,32 @@ func (j *ChiefGoOn) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Runner -> Hub, POST /v1/runner/chief/next: the runner waits for a question. An
+// older Hub does not read it.
+type ChiefNext struct {
+	// This runner can pass on the calls of tools. Without it a question comes without
+	// any.
+	Tools bool `json:"tools,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefNext) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	type Plain ChiefNext
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if v, ok := raw["tools"]; !ok || v == nil {
+		plain.Tools = false
+	}
+	*j = ChiefNext(plain)
+	return nil
+}
+
 // Runner -> Hub, POST /v1/runner/chief/{run}/progress, once a second while the
 // text grows and every 5 seconds otherwise.
 type ChiefProgress struct {
@@ -150,6 +176,119 @@ func (j *ChiefProgress) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A tool of the Hub for the chief. The runner offers it to the program and passes
+// each call on.
+type ChiefTool struct {
+	// Description corresponds to the JSON schema field "description".
+	Description string `json:"description"`
+
+	// The JSON Schema of the arguments.
+	Input ChiefToolInput `json:"input"`
+
+	// Name corresponds to the JSON schema field "name".
+	Name string `json:"name"`
+}
+
+// Runner -> Hub, POST /v1/runner/chief/{run}/tool: the program calls a tool. 409:
+// this run is over.
+type ChiefToolCall struct {
+	// As the model wrote them.
+	Args ChiefToolCallArgs `json:"args"`
+
+	// Name corresponds to the JSON schema field "name".
+	Name string `json:"name"`
+}
+
+// As the model wrote them.
+type ChiefToolCallArgs map[string]interface{}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefToolCall) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["args"]; raw != nil && !ok {
+		return fmt.Errorf("field args in ChiefToolCall: required")
+	}
+	if _, ok := raw["name"]; raw != nil && !ok {
+		return fmt.Errorf("field name in ChiefToolCall: required")
+	}
+	type Plain ChiefToolCall
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Name)) > 200 {
+		return fmt.Errorf("field %s length: must be <= %d", "name", 200)
+	}
+	*j = ChiefToolCall(plain)
+	return nil
+}
+
+// The JSON Schema of the arguments.
+type ChiefToolInput map[string]interface{}
+
+// Hub -> runner, the answer of POST /v1/runner/chief/{run}/tool, for the model.
+type ChiefToolResult struct {
+	// The text says why there is no result.
+	Failed bool `json:"failed"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text string `json:"text"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefToolResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["failed"]; raw != nil && !ok {
+		return fmt.Errorf("field failed in ChiefToolResult: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in ChiefToolResult: required")
+	}
+	type Plain ChiefToolResult
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ChiefToolResult(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChiefTool) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["description"]; raw != nil && !ok {
+		return fmt.Errorf("field description in ChiefTool: required")
+	}
+	if _, ok := raw["input"]; raw != nil && !ok {
+		return fmt.Errorf("field input in ChiefTool: required")
+	}
+	if _, ok := raw["name"]; raw != nil && !ok {
+		return fmt.Errorf("field name in ChiefTool: required")
+	}
+	type Plain ChiefTool
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Description)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "description", 1)
+	}
+	if matched, _ := regexp.MatchString(`^[a-z][a-z_]{0,39}$`, string(plain.Name)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Name", `^[a-z][a-z_]{0,39}$`)
+	}
+	*j = ChiefTool(plain)
+	return nil
+}
+
 // Hub -> runner, the answer of POST /v1/runner/chief/next: one question of the
 // owner for the chief (ADR-0030). It is no task and takes no slot. Not a message
 // of the WebSocket, like the other Chief types.
@@ -166,6 +305,9 @@ type ChiefTurn struct {
 
 	// The rules, instead of those that the program has for coding.
 	System string `json:"system"`
+
+	// All that the program may have. Left out for a runner that did not ask for them.
+	Tools []ChiefTool `json:"tools,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

@@ -9,7 +9,7 @@ import (
 	"github.com/bketelsen/constellation/internal/clock"
 )
 
-// A turn from before the references is still there with its answer, and has none.
+// A turn from before the references and the calls of tools is still there with its answer, and has none.
 func TestRefsMigration(t *testing.T) {
 	now := clock.NewFake(time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC))
 	path := filepath.Join(t.TempDir(), "hub.db")
@@ -35,7 +35,7 @@ func TestRefsMigration(t *testing.T) {
 	}
 	defer fresh.Close() //nolint:errcheck // the test is over
 	turns, err := fresh.ChiefTurns(t.Context(), 1)
-	if err != nil || len(turns) != 1 || turns[0].Answer != "Nothing." || len(turns[0].Refs.All)+len(turns[0].Refs.NeedsYou) != 0 {
+	if err != nil || len(turns) != 1 || turns[0].Answer != "Nothing." || turns[0].Calls != 0 || len(turns[0].Refs.All)+len(turns[0].Refs.NeedsYou) != 0 {
 		t.Errorf("%+v, %v", turns, err)
 	}
 }

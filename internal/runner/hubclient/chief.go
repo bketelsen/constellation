@@ -16,6 +16,7 @@ import (
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/huburl"
+	"github.com/bketelsen/constellation/internal/runner/mcp"
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -33,6 +34,8 @@ const (
 	chiefMissing = 30 * time.Second
 	// chiefRefused is the wait after any other refusal. Most need a new token, and so a new start.
 	chiefRefused = 5 * time.Minute
+	// chiefCall is how long a call of a tool is tried.
+	chiefCall = 20 * time.Second
 	// Text goes out at most once in chiefPace, and a sign of life without any once in chiefSign.
 	chiefPace = time.Second
 	chiefSign = 5 * time.Second
@@ -56,9 +59,9 @@ type Chief struct {
 	Client     *http.Client
 	Clock      clock.Clock
 	Logger     *slog.Logger
-	// Answer runs the program. It calls say with the whole text so far, and returns soon after ctx
-	// has ended.
-	Answer func(ctx context.Context, turn runner.ChiefTurn, say func(text string)) (ChiefAnswer, error)
+	// Answer runs the program. It calls say with the whole text so far, and call for each call of a tool of the
+	// turn, also for several at once. It returns soon after ctx has ended.
+	Answer func(ctx context.Context, turn runner.ChiefTurn, say func(text string), call mcp.Call) (ChiefAnswer, error)
 }
 
 // refusedError is an answer that asking again does not change.
@@ -80,7 +83,7 @@ func (c Chief) Run(ctx context.Context) error {
 	backoff, told := minBackoff, 0
 	for ctx.Err() == nil {
 		var turn runner.ChiefTurn
-		got, err := c.post(ctx, "/next", struct{}{}, &turn)
+		got, err := c.post(ctx, "/next", runner.ChiefNext{Tools: true}, &turn)
 		refused, isRefused := errors.AsType[*refusedError](err)
 		switch {
 		case ctx.Err() != nil:
@@ -186,7 +189,9 @@ func (c Chief) run(ctx context.Context, turn runner.ChiefTurn) {
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		answer, failure = c.Answer(work, turn, text.say)
+		answer, failure = c.Answer(work, turn, text.say, func(ctx context.Context, name string, args map[string]any) (string, bool) {
+			return c.call(ctx, turn, name, args)
+		})
 	}()
 	over := c.follow(work, turn, text, ended, log)
 	cancel()
@@ -215,6 +220,26 @@ func (c Chief) run(ctx context.Context, turn runner.ChiefTurn) {
 		if errors.As(err, new(*refusedError)) || ctx.Err() != nil || !c.Clock.Now().Before(giveUp) {
 			log.Warn("the Hub does not take the answer of the chief", "error", err)
 			return
+		}
+		c.pause(ctx, minBackoff)
+	}
+}
+
+// call passes the call of a tool on to the Hub. A tool only reads, so one whose answer was lost is asked again,
+// for example when the Hub starts again.
+func (c Chief) call(ctx context.Context, turn runner.ChiefTurn, name string, args map[string]any) (text string, failed bool) {
+	if args == nil {
+		args = map[string]any{} // the contract has no null
+	}
+	giveUp := c.Clock.Now().Add(chiefCall)
+	for {
+		var result runner.ChiefToolResult
+		_, err := c.post(ctx, "/"+string(turn.Run)+"/tool", runner.ChiefToolCall{Name: name, Args: args}, &result)
+		switch {
+		case err == nil:
+			return result.Text, result.Failed
+		case errors.As(err, new(*refusedError)), ctx.Err() != nil, !c.Clock.Now().Before(giveUp):
+			return "the Hub gives no answer", true
 		}
 		c.pause(ctx, minBackoff)
 	}

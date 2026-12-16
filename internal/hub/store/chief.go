@@ -21,6 +21,9 @@ var chiefSQL string
 //go:embed refs.sql
 var refsSQL string
 
+//go:embed calls.sql
+var callsSQL string
+
 const (
 	// ChiefPatience is how long a question waits for a runner, and a run for the next word of it.
 	ChiefPatience = time.Minute
@@ -53,8 +56,9 @@ type ChiefTurn struct {
 	Retry, First, Ended   time.Time // zero when there is none
 	Input, Output         int
 	CacheRead, CacheWrite int
-	// Refs are those of the newest run.
-	Refs ChiefRefs
+	// Refs are those of the newest run, and Calls how often it has used a tool.
+	Refs  ChiefRefs
+	Calls int
 }
 
 // Open says whether the turn goes on.
@@ -63,13 +67,13 @@ func (t ChiefTurn) Open() bool {
 }
 
 const chiefColumns = `id, browser, question, at, fresh, state, reason, answer, model, runner_id, run_id,
-	CASE WHEN state = 'running' THEN min(until, run_until) ELSE until END, retry_at, first_at, ended_at, input, output, cache_read, cache_write, refs`
+	CASE WHEN state = 'running' THEN min(until, run_until) ELSE until END, retry_at, first_at, ended_at, input, output, cache_read, cache_write, refs, calls`
 
 func scanChief(scan func(...any) error) (t ChiefTurn, err error) {
 	var at, until, retry, first, ended int64
 	var refs string
 	err = scan(&t.ID, &t.Browser, &t.Question, &at, &t.Fresh, &t.State, &t.Reason, &t.Answer, &t.Model, &t.RunnerID, &t.RunID,
-		&until, &retry, &first, &ended, &t.Input, &t.Output, &t.CacheRead, &t.CacheWrite, &refs)
+		&until, &retry, &first, &ended, &t.Input, &t.Output, &t.CacheRead, &t.CacheWrite, &refs, &t.Calls)
 	for to, from := range map[*time.Time]int64{&t.At: at, &t.Until: until, &t.Retry: retry, &t.First: first, &t.Ended: ended} {
 		if from != 0 {
 			*to = time.UnixMilli(from).UTC()
@@ -185,7 +189,7 @@ func (s *Store) TakeChief(ctx context.Context, id, runnerID, model string, refs 
 			WHERE id = ? AND state = 'running' AND runner_id = ? AND runs >= ?`, now, id, runnerID, chiefRuns); err != nil {
 			return err
 		}
-		if ok, err = update(ctx, tx, `UPDATE chief_turns SET state = 'running', runner_id = ?1, run_id = ?2, runs = runs + 1, model = ?3, answer = '', first_at = 0, until = ?4, run_until = ?5, refs = ?7
+		if ok, err = update(ctx, tx, `UPDATE chief_turns SET state = 'running', runner_id = ?1, run_id = ?2, runs = runs + 1, model = ?3, answer = '', first_at = 0, until = ?4, run_until = ?5, refs = ?7, calls = 0
 			WHERE id = ?6 AND (state = 'waiting' OR state = 'running' AND runner_id = ?1)`,
 			runnerID, ulid.Make().String(), model, now+ChiefPatience.Milliseconds(), now+ChiefRunTime.Milliseconds(), id, refs.format()); err != nil || !ok {
 			return err
@@ -194,6 +198,48 @@ func (s *Store) TakeChief(ctx context.Context, id, runnerID, model string, refs 
 		return err
 	})
 	return t, ok, err
+}
+
+// ChiefCall notes that a run uses a tool. It returns how many calls it has with this one, and whether the
+// run goes on, as SayChief does.
+func (s *Store) ChiefCall(ctx context.Context, runnerID, runID string) (calls int, goOn bool, err error) {
+	err = s.chief(ctx, func(tx *tx, _ int64) error {
+		t, found, err := chiefRun(ctx, tx, runnerID, runID)
+		if err != nil || !found {
+			return err
+		}
+		calls = t.Calls + 1
+		goOn, err = update(ctx, tx, "UPDATE chief_turns SET calls = ? WHERE id = ?", calls, t.ID)
+		return err
+	})
+	return calls, goOn, err
+}
+
+// GiveChief adds references to those that a run was given. It returns false when the run is over: then it must not
+// get the records either.
+func (s *Store) GiveChief(ctx context.Context, runnerID, runID string, refs []string) (goOn bool, err error) {
+	err = s.chief(ctx, func(tx *tx, _ int64) error {
+		t, found, err := chiefRun(ctx, tx, runnerID, runID)
+		if err != nil || !found {
+			return err
+		}
+		t.Refs.add(refs)
+		goOn, err = update(ctx, tx, "UPDATE chief_turns SET refs = ? WHERE id = ?", t.Refs.format(), t.ID)
+		return err
+	})
+	return goOn, err
+}
+
+// chiefRun returns the turn of a run that goes on, of a runner whose token is valid.
+func chiefRun(ctx context.Context, tx *tx, runnerID, runID string) (t ChiefTurn, found bool, err error) {
+	if valid, err := validToken(ctx, tx, runnerID); err != nil || !valid {
+		return t, false, err
+	}
+	t, err = scanChief(tx.QueryRowContext(ctx, "SELECT "+chiefColumns+" FROM chief_turns WHERE state = 'running' AND runner_id = ? AND run_id = ?", runnerID, runID).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, false, nil
+	}
+	return t, err == nil, err
 }
 
 // Named returns the deliveries with these ids, and all changes of projects that wait for the owner, as

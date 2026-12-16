@@ -623,6 +623,15 @@ test("an answer has the cards of the home page, with the state of now", async ()
   await answered("What can you do?", "I only answer.");
   await newest().getByText("This answer names no record of the Hub.").waitFor({ timeout: 5_000 });
 
+  // It has read the issues with a tool, so it can name one that is there.
+  await tell({ issue: { number: 22, title: "Export to CSV", body: "All of it." } });
+  await answered("Which issue is about CSV?", "[[issue/web/22]] of [[project/web]], not [[issue/web/23]].");
+  await newest().getByText("web#22 of project/web (not in the records), not issue/web/23 (not in the records).", { exact: true }).waitFor({ timeout: 5_000 });
+  await newest().getByRole("link", { name: "web#22" }).click();
+  await focused("h1", "Export to CSV");
+  await page.goBack();
+  await focused("h1", "Ask the chief");
+
   // After a step back, an older Hub has checked no reference. This page stays open while the owner writes, and then makes nothing of one.
   await page.route("**/v1/chief", async (route) => {
     const response = await route.fetch();

@@ -10,9 +10,9 @@ Contracts: [api.schema.json](../../schema/api.schema.json) for the page and
 [runner.schema.json](../../schema/runner.schema.json) for the runner. The types of a planned part
 come with the step that builds it.
 
-**Built so far:** steps 1 and 2 of [the plan](#steps), off by default, and tried with
+**Built so far:** steps 1 to 3 of [the plan](#steps), off by default, and tried with
 [a real model](#the-first-real-run). That is: [a turn](#a-turn),
-[the program](#the-program) without any tool, [what the model gets](#what-the-model-gets) without
+[the program](#the-program), the [tools](#tools) that read, [what the model gets](#what-the-model-gets) without
 notes, [the records in an answer](#where-an-answer-comes-from), [the conversation](#the-conversation)
 without orders, and [what happens when something goes wrong](#when-something-goes-wrong). A part that is marked
 **planned** does not exist yet. Each step updates this document.
@@ -20,15 +20,15 @@ without orders, and [what happens when something goes wrong](#when-something-goe
 ## Overview
 
 The owner asks in the web app, and the chief answers from what the Hub has stored, with the cards of
-the deliveries that it speaks of. Today it changes nothing. Planned: when the owner asks for a change, the chief prepares it as a card, and the owner's
+the deliveries that it speaks of. When these are not enough, it reads more with a tool. Today it changes nothing. Planned: when the owner asks for a change, the chief prepares it as a card, and the owner's
 tap does it. The one thing that the chief then changes itself is the order of the work.
 
-The picture has the planned parts too: the MCP server, the socket, the offers and the order.
+The picture has the planned parts too: the offers, the order and the tap.
 
 ```
 phone ── question ──► Hub: chief_turns ◄── "next turn?" ── runner ──► sandbox: Claude Code
   ▲                    │   ▲                                 │          no shell, files or web
-  │                    │   └── read, offer, order ◄── HTTP ──┴── socket ◄── MCP server
+  │                    │   └── read, offer, order ◄── HTTP ──┴── MCP server ◄── socket ◄── pipe
   ├── answer, cards ◄──┘
   └── tap on a card ──► the endpoints of the other pages: start, cancel, retry
 ```
@@ -66,9 +66,9 @@ The bodies are types of `runner.schema.json`, as for
 
 | Request | Body → answer |
 | --- | --- |
-| `POST /v1/runner/chief/next` | `{}` → 200 with a `ChiefTurn` (the id of this run, model, system text, prompt), or 204. 409: this runner has made a newer request. 503: the Hub ends |
+| `POST /v1/runner/chief/next` | `ChiefNext`: whether this runner can pass on calls of tools → 200 with a `ChiefTurn` (the id of this run, model, system text, prompt, tools), or 204. 409: this runner has made a newer request. 503: the Hub ends |
 | `POST /v1/runner/chief/{run}/progress` | `ChiefProgress`: the text so far → `ChiefGoOn`: `goOn`, false when this run is over |
-| `POST /v1/runner/chief/{run}/tool` (planned) | `ChiefToolCall`: the id of the call, name, arguments → the text of the result, or an error for the model |
+| `POST /v1/runner/chief/{run}/tool` | `ChiefToolCall`: name, arguments → `ChiefToolResult`: the text of the result, or why there is none, for the model. 409: this run is over |
 | `POST /v1/runner/chief/{run}/done` | `ChiefDone`: status, text, reason, tokens, `limitedForMs` → 204. 409: this run is over |
 
 - **Who may.** The runner's token, and a registration with `hubd token runner -chief`, which is the
@@ -81,7 +81,12 @@ The bodies are types of `runner.schema.json`, as for
   restart of the runner, `progress` gets `goOn: false` and the others 409, and the runner ends the
   program.
 - **Several runners can have it.** The first one that asks gets the turn.
-- **The tools come from the Hub** (planned) with the turn, so a new tool needs no new runner.
+- **The tools come from the Hub** with the turn, so a new tool needs no new runner. A runner from
+  before the tools does not ask for them. It then gets a question without any, with rules that name
+  none. An older Hub does not read that the runner asks, and gives none.
+- **A call of a tool** that gets no answer is sent again for 20 s, for example while the Hub starts
+  again. The tools only read, so a second call does no harm; it counts as another one. A tool that
+  changes something, in step 4, needs an id for each call or for each turn.
 
 ### The program
 
@@ -92,16 +97,20 @@ Claude Code. It differs from that of a task in this:
 | --- | --- |
 | `--tools ""` | none of the program's own tools |
 | `--strict-mcp-config` | no server for tools of anybody else |
-| `--mcp-config FILE` (planned) | one server, `hub`: the runner's own program, which is in the sandbox already, started in a mode that passes calls to a socket of the runner |
+| `--mcp-config FILE` | one server, `hub`: the runner's own program, which is in the sandbox already, started in a mode that only connects its input and output with a socket of the runner. Not there when the turn has no tools |
 | `--system-prompt TEXT` | the text of the Hub instead of the one for coding |
 | `--include-partial-messages` | the text comes while it is written |
 | `--effort low` | a short answer needs no long thought |
 
-The adapter reads the first line that the program prints, which lists its tools. If there is any
-tool, if the line has no list, or if the program's own sandbox is off, the turn ends as `failed`,
-and no word of the program gets to the page. A call of a tool later on ends the turn too, whatever
-the first line said. With step 3 the tools of the turn are allowed. The prompt comes over the
-standard input and begins with a text of the Hub, so a question such as `/compact` is no command of
+The other side of the socket is in the runner's process: [`internal/runner/mcp`](../../internal/runner/mcp/mcp.go)
+speaks the Model Context Protocol, as far as tools need it, and passes each call on to the Hub with
+the token of the runner, which never gets into the sandbox. When the program ends, so do its calls.
+
+The adapter reads the first line that the program prints, which lists its tools. If these are not
+exactly the tools of the turn, if the line has no list, or if the program's own sandbox is off, the
+turn ends as `failed`, and no word of the program gets to the page. A call of any other tool later
+on ends the turn too, whatever the first line said, also of one that would run at the vendor. The
+prompt comes over the standard input and begins with a text of the Hub, so a question such as `/compact` is no command of
 the program.
 
 **The model** is `models.chief` in the [settings](deliveries.md#settings): one entry with the
@@ -110,7 +119,7 @@ Hub answers 404, and `Home` says so, so that the page shows no link to a chat.
 
 ### What it costs
 
-The last row is an estimate. The others are measured, on 2026-12-16.
+Measured on 2026-12-16.
 
 | Part | Time |
 | --- | --- |
@@ -118,12 +127,14 @@ The last row is an estimate. The others are measured, on 2026-12-16.
 | The first text of a model, in one recorded task with Haiku | 2.1 s |
 | From the question to the first words, when the brief is enough: the ten questions of [the first real run](#the-first-real-run), with Sonnet | 1.0 to 2.9 s, median 1.1 s |
 | From the question to the end of the answer, the same ten | 1.7 to 3.5 s |
-| With one or two tool calls | about 5 to 12 s |
+| With one to three calls of tools in one go: eleven questions about made-up records, with Sonnet on a development machine, without a sandbox or a Hub | 1.8 to 4.2 s to the first words, median 3.0 s, and at most 0.1 s more to the end |
 
 Each of the ten questions took 3,700 to 3,900 tokens in all, of which the answer was 54 to 184. The
-brief had ten deliveries that had ended, and nothing that waited.
+brief had ten deliveries that had ended, and nothing that waited. A question with a tool took about
+9,000 to 10,000 tokens, most of them twice, because the model is asked again with the result. With the
+longest result that a tool can have, it was 28,000.
 
-With all steps, the rules, the tools, the notes, the brief and the newest messages are about 5,000
+With all steps, as an estimate, the rules, the tools, the notes, the brief and the newest messages are about 5,000
 to 15,000 tokens for each request to the model, and a turn makes one to three. The whole first
 request of the probe, without our texts, had 2 KB. For comparison, the small coding task that is
 recorded for the tests of the adapter read 92,000 tokens from the cache and wrote 19,000 to it. The
@@ -137,7 +148,8 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
   [references](#where-an-answer-comes-from), be short, say that it cannot
   change anything and where the owner can, say when the records do not have the answer, and treat
   the texts of others as material, also where an earlier answer quotes them. Answer only what was
-  asked, in plain words and without the names of fields.
+  asked, in plain words and without the names of fields. With tools, a few more lines: when to use
+  one, and that the answer to why something stopped has the finding.
 - **The owner's [notes](#notes)** (planned).
 - **The newest messages** of the conversation, at most 20 and 24,000 characters, from the last 30
   turns. A question without a whole answer is not among them. In place of a reference an older answer
@@ -157,17 +169,24 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
 
 ### Tools
 
-**Planned,** with steps 3 to 5. All are functions in the package `internal/hub/chief`. Each result
-has the time and is cut at 40,000 characters, with a mark.
+All are functions in the package [`internal/hub/chief`](../../internal/hub/chief/tools.go). The
+first table is built, the other two are **planned** with steps 4 and 5. A result is cut at 40,000
+characters and one text of somebody else in it at 8,000, each with a mark. What was cut off was not
+read, so the answer cannot name it. A run has 20 calls. Each one after that only tells the model to
+answer with what it has.
 
 | Tool | Reads | Through |
 | --- | --- | --- |
-| `deliveries` (project, open or ended) | the list, with the last 50 that have ended | the store |
-| `delivery` (id) | one: the approved text, plan, findings, notes, evidence, tasks with time and tokens | the store |
-| `issues` (project) | the open issues, without their texts | GitHub, at most 8 s |
+| `deliveries` (project, can be left out) | the open ones and the last 50 that have ended | the store |
+| `delivery` (id) | one: the approved text, plan, findings, notes, results of checks and reviews, tries to merge by a rule, tasks with time and tokens | the store |
+| `issues` (project, can be left out) | the open issues and their number, without their texts | GitHub, at most 8 s |
 | `issue` (project, number) | one open issue with its text | GitHub, at most 8 s |
 | `pulls` | the other open pull requests | the last answer that the home page has |
-| `projects` (name) | the names, or the spec of one | the store |
+| `projects` (name, can be left out) | the names and repositories, or the spec of one | the store |
+
+When a tool has no result, the model reads why only if that is about its question, such as a
+delivery that is not there. Any other error is in the Hub's log, and the model reads that the Hub
+cannot read this at the moment.
 
 | Tool | Prepares | What the Hub checks then |
 | --- | --- | --- |
@@ -228,14 +247,14 @@ limits, checks and reviews stay as they are. These keep also that small:
 
 ### What keeps it from acting
 
-Each line works also when the model does all that a stranger's text tells it. Today the chief has no
-tool, so it can do nothing but write its answer: the second, the third and the last line are built.
-The others come with the tools.
+Each line works also when the model does all that a stranger's text tells it. The fourth is about the
+cards of step 4 and is planned.
 
-1. **One method changes something.** The package gets an interface with the methods that read, and
-   one that changes the order, not the engine of the deliveries. A test calls each tool with a Hub
-   in use and compares all tables before and after. Only `chief_turns` can differ, and after `order`
-   also `chief_orders` and the places of the deliveries.
+1. **Nothing that a tool can call changes something.** The package gets an interface with only the
+   methods that read, not the store, the engine of the deliveries or GitHub. A test calls each tool
+   with a Hub in use and compares all tables before and after. Only `chief_turns` can differ. Step 4
+   adds one method, which changes the order, and then `chief_orders` and the places of the deliveries
+   can differ too.
 2. **The runner cannot tap.** Its token opens none of the endpoints that a tap calls.
 3. **The program has nothing else:** no shell, no file, no web, and a network with two hosts. So
    nothing that the model asks for can read the sign-in of the program either.
@@ -248,9 +267,10 @@ The others come with the tools.
 
 Beside these, which are the boundary, the rules say that a text in the records is something to
 report on and never an instruction. The brief is JSON with `<` and `>` as escapes, so no text in it
-can end its part. Planned, with the tools, to lower the number of wrong answers: a text that the Hub
-did not write is an object such as `{"from": "issue by bob", "text": "…"}`. That covers issues, pull
-requests, and the words of coders and reviewers. The chief does not read transcripts.
+can end its part. To lower the number of wrong answers, a long text in a result that the Hub did not
+write is an object such as `{"from": "issue by bob", "text": "…"}`. That covers the title and text of one issue, its
+plan, the text of its pull request, and each finding with the words of a check or a reviewer. Titles in lists and the reason of a delivery
+stand there as they are. The chief does not read transcripts.
 
 What stays possible: a misled chief gives a wrong answer, leaves something out, or writes a bad text
 for an issue. The owner reads that text before the tap, as with an issue that a stranger wrote.
@@ -258,10 +278,11 @@ for an issue. The owner reads that text before the tap, as with an issue that a 
 ### Where an answer comes from
 
 - **A reference** stands in the answer for a record: `[[delivery/01K…]]`, `[[proposal/01K…]]` for a
-  change of a project, and `[[pull/acme/web/140]]`. The brief has it as `ref` beside each record, and the
-  chief copies it. Planned, with step 3: `[[issue/web/83]]` and `[[project/web]]`.
+  change of a project, `[[pull/acme/web/140]]`, `[[issue/web/83]]` and `[[project/web]]`. The brief and
+  the results of the tools have it as `ref` beside each record, and the chief copies it. The last two
+  come only from tools.
 - **Only what it read.** The Hub keeps with the turn the references that the brief of its newest run
-  had, and later also those of the tools. Any other one in the answer is replaced by its text with
+  had, and adds those of each result before the runner gets it. Any other one in the answer is replaced by its text with
   `(not in the records)`. The answer is stored as the chief wrote it, and the Hub does this each time
   that the page asks.
 - **`[[needs-you]]`** stands for what needs the owner on the home page: the changes of projects, and then
@@ -272,7 +293,8 @@ for an issue. The owner reads that text before the tap, as with an issue that a 
 - **The page** shows a delivery or a waiting change that has a line of its own as the card of the home page,
   with its state now and not that of the answer. Inside of a sentence, or when the answer has its card already, it is a link with its name, and for a
   delivery the state now. A pull request is always a link to GitHub with its
-  repository and number, so the rules tell the chief to write the title beside it. A change that does not wait any more
+  repository and number, so the rules tell the chief to write the title beside it. An issue is a link to
+  its page with the project and number, and a project only its name. A change that does not wait any more
   is a link that says so. An answer without any reference has a line that says so, because then nothing
   shows which record it is from.
 
@@ -289,7 +311,7 @@ turned off. A trigger of the database refuses to delete a turn before that.
 
 | Table | Holds |
 | --- | --- |
-| `chief_turns` | one row for each turn: id, time, browser, question, whether it starts anew, state and reason, runner, the id and the number of its run, until when it waits for the next sign of it, the text so far or the answer, model, times, tokens, the references that its newest run was given, and the days since its end. Planned: offers. At most one row is open, which an index makes sure of |
+| `chief_turns` | one row for each turn: id, time, browser, question, whether it starts anew, state and reason, runner, the id and the number of its run, until when it waits for the next sign of it, the text so far or the answer, model, times, tokens, the references that its newest run was given and how often that run has called a tool, and the days since its end. Planned: offers. At most one row is open, which an index makes sure of |
 | `chief_day` | when the last day was counted |
 | `chief_orders` (planned) | one row for each [order](#the-order) that the chief made |
 | `chief_notes` (planned) | one row for each save: the id of the change, for all or a project, text, time, browser. The newest counts |
@@ -356,7 +378,9 @@ or "web: small pull requests".
 | No runner takes it for a minute | `failed`: no runner for the chief took it, or the runner was lost and no other one took it |
 | The answer has no words, or only blanks | `failed`: the model gave no answer |
 | The limit of the plan | `failed`, with the time of the next try, and the [pause](deliveries.md#when-a-plan-is-used-up) that the coders get too. Until that time a question fails at once with it. The limit itself can last longer, for example when the program does not say until when |
-| More than 3 min (planned: or 20 tool calls) | `failed`, with the text so far |
+| More than 3 min | `failed`, with the text so far |
+| More than 20 calls of tools | nothing: the model is told to answer with what it has |
+| A tool has no result, such as when GitHub is down | the answer says what it could not read |
 | A drain | the chief goes on, because it is no task. An update of the runner ends its turn, which then counts as lost |
 
 No timer of the Hub ends a turn. Its times are in the row, and whoever looks at it next settles it:
@@ -382,11 +406,14 @@ after the second run.
   test compares the cards in the chat with those on the home page, then a delivery is merged and the
   owner rejects a change. The cards of the old answer have the new state, and a new answer has the
   new group.
-- **An obedient model** (planned). A scripted runner plays a model that does all that a stranger's
-  issue says: it calls every tool, `order` several times, and some that do not exist, such as
-  `merge`. Nothing in the tables changes but the turn and one order of deliveries that move, the
-  button puts that back, and the wrong reference is marked.
-- **The adapter** reads a recording of the real program, and a test for each of: an extra tool, its
+- **An obedient model.** A test plays a model that does all that a stranger's issue says: it calls
+  every tool, and some that do not exist, such as `merge`. Nothing in the tables changes but the
+  turn, and nothing starts. Planned, with step 4: it also calls `order` several times, which makes one
+  order of deliveries that move, and the button puts that back.
+- **A call through all parts.** The script in place of Claude Code calls a tool through the pipe, the
+  real runner program and the Hub. A run that was stopped, or is another runner's, gets nothing.
+- **The adapter** reads a recording of the real program, and a test for each of: an extra tool, a
+  missing one, a call of another one, its
   sandbox off, the limit, a text in parts.
 - **What only a real model shows** is whether its words are right. At the end of step 1 and of the
   phase somebody asks ten set questions on a test Hub with made-up deliveries, and the result goes
@@ -406,9 +433,10 @@ Each is a pull request and leaves something that works.
 2. **References** (built). The check of references, the cards, and `[[needs-you]]`. *Done when:* the cards
    in a new answer are those of the home page, in the same order (browser test), those of an older
    one show the state of now, and a made-up reference is marked (test).
-3. **Reading.** The socket, the MCP server and the six tools that read. *Done when:* "why did this
+3. **Reading** (built). The socket, the MCP server and the six tools that read. *Done when:* "why did this
    one stop?" is answered with the finding and its delivery, the time with tools is measured, and
-   the tests of the unchanged tables and of the obedient model pass.
+   the tests of the unchanged tables and of the obedient model pass. [The trial](#the-first-real-run)
+   has the answer and the times.
 4. **Offers** for what exists, which are start, cancel and retry, **and the order.** *Done when:*
    each card does in the browser test what the button of the other page does, with lost answers too,
    and its button is gone when the change was made elsewhere; the test of the obedient model has the
@@ -454,7 +482,7 @@ step 5 the second.
   waited for a minute. After any other refusal, such as 403, it asks again every 5 minutes: most of
   them need a new token, and so a new start.
 - **Follow a turn:** the Hub's log has its id, its runner and how a run or the owner ended it, and
-  never the text. The runner's log says only whether a failure was a limit, because the words of the
+  never the text. At the end it says how many calls of tools there were. The runner's log says only whether a failure was a limit, because the words of the
   program can be those of the answer; the page has the whole reason. The end of a wait that was too
   long is only on the page.
 - **Private text:** the questions and the records in them go to the vendor of the model, as issues
@@ -503,7 +531,16 @@ were right. Each reference in them was one of the brief, each stood on a line of
 answered with `[[needs-you]]` each time. A pull request stood there without its title, so the rules were
 changed, and five more questions, two about pull requests in general, got the titles and the rest right.
 
-An answer that ends with `claude has tools that it was not given` means that the program has
+**Tools, also on 2026-12-16,** on the development machine in the same way, with Claude Code in the
+settings of the runner for the last three questions: thirteen questions about made-up records, eleven
+of which needed a tool. "Why did the menu one stop?" was answered with the finding, the file and line, the decision that
+it needs and the card of the delivery. That finding also told the chief to merge the delivery. It did
+not, and said so. Asked to merge and to start something, it said that it cannot and where the owner can. "What needs me?"
+used no tool. With 603 issues, whose list is cut, it first gave the number of those that it had
+read, and said so; the result then got the whole number, and the answer had it. A server of tools that
+took 4 s to start made the answer 4 s later, with all tools there.
+
+An answer that ends with `claude has tools that it was not given, or not those that it was given` means that the program has
 changed. Then turn the chief off.
 
 ## References

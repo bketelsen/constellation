@@ -15,7 +15,7 @@ Contracts: [api.schema.json](../../schema/api.schema.json),
 [pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) with all other open pull requests, the page of a
 [delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it, and the
 [open issues](hub-core.md#issues-in-the-api), where the owner starts one, [notifications](#notifications) and the [merge rules](#merge-rules). Beside the steps, the owner
-[approves changes of projects](#what-the-owner-sees), and there are the first two steps of [the chief](chief.md), which is
+[approves changes of projects](#what-the-owner-sees), and there are the first three steps of [the chief](chief.md), which is
 off by default.
 
 ## Overview

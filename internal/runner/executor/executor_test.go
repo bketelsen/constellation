@@ -158,6 +158,23 @@ func TestCancel(t *testing.T) {
 	}
 }
 
+// The model can fail since the task was cancelled, before the turn sees the cancellation.
+func TestBecause(t *testing.T) {
+	failed := errors.New("the model failed")
+	if err := because(t.Context(), failed); err != failed { //nolint:errorlint // it must be the same
+		t.Errorf("without an end: %v", err)
+	}
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(hubclient.ErrCancelled)
+	err := because(ctx, failed)
+	if !errors.Is(err, hubclient.ErrCancelled) || !errors.Is(err, failed) || err.Error() != "the task was cancelled; the model failed" {
+		t.Errorf("after the end: %v", err)
+	}
+	if again := because(ctx, err); again != err { //nolint:errorlint // it must be the same
+		t.Errorf("twice: %v", again)
+	}
+}
+
 // One runner has the work directory. The next one removes what a killed runner
 // left there, and nothing else.
 func TestWorkDirectory(t *testing.T) {

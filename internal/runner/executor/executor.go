@@ -124,6 +124,15 @@ func New(cfg Config) (*Executor, error) {
 // Close gives the work directory free. No task may run.
 func (e *Executor) Close() { _ = e.lock.Close() }
 
+// because returns err with the reason why ctx ended, if it has. What the end of the context cuts
+// short can fail in its own way before anybody looks at the context.
+func because(ctx context.Context, err error) error {
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(err, cause) {
+		return fmt.Errorf("%w; %w", cause, err)
+	}
+	return err
+}
+
 // Execute runs one task. The result is done, with the agent's last answer, only
 // when all of it worked: the clone, the turn, the record of each event, and the
 // end of the session with nothing left running.
@@ -132,6 +141,7 @@ func (e *Executor) Execute(ctx context.Context, task hubclient.Task, emit func(e
 	log.Info("task started", "project", task.Spec.Project.Project)
 	result, err := e.run(ctx, task, emit)
 	if err != nil {
+		err = because(ctx, err)
 		log.Warn("task did not finish", "error", err)
 		result = hubclient.Result{Step: result.Step}
 		if limit, ok := errors.AsType[*vendors.LimitError](err); ok {

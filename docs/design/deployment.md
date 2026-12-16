@@ -111,8 +111,8 @@ tailnet address elsewhere.
 1. **The token.** Trust is set when a runner is registered, so this runner needs a new token. Run the
    command of step 7 above with `-chief` after `-isolation sandbox`, the other flags that this runner had, and a new `NAME`.
 2. **The runner.** Add `-chief` to `RUNNER_ARGS` in `runner.env`, and restart `constellation-runner` when
-   no task runs on it ([a new version](#a-new-version) says how to drain). End the old token with
-   `hubd token revoke runner OLDNAME`.
+   no task runs on it ([a new version](#a-new-version) says how to drain). End the old token with `sudo -u constellation
+   hubd token revoke -db /var/lib/constellation/hub.db runner OLDNAME`.
 3. **The Hub.** Add `"chief": [{ "runtime": "claude", "id": "sonnet" }]` to `models` in `deliveries.json`,
    and restart `constellation-hub`. The home page then has the button "Ask the chief".
 4. Do [the first real run](chief.md#the-first-real-run).

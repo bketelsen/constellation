@@ -6,12 +6,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/oklog/ulid/v2"
 
+	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/store"
@@ -326,6 +329,42 @@ func TestTheHubRestartsWhileTheChiefAnswers(t *testing.T) {
 		}
 	case <-time.After(patience):
 		t.Fatal("the other runner does not get the question")
+	}
+}
+
+// jumpy is the Hub's clock. It goes on by ChiefPatience just before the Hub uses it for the nth time.
+type jumpy struct {
+	*clock.Fake
+	left atomic.Int32
+}
+
+func (j *jumpy) use() {
+	if j.left.Add(-1) == 0 {
+		j.Advance(store.ChiefPatience)
+	}
+}
+
+func (j *jumpy) Now() time.Time                  { j.use(); return j.Fake.Now() }
+func (j *jumpy) At(t time.Time) <-chan time.Time { j.use(); return j.Fake.At(t) }
+
+// The question of a lost runner goes to one that waits, at whatever point of its request the time
+// comes. The request uses the clock when it begins, before it looks for a question, and to wait.
+func TestAQuestionIsFreeDuringARequest(t *testing.T) {
+	for n := range int32(3) {
+		t.Run(strconv.Itoa(int(n)+1), func(t *testing.T) {
+			var j *jumpy
+			f := start(t, hub.Limits{}, withChief, func(c *hub.Config) { j = &jumpy{Fake: c.Clock.(*clock.Fake)}; c.Clock = j })
+			a := &asked{f, f.pair("phone"), f.chiefRunner("box")}
+			a.ask("What needs me?", "")
+			a.next()
+			a.runner = a.chiefRunner("other")
+			before := a.clock.Now()
+			j.left.Store(n + 1)
+			a.next()
+			if !a.clock.Now().After(before) {
+				t.Error("the time did not come during the request")
+			}
+		})
 	}
 }
 

@@ -242,6 +242,10 @@ when the project has a newer one and its last task is over.
 - **The work directory** should be on a disk with room for the checkouts, not on a `tmpfs`.
 - Tests that need a sandbox are skipped on a machine that cannot run one, and in a sandbox. With
   `SANDBOX_TESTS=required`, as in CI, they fail there.
+- The proxy tests in `internal/runner/sandbox/proxy_test.go` need a Unix socket. They are
+  skipped, with the reason, where the system refuses to make one with `EPERM` or `EACCES`, as
+  the sandbox of a Claude Code command does. Any other error fails them, and with
+  `SANDBOX_TESTS=required` so does this one.
 
 ### Limits
 

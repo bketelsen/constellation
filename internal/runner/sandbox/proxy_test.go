@@ -10,9 +10,11 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -23,6 +25,13 @@ func newProxy(t *testing.T, allowed []string, addrs ...string) (p *Proxy, socket
 	socket = filepath.Join(t.TempDir(), "s")
 	p, err := Listen(socket, allowed, slog.New(slog.DiscardHandler))
 	if err != nil {
+		// Claude Code gives its commands a sandbox that forbids Unix sockets.
+		if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
+			if os.Getenv("SANDBOX_TESTS") == "required" {
+				t.Fatal(err)
+			}
+			t.Skipf("this system does not let the test make a Unix socket: %v", err)
+		}
 		t.Fatal(err)
 	}
 	t.Cleanup(p.Close)

@@ -314,15 +314,17 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 		attackSupervisors(t)
 		return
 	}
-	// A busy machine lets the command be late for many of them, so their number depends on it.
-	const enough, most = 50, 2000
+	// On a busy machine the command is late for many sessions, so their number depends on it.
+	const enough = 50
 	dir := checkout(t)
 	marker := "constellation-attack-" + rand.Text()
 	attack, _ := start(t, Config{Dir: dir, Env: []string{"TZ=" + marker}, Model: scripted(
 		calls(bash("TEST_ATTACK=1 "+os.Args[0]+" -test.run='^"+t.Name()+"$' 2>&1")), reflect)})
 	result := make(chan string, 1)
+	var ended atomic.Bool
 	go func() {
 		answer, err := attack.Prompt("go")
+		ended.Store(true)
 		result <- fmt.Sprint(answer, err)
 	}()
 	for end := time.Now().Add(time.Minute); !exists(t, filepath.Join(dir, "ready")); time.Sleep(time.Millisecond) {
@@ -338,7 +340,15 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 	var running sync.WaitGroup
 	free := make(chan struct{}, 4) // sessions at a time
 	sessions := 0
-	for ; sessions < most && size(t, filepath.Join(dir, "in-time")) < enough; sessions++ {
+	for end := time.Now().Add(4 * time.Minute); time.Now().Before(end) && failed.Load() == 0 && !ended.Load(); sessions++ {
+		info, err := os.Stat(filepath.Join(dir, "in-time"))
+		if err != nil {
+			t.Error(err)
+			break
+		}
+		if info.Size() >= enough {
+			break
+		}
 		free <- struct{}{}
 		running.Go(func() {
 			defer func() { <-free }()
@@ -372,24 +382,11 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 	}
 }
 
-// size is that of a file, and 0 without one.
-func size(t *testing.T, path string) int64 {
-	t.Helper()
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return 0
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return info.Size()
-}
-
 // attackSupervisors tries to open the model keys of each new supervisor, until
 // the file stop exists. An attempt is in time when the supervisor was still
 // open: the kernel then gives the file, or says that it is of a kind that it
 // cannot open (ENXIO). Once the supervisor has hidden itself, it says EACCES.
-// The file in-time gets one byte for each attempt that was in time.
+// The file in-time has as many bytes as attempts were in time.
 func attackSupervisors(t *testing.T) {
 	progress, err := os.Create("in-time")
 	if err != nil {
@@ -423,9 +420,6 @@ func attackSupervisors(t *testing.T) {
 			file, err := os.Open(fmt.Sprintf("%s/fd/%d", process, modelAuthFD))
 			if err == nil || errors.Is(err, syscall.ENXIO) {
 				inTime++
-				if _, err := progress.Write([]byte{'.'}); err != nil {
-					t.Fatal(err)
-				}
 			}
 			if err == nil {
 				if keys, _ := io.ReadAll(file); bytes.Contains(keys, []byte("canary-")) {
@@ -438,6 +432,10 @@ func attackSupervisors(t *testing.T) {
 					protocol++
 					_ = opened.Close()
 				}
+			}
+			// Only now, so that this makes none of the attempts late.
+			if err := progress.Truncate(int64(inTime)); err != nil {
+				t.Fatal(err)
 			}
 		}
 		if first {

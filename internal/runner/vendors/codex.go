@@ -16,6 +16,17 @@ var codexSettings = []string{
 	"-c", `permissions.runner.extends=":workspace"`,
 	"-c", `permissions.runner.filesystem={"` + sandbox.SignIn + `"="deny","` + sandbox.Home + `"="write","` + sandbox.Cache + `"="write","` + sandbox.Work + `/.git"="write"}`,
 	"-c", "permissions.runner.network.enabled=true",
+	"-c", "shell_environment_policy.set=" + commandsTable(),
+}
+
+// commandsTable is sandbox.CommandEnv as a table of Codex's settings.
+func commandsTable() string {
+	var all []string
+	for _, entry := range sandbox.CommandEnv {
+		name, value, _ := strings.Cut(entry, "=")
+		all = append(all, name+"="+strconv.Quote(value))
+	}
+	return "{" + strings.Join(all, ",") + "}"
 }
 
 // codex is Codex in its mode without a person.

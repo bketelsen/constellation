@@ -17,26 +17,27 @@ interface Props<T> {
 export function Frame<T extends { at: string }>({ shown, notice, back, missing, children }: Props<T>) {
   return (
     <>
-      <header><h1>{back ? <a href={back.to}>← {back.text}</a> : "Constellation"}</h1></header>
-      {notice && <p class="notice" role="status">{notice}</p>}
-      {shown.refused ? <Refused {...shown.refused} missing={missing} /> : <Connection shown={shown} />}
+      <header>{back ? <nav><a href={back.to}>← {back.text}</a></nav> : <h1 tabIndex={-1}>Constellation</h1>}</header>
+      <div role="status">{notice && <p class="notice">{notice}</p>}</div>
+      {shown.refused ? <Refused {...shown.refused} missing={missing} Heading={back ? "h1" : "h2"} /> : <Connection shown={shown} />}
       {shown.value && children(shown.value, shown.fresh ? shown.value.at : undefined)}
     </>
   );
 }
 
+/** Its place is always there, because a screen reader says only what changes in one that it knows. */
 function Connection({ shown }: { shown: Shown<unknown> }) {
-  if (shown.fresh) return null;
   const text = shown.asked === undefined ? "Asking the Hub." : `Not connected to the Hub. This is from ${clock(shown.asked)}.`;
-  return <p class="notice bar" role="status">{text}</p>;
+  return <div class="bar" role="status">{!shown.fresh && <p class="notice">{text}</p>}</div>;
 }
 
-function Refused({ code, text, missing }: { code: number; text: string; missing: string | undefined }) {
-  if (code === 404) return <main><h2>{missing}</h2></main>;
-  if (code === 502) return <main><h2>GitHub does not answer</h2><p class="text">{clean(text)}</p></main>;
+/** Its title is the one of the page, when the page has no other. */
+function Refused({ code, text, missing, Heading }: { code: number; text: string; missing: string | undefined; Heading: "h1" | "h2" }) {
+  if (code === 404) return <main><Heading class="problem" tabIndex={-1}>{missing}</Heading></main>;
+  if (code === 502) return <main><Heading class="problem" tabIndex={-1}>GitHub does not answer</Heading><p class="text">{clean(text)}</p></main>;
   return (
     <main>
-      <h2>{code === 401 ? "This browser is not paired" : "The Hub does not let this browser in"}</h2>
+      <Heading class="problem" tabIndex={-1}>{code === 401 ? "This browser is not paired" : "The Hub does not let this browser in"}</Heading>
       {code === 401
         ? <p>On the Hub's machine, run <code>hubd browser NAME</code> with a name for this browser, and open the link that it prints here.</p>
         : <p>{text}</p>}

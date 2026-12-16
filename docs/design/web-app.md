@@ -58,7 +58,9 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
 - The first thing on the page is a sentence: `2 need you, 1 is moving`. The same number is in
   the title of the page and on the app's icon.
 - **When the app is not connected,** a bar says since when, and each time on the page is the
-  time of what it shows. Actions are off.
+  time of what it shows. Actions are off. The bar is over the lower end of the screen, so it
+  moves nothing under a finger when it comes or goes.
+- The button for a new issue comes after what needs the owner.
 - **When no runner is connected, or the Hub drains** ([issue
   104](https://github.com/bketelsen/constellation/issues/104)), the page says it at the top,
   because work then stands still for a reason that no single card explains.
@@ -115,6 +117,16 @@ repository, its title and its text, and the owner starts exactly that:
   that are not part of a delivery keep their place by age. The scheduler and the snapshot use
   the same rule ([ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)).
   The limits stay as they are, and a running task is never stopped for another.
+
+**On a phone and without a mouse:**
+
+- A page is never wider than the screen. Where a finger is used, each button and
+  each link can be hit on 44 pixels of height, when text has its usual size. A mouse keeps the shorter lines.
+- The page keeps clear of the edges that a phone needs for itself.
+- Each text has a contrast of at least 4.5 to 1, in light and in dark, also a button that is off.
+- A page that is opened from another one gets the focus on its main heading, so that a screen
+  reader says where it is. "Cancel", "No" and "Show all" go away when they are pressed, and give the focus to what
+  comes instead.
 
 ### State on the page
 
@@ -209,7 +221,9 @@ rest is in
   deliveries while it is away, follows a transcript over a restart, and ends the session. After
   each step it compares the page with what the Hub has stored. With the actions come lost answers
   of a start and of a retry. A notification is given to the browser directly, because a test has no
-  push service; the test of the Hub reads the messages as a browser does, and has the example of the standard.
+  push service; the test of the Hub reads the messages as a browser does, and has the example of
+  the standard. On a screen of 375 pixels a test opens each kind of page and checks its width, what
+  a finger can hit, and the focus.
 
 ### Steps
 

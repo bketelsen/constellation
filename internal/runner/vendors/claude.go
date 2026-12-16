@@ -20,6 +20,7 @@ var claude = vendor{
 	perModel: func(model string) []string {
 		return []string{"CLAUDE_CODE_SUBAGENT_MODEL=" + model, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1"}
 	},
+	commandsEnv: "CLAUDE_ENV_FILE",
 	// Older versions let a sub-agent that names a model override the task's model.
 	minVersion: "2.1.257",
 	hosts:      []string{"api.anthropic.com", "platform.claude.com"},

@@ -219,8 +219,9 @@ programs.
   ([Deliveries](deliveries.md#when-a-plan-is-used-up)).
 
 **A question for [the chief](chief.md#the-program)** runs in such a sandbox too, with `-chief`. Claude Code then
-has no tools at all, an empty `/work`, and only its two hosts. The adapter stops it when it does not say that
-it has no tools.
+has none of its own tools, an empty `/work`, and only its two hosts. It can get tools that read the Hub: the
+sandbox then has a second socket of the runner, and the small program of [the network](#the-network) connects the agent program with it. The adapter stops an agent program
+that does not say that it has exactly these tools.
 
 ### Tools and dependencies
 
@@ -293,7 +294,7 @@ when the project has a newer one and its last task is over.
 - **The work directory** should be on a disk with room for the checkouts, not on a `tmpfs`.
 - Tests that need a sandbox are skipped on a machine that cannot run one, and in a sandbox. With
   `SANDBOX_TESTS=required`, as in CI, they fail there.
-- The proxy tests in `internal/runner/sandbox/proxy_test.go` need a Unix socket. They are
+- The proxy tests in `internal/runner/sandbox/proxy_test.go` and the tests in `internal/runner/mcp` need a Unix socket. They are
   skipped, with the reason, where the system refuses to make one with `EPERM` or `EACCES`, as
   the sandbox of a Claude Code command does. Any other error fails them, and with
   `SANDBOX_TESTS=required` so does this one.
@@ -312,7 +313,7 @@ when the project has a newer one and its last task is over.
   one, the task fails like any other.
 - A model server in a private network cannot be reached, because the proxy refuses its
   address.
-- In the sandbox of Claude Code, a command cannot open a Unix socket. The proxy tests and the test of
+- In the sandbox of Claude Code, a command cannot open a Unix socket. The proxy tests, those of the chief's tools and the test of
   the status for systemd skip there (see the tests above), so they do not fail a local gate; CI runs them.
   Any other test that needs a Unix socket fails there, and the agent has to leave it to CI.
   The same goes for tests that need files of another user, with every runtime.

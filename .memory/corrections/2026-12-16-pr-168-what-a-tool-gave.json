@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub, runner",
+  "correction": "What the Hub stores as given is not what the other side got: the answer can be lost, at each try and also right before a failure, so it counts only when the other side says that it has got it. A text that is cut has a record only when the whole record is there. A limit of time for a loop must also end the request that hangs in it.",
+  "evidence": "bketelsen/constellation#168, review of the first commit: a lost answer of a tool let the chief name a record that it never read, so did the reference before a record that was cut off, and a limit of 20 s could take 45 s; second review: so did an answer that was lost right before the run failed",
+  "promoted_to": "TestALostAnswerOfATool in internal/hub/chief_tools_test.go, TestLongResults in internal/hub/chief/tools_test.go and TestACallWithoutAnAnswer in internal/runner/hubclient/chief_test.go"
+}

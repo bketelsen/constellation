@@ -434,7 +434,8 @@ web app is not at this address. 404: there is no such file, or this `hubd` was b
 The endpoints below `/v1/chief` are for a paired browser, and those below `/v1/runner/chief` for a runner
 that was registered with `-chief`. [Chief](chief.md#a-turn) has them all, with their answers. The Hub gives each question to one
 runner at a time, beside the scheduler: it is no task, takes no slot, and goes on during a drain. Without
-`models.chief` in the [settings](deliveries.md#settings) each of them answers 404.
+`models.chief` in the [settings](deliveries.md#settings) each of them answers 404. The [tools](chief.md#tools) of the
+chief read what other endpoints of this page read, and change nothing.
 
 The questions and answers are in the table `chief_turns`, not in the event log, and go
 [90 days later](chief.md#the-conversation).

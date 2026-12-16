@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,9 +17,11 @@ import (
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
+	"github.com/bketelsen/constellation/internal/runner/mcp"
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/wire"
 )
 
 // chiefHub plays the Hub's side: it has one question, and the test decides about each request.
@@ -34,11 +38,14 @@ type chiefHub struct {
 	answer   func(path string, n int) (status int, body string) // of the n-th request there
 	asked    map[string]int
 	progress []string
+	ids      map[int]bool // of the calls of tools
+
+	hangs bool // a call of a tool, until the runner gives up
 }
 
 func newChiefHub(t *testing.T) *chiefHub {
 	return &chiefHub{t: t, fake: clock.NewFake(epoch), turn: runner.ChiefTurn{Run: newID(), Model: "sonnet", System: "Be short.", Prompt: "What needs me?"},
-		ended: make(chan runner.ChiefDone, 1), idle: make(chan struct{}, 1), asked: map[string]int{},
+		ended: make(chan runner.ChiefDone, 1), idle: make(chan struct{}, 1), asked: map[string]int{}, ids: map[int]bool{},
 		answer: func(string, int) (int, string) { return http.StatusOK, `{"goOn":true}` }}
 }
 
@@ -55,8 +62,23 @@ func (h *chiefHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		path = what
 	}
+	var call runner.ChiefToolCall
+	if path == "tool" {
+		if err := wire.Runner.Decode(raw, &call); err != nil {
+			h.t.Error(err)
+		}
+		h.mu.Lock()
+		hangs := h.hangs
+		h.mu.Unlock()
+		if hangs {
+			<-r.Context().Done()
+		}
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if path == "tool" {
+		h.ids[call.ID] = true
+	}
 	h.asked[path]++
 	status, body := h.answer(path, h.asked[path])
 	if status != http.StatusOK {
@@ -79,6 +101,8 @@ func (h *chiefHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(raw, &p)
 		h.progress = append(h.progress, p.Text)
 		_, _ = io.WriteString(w, body)
+	case "tool":
+		_, _ = io.WriteString(w, `{"text":"`+call.Name+` has it","failed":false}`)
 	case "done":
 		var d runner.ChiefDone
 		if err := json.Unmarshal(raw, &d); err != nil {
@@ -99,7 +123,7 @@ func (l logged) Write(p []byte) (int, error) {
 }
 
 // serve starts a runner with this program. The clock moves by itself.
-func (h *chiefHub) serve(answer func(ctx context.Context, turn runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error)) {
+func (h *chiefHub) serve(answer func(ctx context.Context, turn runner.ChiefTurn, say func(string), call mcp.Call) (hubclient.ChiefAnswer, error)) {
 	srv := httptest.NewServer(h)
 	stop := move(h.fake, 100*time.Millisecond)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -146,8 +170,8 @@ func TestTheChiefAnswers(t *testing.T) {
 		return http.StatusOK, `{"goOn":true}`
 	}
 	long := strings.Repeat("ü", 20_000)
-	h.serve(func(ctx context.Context, turn runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error) {
-		if turn != h.turn {
+	h.serve(func(ctx context.Context, turn runner.ChiefTurn, say func(string), _ mcp.Call) (hubclient.ChiefAnswer, error) {
+		if !reflect.DeepEqual(turn, h.turn) {
 			t.Errorf("%+v", turn)
 		}
 		for _, text := range []string{"Two", "Two need"} {
@@ -166,7 +190,7 @@ func TestTheChiefAnswers(t *testing.T) {
 // words, because they can be of the answer.
 func TestTheChiefFails(t *testing.T) {
 	h := newChiefHub(t)
-	h.serve(func(_ context.Context, _ runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error) {
+	h.serve(func(_ context.Context, _ runner.ChiefTurn, say func(string), _ mcp.Call) (hubclient.ChiefAnswer, error) {
 		say("Two")
 		return hubclient.ChiefAnswer{LimitedUntil: epoch.Add(1000 * time.Hour)}, errors.New("used up " + strings.Repeat("x", 3000))
 	})
@@ -206,7 +230,7 @@ func TestNobodyWaitsForTheChief(t *testing.T) {
 			h := newChiefHub(t)
 			h.answer = answer
 			ended := make(chan time.Duration, 1)
-			h.serve(func(ctx context.Context, _ runner.ChiefTurn, _ func(string)) (hubclient.ChiefAnswer, error) {
+			h.serve(func(ctx context.Context, _ runner.ChiefTurn, _ func(string), _ mcp.Call) (hubclient.ChiefAnswer, error) {
 				<-ctx.Done()
 				ended <- h.fake.Now().Sub(epoch)
 				return hubclient.ChiefAnswer{}, ctx.Err()
@@ -260,5 +284,62 @@ func TestAHubThatRefusesTheChief(t *testing.T) {
 			t.Errorf("the log has a %d %d times", status, n)
 		}
 		h.mu.Unlock()
+	}
+}
+
+// The call of a tool outlives a restart of the Hub, and ends when the Hub refuses it.
+func TestCallsOfTools(t *testing.T) {
+	h := newChiefHub(t)
+	h.answer = func(path string, n int) (int, string) {
+		switch {
+		case path == "tool" && n < 3:
+			return http.StatusServiceUnavailable, "the Hub ends"
+		case path == "tool" && n > 3:
+			return http.StatusConflict, "this run is over"
+		}
+		return http.StatusOK, `{"goOn":true}`
+	}
+	h.serve(func(ctx context.Context, _ runner.ChiefTurn, _ func(string), call mcp.Call) (hubclient.ChiefAnswer, error) {
+		first, failed := call(ctx, "issue", map[string]any{"number": 7.0})
+		second, refused := call(ctx, "pulls", nil)
+		if failed || !refused {
+			t.Errorf("failed %t, refused %t", failed, refused)
+		}
+		return hubclient.ChiefAnswer{Text: first + ", then " + second}, nil
+	})
+	if d := <-h.ended; d.Text != "issue has it, then this run is over" {
+		t.Errorf("%+v", d)
+	}
+}
+
+// When the Hub does not answer a call for 20 s, also when the request hangs, the program hears that. The Hub may have
+// an answer that was lost, so the runner says which calls have one that the program got.
+func TestACallWithoutAnAnswer(t *testing.T) {
+	for name, hangs := range map[string]bool{"errors": false, "hangs": true} {
+		t.Run(name, func(t *testing.T) {
+			h := newChiefHub(t)
+			h.answer = func(path string, n int) (int, string) {
+				if path == "tool" && n > 1 {
+					return http.StatusServiceUnavailable, "the Hub ends"
+				}
+				return http.StatusOK, `{"goOn":true}`
+			}
+			h.serve(func(ctx context.Context, _ runner.ChiefTurn, _ func(string), call mcp.Call) (hubclient.ChiefAnswer, error) {
+				first, _ := call(ctx, "issue", nil)
+				h.mu.Lock()
+				h.hangs = hangs
+				h.mu.Unlock()
+				second, _ := call(ctx, "pulls", nil)
+				return hubclient.ChiefAnswer{Text: first + ", then " + second}, nil
+			})
+			if d := <-h.ended; d.Text != "issue has it, then the Hub gives no answer" || !slices.Equal(d.Read, []int{1}) {
+				t.Errorf("%+v", d)
+			}
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if len(h.ids) != 2 {
+				t.Errorf("two calls have %d ids", len(h.ids))
+			}
+		})
 	}
 }

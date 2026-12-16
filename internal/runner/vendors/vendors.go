@@ -40,6 +40,7 @@ const (
 	settingsFile = "settings.json"
 	commandsFile = "commands.env"
 	schemaFile   = "answer.schema.json"
+	toolsFile    = "tools.json"
 )
 
 // vendor is what differs between the programs.
@@ -61,9 +62,12 @@ type vendor struct {
 	// command runs one prompt, which comes from the standard input. schema is the JSON
 	// Schema of the answer, "" for a text.
 	command func(program, model, schema string) []string
-	// chat is like command, for a question to a program that has no tools, with rules of its own.
-	// It is nil for a program that cannot do that.
-	chat func(program, model, system string) []string
+	// chat is like command, for a question to a program that has no tools but ours, with rules of its own.
+	// tools says whether it has those. It is nil for a program that cannot do that.
+	chat func(program, model, system string, tools bool) []string
+	// server is the file that tells the program of our tools, and toolName the name that it gives to one.
+	server   func(command []string) ([]byte, error)
+	toolName func(name string) string
 	// clutter are names that its sandbox adds to the checkout while a command runs. Git must
 	// not see them there: it cannot add them, and no check would find a clean checkout.
 	clutter []string
@@ -114,18 +118,21 @@ type Task struct {
 	Stderr             io.Writer
 	Clock              clock.Clock
 
-	// bare stops a program that has a tool, and say gets the whole text so far. See Answer.
+	// bare stops a program that has another tool than those in has, by the names of the program, and say gets
+	// the whole text so far. See Answer.
 	bare bool
+	has  []string
 	say  func(text string)
 }
 
-// Question is one prompt for a program that knows only what the prompt says. It gets no tools.
+// Question is one prompt for a program that knows only what the prompt says, and what our tools return.
 type Question struct {
 	Box    sandbox.Sandbox // as in Task, with an empty Work
 	Dir    string          // as in Task
 	Model  string
 	System string // the rules, instead of those of the program
 	Prompt string
+	Tools  []string          // the names of all tools that it finds at Box.Tools
 	Say    func(text string) // gets the whole answer so far, each time that there is more
 	Clock  clock.Clock
 }
@@ -158,20 +165,24 @@ func (r Runtime) Run(ctx context.Context, task Task) (string, error) {
 	return answer, err
 }
 
-// Answer asks a question. It returns an error when the program says that it has any tool, or does
-// not say that it has none, and what it has used also with an error.
+// Answer asks a question. It returns an error when the program does not say that it has exactly the tools of
+// the question, and what it has used also with an error.
 func (r Runtime) Answer(ctx context.Context, q Question) (string, events.Usage, error) {
 	v, err := r.vendor()
 	if err == nil && v.chat == nil {
-		err = fmt.Errorf("%s cannot run without tools", r.Kind)
+		err = fmt.Errorf("%s cannot run without its tools", r.Kind)
 	}
 	if err != nil {
 		return "", events.Usage{}, err
 	}
+	var has []string
+	for _, name := range q.Tools {
+		has = append(has, v.toolName(name))
+	}
 	// There is no record of it: the Hub keeps the answer. What the program writes beside it is in an
 	// error, and in no log, because it can have words of the answer.
-	task := Task{Box: q.Box, Dir: q.Dir, Model: q.Model, Prompt: q.Prompt, Emit: func(events.Body) error { return nil }, Stderr: io.Discard, Clock: q.Clock, bare: true, say: q.Say}
-	return r.run(ctx, v, task, v.chat(r.Program, q.Model, q.System))
+	task := Task{Box: q.Box, Dir: q.Dir, Model: q.Model, Prompt: q.Prompt, Emit: func(events.Body) error { return nil }, Stderr: io.Discard, Clock: q.Clock, bare: true, has: has, say: q.Say}
+	return r.run(ctx, v, task, v.chat(r.Program, q.Model, q.System, len(has) > 0))
 }
 
 func (r Runtime) run(ctx context.Context, v vendor, task Task, program []string) (answer string, spent events.Usage, err error) {
@@ -191,6 +202,15 @@ func (r Runtime) run(ctx context.Context, v vendor, task Task, program []string)
 	if v.commandsEnv != "" {
 		text := "export '" + strings.Join(sandbox.CommandEnv, "' '") + "'\n"
 		if err := os.WriteFile(filepath.Join(config, commandsFile), []byte(text), 0o600); err != nil {
+			return "", spent, err
+		}
+	}
+	if len(task.has) > 0 {
+		raw, err := v.server(sandbox.ToolsCommand)
+		if err != nil {
+			return "", spent, err
+		}
+		if err := os.WriteFile(filepath.Join(config, toolsFile), raw, 0o600); err != nil {
 			return "", spent, err
 		}
 	}

@@ -237,6 +237,7 @@ func TestAnswer(t *testing.T) {
 		prompt, answer, err string
 		said                []string
 		limit               bool
+		tools               []string
 	}{
 		"an answer":                       {prompt: starts + words + words + done, answer: "fine", said: []string{"fi", "fifi"}},
 		"only the last message counts":    {prompt: starts + words + anew + words + done, answer: "fine", said: []string{"fi", "fi"}},
@@ -247,13 +248,18 @@ func TestAnswer(t *testing.T) {
 		"words before it has said either": {prompt: words + done + stays, err: "without its sandbox"},
 		"a call after it said none":       {prompt: starts + words + `{"type":"assistant","message":{"content":[{"type":"text","text":"fi"},{"type":"tool_use","id":"a","name":"Bash","input":{}}]}}` + "\n" + words + stays, err: "claude has tools", said: []string{"fi"}},
 		"a call that begins":              {prompt: starts + words + `{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"server_tool_use","id":"a","name":"web_search"}}}` + "\n" + words + done, err: "claude has tools", said: []string{"fi"}},
+		"our tool":                        {prompt: strings.Replace(starts, "[]", `["mcp__hub__issue"]`, 1) + `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"mcp__hub__issue","input":{}}]}}` + "\n" + words + done, tools: []string{"issue"}, answer: "fine", said: []string{"fi"}},
+		"our tool and another one":        {prompt: strings.Replace(starts, "[]", `["mcp__hub__issue","Bash"]`, 1) + words + stays, tools: []string{"issue"}, err: "claude has tools"},
+		"only one of our tools":           {prompt: strings.Replace(starts, "[]", `["mcp__hub__issue"]`, 1) + words + stays, tools: []string{"issue", "pulls"}, err: "claude has tools"},
+		"a call of another tool":          {prompt: strings.Replace(starts, "[]", `["mcp__hub__issue"]`, 1) + `{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","id":"a","name":"mcp__hub__merge"}}}` + "\n" + words + stays, tools: []string{"issue"}, err: "claude has tools"},
+		"a call that runs at the vendor":  {prompt: strings.Replace(starts, "[]", `["mcp__hub__issue"]`, 1) + `{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"mcp_tool_use","id":"a","name":"mcp__hub__issue"}}}` + "\n" + words + stays, tools: []string{"issue"}, err: "claude has tools"},
 		"the limit of the plan":           {prompt: starts + words + claudeLimit, err: "reached its limit", said: []string{"fi"}, limit: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := program(t, "claude")
 			b, dir := box(t, r)
 			var said []string
-			answer, spent, err := r.Answer(t.Context(), Question{Box: b, Dir: dir, Model: "sonnet", System: "Be short.", Prompt: tc.prompt,
+			answer, spent, err := r.Answer(t.Context(), Question{Box: b, Dir: dir, Model: "sonnet", System: "Be short.", Prompt: tc.prompt, Tools: tc.tools,
 				Say: func(text string) { said = append(said, text) }, Clock: clock.NewFake(noon)})
 			if answer != tc.answer || (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) || !slices.Equal(said, tc.said) {
 				t.Errorf("%q, %v, on the way %q", answer, err, said)
@@ -263,11 +269,11 @@ func TestAnswer(t *testing.T) {
 			}
 		})
 	}
-	if _, _, err := program(t, "codex").Answer(t.Context(), Question{}); err == nil || !strings.Contains(err.Error(), "cannot run without tools") {
+	if _, _, err := program(t, "codex").Answer(t.Context(), Question{}); err == nil || !strings.Contains(err.Error(), "cannot run without its tools") {
 		t.Errorf("codex: %v", err)
 	}
-	command := strings.Join(claude.chat("claude", "sonnet", "Be short."), "|")
-	for _, want := range []string{"|--model|sonnet|", "|--setting-sources||", "|--strict-mcp-config|", "|--tools||", "|--effort|low|", "|--system-prompt|Be short.|", "|--settings|/run/constellation/config/settings.json|", "|--no-session-persistence|"} {
+	command := strings.Join(claude.chat("claude", "sonnet", "Be short.", true), "|")
+	for _, want := range []string{"|--model|sonnet|", "|--setting-sources||", "|--strict-mcp-config|", "|--tools||", "|--effort|low|", "|--system-prompt|Be short.|", "|--settings|/run/constellation/config/settings.json|", "|--no-session-persistence|", "|--mcp-config|/run/constellation/config/tools.json"} {
 		if !strings.Contains(command, want) {
 			t.Errorf("no %q in %s", want, command)
 		}

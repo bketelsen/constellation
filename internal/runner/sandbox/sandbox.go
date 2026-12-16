@@ -30,6 +30,7 @@ const (
 
 	initPath   = "/run/constellation/init"
 	socketPath = "/run/constellation/egress.sock"
+	toolsPath  = "/run/constellation/tools.sock"
 	proxyPort  = "127.0.0.1:3128"
 )
 
@@ -71,6 +72,9 @@ type Sandbox struct {
 	Env []string
 	// Proxy is the socket of a Proxy, and "" means no network at all.
 	Proxy string
+	// Tools is the socket of a server of tools, which ToolsCommand connects to in the sandbox. It needs a
+	// Proxy. "" means none.
+	Tools string
 	// StartMark is a text that a sandbox with a Proxy prints, on a line of its own, when it
 	// cannot start its program. Only with it does the exit status StartFailed say so: a
 	// program may return that status too.
@@ -148,6 +152,9 @@ func (s Sandbox) Command(program ...string) ([]string, error) {
 			return nil, err
 		}
 		args = append(args, "--ro-bind", self, initPath, "--bind", s.Proxy, socketPath)
+		if s.Tools != "" {
+			args = append(args, "--bind", s.Tools, toolsPath)
+		}
 		program = append([]string{initPath, forwardName, s.StartMark}, program...)
 		for _, name := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
 			env = append(env, name+"=http://"+proxyPort)

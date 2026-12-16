@@ -102,16 +102,19 @@ export function turnState(turn: ChiefTurn, runner: boolean): string {
 }
 
 /** A record of the Hub that an answer refers to. */
-export type Ref = { kind: "delivery" | "proposal"; id: string } | { kind: "pull"; repo: string; number: number };
+export type Ref = { kind: "delivery" | "proposal"; id: string } | { kind: "pull"; repo: string; number: number } | { kind: "issue"; project: string; number: number } | { kind: "project"; project: string };
 
 /** A part of an answer: a record on a line of its own, or text with records in it. */
 export type Part = { card: Ref } | { text: (string | Ref)[] };
 
 // The Hub lets only references through that it gave to the chief. What looks like another one is text.
-const refs = /\[\[(?:(delivery|proposal)\/([0-9A-Z]{26})|pull\/([\w.-]+\/[\w.-]+)\/([1-9][0-9]{0,14}))\]\]/g;
+const refs = /\[\[(?:(delivery|proposal)\/([0-9A-Z]{26})|pull\/([\w.-]+\/[\w.-]+)\/([1-9][0-9]{0,14})|issue\/([a-z0-9-]+)\/([1-9][0-9]{0,14})|project\/([a-z0-9-]+))\]\]/g;
 
-const ref = ([, kind, id, repo, number]: RegExpMatchArray): Ref =>
-  kind ? { kind: kind as "delivery" | "proposal", id: id! } : { kind: "pull", repo: repo!, number: Number(number) };
+function ref([, kind, id, repo, pull, project, issue, name]: RegExpMatchArray): Ref {
+  if (kind) return { kind: kind as "delivery" | "proposal", id: id! };
+  if (repo) return { kind: "pull", repo, number: Number(pull) };
+  return project ? { kind: "issue", project, number: Number(issue) } : { kind: "project", project: name! };
+}
 
 /** An answer of the chief with the records that it refers to. Each has one card, however often the answer names it. */
 export function answerParts(answer: string): Part[] {
@@ -120,8 +123,9 @@ export function answerParts(answer: string): Part[] {
   let text: (string | Ref)[] | undefined;
   for (const line of answer.split("\n")) {
     const found = [...line.matchAll(refs)];
-    // A pull request that no delivery has is only known by its address, so it has no card.
-    if (found.length === 1 && found[0]![3] === undefined && !cards.has(found[0]![0]) && line.replace(found[0]![0], "").replace(/^\s*- /, "").trim() === "") {
+    // The page knows only the address of a pull request that no delivery has, of an issue and of a project, so
+    // they have no card.
+    if (found.length === 1 && found[0]![1] !== undefined && !cards.has(found[0]![0]) && line.replace(found[0]![0], "").replace(/^\s*- /, "").trim() === "") {
       cards.add(found[0]![0]);
       parts.push({ card: ref(found[0]!) });
       text = undefined;

@@ -33,10 +33,18 @@ func (h *Hub) serveDeliveries(w http.ResponseWriter, r *http.Request, token stor
 
 // serveDelivery returns one delivery with its plan, its findings and its evidence.
 func (h *Hub) serveDelivery(w http.ResponseWriter, r *http.Request, token store.Token) {
-	whole, err := h.Store.WholeDelivery(r.Context(), r.PathValue("delivery"))
+	answer, err := h.delivery(r.Context(), r.PathValue("delivery"))
 	if err != nil {
 		h.failed(w, token, "delivery", err)
 		return
+	}
+	h.writeJSON(w, http.StatusOK, token, answer)
+}
+
+func (h *Hub) delivery(ctx context.Context, id string) (api.Delivery, error) {
+	whole, err := h.Store.WholeDelivery(ctx, id)
+	if err != nil {
+		return api.Delivery{}, err
 	}
 	optional := func(s string) *string {
 		if s == "" {
@@ -57,7 +65,7 @@ func (h *Hub) serveDelivery(w http.ResponseWriter, r *http.Request, token store.
 		}
 		answer.Results = append(answer.Results, out)
 	}
-	h.writeJSON(w, http.StatusOK, token, answer)
+	return answer, nil
 }
 
 // listed makes an empty list of none, because the contract has no null.

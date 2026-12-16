@@ -99,7 +99,7 @@ func TestTheBriefHasTheReferences(t *testing.T) {
 // but its reference would leave out the title. The rules must say so.
 func TestTheRulesOnPullRequests(t *testing.T) {
 	for _, want := range []string{"A pull request has no card", "For a pull request, write its title"} {
-		if !strings.Contains(System, want) {
+		if !strings.Contains(Rules(true), want) || !strings.Contains(Rules(false), want) {
 			t.Errorf("the rules do not say %q", want)
 		}
 	}

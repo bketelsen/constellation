@@ -29,6 +29,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/push"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
+	"github.com/bketelsen/constellation/internal/runner/mcp"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
@@ -60,7 +61,7 @@ type ending struct {
 	err    error
 }
 
-func (c *chief) answer(ctx context.Context, _ runner.ChiefTurn, say func(string)) (hubclient.ChiefAnswer, error) {
+func (c *chief) answer(ctx context.Context, _ runner.ChiefTurn, say func(string), call mcp.Call) (hubclient.ChiefAnswer, error) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -68,6 +69,9 @@ func (c *chief) answer(ctx context.Context, _ runner.ChiefTurn, say func(string)
 		case text := <-c.says:
 			say(text)
 		case end := <-c.ends:
+			if strings.Contains(end.answer.Text, "[[issue/") { // it has to read them first
+				_, _ = call(ctx, "issues", nil)
+			}
 			return end.answer, end.err
 		}
 	}

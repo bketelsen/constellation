@@ -307,6 +307,14 @@
         "authorEmail": { "type": "string", "minLength": 1 }
       }
     },
+    "ChiefNext": {
+      "description": "Runner -> Hub, POST /v1/runner/chief/next: the runner waits for a question. An older Hub does not read it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tools": { "type": "boolean", "default": false, "description": "This runner can pass on the calls of tools. Without it a question comes without any." }
+      }
+    },
     "ChiefTurn": {
       "description": "Hub -> runner, the answer of POST /v1/runner/chief/next: one question of the owner for the chief (ADR-0030). It is no task and takes no slot. Not a message of the WebSocket, like the other Chief types.",
       "type": "object",
@@ -316,7 +324,40 @@
         "run": { "$ref": "events.schema.json#/$defs/Ulid", "description": "Names this run in the later requests. A turn that is given out again gets another one, and nothing with the older one counts." },
         "model": { "type": "string", "minLength": 1, "description": "A model of Claude Code." },
         "system": { "type": "string", "minLength": 1, "description": "The rules, instead of those that the program has for coding." },
-        "prompt": { "type": "string", "minLength": 1 }
+        "prompt": { "type": "string", "minLength": 1 },
+        "tools": { "type": "array", "items": { "$ref": "#/$defs/ChiefTool" }, "description": "All that the program may have. Left out for a runner that did not ask for them." }
+      }
+    },
+    "ChiefTool": {
+      "description": "A tool of the Hub for the chief. The runner offers it to the program and passes each call on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "input"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z_]{0,39}$" },
+        "description": { "type": "string", "minLength": 1 },
+        "input": { "type": "object", "additionalProperties": true, "description": "The JSON Schema of the arguments." }
+      }
+    },
+    "ChiefToolCall": {
+      "description": "Runner -> Hub, POST /v1/runner/chief/{run}/tool: the program calls a tool. 409: this run is over.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "args"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The number of this call in its run. The same one again means that the runner got no answer: it counts once." },
+        "name": { "type": "string", "maxLength": 200 },
+        "args": { "type": "object", "additionalProperties": true, "description": "As the model wrote them." }
+      }
+    },
+    "ChiefToolResult": {
+      "description": "Hub -> runner, the answer of POST /v1/runner/chief/{run}/tool, for the model.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "failed"],
+      "properties": {
+        "text": { "type": "string" },
+        "failed": { "type": "boolean", "description": "The text says why there is no result." }
       }
     },
     "ChiefProgress": {
@@ -325,7 +366,8 @@
       "additionalProperties": false,
       "required": ["text"],
       "properties": {
-        "text": { "type": "string", "maxLength": 16000, "description": "All of the answer so far." }
+        "text": { "type": "string", "maxLength": 16000, "description": "All of the answer so far." },
+        "read": { "type": "array", "maxItems": 1000, "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "description": "The calls of tools whose result the runner has got and passed on to the program, all of them each time. The answer can name what these had, and nothing of another call." }
       }
     },
     "ChiefGoOn": {
@@ -347,7 +389,8 @@
         "text": { "type": "string", "maxLength": 16000, "description": "The answer, or as much of it as there was." },
         "reason": { "type": "string", "maxLength": 2000, "description": "Why it failed." },
         "usage": { "$ref": "events.schema.json#/$defs/Usage" },
-        "limitedForMs": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The plan has reached its limit, for this long as far as the runner knows. Only with failed." }
+        "limitedForMs": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The plan has reached its limit, for this long as far as the runner knows. Only with failed." },
+        "read": { "type": "array", "maxItems": 1000, "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "description": "The calls of tools whose result the runner has got and passed on to the program, all of them each time. The answer can name what these had, and nothing of another call." }
       }
     },
     "LeaseOffer": {

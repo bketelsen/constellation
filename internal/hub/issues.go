@@ -28,16 +28,23 @@ func (h *Hub) guardIssues(next func(http.ResponseWriter, *http.Request, store.To
 
 // serveIssues answers with the open issues of all projects.
 func (h *Hub) serveIssues(w http.ResponseWriter, r *http.Request, token store.Token) {
-	all, err := h.Issues.Issues(r.Context())
+	list, err := h.issues(r.Context())
 	if err != nil {
 		h.failed(w, token, "issues", err)
 		return
 	}
-	// After GitHub, so that an issue that was started meanwhile has its delivery.
-	home, err := h.Store.Home(r.Context(), 0)
+	h.writeJSON(w, http.StatusOK, token, list)
+}
+
+func (h *Hub) issues(ctx context.Context) (api.IssueList, error) {
+	all, err := h.Issues.Issues(ctx)
 	if err != nil {
-		h.failed(w, token, "issues", err)
-		return
+		return api.IssueList{}, err
+	}
+	// After GitHub, so that an issue that was started meanwhile has its delivery.
+	home, err := h.Store.Home(ctx, 0)
+	if err != nil {
+		return api.IssueList{}, err
 	}
 	list := api.IssueList{At: home.At, App: h.app.Version(), Projects: []api.ProjectIssues{}}
 	for _, p := range all {
@@ -54,7 +61,7 @@ func (h *Hub) serveIssues(w http.ResponseWriter, r *http.Request, token store.To
 		}
 		list.Projects = append(list.Projects, out)
 	}
-	h.writeJSON(w, http.StatusOK, token, list)
+	return list, nil
 }
 
 // openOf finds the delivery of an issue among the open ones.
@@ -73,7 +80,7 @@ func (h *Hub) serveIssue(w http.ResponseWriter, r *http.Request, token store.Tok
 	if !ok {
 		return
 	}
-	repo, i, err := h.Issues.Issue(r.Context(), name, number)
+	out, err := h.issue(r.Context(), name, number)
 	switch {
 	case errors.Is(err, delivery.ErrNoIssue), errors.Is(err, store.ErrNoProject):
 		http.Error(w, err.Error(), http.StatusNotFound)
@@ -83,17 +90,24 @@ func (h *Hub) serveIssue(w http.ResponseWriter, r *http.Request, token store.Tok
 		http.Error(w, "the Hub cannot read this issue at the moment: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	home, err := h.Store.Home(r.Context(), 0)
+	h.writeJSON(w, http.StatusOK, token, out)
+}
+
+func (h *Hub) issue(ctx context.Context, name string, number int) (api.Issue, error) {
+	repo, i, err := h.Issues.Issue(ctx, name, number)
 	if err != nil {
-		h.failed(w, token, "issue", err)
-		return
+		return api.Issue{}, err
+	}
+	home, err := h.Store.Home(ctx, 0)
+	if err != nil {
+		return api.Issue{}, err
 	}
 	out := api.Issue{At: home.At, App: h.app.Version(), Project: project.Name(name), Repo: repo, Number: i.Number, Title: i.Title, Body: i.Body,
 		By: i.By, CreatedAt: i.CreatedAt, Digest: api.IssueDigest(i.Digest(repo)), Delivery: openOf(home.Deliveries, repo, i.Number)}
 	if i.Level != "" {
 		out.Level = new(api.IssueLevel(i.Level))
 	}
-	h.writeJSON(w, http.StatusOK, token, out)
+	return out, nil
 }
 
 // serveStart starts a delivery of an issue, as an approval by the owner.

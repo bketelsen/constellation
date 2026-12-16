@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/chief"
+	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
@@ -174,7 +174,7 @@ func chiefTurnOf(t store.ChiefTurn) api.ChiefTurn {
 
 // written is the answer with the references that its run was given, and no other.
 func written(t store.ChiefTurn) string {
-	return chief.Refs(t.Refs).Write(t.Answer, t.State == api.ChiefTurnStateDone)
+	return chief.Refs{All: t.Refs.Read(), NeedsYou: t.Refs.NeedsYou}.Write(t.Answer, t.State == api.ChiefTurnStateDone)
 }
 
 // serveAskChief takes a question. The same request again finds its turn.
@@ -218,8 +218,8 @@ func (h *Hub) serveStopChief(w http.ResponseWriter, r *http.Request, token store
 func (h *Hub) serveChiefNext(w http.ResponseWriter, r *http.Request, token store.Token) {
 	// The server sees that a runner has gone only after the body was read. One that is gone must
 	// not get a question.
-	if _, err := io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, 1<<10)); err != nil {
-		http.Error(w, "the request has a body that is too long, or no end", http.StatusBadRequest)
+	var asks runner.ChiefNext
+	if !readBody(w, r, wire.Runner, 1<<10, &asks) {
 		return
 	}
 	ctx, end := h.chief.ask(r.Context(), token.ID)
@@ -237,7 +237,7 @@ func (h *Hub) serveChiefNext(w http.ResponseWriter, r *http.Request, token store
 		if len(turns) > 0 && turns[0].Open() {
 			// One that this runner has is one that it does not know of: it asks only when it is idle.
 			if turns[0].State == api.ChiefTurnStateWaiting || turns[0].RunnerID == token.ID {
-				given, ok, err := h.giveChief(ctx, token, turns)
+				given, ok, err := h.giveChief(ctx, token, turns, asks.Tools)
 				if errors.Is(err, store.ErrNoToken) { // it was revoked while this request was open
 					http.Error(w, auth.ErrUnauthenticated.Error(), http.StatusUnauthorized)
 					return
@@ -277,7 +277,7 @@ func (h *Hub) serveChiefNext(w http.ResponseWriter, r *http.Request, token store
 }
 
 // giveChief makes a run of the newest turn. The records are those of this moment.
-func (h *Hub) giveChief(ctx context.Context, token store.Token, turns []store.ChiefTurn) (out runner.ChiefTurn, ok bool, err error) {
+func (h *Hub) giveChief(ctx context.Context, token store.Token, turns []store.ChiefTurn, tools bool) (out runner.ChiefTurn, ok bool, err error) {
 	home, err := h.home(ctx)
 	if err != nil {
 		return out, false, err
@@ -290,12 +290,16 @@ func (h *Hub) giveChief(ctx context.Context, token store.Token, turns []store.Ch
 	if err != nil {
 		return out, false, err
 	}
-	t, ok, err := h.Store.TakeChief(ctx, turns[0].ID, token.ID, h.Chief, store.ChiefRefs(refs))
+	t, ok, err := h.Store.TakeChief(ctx, turns[0].ID, token.ID, h.Chief, store.ChiefRefs{All: refs.All, NeedsYou: refs.NeedsYou})
 	if err != nil || !ok {
 		return out, false, err
 	}
 	h.Logger.Info("a runner has the question", "runner", token.Name, "turn", t.ID, "run", t.RunID, "model", t.Model)
-	return runner.ChiefTurn{Run: events.Ulid(t.RunID), Model: t.Model, System: chief.System, Prompt: prompt}, true, nil
+	out = runner.ChiefTurn{Run: events.Ulid(t.RunID), Model: t.Model, System: chief.Rules(tools), Prompt: prompt}
+	if tools {
+		out.Tools = chief.Tools()
+	}
+	return out, true, nil
 }
 
 // saidBefore is the conversation before the first one of these turns, which are the newest first. It
@@ -324,7 +328,7 @@ func (h *Hub) serveChiefProgress(w http.ResponseWriter, r *http.Request, token s
 	if !readBody(w, r, wire.Runner, chiefBody, &p) {
 		return
 	}
-	goOn, err := h.Store.SayChief(r.Context(), token.ID, r.PathValue("run"), p.Text)
+	goOn, err := h.Store.SayChief(r.Context(), token.ID, r.PathValue("run"), p.Text, p.Read)
 	if err != nil {
 		h.failed(w, token, "chief", err)
 		return
@@ -333,13 +337,98 @@ func (h *Hub) serveChiefProgress(w http.ResponseWriter, r *http.Request, token s
 	h.writeJSON(w, http.StatusOK, token, runner.ChiefGoOn{GoOn: goOn})
 }
 
+// serveChiefTool calls a tool for a run. Its answer is stored nowhere, only which records it had.
+func (h *Hub) serveChiefTool(w http.ResponseWriter, r *http.Request, token store.Token) {
+	var call runner.ChiefToolCall
+	if !readBody(w, r, wire.Runner, chiefBody, &call) {
+		return
+	}
+	run := r.PathValue("run")
+	try, goOn, err := h.Store.ChiefCall(r.Context(), token.ID, run, call.ID, chief.MaxCalls)
+	if err != nil {
+		h.failed(w, token, "chief", err)
+		return
+	}
+	var out runner.ChiefToolResult
+	if goOn && try == 0 {
+		out = runner.ChiefToolResult{Text: "You have used all your calls. Answer now, with what you have.", Failed: true}
+	} else if goOn {
+		text, refs, err := chief.Call(r.Context(), records{h}, call.Name, call.Args)
+		if err != nil {
+			out = runner.ChiefToolResult{Text: chief.Explain(err), Failed: true}
+			// Not the name, which can be any word of the model.
+			h.Logger.Warn("a tool of the chief has no result", "run", run, "error", err)
+		} else {
+			out.Text = text
+			// The run can have ended meanwhile, its runner was revoked, or it has sent the call again.
+			if goOn, err = h.Store.GiveChief(r.Context(), token.ID, run, call.ID, try, refs); err != nil {
+				h.failed(w, token, "chief", err)
+				return
+			}
+		}
+	}
+	if !goOn {
+		http.Error(w, "this run is over", http.StatusConflict)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, token, out)
+}
+
+// records is all that the tools of the chief get of the Hub.
+type records struct{ h *Hub }
+
+func (r records) Home(ctx context.Context) (api.Home, error) { return r.h.home(ctx) }
+
+func (r records) Deliveries(ctx context.Context) ([]api.DeliverySummary, error) {
+	return r.h.Store.DeliverySummaries(ctx, endedShown)
+}
+
+func (r records) Delivery(ctx context.Context, id string) (api.Delivery, error) {
+	d, err := r.h.delivery(ctx, id)
+	if errors.Is(err, store.ErrNoDelivery) {
+		err = chief.Problem(err.Error())
+	}
+	return d, err
+}
+
+const noIssues = chief.Problem("this Hub reads no issues: it was started without -deliveries")
+
+func (r records) Issues(ctx context.Context) (api.IssueList, error) {
+	if r.h.Issues == nil {
+		return api.IssueList{}, noIssues
+	}
+	return r.h.issues(ctx)
+}
+
+func (r records) Issue(ctx context.Context, project string, number int) (api.Issue, error) {
+	if r.h.Issues == nil {
+		return api.Issue{}, noIssues
+	}
+	i, err := r.h.issue(ctx, project, number)
+	if errors.Is(err, delivery.ErrNoIssue) || errors.Is(err, store.ErrNoProject) {
+		err = chief.Problem(err.Error())
+	}
+	return i, err
+}
+
+func (r records) Projects(ctx context.Context) (all []api.ProjectVersion, unreadable []string, err error) {
+	all, err = r.h.Store.Projects(ctx)
+	if some, ok := errors.AsType[store.UnreadableProjects](err); ok {
+		for _, one := range some.Unwrap() {
+			unreadable = append(unreadable, one.Error())
+		}
+		err = nil
+	}
+	return all, unreadable, err
+}
+
 // serveChiefDone ends a turn with the result of its run.
 func (h *Hub) serveChiefDone(w http.ResponseWriter, r *http.Request, token store.Token) {
 	var done runner.ChiefDone
 	if !readBody(w, r, wire.Runner, chiefBody, &done) {
 		return
 	}
-	end := store.ChiefEnd{Text: done.Text, Usage: done.Usage}
+	end := store.ChiefEnd{Text: done.Text, Usage: done.Usage, Read: done.Read}
 	switch {
 	case done.Status == runner.ChiefDoneStatusFailed:
 		end.Reason = "The program failed."
@@ -364,7 +453,7 @@ func (h *Hub) serveChiefDone(w http.ResponseWriter, r *http.Request, token store
 	}
 	// Never the text: a log is kept and read in other ways than the conversation.
 	h.Logger.Info("the chief has answered", "runner", token.Name, "turn", t.ID, "state", t.State, "limit", !t.Retry.IsZero(),
-		"took", t.Ended.Sub(t.At), "input", t.Input+t.CacheRead+t.CacheWrite, "output", t.Output)
+		"took", t.Ended.Sub(t.At), "calls", t.Calls, "input", t.Input+t.CacheRead+t.CacheWrite, "output", t.Output)
 	w.WriteHeader(http.StatusNoContent)
 }
 

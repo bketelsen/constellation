@@ -1,0 +1,197 @@
+package hub_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/hub"
+	"github.com/bketelsen/constellation/internal/hub/auth"
+	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/project"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+)
+
+// transcript makes a task that has ended, whose transcript has n events.
+func (f *fixture) transcript(n int) (id string) {
+	f.t.Helper()
+	ctx := context.Background()
+	machine, _, err := auth.NewRunner(ctx, f.db, string(newID()), store.Trust{Isolation: project.RunnerIsolationSandbox})
+	f.ok(err)
+	id = f.create(spec("acme", "web"))
+	offer, err := f.db.Lease(ctx, id, 1, machine, f.clock.Now().Add(ttl))
+	f.ok(err)
+	var all []events.Event
+	for seq := 1; seq <= n; seq++ {
+		all = append(all, events.Event{ID: newID(), Seq: seq, Stream: "task/" + id, TS: f.clock.Now(), Type: events.EventTypeTextDelta, Data: []byte(`{"messageId":"m","delta":"x"}`)})
+	}
+	f.ok(f.db.AppendTaskEvents(ctx, machine, string(offer.LeaseID), all))
+	f.ok(f.db.Finish(ctx, machine, &runner.TaskDone{LeaseID: offer.LeaseID, Status: runner.TaskDoneStatusDone}))
+	return id
+}
+
+func (f *fixture) remove(id string) {
+	f.t.Helper()
+	_, err := f.db.RemoveTranscript(context.Background(), id, 10_000)
+	f.ok(err)
+}
+
+// A client that comes back with an id from before a removal that it has not seen must not cross the gap.
+// Its event can be in the log still, for example that of a task that goes on.
+func TestAClientBehindARemovalStartsAnew(t *testing.T) {
+	f := start(t, hub.Limits{})
+	token := f.client("laptop")
+	open := f.write("thread/1", 1)[0]
+	gone := f.transcript(5)
+	end := f.write("thread/1", 1)[0]
+	if got := f.listen(token, string(open.ID), "").event(); strings.HasPrefix(got.Stream, "thread/") {
+		t.Fatalf("got %+v, want what comes after the event", got)
+	}
+	f.remove(gone)
+
+	kept, err := f.db.EventsAfter(context.Background(), 0, nil, 100)
+	f.ok(err)
+	s := f.listen(token, string(open.ID), "")
+	if m, err := s.next(); err != nil || m.event != "reset" || m.id != "" {
+		t.Fatalf("got %+v, %v, want reset", m, err)
+	}
+	for _, want := range kept {
+		if got := s.event(); got.ID != want.Event.ID {
+			t.Fatalf("got %+v, want %+v", got, want.Event)
+		}
+	}
+	// It has the whole log now, so it goes on without another reset.
+	if live := f.write("thread/1", 1)[0]; s.event().ID != live.ID {
+		t.Error("the live event did not come")
+	}
+	// These have missed nothing: what they asked for is there, or they were past it.
+	for name, s := range map[string]*stream{
+		"other streams": f.listen(token, string(open.ID), "stream=thread/1"),
+		"another kind":  f.listen(token, string(open.ID), "stream=thread/*"),
+	} {
+		if got := s.event(); got.ID != end.ID {
+			t.Errorf("%s: got %+v, want %+v", name, got, end)
+		}
+	}
+	past := f.listen(token, string(end.ID), "")
+	if got := past.event(); got.Stream != "thread/1" || got.Seq != 3 {
+		t.Errorf("past the removal: got %+v", got)
+	}
+	// One that had an event that was removed, and one that begins now.
+	if m, err := f.listen(token, string(open.ID), "stream=task/"+gone).next(); err != nil || m.event != "reset" {
+		t.Errorf("the stream itself: got %+v, %v, want reset", m, err)
+	}
+	if got := f.listen(token, "", "stream=task/"+gone).event(); got.Seq != 5 {
+		t.Errorf("a new client: got %+v, want the last event", got)
+	}
+}
+
+// A client that is connected, and slow, is behind a removal too. It gets a reset before anything
+// from after the gap.
+func TestALiveClientBehindARemovalStartsAnew(t *testing.T) {
+	const many = 600 // more than two reads of the log
+	f := start(t, hub.Limits{})
+	token := f.client("laptop")
+	gone := f.transcript(many)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/events?stream=task/"+gone, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	const read = 256 // what the Hub has read when the client has the tenth event
+	c := &slowClient{ResponseRecorder: httptest.NewRecorder(), onEvent: func(n int) {
+		switch n {
+		case 10:
+			f.remove(gone)
+		case read + 1:
+			cancel()
+		}
+	}}
+	f.hub.Handler().ServeHTTP(c, req) // returns when the stream ends
+	var got []string
+	for line := range strings.Lines(c.Body.String()) {
+		if _, after, ok := strings.Cut(line, `"seq":`); ok {
+			seq, _, _ := strings.Cut(after, ",")
+			got = append(got, seq)
+		} else if strings.HasPrefix(line, "event: ") {
+			got = append(got, strings.TrimSpace(line))
+		}
+	}
+	var want []string
+	for seq := 1; seq <= read; seq++ {
+		want = append(want, strconv.Itoa(seq))
+	}
+	want = append(want, "event: reset", strconv.Itoa(many))
+	if !slices.Equal(got, want) {
+		t.Errorf("the client got %v, want %v", got, want)
+	}
+}
+
+// stepped says when something waits for the clock.
+type stepped struct {
+	*clock.Fake
+	waits chan time.Time
+}
+
+func (s stepped) At(t time.Time) <-chan time.Time {
+	ch := s.Fake.At(t)
+	s.waits <- t
+	return ch
+}
+
+// The Hub looks once a day, and never removes what is younger than the shortest time.
+func TestPruneOnceADay(t *testing.T) {
+	waits := make(chan time.Time)
+	f := start(t, hub.Limits{})
+	f.stop()
+	f.cfg.Clock = stepped{f.clock, waits}
+	f.open() // no scheduler, so that only Prune waits for the clock
+	old := f.transcript(1200)
+	f.clock.Advance(hub.MinKeep - 24*time.Hour)
+	young := f.transcript(3)
+	left := func(want ...int) {
+		t.Helper()
+		var got []int
+		for _, id := range []string{old, young} {
+			all, err := f.db.EventsAfter(context.Background(), 0, []string{"task/" + id}, 2000)
+			f.ok(err)
+			got = append(got, len(all))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("the transcripts have %v events, want %v", got, want)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() { defer close(ended); f.hub.Prune(ctx, time.Minute) }()
+	wait := func() {
+		t.Helper()
+		select {
+		case due := <-waits:
+			if d := due.Sub(f.clock.Now()); d != 24*time.Hour {
+				t.Errorf("the next look is in %s", d)
+			}
+		case <-time.After(patience):
+			t.Fatal("Prune does not wait for the clock")
+		}
+	}
+	wait()
+	left(1200, 3)
+	f.clock.Advance(24 * time.Hour) // the time of its end is not over yet, but just reached
+	wait()
+	left(1200, 3)
+	f.clock.Advance(24 * time.Hour)
+	wait()
+	left(1, 3)
+	if log := f.log.String(); !strings.Contains(log, "old transcripts removed") || !strings.Contains(log, "tasks=1 events=1199") {
+		t.Errorf("the log has %s", log)
+	}
+	cancel()
+	<-ended
+}

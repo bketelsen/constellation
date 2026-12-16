@@ -182,7 +182,8 @@ func TestRunnerTokenWorksWithClosedStderr(t *testing.T) {
 func TestWrongCommands(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "hub.db")
 	for _, args := range [][]string{nil, {"token"}, {"run"}, {"token", "client", "-db", db}, {"serve", "-db", db, "x"},
-		{"token", "runner", "-db", db, "box"}, {"token", "runner", "-db", db, "-isolation", "vm", "box"}, {"token", "revoke", "-db", db, "client", "nobody"}} {
+		{"token", "runner", "-db", db, "box"}, {"token", "runner", "-db", db, "-isolation", "vm", "box"}, {"token", "revoke", "-db", db, "client", "nobody"},
+		{"serve", "-db", db, "-keep-transcripts", "6"}, {"serve", "-db", db, "-keep-transcripts", "-30"}, {"serve", "-db", db, "-keep-transcripts", "1000000"}} {
 		if err := run(context.Background(), args, nil, &strings.Builder{}); err == nil {
 			t.Errorf("%q: no error", args)
 		}

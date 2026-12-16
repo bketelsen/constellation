@@ -148,6 +148,11 @@
       "why": "auth: which browser gets notifications, and the stored key and addresses"
     },
     {
+      "glob": "internal/hub/{prune.go,store/removals.go,store/removals.sql}",
+      "level": "L1",
+      "why": "destructive operations: deletes old transcripts for good, and decides which are old"
+    },
+    {
       "glob": "internal/hub/webapp/**",
       "level": "L1",
       "why": "permissions: the files that a paired browser runs, and the policy of what they may do there"

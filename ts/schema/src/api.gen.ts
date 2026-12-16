@@ -336,6 +336,10 @@ export interface DeliveryTaskRun {
    * The id of the newest event of the stream task/<id>. Only when it has one. A page knows by it that it has the whole transcript.
    */
   lastEvent?: events.Ulid;
+  /**
+   * True when the Hub has removed the transcript, because the work ended long ago, else left out. Of the stream task/<id> only the events with the tokens and the last event are left.
+   */
+  transcriptRemoved?: boolean;
 }
 /**
  * The sums of Usage over the turn.finished events of a task, all attempts together.

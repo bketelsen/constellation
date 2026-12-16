@@ -370,6 +370,11 @@ type DeliveryTaskRun struct {
 	// turn.started without its turn.finished, or an attempt that ended without a
 	// report. A page then says at least.
 	TokensComplete bool `json:"tokensComplete"`
+
+	// True when the Hub has removed the transcript, because the work ended long ago,
+	// else left out. Of the stream task/<id> only the events with the tokens and the
+	// last event are left.
+	TranscriptRemoved *bool `json:"transcriptRemoved,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

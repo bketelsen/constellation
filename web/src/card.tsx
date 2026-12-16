@@ -6,7 +6,12 @@ import { clean, distance, states } from "./words.ts";
 /** What a time on the page is compared with: the Hub's time, or nothing when the answer is old. */
 export type Now = string | undefined;
 
-export const clock = (at: string | number): string => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+// Short, so that a line keeps its height when a distance becomes a time.
+export function clock(at: string | number): string {
+  const time = new Date(at);
+  const year = time.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return time.toLocaleString(undefined, { year, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
 
 // A distance is only right while the answer is fresh. After that the page shows the time itself.
 export function Time({ at, now }: { at: string; now: Now }) {
@@ -31,7 +36,7 @@ export function Card({ d, now, whole, children }: { d: DeliverySummary; now: Now
         {pull !== undefined && state !== "ready" && <Link to={`${github}/pull/${pull}`}>Pull request {pull}</Link>}
         {level && <span class="quiet">{level}</span>}
       </p>
-      {whole ? <h2>{title}</h2> : <h3><a href={`#delivery/${d.id}`}>{title}</a></h3>}
+      {whole ? <h1 tabIndex={-1}>{title}</h1> : <h3 id={`title-${d.id}`}><a href={`#delivery/${d.id}`}>{title}</a></h3>}
       {state === "ready" && pull !== undefined
         ? (
           <>
@@ -45,7 +50,7 @@ export function Card({ d, now, whole, children }: { d: DeliverySummary; now: Now
       {d.task && (
         <p class="quiet">Task {d.task.state}{d.task.model && ` with ${clean(d.task.model)}`}{d.task.reason && `: ${clean(d.task.reason)}`}</p>
       )}
-      {state === "needs_owner" && !whole && <p><a href={`#delivery/${d.id}`} class="button">Decide</a></p>}
+      {state === "needs_owner" && !whole && <p><a href={`#delivery/${d.id}`} class="button" aria-describedby={`title-${d.id}`}>Decide</a></p>}
       <p class="quiet">
         {round > 0 && `Coding round ${round}. `}Changed <Time at={d.updatedAt} now={now} />.
         {until && <> Needs you if nothing comes: <Time at={until} now={now} />.</>}

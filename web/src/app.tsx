@@ -25,6 +25,8 @@ let view: Pick<View<unknown>, "open" | "close" | "signal" | "ask"> | undefined;
 let draw = () => {};
 /** Each answer about issues is a question to GitHub, so their pages ask only at intervals. */
 let signalled = true;
+/** Another page was opened, and the focus is not on it yet. */
+let moved = false;
 const actions = new Actions(env, sessionStorage, change, () => draw(), () => view?.ask());
 
 /** Makes the view of a page, which then gets the answers and the signals. */
@@ -55,6 +57,11 @@ function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<A
   draw = () => {
     document.title = shown.value ? title(shown.value) : "Constellation";
     render(page(shown), root);
+    // What had the focus went away with the page before. Without this a screen reader says nothing.
+    if (moved && (shown.value || shown.refused)) {
+      moved = false;
+      if (document.activeElement === document.body) root.querySelector("h1")?.focus({ preventScroll: true });
+    }
   };
 }
 
@@ -163,6 +170,9 @@ async function start(): Promise<void> {
 document.addEventListener("visibilitychange", front);
 opened((to) => (location.hash = to));
 window.addEventListener("online", () => view?.ask());
-window.addEventListener("hashchange", () => void start());
+window.addEventListener("hashchange", () => {
+  moved = true;
+  void start();
+});
 void start();
 actions.resume();

@@ -16,7 +16,8 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/events"
 )
 
-// Message is one notification. Its texts are short, see Text, and have no control characters.
+// Message is one notification. Its texts are short, see Text. They are plain text, and only the
+// body can have more than one line.
 type Message struct {
 	Title, Body string
 	// Page is where in the web app it leads: what comes after the address of the Hub, such as
@@ -30,7 +31,8 @@ type Message struct {
 
 // Target is one place that a channel brings messages to, such as a browser.
 type Target struct {
-	// ID is the target's own in its channel. It can be a secret, so it is in no log.
+	// ID is the target's own in its channel, and no target gets it again after another. It can be a
+	// secret, so it is in no log.
 	ID string
 	// Name is what the owner calls it.
 	Name string
@@ -44,7 +46,9 @@ type Target struct {
 type Channel interface {
 	// Name is the channel's name in the log.
 	Name() string
-	// Targets returns all that want messages now.
+	// Targets returns all targets. One that is not among them has ended. When it comes back, it is a
+	// new one: it has another ID, or a Pos at the end of the log. So one that only pauses stays in
+	// the list, and Send keeps its messages or fails.
 	Targets(ctx context.Context) ([]Target, error)
 	// Send brings a message to a target. It returns nil only when the message was taken, and ErrGone
 	// when the target wants no more.

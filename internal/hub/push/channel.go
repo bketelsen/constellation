@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/bketelsen/constellation/internal/clock"
@@ -26,7 +27,7 @@ const patience = 20 * time.Second
 // the subscription.
 var ErrNotStored = errors.New("the subscription is not stored")
 
-// Channel is a notify.Channel for browsers. Its targets are their subscriptions, by endpoint.
+// Channel is a notify.Channel for browsers. Its targets are their subscriptions.
 type Channel struct {
 	store  *store.Store
 	clock  clock.Clock
@@ -36,6 +37,10 @@ type Channel struct {
 }
 
 var _ notify.Channel = (*Channel)(nil)
+
+// target is the ID of a subscription. The session is in it, so a browser that is paired anew is
+// another target, also at the same address.
+func target(s store.PushSubscription) string { return s.BrowserID + " " + s.Endpoint }
 
 // New makes a Channel with the key that the store has. transport is how it reaches the push
 // services, nil for the usual way.
@@ -72,19 +77,19 @@ func (*Channel) Name() string { return "browsers" }
 func (c *Channel) Targets(ctx context.Context) (all []notify.Target, err error) {
 	subscriptions, err := c.store.PushSubscriptions(ctx)
 	for _, s := range subscriptions {
-		all = append(all, notify.Target{ID: s.Endpoint, Name: s.Name, Pos: s.Pos})
+		all = append(all, notify.Target{ID: target(s), Name: s.Name, Pos: s.Pos})
 	}
 	return all, err
 }
 
 // Send implements notify.Channel. A browser whose session has ended wants no more.
-func (c *Channel) Send(ctx context.Context, endpoint string, m notify.Message) error {
+func (c *Channel) Send(ctx context.Context, id string, m notify.Message) error {
 	subscriptions, err := c.store.PushSubscriptions(ctx)
 	if err != nil {
 		return err
 	}
 	for _, s := range subscriptions {
-		if s.Endpoint == endpoint {
+		if target(s) == id {
 			return c.send(ctx, s, m)
 		}
 	}
@@ -92,13 +97,15 @@ func (c *Channel) Send(ctx context.Context, endpoint string, m notify.Message) e
 }
 
 // Told implements notify.Channel.
-func (c *Channel) Told(ctx context.Context, endpoint string, pos int64) error {
-	return c.store.PushTold(ctx, endpoint, pos)
+func (c *Channel) Told(ctx context.Context, id string, pos int64) error {
+	browserID, endpoint, _ := strings.Cut(id, " ")
+	return c.store.PushTold(ctx, browserID, endpoint, pos)
 }
 
 // Forget implements notify.Channel.
-func (c *Channel) Forget(ctx context.Context, endpoint string) error {
-	return c.store.PushForget(ctx, endpoint)
+func (c *Channel) Forget(ctx context.Context, id string) error {
+	browserID, endpoint, _ := strings.Cut(id, " ")
+	return c.store.Unsubscribe(ctx, browserID, endpoint)
 }
 
 // Key is the public key that a browser needs to turn notifications on.

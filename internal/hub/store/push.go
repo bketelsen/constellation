@@ -94,19 +94,10 @@ func (s *Store) PushSubscriptions(ctx context.Context) (all []PushSubscription, 
 	return all, rows.Err()
 }
 
-// PushTold says that the browser at an address knows what waits for the owner up to a place in
-// the log.
-func (s *Store) PushTold(ctx context.Context, endpoint string, pos int64) error {
+// PushTold says that a browser knows what waits for the owner up to a place in the log.
+func (s *Store) PushTold(ctx context.Context, browserID, endpoint string, pos int64) error {
 	return s.tx(ctx, func(tx *tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE push_subscriptions SET pos = max(pos, ?) WHERE endpoint = ?", pos, endpoint)
-		return err
-	})
-}
-
-// PushForget forgets an address that takes no more messages.
-func (s *Store) PushForget(ctx context.Context, endpoint string) error {
-	return s.tx(ctx, func(tx *tx) error {
-		_, err := tx.ExecContext(ctx, "DELETE FROM push_subscriptions WHERE endpoint = ?", endpoint)
+		_, err := tx.ExecContext(ctx, "UPDATE push_subscriptions SET pos = max(pos, ?) WHERE browser_id = ? AND endpoint = ?", pos, browserID, endpoint)
 		return err
 	})
 }

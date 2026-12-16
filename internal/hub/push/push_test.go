@@ -229,33 +229,40 @@ func TestWhoGetsNoMore(t *testing.T) {
 	if err := w.n.Subscribe(ctx, laptop.PushSubscription); !errors.Is(err, store.ErrNoToken) || !errors.Is(err, ErrNotStored) {
 		t.Errorf("a browser without a session: %v", err)
 	}
-	if all, err := w.n.Targets(ctx); err != nil || len(all) != 1 || all[0] != (notify.Target{ID: phone.Endpoint, Name: "phone"}) {
+	if all, err := w.n.Targets(ctx); err != nil || len(all) != 1 || all[0] != (notify.Target{ID: target(phone.PushSubscription), Name: "phone"}) {
 		t.Errorf("targets %+v, %v", all, err)
 	}
 	asked := len(w.got)
-	if err := w.n.Send(ctx, laptop.Endpoint, notify.Message{Title: "x"}); !errors.Is(err, notify.ErrGone) || len(w.got) != asked {
+	if err := w.n.Send(ctx, target(laptop.PushSubscription), notify.Message{Title: "x"}); !errors.Is(err, notify.ErrGone) || len(w.got) != asked {
 		t.Errorf("the session has ended: %v", err)
 	}
-	w.ok(w.n.Send(ctx, phone.Endpoint, notify.Message{Title: "a", Body: "b", Page: "#delivery/c", Tag: "d", Count: 5}))
+	w.ok(w.n.Send(ctx, target(phone.PushSubscription), notify.Message{Title: "a", Body: "b", Page: "#delivery/c", Tag: "d", Count: 5}))
 	if m := phone.read(t, w.bodies[asked]); m != (api.PushMessage{Title: "a", Body: "b", To: "#delivery/c", Tag: "d", Count: 5}) || w.got[asked].URL.String() != phone.Endpoint {
 		t.Errorf("%+v to %s", m, w.got[asked].URL)
 	}
 	w.status = http.StatusGone
-	if err := w.n.Send(ctx, phone.Endpoint, notify.Message{Title: "x"}); !errors.Is(err, notify.ErrGone) {
+	if err := w.n.Send(ctx, target(phone.PushSubscription), notify.Message{Title: "x"}); !errors.Is(err, notify.ErrGone) {
 		t.Errorf("the browser has ended it: %v", err)
 	}
 
 	// What it knows stays, and never gets less, also when the same browser gets another name.
 	w.status = http.StatusCreated
-	w.ok(w.n.Told(ctx, phone.Endpoint, 7))
-	w.ok(w.n.Told(ctx, phone.Endpoint, 5))
+	w.ok(w.n.Told(ctx, target(phone.PushSubscription), 7))
+	w.ok(w.n.Told(ctx, target(phone.PushSubscription), 5))
+	before := target(phone.PushSubscription)
 	phone.BrowserID = w.paired("new phone").BrowserID
 	w.ok(w.n.Subscribe(ctx, phone.PushSubscription))
-	if all, err := w.n.Targets(ctx); err != nil || len(all) != 1 || all[0] != (notify.Target{ID: phone.Endpoint, Name: "new phone", Pos: 7}) {
+	// An answer that was on its way for the old pairing changes nothing at the new one.
+	w.ok(w.n.Told(ctx, before, 9))
+	w.ok(w.n.Forget(ctx, before))
+	if err := w.n.Send(ctx, before, notify.Message{Title: "x"}); !errors.Is(err, notify.ErrGone) {
+		t.Errorf("a message for the old pairing: %v", err)
+	}
+	if all, err := w.n.Targets(ctx); err != nil || len(all) != 1 || all[0] != (notify.Target{ID: target(phone.PushSubscription), Name: "new phone", Pos: 7}) {
 		t.Errorf("targets %+v, %v", all, err)
 	}
-	w.ok(w.n.Forget(ctx, phone.Endpoint))
-	w.ok(w.n.Forget(ctx, phone.Endpoint))
+	w.ok(w.n.Forget(ctx, target(phone.PushSubscription)))
+	w.ok(w.n.Forget(ctx, target(phone.PushSubscription)))
 	if all, err := w.n.Targets(ctx); err != nil || len(all) != 0 {
 		t.Errorf("targets %+v, %v", all, err)
 	}
@@ -267,7 +274,7 @@ func TestWhatTheServiceSees(t *testing.T) {
 	phone := w.paired("phone")
 	w.ok(w.n.Subscribe(ctx, phone.PushSubscription))
 	first := len(w.bodies[0])
-	w.ok(w.n.Send(ctx, phone.Endpoint, notify.Message{Title: "Ready: Number 1"}))
+	w.ok(w.n.Send(ctx, target(phone.PushSubscription), notify.Message{Title: "Ready: Number 1"}))
 	r := w.got[1]
 	if len(w.bodies[1]) != first || first > 4096 || bytes.Contains(w.bodies[1], []byte("Number")) {
 		t.Errorf("messages of %d and %d bytes", first, len(w.bodies[1]))
@@ -329,6 +336,6 @@ func TestLongTexts(t *testing.T) {
 		for range count {
 			all = append(all, one)
 		}
-		w.ok(w.n.Send(ctx, phone.Endpoint, notify.Text(all, count)))
+		w.ok(w.n.Send(ctx, target(phone.PushSubscription), notify.Text(all, count)))
 	}
 }

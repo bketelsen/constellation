@@ -220,6 +220,10 @@ answer that failed or was stopped has none. What a tap does:
   issue has a delivery that is open or began after the question; a cancel, until the delivery has ended; a retry,
   as long as the delivery has not changed since the chief prepared it, because its note is about where it stopped then. The tap says what was on the screen (`updatedAt`), and the Hub
   refuses a retry of a delivery that has changed since, also when it has stopped again.
+- **Two things are accepted,** because a tap does what its card shows. When somebody else starts an issue and its delivery
+  ends before the page has heard of it, a tap starts the issue once more, with the text on the screen, as the page of the issue
+  allows too. And the runner can lose the result of an offer on the last step to the program: the card is there, although the chief
+  has not seen that it was prepared.
 - **A new issue** (planned) is made by the App. The owner approves the title and the text in the request, and
   the delivery stores exactly these. At GitHub the text also ends with a comment, which GitHub does
   not show, with the id of the change.

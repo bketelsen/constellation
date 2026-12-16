@@ -38,6 +38,7 @@ Docs are split by the question they answer:
 - [0023 — Run each runner in a VM that reaches only the Hub and the internet](adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md)
 - [0024 — Notify the owner through the browser's push service](adr/0024-notify-the-owner-through-the-browsers-push-service.md)
 - [0025 — Let the Hub merge only by a rule of the owner](adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)
+- [0032 — Send notifications through channels](adr/0032-send-notifications-through-channels.md)
 
 ### Org-wide decisions
 

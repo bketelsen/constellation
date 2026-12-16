@@ -26,6 +26,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
+	"github.com/bketelsen/constellation/internal/hub/notify"
 	"github.com/bketelsen/constellation/internal/hub/push"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/hub/tailnet"
@@ -204,7 +205,7 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 		h.Issues = &delivery.Desk{Engine: work.engine, GitHub: work.app}
 		h.Pulls = work.pulls
 		h.Merges = work.engine
-		if h.Push, err = push.New(ctx, db, clock.Real{}, logger, nil); err != nil {
+		if h.Push, err = push.New(ctx, db, clock.Real{}, nil); err != nil {
 			return err
 		}
 	}
@@ -283,7 +284,9 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 	plugins.Go(func() { host.Run(ctx) })
 	if work != nil {
 		work.run(ctx, &plugins)
-		plugins.Go(func() { h.Push.Run(ctx) })
+		for _, c := range []notify.Channel{h.Push} {
+			plugins.Go(func() { notify.New(db, clock.Real{}, logger, c).Run(ctx) })
+		}
 	}
 	err = h.Run(ctx)
 

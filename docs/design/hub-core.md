@@ -300,9 +300,30 @@ client token can be that of an agent. What a start does is in
 
 ### Notifications
 
-The Hub tells browsers when a delivery starts to wait for the owner
+The Hub tells the owner when a delivery starts to wait for them. `internal/hub/notify` decides what is
+news to whom and when to say it, and a channel brings it there
+([ADR-0032](../adr/0032-send-notifications-through-channels.md)).
+
+**For each channel:**
+
+- **What is new to a target,** such as a browser: a delivery that waits for the owner and came into its
+  state after the place in the log that the channel has stored for the target. A change within the
+  state, such as that of the label, is not new. The Hub looks at each change of the log, and reads
+  the targets and what waits anew for each target. When a target ends, it looks once more after a
+  minute, because another one can have taken its place.
+- **After a notification** the channel stores the new place. The next one for this target waits a minute.
+  It is sent twice only when the answer of the service gets lost, or when the Hub ends between the
+  answer and the store.
+- **When the service does not answer, or refuses,** the Hub tries again after 1, 2, 4 and so on up to
+  60 minutes, with what waits then. A Hub that starts again does not wait for the rest of such a time, or
+  of the minute.
+
+**Another channel** implements `Channel` in [`notify.go`](../../internal/hub/notify/notify.go), gets an ADR
+that says who can read its messages on the way, and joins the list of channels in `cmd/hubd/main.go`.
+
+**Browsers** are the first channel
 ([ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md),
-[Web app](web-app.md#notifications)). Only a paired browser can use these, and only for itself.
+[Web app](web-app.md#notifications)). Only a paired browser can use these, and only for itself:
 
 | Request | Answer |
 | --- | --- |
@@ -310,20 +331,11 @@ The Hub tells browsers when a delivery starts to wait for the owner
 | `POST /v1/push` with a `PushSubscription` | 204 when the push service has taken a first notification. 400: the address is at no known push service, or the keys are wrong. 502: the service refused it or its answer did not come, and nothing is stored. 500: the service took it, and the Hub could not store it. 404 as above |
 | `DELETE /v1/push` with an `EndPush` | 204, also when they were off at this address |
 
-- **What is new to a browser:** a delivery that waits for the owner and came into its state after the
-  place in the log that is stored with the subscription. A change within the state, such as
-  that of the label, is not new. The Hub looks at each change of the log and reads all from one
-  moment of the database.
 - **One session can have several addresses,** because Safari gives a copy of its session to an app that is
   installed from it. An address belongs to the session that has named it last. Naming it again
   loses nothing that was not sent yet.
-- **After a notification** the Hub stores the new place. The next one for this address waits a minute.
-  It is sent twice only when the answer of the service gets lost, or when the Hub ends between the
-  answer and the store.
-- **When the service does not answer, or refuses,** the Hub tries again after 1, 2, 4 and so on up to
-  60 minutes, with what waits then. A Hub that starts again does not wait for the rest of such a time, or
-  of the minute. The Hub asks the service to keep a message for a day when the browser is away; it can
-  keep it for less.
+- The Hub asks the service to keep a message for a day when the browser is away; it can keep it for
+  less.
 - **404 or 410 from the service** means that the browser has ended its subscription, and the Hub forgets
   it.
 - `hubd token revoke browser NAME`, and pairing the name again, ends the notifications too.
@@ -575,7 +587,7 @@ an address of this machine.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)
+- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Plugin host](plugin-host.md), and [Deployment](deployment.md), which puts the Hub on a machine ([ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md))
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)

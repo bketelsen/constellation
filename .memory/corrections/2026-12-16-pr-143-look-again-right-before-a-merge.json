@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "GitHub binds a merge only to the commit. The base branch, the title, the text, the commit of the base and the drafts are looked at after the token is made and right before the request, or a pull request that was sent to another branch is merged there.",
+  "evidence": "bketelsen/constellation#143, cross-review round 1",
+  "promoted_to": "internal/github/merge_test.go"
+}

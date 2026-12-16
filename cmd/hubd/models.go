@@ -20,7 +20,13 @@ func (m modelSettings) withDefault(kind runner.StepKind, providers map[string]pr
 	if m.ID != "" {
 		return m, nil
 	}
+	if _, own := vendors[sidecar.ModelKind(m.Runtime)]; m.Runtime != "" && !own && m.Runtime != string(sidecar.ModelKindPi) {
+		return m, fmt.Errorf("there is no runtime %q: it is claude, codex or pi", m.Runtime)
+	}
 	name, field := cmp.Or(m.Runtime, m.Provider), "code"
+	if m.Runtime == string(sidecar.ModelKindPi) {
+		name = m.Provider
+	}
 	if kind == runner.StepKindReview || kind == runner.StepKindAccept {
 		field = "review"
 	}

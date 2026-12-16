@@ -78,6 +78,7 @@ func TestDeliverySettings(t *testing.T) {
 		"no id and no provider":                {defaults(`{}`, `{}`, `{}`), 0o600, "a model needs an id, or a provider"},
 		"pi provider no vendor":                {defaults(`{"x": {"code": "a", "review": "b"}}`, `{"provider": "x"}`, `{"provider": "x"}`), 0o600, "needs a vendor"},
 		"a program with a vendor in providers": {defaults(`{"claude": {"vendor": "v", "code": "a", "review": "b"}}`, `{"runtime": "claude"}`, `{"runtime": "claude"}`), 0o600, "always the same"},
+		"an unknown runtime without an id":     {defaults(`{"openai": {"vendor": "v", "code": "a", "review": "b"}}`, `{"runtime": "openai"}`, `{"runtime": "openai"}`), 0o600, `no runtime "openai"`},
 		"a key for everybody":                  {goodSettings, 0o644, "chmod 600"},
 	} {
 		path := writeSettings(t, c.settings, c.mode)

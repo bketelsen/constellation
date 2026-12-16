@@ -49,17 +49,25 @@ type errDoor string
 
 func (e errDoor) Error() string { return string(e) }
 
+// way finds the address of the web app that a request came to, with the origin of its pages and
+// the cookie that has the session there.
+func (h *Hub) way(r *http.Request) (origin, cookie string, err error) {
+	host := strings.ToLower(r.Host)
+	switch b := h.Browsers; {
+	case r.TLS == nil && slices.Contains(b.Local, host):
+		return "http://" + host, localCookie, nil
+	case r.TLS != nil && b.Tailnet != nil && b.Tailnet.Name() != "" && host == strings.ToLower(b.Tailnet.Name()):
+		return "https://" + host, tailnetCookie, nil
+	}
+	return "", "", errDoor("the web app is not at this address: hubd browser NAME on the Hub's machine prints the right one")
+}
+
 // door checks the way a browser's request came: the address, the page that sent it, and on the
 // tailnet the user. It returns the cookie that has the session there.
 func (h *Hub) door(r *http.Request) (cookie string, err error) {
-	host, origin := strings.ToLower(r.Host), ""
-	switch b := h.Browsers; {
-	case r.TLS == nil && slices.Contains(b.Local, host):
-		origin, cookie = "http://"+host, localCookie
-	case r.TLS != nil && b.Tailnet != nil && b.Tailnet.Name() != "" && host == strings.ToLower(b.Tailnet.Name()):
-		origin, cookie = "https://"+host, tailnetCookie
-	default:
-		return "", errDoor("the web app is not at this address")
+	origin, cookie, err := h.way(r)
+	if err != nil {
+		return "", err
 	}
 	// A browser names the page that sent the request. SameSite alone would let in a page of
 	// another port of this machine.

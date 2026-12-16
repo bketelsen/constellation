@@ -7,9 +7,9 @@ Living document. Rationale:
 Contracts: [api.schema.json](../../schema/api.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
-**Built so far:** the [address](hub-core.md#the-address-on-the-tailnet) of step 1, and from step 2
-the [pairing](hub-core.md#browsers), without a page that uses it. The
-[status page](deliveries.md#the-status-page) is what the Hub shows today. Each step of
+**Built so far:** steps 1 and 2: the [address](hub-core.md#the-address-on-the-tailnet), the
+[pairing](hub-core.md#browsers) and the [home page](hub-core.md#the-home-page), which is
+read-only. Each step of
 [the plan](#steps) updates this document.
 
 ## Overview
@@ -99,11 +99,11 @@ shows answers, and events only tell it to ask.
   at one moment, with that time in it. Which runners are connected is not in the database, so
   the Hub adds that from its memory.
 - **When it asks:** when the view opens, at a signal, after each action, when the page comes
-  back to the front, after a reconnect, and every 30 seconds in any case. So a signal that is
+  back to the front, after a reconnect, 5 seconds after a request without an answer, and every 30
+  seconds in any case. So a signal that is
   lost, or a change that has none, such as a runner that is gone, shows at the next request.
 - **Signals** are the events of the streams `delivery/…`, `task-state/…` and `project/…`, also
-  of ones that are new. The event stream needs a filter for that, since today's takes only
-  whole names. The page opens the stream before its first `GET`, so nothing falls between the
+  of ones that are new, from the end of the log on. The page opens the stream before its first `GET`, so nothing falls between the
   two. Signals within one second become one request.
 - **One request at a time for each view.** It ends after 10 seconds without an answer. A
   signal, or the interval, that comes while a request runs leads to one more after it. An
@@ -149,20 +149,19 @@ rest is in
   its own build. A `hubd` without them still starts and says so on the page, so that Go tests
   need no Node.
 - The page has a strict content policy, and text of issues and agents is only ever text.
-- **Tests:** the rules for state are functions without a browser, tested with `node --test`. A
-  CI job runs the built app in a browser against a Hub with scripted deliveries. It cuts the
-  connection with and without a close, restarts the Hub, delays an older answer behind a newer
-  one, and loses the answers of a start and of a retry. Each time it then compares the page
-  with the database.
+- **Tests:** the rules for state are functions without a browser, tested with `node --test`.
+  `make test-web`, which CI runs, drives the built app in a browser against a Hub whose deliveries
+  do what the test says. It cuts the connection with and without a close, restarts the Hub, changes
+  deliveries while it is away, and ends the session. After each step it compares the page with what
+  the Hub has stored. With the actions come lost answers of a start and of a retry.
 
 ### Steps
 
 Each is a pull request or a few, and leaves something that works.
 
-1. **The address** (built). The Hub on the tailnet, behind a setting, with the status page as it is.
-2. **The app, read-only,** on the tailnet address and on loopback. Pairing, home with the
-   first, second and fourth group, and the bar for a lost connection. It replaces the status
-   page.
+1. **The address** (built). The Hub on the tailnet, behind a setting.
+2. **The app, read-only** (built), on the tailnet address and on loopback. Pairing, home with the
+   first, second and fourth group, and the bar for a lost connection.
 3. **A delivery's page,** with the transcript, time and tokens.
 4. **Actions:** retry with a note, cancel, start an issue, change the order.
 5. **Other pull requests** on the home page.

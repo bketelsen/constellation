@@ -442,6 +442,68 @@ func (j *Drain) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Hub -> browser, the answer of GET /v1/home: all that the home page shows, from
+// one moment.
+type Home struct {
+	// It changes with the files of the web app, so a page that is open for long knows
+	// when to load itself again. Empty when the Hub has no web app.
+	App string `json:"app"`
+
+	// The time of the answer, by the Hub's clock.
+	At time.Time `json:"at"`
+
+	// As in a DeliveryList, with the last 10 that have ended.
+	Deliveries []DeliverySummary `json:"deliveries"`
+
+	// Drain corresponds to the JSON schema field "drain".
+	Drain Drain `json:"drain"`
+
+	// False when the Hub was started without -deliveries.
+	MovesDeliveries bool `json:"movesDeliveries"`
+
+	// How many runners are connected.
+	Runners int `json:"runners"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Home) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in Home: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in Home: required")
+	}
+	if _, ok := raw["deliveries"]; raw != nil && !ok {
+		return fmt.Errorf("field deliveries in Home: required")
+	}
+	if _, ok := raw["drain"]; raw != nil && !ok {
+		return fmt.Errorf("field drain in Home: required")
+	}
+	if _, ok := raw["movesDeliveries"]; raw != nil && !ok {
+		return fmt.Errorf("field movesDeliveries in Home: required")
+	}
+	if _, ok := raw["runners"]; raw != nil && !ok {
+		return fmt.Errorf("field runners in Home: required")
+	}
+	type Plain Home
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.Runners {
+		return fmt.Errorf("field %s: must be <= %v", "runners", 9007199254740991)
+	}
+	if 0 > plain.Runners {
+		return fmt.Errorf("field %s: must be >= %v", "runners", 0)
+	}
+	*j = Home(plain)
+	return nil
+}
+
 // Browser -> Hub, POST /v1/session: trade the code of hubd browser for a session.
 // The session itself comes as a cookie.
 type NewSession struct {

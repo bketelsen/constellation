@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "An answer that names its own time judges everything by that one time. GET /v1/home took the time, and then asked the clock again for the drain, so a drain that ended in between was off in an answer from when it was still on.",
+  "evidence": "bketelsen/constellation#117, cross-vendor review of head f7532486ba834552e7f6f836a26b990f9557c756",
+  "promoted_to": "internal/hub/store/home_test.go"
+}

@@ -57,12 +57,16 @@ func (s *Store) EndDrain(ctx context.Context) error {
 
 // Drain returns the drain that is on, and false without one.
 func (s *Store) Drain(ctx context.Context) (Drain, bool, error) {
-	return s.drain(ctx, s.read)
+	return drain(ctx, s.read, s.clock.Now())
 }
 
-func (s *Store) drain(ctx context.Context, q interface {
+// rowQuerier reads one row, in a transaction or not.
+type rowQuerier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}) (Drain, bool, error) {
+}
+
+// drain reads the drain and says whether it is on at the time now.
+func drain(ctx context.Context, q rowQuerier, now time.Time) (Drain, bool, error) {
 	var d Drain
 	var since, until int64
 	err := q.QueryRowContext(ctx, "SELECT reason, since, until FROM drain WHERE id = 1").Scan(&d.Reason, &since, &until)
@@ -73,11 +77,13 @@ func (s *Store) drain(ctx context.Context, q interface {
 		return Drain{}, false, err
 	}
 	d.Since, d.Until = time.UnixMilli(since).UTC(), time.UnixMilli(until).UTC()
-	return d, d.On(s.clock.Now()), nil
+	return d, d.On(now), nil
 }
 
 // Running is the number of tasks that hold a lease.
-func (s *Store) Running(ctx context.Context) (n int, err error) {
-	err = s.read.QueryRowContext(ctx, "SELECT count(*) FROM tasks WHERE lease_until IS NOT NULL").Scan(&n)
+func (s *Store) Running(ctx context.Context) (int, error) { return running(ctx, s.read) }
+
+func running(ctx context.Context, q rowQuerier) (n int, err error) {
+	err = q.QueryRowContext(ctx, "SELECT count(*) FROM tasks WHERE lease_until IS NOT NULL").Scan(&n)
 	return n, err
 }

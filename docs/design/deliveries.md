@@ -25,7 +25,7 @@ next. It is a program, so it forgets nothing and does not stop to wait for a rem
 
 **What is built:** the engine, its record in the store, the two contracts, and GitHub:
 the App, the label that starts a delivery, pull requests and CI. The
-[checks](#checks-of-a-change) are there too, and the [status page](#the-status-page). `hubd` starts them all with
+[checks](#checks-of-a-change) are there too, and the [home page](#on-the-home-page). `hubd` starts them all with
 [`-deliveries`](#settings). Claude Code, Codex and pi do the steps, each in a
 [sandbox](task-sandbox.md#runtimes). The rest of
 [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request) is
@@ -265,30 +265,13 @@ delivery. Notes about an older commit stay in the evidence, and without any note
 missing. The API has them as `Delivery.notes`, and the count as `DeliverySummary.notes` for a
 delivery that is `ready`. The Hub does not write them to GitHub, and they change no verdict.
 
-### The status page
+### On the home page
 
-The Hub shows all open deliveries and the last 10 that have ended on one page, at the path `/`.
-The [web app](web-app.md) of Phase 4 replaces it.
-
-- **Order:** what needs the owner, what is in progress, what has ended.
-- **Each delivery** has its issue, its pull request, the level, and its next step or the reason
-  why it stopped. While it waits for a task, the page also says with which model, and why a task
-  is still in the queue, such as `the limit of claude is reached, next try at …`.
-- **A drain:** while the Hub [drains](hub-core.md#draining-the-hub), the page starts with a
-  notice that says why, until when (the end time in UTC, and how far it is) and how many tasks still run. A task that waits for it has
-  the reason `the Hub drains, …`, like any other reason of a task in the queue.
-- **Notes:** a delivery that is `ready` says how many notes it has, such as
-  `2 notes, see hub delivery show`. Without any, the page says nothing.
-- **Sign-in:** the browser asks for a name and a password. Any name will do, and the password is
-  a client token from `hubd token client NAME`. The browser keeps it, so give each device a token
-  of its own and revoke it when the device is lost.
-- **Read-only.** A browser sends the password with every request to the Hub, also with one that
-  another site has started. So the password opens this page and nothing else: the endpoints under
-  `/v1` take a token only in the header `Bearer`.
-- **Text of issues and agents** is shown as text. The page has a policy that lets the browser run
-  only the page's own script and load nothing from elsewhere.
-- **It stays current.** It asks the Hub every 15 s while it is on the screen. When the Hub does
-  not answer, the page says so, with the time that it is from.
+The [web app](web-app.md#what-the-owner-sees) shows the open deliveries and the last 10 that have
+ended. While one waits for a task, its card also says with which model, and why a task is still in
+the queue, such as `the limit of claude is reached, next try at …` or `the Hub drains, …`. One that
+is `ready` says how many [notes](#checks-of-a-change) it has. Text of issues and agents is shown as
+text, with a character that could hide or turn it around written as an escape.
 
 ### Results
 

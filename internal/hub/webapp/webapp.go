@@ -1,0 +1,97 @@
+// Package webapp has the files of the web app, which make web builds from web/ into dist. A
+// program that was built without them has none.
+package webapp
+
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
+	"net/http"
+)
+
+//go:embed all:dist
+var dist embed.FS
+
+// The types of the files that the app has. Others are not served.
+var types = map[string]string{
+	"index.html": "text/html; charset=utf-8",
+	"app.js":     "text/javascript; charset=utf-8",
+	"app.css":    "text/css; charset=utf-8",
+	"icon.svg":   "image/svg+xml",
+}
+
+// policy lets the page run its own files only and load nothing from elsewhere, whatever a text
+// of an issue or an agent brings into it.
+const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+type file struct {
+	body []byte
+	tag  string
+}
+
+// App is the web app. The zero value has no files.
+type App struct {
+	files   map[string]file
+	version string
+}
+
+// New reads the files that the program has.
+func New() App {
+	sub, err := fs.Sub(dist, "dist")
+	if err != nil {
+		panic(err) // the directory is in the program
+	}
+	return read(sub)
+}
+
+func read(from fs.FS) App {
+	app := App{files: map[string]file{}}
+	all := sha256.New()
+	for _, name := range []string{"index.html", "app.js", "app.css", "icon.svg"} {
+		body, err := fs.ReadFile(from, name)
+		if err != nil {
+			return App{}
+		}
+		sum := sha256.Sum256(body)
+		all.Write(sum[:])
+		app.files[name] = file{body, `"` + hex.EncodeToString(sum[:8]) + `"`}
+	}
+	app.version = hex.EncodeToString(all.Sum(nil)[:8])
+	return app
+}
+
+// Version changes with the files. It is empty without them.
+func (a App) Version() string { return a.version }
+
+// ServeHTTP serves the page at / and its other files below /app/.
+func (a App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	header := w.Header()
+	header.Set("Content-Security-Policy", policy)
+	header.Set("Referrer-Policy", "no-referrer")
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Cross-Origin-Opener-Policy", "same-origin")
+	if a.files == nil {
+		http.Error(w, "this hubd was built without the web app: run make web before go build; the hub command works", http.StatusNotFound)
+		return
+	}
+	name := "index.html"
+	if r.URL.Path != "/" {
+		name = r.PathValue("file")
+	}
+	f, ok := a.files[name]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	header.Set("Content-Type", types[name])
+	header.Set("Cache-Control", "no-cache") // ask each time, and get nothing when it is the same
+	header.Set("ETag", f.tag)
+	if r.Header.Get("If-None-Match") == f.tag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	header.Set("Content-Length", fmt.Sprint(len(f.body)))
+	_, _ = w.Write(f.body) // a browser that is gone needs no answer
+}

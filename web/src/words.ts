@@ -1,0 +1,77 @@
+// What the page says, without a browser.
+import type { DeliverySummary, Home } from "@constellation/schema/api";
+
+export const states: Record<DeliverySummary["status"]["state"], string> = {
+  admitted: "Starting",
+  planning: "Planning",
+  coding: "Coding",
+  checking: "Checking",
+  verifying: "Review and CI",
+  ready: "Ready for you",
+  needs_owner: "Stopped",
+  merged: "Merged",
+  closed: "Closed",
+  cancelled: "Cancelled",
+};
+
+export interface Groups {
+  needsYou: DeliverySummary[];
+  moving: DeliverySummary[];
+  recent: DeliverySummary[];
+}
+
+/** The groups of the home page, each in its order. */
+export function groups(home: Home): Groups {
+  const all: Groups = { needsYou: [], moving: [], recent: [] };
+  for (const d of home.deliveries) {
+    const waitsFor = d.status.waitsFor;
+    all[waitsFor === "owner" ? "needsYou" : waitsFor === "nothing" ? "recent" : "moving"].push(d);
+  }
+  // What has waited the longest for the owner comes first. The Hub has put the others into order.
+  all.needsYou.sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));
+  return all;
+}
+
+/** The first thing on the page. */
+export function sentence({ needsYou, moving }: Groups): string {
+  const needs = needsYou.length === 0 ? "Nothing needs you" : needsYou.length === 1 ? "1 needs you" : `${needsYou.length} need you`;
+  const moves = moving.length === 0 ? "nothing is moving" : moving.length === 1 ? "1 is moving" : `${moving.length} are moving`;
+  return `${needs}, ${moves}`;
+}
+
+/** How far a time is from another, such as "5 min ago". */
+export function distance(at: string, from: string): string {
+  const ms = Date.parse(at) - Date.parse(from);
+  const minutes = Math.floor(Math.abs(ms) / 60_000);
+  if (minutes < 1) return "now";
+  const text = minutes < 60 ? `${minutes} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / (24 * 60))} days`;
+  return ms < 0 ? `${text} ago` : `in ${text}`;
+}
+
+/** The code of a link from hubd browser, from the part of the address after the #. */
+export function pairingCode(hash: string): string | undefined {
+  return /^#pair=([\w-]+)$/.exec(hash)?.[1];
+}
+
+/** Why work stands still for a reason that no card explains. */
+export function standstill(home: Home): string[] {
+  const reasons: string[] = [];
+  if (!home.movesDeliveries) reasons.push("This Hub moves no deliveries: it was started without -deliveries.");
+  if (home.runners === 0) reasons.push("No runner is connected, so no task can start.");
+  return reasons;
+}
+
+/**
+ * Makes a text of an issue, an agent or a runner safe to show: what could hide, or show the text
+ * in another order than it has, becomes an escape such as ‮. It is internal/cleantext of the
+ * Hub.
+ */
+export function clean(text: string): string {
+  return text
+    .replaceAll("\r\n", "\n")
+    .replaceAll("\r", "\n")
+    .replace(/(?![\n\t‌‍])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Noncharacter_Code_Point}]/gu, (c) => {
+      const code = c.codePointAt(0)!;
+      return code > 0xffff ? `\\U${code.toString(16).padStart(8, "0")}` : `\\u${code.toString(16).padStart(4, "0")}`;
+    });
+}

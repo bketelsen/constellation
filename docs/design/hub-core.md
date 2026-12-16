@@ -234,7 +234,18 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
 - A retry or a cancel can take some minutes, because the Hub first ends what it does with the
   delivery at that moment. When the connection ends before the answer, the change may have been
   made. An error from the Hub says that it was not, unless its text says that it is done.
-- `GET /` is the [status page](deliveries.md#the-status-page) for a browser.
+
+### The home page
+
+`GET /v1/home` answers a paired browser or a client token with a `Home`: the open deliveries in
+the order of `GET /v1/deliveries`, the last 10 that have ended, the [drain](#draining-the-hub),
+whether the Hub moves deliveries, how many runners are connected, and the version of the app's
+files. The first three are from one moment of the database, whose time is in the answer.
+
+`GET /` and `GET /app/{file}` are the files of the [web app](web-app.md), at the addresses that
+[a browser](#browsers) may use. They are the same for everybody, so they need no session. 403: the
+web app is not at this address. 404: there is no such file, or this `hubd` was built without
+`make web`.
 
 ### Leases
 
@@ -334,9 +345,7 @@ repository of a delivery, for a step that it holds the lease of
 
 ### Tokens
 
-`Authorization: Bearer`, never in the URL. A paired [browser](#browsers) has a cookie instead. Only the
-[status page](deliveries.md#the-status-page) takes a client token as the password of a browser
-(`Authorization: Basic`), and nothing else does. A token is for clients or for one
+`Authorization: Bearer`, never in the URL. A paired [browser](#browsers) has a cookie instead. A token is for clients or for one
 runner, and each endpoint takes one kind: 401 for a missing, wrong or revoked
 token, 403 for the wrong kind. The Hub stores a SHA-256 hash and compares it in
 constant time. A runner connection checks for a revoked token at each message.
@@ -354,14 +363,14 @@ with the caller's own `HTTPClient`, logs it and tries the same URL again later.
 ### Browsers
 
 A browser of the owner has a session instead of a token
-([ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)). Nothing uses it yet: the
-pages of the [web app](web-app.md) come next.
+([ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)). The
+[web app](web-app.md) uses it.
 
 - **Pairing.** `hubd browser NAME` prints a link with a code, and in a terminal its QR code. The
   code works once and for 10 minutes. `POST /v1/session` with a `NewSession` trades it for a
   session, which comes as a cookie, and answers with a `Session`. Pairing a name again ends the
   session that it had. The Hub keeps only hashes, in tables of their own.
-- **What a session opens:** `GET /v1/events`, `GET /v1/deliveries` and `GET /v1/deliveries/{delivery}`.
+- **What a session opens:** `GET /v1/home`, `GET /v1/events`, `GET /v1/deliveries` and `GET /v1/deliveries/{delivery}`.
   All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
   that header is never taken for one of a browser.
 - **The door.** Before the Hub looks at a code or a session, the request must have come in one of

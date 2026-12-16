@@ -1,0 +1,3 @@
+# What make web builds. Only this file is in git, so that hubd also builds without the app.
+*
+!.gitignore

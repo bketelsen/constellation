@@ -1,0 +1,15 @@
+{
+  "name": "@constellation/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The web app: what needs the owner, what moves, and who has the next step. The Hub serves it.",
+  "dependencies": {
+    "@constellation/schema": "0.0.0",
+    "preact": "11.3.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.0"
+  }
+}

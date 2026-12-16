@@ -122,7 +122,8 @@ func TestPairABrowser(t *testing.T) {
 		"DELETE /v1/drain":                http.StatusUnauthorized,
 		"GET /v1/runner":                  http.StatusUnauthorized,
 		"POST /v1/runner/git-access":      http.StatusUnauthorized,
-		"GET /":                           http.StatusUnauthorized, // the status page asks for a client token
+		"GET /v1/home":                    http.StatusOK,
+		"GET /v1/drain":                   http.StatusUnauthorized,
 		"GET /v1/deliveries?with=nothing": http.StatusOK,
 	} {
 		method, path, _ := strings.Cut(request, " ")

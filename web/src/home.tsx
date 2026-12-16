@@ -51,7 +51,7 @@ function OtherPulls({ home, now }: { home: Home; now: Now }) {
       {all.length > few && !whole && <p><button type="button" class="plain" onClick={() => setWhole(true)}>Show all {all.length}</button></p>}
       {notes.map((r) => (
         <p class={r.error ? "notice text" : "quiet"} key={r.repo}>
-          {r.error ? `GitHub does not answer for ${r.repo}: ${clean(r.error)}` : <>Only the newest of <Link to={`https://github.com/${r.repo}/pulls`}>{r.repo}</Link> are here.</>}
+          {r.error ? `The pull requests of ${r.repo} cannot be read now: ${clean(r.error)}` : <>Only the newest of <Link to={`https://github.com/${r.repo}/pulls`}>{r.repo}</Link> are here.</>}
         </p>
       ))}
     </section>

@@ -318,7 +318,7 @@ project at GitHub, at most the newest 100 of each:
 - One whose delivery has ended is left out when the delivery has changed since `at`, because it can
   be merged by now. The answer knows only the last 10 deliveries that have ended.
 - `review` is GitHub's own decision. For a branch that requires no review GitHub makes none, and then
-  the last reviews of people with write access count: `changes` when one asks for changes, else
+  the last reviews of people with write access count, of the first 100 of them: `changes` when one asks for changes, else
   `approved` when one approves, else `needed`.
 - It is left out before the first read, and when the Hub was started without `-deliveries`.
 

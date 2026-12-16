@@ -2,9 +2,11 @@ package delivery_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -89,6 +91,53 @@ func TestThePullRequestsOfAllProjects(t *testing.T) {
 	w.clock.Advance(time.Second)
 	gh.read(t, nil)
 	shown("3m0s 3")
+}
+
+// A project that cannot be read keeps no other one from being read, and its list stays.
+func TestPullRequestsBesideAnUnreadableProject(t *testing.T) {
+	w := newWorld(t)
+	w.project("api", "https://github.com/acme/api.git")
+	gh, watch := w.watch(t)
+	read := func() (repos []string) {
+		t.Helper()
+		select {
+		case repo := <-gh.asked:
+			gh.answers <- nil
+			return []string{repo}
+		case <-time.After(patience):
+			t.Fatal("nobody asks GitHub")
+		}
+		return nil
+	}
+	if got := append(read(), read()...); !slices.Contains(got, "acme/api") || !slices.Contains(got, "acme/web") {
+		t.Fatalf("asked for %q", got)
+	}
+	for deadline := time.Now().Add(patience); len(watch.Latest()) != 2; {
+		if time.Now().After(deadline) {
+			t.Fatal("no list")
+		}
+	}
+	db, err := sql.Open("sqlite", w.path)
+	w.ok(err)
+	_, err = db.ExecContext(ctx, "DROP TRIGGER project_versions_no_update; UPDATE project_versions SET spec = 'x' WHERE project_id = 'api'")
+	w.ok(errors.Join(err, db.Close()))
+	if _, err := w.db.Project(ctx, "api", 0); err == nil {
+		t.Fatal("the project can be read")
+	}
+	w.clock.Advance(time.Minute)
+	if got := read(); got[0] != "acme/web" {
+		t.Fatalf("asked for %q", got)
+	}
+	for deadline := time.Now().Add(patience); ; {
+		all := watch.Latest()
+		i := slices.IndexFunc(all, func(r delivery.RepoPulls) bool { return r.Repo == "acme/api" })
+		if len(all) == 2 && all[i].Err != nil && len(all[i].Pulls) == 1 && all[1-i].Err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%+v", all)
+		}
+	}
 }
 
 // When nobody asks, the list is still read now and then, so that a page that opens has no old one.

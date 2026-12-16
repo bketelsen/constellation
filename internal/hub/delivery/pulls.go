@@ -119,12 +119,12 @@ func (w *PullWatch) Run(ctx context.Context) {
 // read reads once, and returns when it began to ask GitHub.
 func (w *PullWatch) read(ctx context.Context) (began time.Time) {
 	began = w.Clock.Now()
-	projects, err := w.Store.Projects(ctx)
-	if err != nil {
-		if ctx.Err() == nil {
-			w.Logger.Error("the projects cannot be read", "error", err)
-		}
+	projects, unreadable := w.Store.Projects(ctx) // the others are there when one cannot be read
+	if ctx.Err() != nil {
 		return began
+	}
+	if unreadable != nil {
+		w.Logger.Error("the projects cannot be read", "error", unreadable)
 	}
 	w.mu.Lock()
 	before := w.last
@@ -142,11 +142,20 @@ func (w *PullWatch) read(ctx context.Context) (began time.Time) {
 		}
 		all = append(all, known)
 	}
+	readable := len(all)
+	if unreadable != nil {
+		for _, r := range before {
+			if !slices.ContainsFunc(all, func(o RepoPulls) bool { return o.Repo == r.Repo }) {
+				r.Err = unreadable // its project can be the one
+				all = append(all, r)
+			}
+		}
+	}
 	began = w.Clock.Now() // before the question, so that nothing newer counts as older
 	limited, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
-	for i := range all {
+	for i := range readable {
 		r := &all[i]
 		wg.Go(func() {
 			pulls, more, err := w.GitHub.OpenPulls(limited, r.Repo)
@@ -162,7 +171,7 @@ func (w *PullWatch) read(ctx context.Context) (began time.Time) {
 		})
 	}
 	wg.Wait()
-	if ctx.Err() == nil {
+	if ctx.Err() == nil && (unreadable == nil || len(all) > 0) {
 		w.mu.Lock()
 		w.last = all
 		w.mu.Unlock()

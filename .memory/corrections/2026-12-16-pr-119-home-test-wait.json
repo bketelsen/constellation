@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "test",
+  "correction": "A test that waits for a runner to disconnect must not use f.until: a dropped connection writes nothing to the event log, so the wait is not woken and ends at the 30 s patience (TestHome, 'still not: no runner'). Wait on the condition itself.",
+  "evidence": "bketelsen/constellation#119, accept of head dabbd1eb4a7e266a9ae2f22f06872efec820ce50",
+  "promoted_to": "internal/hub/home_test.go"
+}

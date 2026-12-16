@@ -117,7 +117,7 @@ func TestWholeDeliveryIsFromOneMoment(t *testing.T) {
 		ended <- err
 	}()
 	for round := 0; round < changes; {
-		summary, whole, results, err := s.WholeDelivery(ctx, d.ID)
+		summary, whole, results, _, err := s.WholeDelivery(ctx, d.ID)
 		if err != nil {
 			t.Fatal(err)
 		}

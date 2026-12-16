@@ -226,11 +226,32 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
 | Request | Answer |
 | --- | --- |
 | `GET /v1/deliveries` | 200 with a `DeliveryList`: what waits for the owner, then the other open ones, each oldest first, then the last 50 that have ended |
-| `GET /v1/deliveries/{delivery}` | 200 with a `Delivery`: also the text of the issue, the plan, the open findings, the notes of the passing reviews and all evidence. 404: there is none |
+| `GET /v1/deliveries/{delivery}` | 200 with a `Delivery`: also the text of the issue, the plan, the open findings, the notes of the passing reviews, all evidence and `tasks`: every task that the delivery has made, with its time and tokens (see below). 404: there is none |
 | `POST /v1/deliveries/{delivery}/retry` with a `RetryDelivery` | 200 with the `DeliverySummary` after it. 404: there is none, or the Hub was started without `-deliveries`. 409: it does not wait for the owner, it is ready and the request has no note, or it has ended. 502: the Hub could not do it, for example because GitHub did not answer |
 | `POST /v1/deliveries/{delivery}/cancel` without a body | 200 with the `DeliverySummary` after it. 404: as for a retry. 409: it has already ended. 502: as for a retry |
 
 - Each answer is from one moment. A delivery that the engine cannot read is still in the list.
+  `GET /v1/deliveries/{delivery}` reads in one read transaction, its `tasks` too.
+- `tasks` of a `Delivery` has all tasks that the delivery has made, oldest first, also those that
+  failed, were cancelled or were tried again; it is empty when there is none. Which they are, is in
+  the delivery's own stream `delivery/<id>`: each `delivery.state` that waits for a `taskId` names
+  one, and its `round` is the coding round that the delivery was in when it made the task. A task
+  has its `id`, `state`, `reason` and `model` as in `DeliveryTask`, and:
+  - `step`: the kind of the step, from the task's spec, and `round`.
+  - `createdAt`, `startedAt` (the first `running`) and `endedAt` (when the task has ended), the
+    times of the events in `task-state/<id>`. The last two are left out until they have happened.
+  - `tokens`: `input`, `output`, `cacheRead`, `cacheWrite` and `total`, the sums over the
+    `turn.finished` events of `task/<id>`. A task that was tried again has the sum of all its
+    attempts, because the attempts share the stream.
+  - `tokensComplete`: false when something is missing in the sum: no `turn.finished` at all, a
+    `turn.started` without its `turn.finished`, or an attempt that ended without a report (the
+    Hub took its lease back, `lease N of M lost`). A page says `at least` then.
+  - `lastEvent`: the id of the newest event of `task/<id>`, left out when it has none. A page
+    knows by it that it has the whole transcript.
+  Each sum is one read of the stream by the index of `(stream, seq)`, so the cost is that of the
+  events of the delivery's tasks and not of the log; a test checks the query plans. A one-off
+  measurement (no test asserts it): a delivery of 10 tasks of 5000 events each answered in 14 to 18 ms
+  on a 4-core Linux machine, in the store, with the database in a temporary directory.
 - A retry or a cancel can take some minutes, because the Hub first ends what it does with the
   delivery at that moment. When the connection ends before the answer, the change may have been
   made. An error from the Hub says that it was not, unless its text says that it is done.

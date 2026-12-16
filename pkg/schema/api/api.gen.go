@@ -82,6 +82,11 @@ type Delivery struct {
 
 	// Summary corresponds to the JSON schema field "summary".
 	Summary DeliverySummary `json:"summary"`
+
+	// All tasks that the delivery has made, oldest first, also those that failed,
+	// were cancelled or were tried again. The delivery's own events say which they
+	// are.
+	Tasks []DeliveryTaskRun `json:"tasks"`
 }
 
 // Hub -> client, the answer of GET /v1/deliveries: first the deliveries that wait
@@ -308,6 +313,97 @@ type DeliveryTask struct {
 	State events.TaskState `json:"state"`
 }
 
+// One task of a delivery, with its time and its tokens.
+type DeliveryTaskRun struct {
+	// When the task was queued, by its first event in task-state/<id>.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// When it ended. Only when it has, and not while a task that was tried again
+	// waits.
+	EndedAt *time.Time `json:"endedAt,omitzero"`
+
+	// ID corresponds to the JSON schema field "id".
+	ID events.Ulid `json:"id"`
+
+	// The id of the newest event of the stream task/<id>. Only when it has one. A
+	// page knows by it that it has the whole transcript.
+	LastEvent *events.Ulid `json:"lastEvent,omitzero"`
+
+	// provider/id of the model; empty when the Hub cannot read it.
+	Model string `json:"model"`
+
+	// Why it is in this state, such as what a queued task waits for.
+	Reason *string `json:"reason,omitzero"`
+
+	// The coding round that the delivery was in when it made the task.
+	Round int `json:"round"`
+
+	// When it first ran. Only when it has.
+	StartedAt *time.Time `json:"startedAt,omitzero"`
+
+	// State corresponds to the JSON schema field "state".
+	State events.TaskState `json:"state"`
+
+	// The kind of the step, from the task's spec.
+	Step runner.StepKind `json:"step"`
+
+	// Tokens corresponds to the JSON schema field "tokens".
+	Tokens TaskTokens `json:"tokens"`
+
+	// False when something is missing in tokens: no turn.finished at all, a
+	// turn.started without its turn.finished, or an attempt that ended without a
+	// report. A page then says at least.
+	TokensComplete bool `json:"tokensComplete"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DeliveryTaskRun) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["createdAt"]; raw != nil && !ok {
+		return fmt.Errorf("field createdAt in DeliveryTaskRun: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in DeliveryTaskRun: required")
+	}
+	if _, ok := raw["model"]; raw != nil && !ok {
+		return fmt.Errorf("field model in DeliveryTaskRun: required")
+	}
+	if _, ok := raw["round"]; raw != nil && !ok {
+		return fmt.Errorf("field round in DeliveryTaskRun: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in DeliveryTaskRun: required")
+	}
+	if _, ok := raw["step"]; raw != nil && !ok {
+		return fmt.Errorf("field step in DeliveryTaskRun: required")
+	}
+	if _, ok := raw["tokens"]; raw != nil && !ok {
+		return fmt.Errorf("field tokens in DeliveryTaskRun: required")
+	}
+	if _, ok := raw["tokensComplete"]; raw != nil && !ok {
+		return fmt.Errorf("field tokensComplete in DeliveryTaskRun: required")
+	}
+	type Plain DeliveryTaskRun
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	if 9007199254740991 < plain.Round {
+		return fmt.Errorf("field %s: must be <= %v", "round", 9007199254740991)
+	}
+	if 0 > plain.Round {
+		return fmt.Errorf("field %s: must be >= %v", "round", 0)
+	}
+	*j = DeliveryTaskRun(plain)
+	return nil
+}
+
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *DeliveryTask) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
@@ -364,6 +460,9 @@ func (j *Delivery) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["summary"]; raw != nil && !ok {
 		return fmt.Errorf("field summary in Delivery: required")
+	}
+	if _, ok := raw["tasks"]; raw != nil && !ok {
+		return fmt.Errorf("field tasks in Delivery: required")
 	}
 	type Plain Delivery
 	var plain Plain
@@ -844,5 +943,84 @@ func (j *TaskSummary) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
 	}
 	*j = TaskSummary(plain)
+	return nil
+}
+
+// The sums of Usage over the turn.finished events of a task, all attempts
+// together.
+type TaskTokens struct {
+	// CacheRead corresponds to the JSON schema field "cacheRead".
+	CacheRead int `json:"cacheRead"`
+
+	// CacheWrite corresponds to the JSON schema field "cacheWrite".
+	CacheWrite int `json:"cacheWrite"`
+
+	// Input corresponds to the JSON schema field "input".
+	Input int `json:"input"`
+
+	// Output corresponds to the JSON schema field "output".
+	Output int `json:"output"`
+
+	// Total corresponds to the JSON schema field "total".
+	Total int `json:"total"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TaskTokens) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["cacheRead"]; raw != nil && !ok {
+		return fmt.Errorf("field cacheRead in TaskTokens: required")
+	}
+	if _, ok := raw["cacheWrite"]; raw != nil && !ok {
+		return fmt.Errorf("field cacheWrite in TaskTokens: required")
+	}
+	if _, ok := raw["input"]; raw != nil && !ok {
+		return fmt.Errorf("field input in TaskTokens: required")
+	}
+	if _, ok := raw["output"]; raw != nil && !ok {
+		return fmt.Errorf("field output in TaskTokens: required")
+	}
+	if _, ok := raw["total"]; raw != nil && !ok {
+		return fmt.Errorf("field total in TaskTokens: required")
+	}
+	type Plain TaskTokens
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.CacheRead {
+		return fmt.Errorf("field %s: must be <= %v", "cacheRead", 9007199254740991)
+	}
+	if 0 > plain.CacheRead {
+		return fmt.Errorf("field %s: must be >= %v", "cacheRead", 0)
+	}
+	if 9007199254740991 < plain.CacheWrite {
+		return fmt.Errorf("field %s: must be <= %v", "cacheWrite", 9007199254740991)
+	}
+	if 0 > plain.CacheWrite {
+		return fmt.Errorf("field %s: must be >= %v", "cacheWrite", 0)
+	}
+	if 9007199254740991 < plain.Input {
+		return fmt.Errorf("field %s: must be <= %v", "input", 9007199254740991)
+	}
+	if 0 > plain.Input {
+		return fmt.Errorf("field %s: must be >= %v", "input", 0)
+	}
+	if 9007199254740991 < plain.Output {
+		return fmt.Errorf("field %s: must be <= %v", "output", 9007199254740991)
+	}
+	if 0 > plain.Output {
+		return fmt.Errorf("field %s: must be >= %v", "output", 0)
+	}
+	if 9007199254740991 < plain.Total {
+		return fmt.Errorf("field %s: must be <= %v", "total", 9007199254740991)
+	}
+	if 0 > plain.Total {
+		return fmt.Errorf("field %s: must be >= %v", "total", 0)
+	}
+	*j = TaskTokens(plain)
 	return nil
 }

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A sum over reports must stay within the schema maximum of its field (9007199254740991), or the Hub answers 200 with a body that its clients refuse. A unit test must not assert a wall clock time; a query plan test shows that no scan of the log happens.",
+  "evidence": "bketelsen/constellation#119, review of head 982a7885a5811b44982c38486fc916e0e3de708d",
+  "promoted_to": "internal/hub/store/delivery_tasks_plan_test.go"
+}

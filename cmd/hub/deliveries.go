@@ -121,6 +121,26 @@ func taskLine(t api.DeliveryTask) string {
 	return text
 }
 
+// runLine is the line of one task of a delivery: step, round, state, model, time and tokens.
+func runLine(t api.DeliveryTaskRun) string {
+	took := "not started"
+	switch {
+	case t.StartedAt != nil && t.EndedAt != nil:
+		took = t.EndedAt.Sub(*t.StartedAt).Round(time.Second).String()
+	case t.StartedAt != nil:
+		took = "since " + stamp(*t.StartedAt)
+	}
+	model := t.Model
+	if model == "" {
+		model = "no model"
+	}
+	tokens := fmt.Sprintf("%d tokens", t.Tokens.Total)
+	if !t.TokensComplete {
+		tokens = "at least " + tokens
+	}
+	return fmt.Sprintf("  %s  round %d  %s  %s  %s  %s", t.Step, t.Round, t.State, line(model), took, tokens)
+}
+
 func stamp(at time.Time) string { return at.UTC().Format("2006-01-02 15:04 UTC") }
 
 func printDeliveries(out io.Writer, list []api.DeliverySummary) error {
@@ -187,6 +207,12 @@ func printDelivery(out io.Writer, d api.Delivery) error {
 	}
 	if len(d.Notes) > 0 {
 		fmt.Fprintf(&text, "\nNotes:\n%s", findings(d.Notes))
+	}
+	if len(d.Tasks) > 0 {
+		text.WriteString("\nTasks:\n")
+		for _, t := range d.Tasks {
+			text.WriteString(runLine(t) + "\n")
+		}
 	}
 	if len(d.Results) > 0 {
 		text.WriteString("\nEvidence:\n")

@@ -6,7 +6,9 @@ import "github.com/bketelsen/constellation/pkg/jsonint"
 import "fmt"
 import events "github.com/bketelsen/constellation/pkg/schema/events"
 import project "github.com/bketelsen/constellation/pkg/schema/project"
+import runner "github.com/bketelsen/constellation/pkg/schema/runner"
 import sidecar "github.com/bketelsen/constellation/pkg/schema/sidecar"
+import "reflect"
 import "time"
 import "unicode/utf8"
 
@@ -41,6 +43,335 @@ func (j *ApplyProject) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be <= %d", "reason", 1000)
 	}
 	*j = ApplyProject(plain)
+	return nil
+}
+
+// Hub -> client, the answer of GET /v1/deliveries/{delivery}: all that the Hub
+// keeps about one delivery.
+type Delivery struct {
+	// ApprovedBy corresponds to the JSON schema field "approvedBy".
+	ApprovedBy string `json:"approvedBy"`
+
+	// The branch that the change goes to.
+	Base string `json:"base"`
+
+	// The issue's text, as the owner approved it.
+	Body string `json:"body"`
+
+	// The branch of the change.
+	Branch string `json:"branch"`
+
+	// What the next coding round has to settle.
+	Findings []runner.Finding `json:"findings"`
+
+	// Plan corresponds to the JSON schema field "plan".
+	Plan *string `json:"plan,omitzero"`
+
+	// The coder's text for the pull request, without what the Hub adds.
+	PullBody *string `json:"pullBody,omitzero"`
+
+	// The title for the pull request, from the coder.
+	PullTitle *string `json:"pullTitle,omitzero"`
+
+	// The evidence, oldest first.
+	Results []DeliveryResult `json:"results"`
+
+	// Summary corresponds to the JSON schema field "summary".
+	Summary DeliverySummary `json:"summary"`
+}
+
+// Hub -> client, the answer of GET /v1/deliveries: first the deliveries that wait
+// for the owner, then the other open ones, each oldest first, then the newest ones
+// that have ended.
+type DeliveryList struct {
+	// Deliveries corresponds to the JSON schema field "deliveries".
+	Deliveries []DeliverySummary `json:"deliveries"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DeliveryList) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["deliveries"]; raw != nil && !ok {
+		return fmt.Errorf("field deliveries in DeliveryList: required")
+	}
+	type Plain DeliveryList
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = DeliveryList(plain)
+	return nil
+}
+
+// What a step, a check or CI said about a commit. It never changes.
+type DeliveryResult struct {
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// Findings corresponds to the JSON schema field "findings".
+	Findings []runner.Finding `json:"findings"`
+
+	// Head corresponds to the JSON schema field "head".
+	Head *runner.Commit `json:"head,omitzero"`
+
+	// A step of the delivery, the Hub's own checks, CI, or pushed for a commit that
+	// somebody else pushed.
+	Kind DeliveryResultKind `json:"kind"`
+
+	// Model corresponds to the JSON schema field "model".
+	Model *string `json:"model,omitzero"`
+
+	// Passed corresponds to the JSON schema field "passed".
+	Passed bool `json:"passed"`
+
+	// TaskID corresponds to the JSON schema field "taskId".
+	TaskID *events.Ulid `json:"taskId,omitzero"`
+}
+
+type DeliveryResultKind string
+
+const DeliveryResultKindAccept DeliveryResultKind = "accept"
+const DeliveryResultKindChecks DeliveryResultKind = "checks"
+const DeliveryResultKindCi DeliveryResultKind = "ci"
+const DeliveryResultKindCode DeliveryResultKind = "code"
+const DeliveryResultKindPlan DeliveryResultKind = "plan"
+const DeliveryResultKindPushed DeliveryResultKind = "pushed"
+const DeliveryResultKindReview DeliveryResultKind = "review"
+
+var enumValues_DeliveryResultKind = []interface{}{
+	"plan",
+	"code",
+	"checks",
+	"review",
+	"accept",
+	"ci",
+	"pushed",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DeliveryResultKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_DeliveryResultKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_DeliveryResultKind, v)
+	}
+	*j = DeliveryResultKind(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DeliveryResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in DeliveryResult: required")
+	}
+	if _, ok := raw["findings"]; raw != nil && !ok {
+		return fmt.Errorf("field findings in DeliveryResult: required")
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in DeliveryResult: required")
+	}
+	if _, ok := raw["passed"]; raw != nil && !ok {
+		return fmt.Errorf("field passed in DeliveryResult: required")
+	}
+	type Plain DeliveryResult
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Model != nil && utf8.RuneCountInString(string(*plain.Model)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "model", 1)
+	}
+	*j = DeliveryResult(plain)
+	return nil
+}
+
+// Hub -> client: where a delivery is. The answer of POST
+// /v1/deliveries/{delivery}/retry and of POST /v1/deliveries/{delivery}/cancel.
+type DeliverySummary struct {
+	// CreatedAt corresponds to the JSON schema field "createdAt".
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id of the delivery. Its events are in the stream delivery/<id>.
+	ID events.Ulid `json:"id"`
+
+	// Issue corresponds to the JSON schema field "issue".
+	Issue int `json:"issue"`
+
+	// Project corresponds to the JSON schema field "project".
+	Project project.Name `json:"project"`
+
+	// owner/name on GitHub.
+	Repo string `json:"repo"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status events.DeliveryState `json:"status"`
+
+	// The task that it waits for.
+	Task *DeliveryTask `json:"task,omitzero"`
+
+	// The issue's title, as the owner approved it.
+	Title string `json:"title"`
+
+	// When the delivery last changed.
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DeliverySummary) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["createdAt"]; raw != nil && !ok {
+		return fmt.Errorf("field createdAt in DeliverySummary: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in DeliverySummary: required")
+	}
+	if _, ok := raw["issue"]; raw != nil && !ok {
+		return fmt.Errorf("field issue in DeliverySummary: required")
+	}
+	if _, ok := raw["project"]; raw != nil && !ok {
+		return fmt.Errorf("field project in DeliverySummary: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in DeliverySummary: required")
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in DeliverySummary: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in DeliverySummary: required")
+	}
+	if _, ok := raw["updatedAt"]; raw != nil && !ok {
+		return fmt.Errorf("field updatedAt in DeliverySummary: required")
+	}
+	type Plain DeliverySummary
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.Issue {
+		return fmt.Errorf("field %s: must be <= %v", "issue", 9007199254740991)
+	}
+	if 1 > plain.Issue {
+		return fmt.Errorf("field %s: must be >= %v", "issue", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	*j = DeliverySummary(plain)
+	return nil
+}
+
+type DeliveryTask struct {
+	// ID corresponds to the JSON schema field "id".
+	ID events.Ulid `json:"id"`
+
+	// provider/id of the model; empty when the Hub cannot read it.
+	Model string `json:"model"`
+
+	// Why it is in this state, such as what a queued task waits for.
+	Reason *string `json:"reason,omitzero"`
+
+	// State corresponds to the JSON schema field "state".
+	State events.TaskState `json:"state"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DeliveryTask) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in DeliveryTask: required")
+	}
+	if _, ok := raw["model"]; raw != nil && !ok {
+		return fmt.Errorf("field model in DeliveryTask: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in DeliveryTask: required")
+	}
+	type Plain DeliveryTask
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	*j = DeliveryTask(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Delivery) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["approvedBy"]; raw != nil && !ok {
+		return fmt.Errorf("field approvedBy in Delivery: required")
+	}
+	if _, ok := raw["base"]; raw != nil && !ok {
+		return fmt.Errorf("field base in Delivery: required")
+	}
+	if _, ok := raw["body"]; raw != nil && !ok {
+		return fmt.Errorf("field body in Delivery: required")
+	}
+	if _, ok := raw["branch"]; raw != nil && !ok {
+		return fmt.Errorf("field branch in Delivery: required")
+	}
+	if _, ok := raw["findings"]; raw != nil && !ok {
+		return fmt.Errorf("field findings in Delivery: required")
+	}
+	if _, ok := raw["results"]; raw != nil && !ok {
+		return fmt.Errorf("field results in Delivery: required")
+	}
+	if _, ok := raw["summary"]; raw != nil && !ok {
+		return fmt.Errorf("field summary in Delivery: required")
+	}
+	type Plain Delivery
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.ApprovedBy)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "approvedBy", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Base)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Branch)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "branch", 1)
+	}
+	if plain.Plan != nil && utf8.RuneCountInString(string(*plain.Plan)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "plan", 1)
+	}
+	if plain.PullBody != nil && utf8.RuneCountInString(string(*plain.PullBody)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "pullBody", 1)
+	}
+	if plain.PullTitle != nil && utf8.RuneCountInString(string(*plain.PullTitle)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "pullTitle", 1)
+	}
+	*j = Delivery(plain)
 	return nil
 }
 
@@ -150,6 +481,35 @@ func (j *ProjectVersion) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "version", 1)
 	}
 	*j = ProjectVersion(plain)
+	return nil
+}
+
+// Client -> Hub, POST /v1/deliveries/{delivery}/retry: let a delivery go on that
+// waits for the owner.
+type RetryDelivery struct {
+	// What the coder has to do, or the steward when there is no plan yet. A ready
+	// delivery needs one.
+	Note string `json:"note,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RetryDelivery) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	type Plain RetryDelivery
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if v, ok := raw["note"]; !ok || v == nil {
+		plain.Note = ""
+	}
+	if utf8.RuneCountInString(string(plain.Note)) > 10000 {
+		return fmt.Errorf("field %s length: must be <= %d", "note", 10000)
+	}
+	*j = RetryDelivery(plain)
 	return nil
 }
 

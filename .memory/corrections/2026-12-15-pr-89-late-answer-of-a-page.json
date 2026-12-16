@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "status page",
+  "correction": "Let only the answer to the newest question change a page that asks again and again. Two questions can be open at once, and the older answer can come last.",
+  "evidence": "bketelsen/constellation#89, cross-vendor review by Codex, finding 1.",
+  "promoted_to": "test/status-page.test.mjs: a late answer does not bring an older state back"
+}

@@ -48,6 +48,84 @@
       "properties": {
         "id": { "$ref": "events.schema.json#/$defs/Ulid", "description": "Id of the task. Its events are in the streams task/<id> and task-state/<id>." }
       }
+    },
+    "DeliveryList": {
+      "description": "Hub -> client, the answer of GET /v1/deliveries: first the deliveries that wait for the owner, then the other open ones, each oldest first, then the newest ones that have ended.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deliveries"],
+      "properties": {
+        "deliveries": { "type": "array", "items": { "$ref": "#/$defs/DeliverySummary" } }
+      }
+    },
+    "DeliverySummary": {
+      "description": "Hub -> client: where a delivery is. The answer of POST /v1/deliveries/{delivery}/retry and of POST /v1/deliveries/{delivery}/cancel.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "project", "repo", "issue", "title", "createdAt", "updatedAt", "status"],
+      "properties": {
+        "id": { "$ref": "events.schema.json#/$defs/Ulid", "description": "Id of the delivery. Its events are in the stream delivery/<id>." },
+        "project": { "$ref": "project.schema.json#/$defs/Name" },
+        "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub." },
+        "issue": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "title": { "type": "string", "description": "The issue's title, as the owner approved it." },
+        "createdAt": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" },
+        "updatedAt": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When the delivery last changed." },
+        "status": { "$ref": "events.schema.json#/$defs/DeliveryState" },
+        "task": { "$ref": "#/$defs/DeliveryTask", "description": "The task that it waits for." }
+      }
+    },
+    "DeliveryTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "state", "model"],
+      "properties": {
+        "id": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "state": { "$ref": "events.schema.json#/$defs/TaskState" },
+        "reason": { "type": "string", "minLength": 1, "description": "Why it is in this state, such as what a queued task waits for." },
+        "model": { "type": "string", "description": "provider/id of the model; empty when the Hub cannot read it." }
+      }
+    },
+    "Delivery": {
+      "description": "Hub -> client, the answer of GET /v1/deliveries/{delivery}: all that the Hub keeps about one delivery.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "approvedBy", "body", "base", "branch", "findings", "results"],
+      "properties": {
+        "summary": { "$ref": "#/$defs/DeliverySummary" },
+        "approvedBy": { "type": "string", "minLength": 1 },
+        "body": { "type": "string", "description": "The issue's text, as the owner approved it." },
+        "base": { "type": "string", "minLength": 1, "description": "The branch that the change goes to." },
+        "branch": { "type": "string", "minLength": 1, "description": "The branch of the change." },
+        "plan": { "type": "string", "minLength": 1 },
+        "pullTitle": { "type": "string", "minLength": 1, "description": "The title for the pull request, from the coder." },
+        "pullBody": { "type": "string", "minLength": 1, "description": "The coder's text for the pull request, without what the Hub adds." },
+        "findings": { "type": "array", "items": { "$ref": "runner.schema.json#/$defs/Finding" }, "description": "What the next coding round has to settle." },
+        "results": { "type": "array", "items": { "$ref": "#/$defs/DeliveryResult" }, "description": "The evidence, oldest first." }
+      }
+    },
+    "DeliveryResult": {
+      "description": "What a step, a check or CI said about a commit. It never changes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "passed", "findings", "at"],
+      "properties": {
+        "kind": { "enum": ["plan", "code", "checks", "review", "accept", "ci", "pushed"], "description": "A step of the delivery, the Hub's own checks, CI, or pushed for a commit that somebody else pushed." },
+        "head": { "$ref": "runner.schema.json#/$defs/Commit" },
+        "passed": { "type": "boolean" },
+        "findings": { "type": "array", "items": { "$ref": "runner.schema.json#/$defs/Finding" } },
+        "taskId": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "model": { "type": "string", "minLength": 1 },
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" }
+      }
+    },
+    "RetryDelivery": {
+      "description": "Client -> Hub, POST /v1/deliveries/{delivery}/retry: let a delivery go on that waits for the owner.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "note": { "type": "string", "maxLength": 10000, "default": "", "description": "What the coder has to do, or the steward when there is no plan yet. A ready delivery needs one." }
+      }
     }
   }
 }

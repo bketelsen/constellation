@@ -187,7 +187,10 @@ func (s *Store) Approved(ctx context.Context, key string) (yes bool, err error) 
 // SaveDelivery stores a change of a delivery, with the event that reports it, in
 // one transaction. It returns ErrStale when the change does not come from the
 // newest form. The task that the delivery no longer waits for is cancelled if it
-// has not ended.
+// has not ended. An error says that nothing is stored.
+//
+// A change after the end has no event: only the label goes then, and the newest event still
+// says when the delivery ended.
 func (s *Store) SaveDelivery(ctx context.Context, c DeliveryChange) (Delivery, error) {
 	d, task := c.Delivery, c.Task
 	d.Reason = clip(d.Reason)
@@ -247,16 +250,28 @@ func (s *Store) SaveDelivery(ctx context.Context, c DeliveryChange) (Delivery, e
 			d.Level, d.Plan, findings, d.Head, d.PullTitle, d.PullBody, d.Pull, formatList(d.Coders), formatList(d.Trying), d.Labelled, stepUntil, d.ID); err != nil {
 			return err
 		}
-		return s.reportDelivery(ctx, tx, d.ID, d)
+		if old[0].WaitsFor != events.DeliveryStateWaitsForNothing {
+			if err := s.reportDelivery(ctx, tx, d.ID, d); err != nil {
+				return err
+			}
+		}
+		d, err = delivery(ctx, tx, d.ID)
+		return err
 	})
 	if err != nil {
 		return Delivery{}, err
 	}
-	return s.Delivery(ctx, d.ID)
+	return d, nil
 }
 
 // reportDelivery writes the delivery.state event of a change.
 func (s *Store) reportDelivery(ctx context.Context, tx *tx, id string, d Delivery) error {
+	_, err := s.append(ctx, tx, DeliveryStream(id), events.EventTypeDeliveryState, d.status())
+	return err
+}
+
+// status is where a delivery is, as its readers get it.
+func (d Delivery) status() events.DeliveryState {
 	change := events.DeliveryState{State: d.State, WaitsFor: d.WaitsFor, Round: d.Round}
 	if !d.Until.IsZero() {
 		change.Until = new(d.Until.UTC())
@@ -276,13 +291,16 @@ func (s *Store) reportDelivery(ctx context.Context, tx *tx, id string, d Deliver
 	if d.Pull != 0 {
 		change.Pull = &d.Pull
 	}
-	_, err := s.append(ctx, tx, DeliveryStream(id), events.EventTypeDeliveryState, change)
-	return err
+	return change
 }
 
 // Delivery returns one delivery.
 func (s *Store) Delivery(ctx context.Context, id string) (Delivery, error) {
-	list, err := deliveries(ctx, s.read, "WHERE id = ?", id)
+	return delivery(ctx, s.read, id)
+}
+
+func delivery(ctx context.Context, db querier, id string) (Delivery, error) {
+	list, err := deliveries(ctx, db, "WHERE id = ?", id)
 	if err == nil && len(list) == 0 {
 		err = ErrNoDelivery
 	}
@@ -318,7 +336,11 @@ func (s *Store) DeliveriesToMove(ctx context.Context) (ids []string, err error) 
 
 // DeliveryResults returns the evidence of a delivery, oldest first.
 func (s *Store) DeliveryResults(ctx context.Context, id string) ([]DeliveryResult, error) {
-	rows, err := s.read.QueryContext(ctx, "SELECT kind, head, verdict = 'pass', findings, coalesce(task_id, ''), model, coders, at, title, body FROM delivery_results WHERE delivery_id = ? ORDER BY ord", id)
+	return deliveryResults(ctx, s.read, id)
+}
+
+func deliveryResults(ctx context.Context, db querier, id string) ([]DeliveryResult, error) {
+	rows, err := db.QueryContext(ctx, "SELECT kind, head, verdict = 'pass', findings, coalesce(task_id, ''), model, coders, at, title, body FROM delivery_results WHERE delivery_id = ? ORDER BY ord", id)
 	if err != nil {
 		return nil, err
 	}

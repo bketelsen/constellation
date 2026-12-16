@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "command-line client",
+  "correction": "Send every text that a command prints through the filter for tokens, also on success, and refuse a note that has a token.",
+  "evidence": "bketelsen/constellation#89, cross-vendor review by Codex, finding 5.",
+  "promoted_to": "cmd/hub/deliveries_test.go: TestDeliveryCommands"
+}

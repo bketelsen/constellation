@@ -2,7 +2,8 @@
 
 Living document. Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md).
 Contracts: [runner.schema.json](../../schema/runner.schema.json) (`Step` and
-`StepResult`), [events.schema.json](../../schema/events.schema.json) (`delivery.state`)
+`StepResult`), [events.schema.json](../../schema/events.schema.json) (`delivery.state`),
+[api.schema.json](../../schema/api.schema.json) (`Delivery` and what belongs to it)
 and [schema/README.md](../../schema/README.md).
 
 ## Overview
@@ -24,7 +25,7 @@ next. It is a program, so it forgets nothing and does not stop to wait for a rem
 
 **What is built:** the engine, its record in the store, the two contracts, and GitHub:
 the App, the label that starts a delivery, pull requests and CI. The
-[checks](#checks-of-a-change) are there too. `hubd` starts them all with
+[checks](#checks-of-a-change) are there too, and the [status page](#the-status-page). `hubd` starts them all with
 [`-deliveries`](#settings). Claude Code, Codex and pi do the steps, each in a
 [sandbox](task-sandbox.md#runtimes). The rest of
 [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request) is
@@ -124,6 +125,9 @@ The other ways to `needs_owner`:
   on where the delivery stopped. A note from the owner goes to the coder as a finding, or
   to the steward when there is no plan yet. A `ready` delivery needs a note.
 - **Cancel** ends the delivery and its task. The pull request stays open.
+- **How.** [`hub delivery retry` and `hub delivery cancel`](cli.md#deliveries) do it, with a
+  client token. The Hub does not ask who the person is: who has such a token can already start
+  any task. Its log has the name of the token.
 
 ### Checks of a change
 
@@ -240,6 +244,26 @@ that come after a limit share the time limit that the first one had, also when t
 to look for a commit at GitHub in between, so the owner hears of a step that waits too long. A queued task of somebody else for the same provider waits too, and
 the pause stays after a restart of the Hub.
 
+### The status page
+
+The Hub shows all open deliveries and the last 10 that have ended on one page, at the path `/`.
+[Phase 4](../plans/roadmap.md#phase-4--what-needs-me) replaces it.
+
+- **Order:** what needs the owner, what is in progress, what has ended.
+- **Each delivery** has its issue, its pull request, the level, and its next step or the reason
+  why it stopped. While it waits for a task, the page also says with which model, and why a task
+  is still in the queue, such as `the limit of claude is reached, next try at …`.
+- **Sign-in:** the browser asks for a name and a password. Any name will do, and the password is
+  a client token from `hubd token client NAME`. The browser keeps it, so give each device a token
+  of its own and revoke it when the device is lost.
+- **Read-only.** A browser sends the password with every request to the Hub, also with one that
+  another site has started. So the password opens this page and nothing else: the endpoints under
+  `/v1` take a token only in the header `Bearer`.
+- **Text of issues and agents** is shown as text. The page has a policy that lets the browser run
+  only the page's own script and load nothing from elsewhere.
+- **It stays current.** It asks the Hub every 15 s while it is on the screen. When the Hub does
+  not answer, the page says so, with the time that it is from.
+
 ### Results
 
 A task of a delivery carries a `step`: its kind, the branch and the commit to start from.
@@ -311,9 +335,10 @@ each step. Each ends the same, with one pull request.
 
 ### What can go wrong
 
-- **Follow one delivery:** its `delivery.state` events are in the stream
-  `delivery/<id>`, with the state, what it waits for and until when, the reason, the
-  round, the level, the commit and the pull request.
+- **Follow one delivery:** `hub delivery show` prints its state, its plan, its open findings and
+  all evidence. Its `delivery.state` events are in the stream `delivery/<id>`, with the state,
+  what it waits for and until when, the reason, the round, the level, the commit and the pull
+  request. The last one is its end: when the label goes later, there is no event.
 - **GitHub is down:** each delivery tries again every 30 s, and needs the owner after the
   limit. The reason has GitHub's last error. A retry goes on at the same place.
 - **One broken delivery** does not hold up the others. The Hub's log has its id, with
@@ -327,7 +352,6 @@ each step. Each ends the same, with one pull request.
 
 ### Not built yet
 
-- The status page and `hub delivery`.
 - A default model for coding and one for reviews for each provider
   ([bketelsen/constellation#84](https://github.com/bketelsen/constellation/issues/84)). Until
   then each entry in `models` names its model, and the Hub does not start without one.
@@ -335,6 +359,6 @@ each step. Each ends the same, with one pull request.
 ## References
 
 - Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md)
-- Contracts: [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json), [schema/README.md](../../schema/README.md)
-- Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md)
+- Contracts: [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json), [api.schema.json](../../schema/api.schema.json), [schema/README.md](../../schema/README.md)
+- Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Command-line client](cli.md)
 - Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

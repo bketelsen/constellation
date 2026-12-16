@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub deliveries",
+  "correction": "Read what a change answers in the same transaction, or without the end of the request, so that a stored change is never told as refused.",
+  "evidence": "bketelsen/constellation#89, cross-vendor review by Codex, finding 3.",
+  "promoted_to": "internal/hub/deliveries_test.go: TestADoneChangeIsNoError"
+}

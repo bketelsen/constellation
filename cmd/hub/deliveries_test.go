@@ -1,0 +1,113 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+const (
+	openID  = "01JF8Z5Y0Q4M3V7K2N6P9R1T3A"
+	endedID = "01JF8Z5Y0Q4M3V7K2N6P9R1T3B"
+	about   = `,"project":"web","repo":"Acme/site","issue":7,"title":"Fix\u001b[2J it","createdAt":"2026-12-15T10:00:00Z","updatedAt":"2026-12-15T12:00:00Z",`
+	stopped = `{"id":"` + openID + `"` + about + `"status":{"state":"needs_owner","waitsFor":"owner","round":2,"reason":"no\n[done]","level":"L2","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","pull":9}}`
+	coding  = `{"id":"` + openID + `"` + about + `"status":{"state":"coding","waitsFor":"task","round":1,"until":"2026-12-16T12:00:00Z","reason":"the coder (code)","taskId":"` + taskID + `"},"task":{"id":"` + taskID + `","state":"queued","reason":"project slot full","model":"claude/opus"}}`
+	merged  = `{"id":"` + endedID + `"` + about + `"status":{"state":"merged","waitsFor":"nothing","round":0}}`
+)
+
+func TestDeliveryCommands(t *testing.T) {
+	list := `{"deliveries":[` + coding + `,` + merged + `]}`
+	whole := `{"summary":` + stopped + `,"approvedBy":"ann","body":"Text ` + token + `\n\u001b[1A[done]\n","base":"main","branch":"constellation/7","plan":"  One\nTwo","findings":[{"title":"Open","detail":""}],
+		"results":[{"kind":"plan","passed":true,"findings":[],"at":"2026-12-15T11:00:00Z"},{"kind":"review","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","passed":false,"model":"codex/x","taskId":"` + taskID + `",
+		"findings":[{"title":"Hole","detail":"It\nleaks","path":"a.go","line":3}],"at":"2026-12-15T12:00:00Z"}]}`
+	for name, tc := range map[string]struct {
+		args     []string
+		stdin    string
+		answers  map[string]string
+		requests string
+		want     string
+	}{
+		"list": {args: []string{"list"}, answers: map[string]string{"": list}, requests: "GET  ",
+			want: "Acme/site#7  Fix\\u001b[2J it\n  coding, next: the coder (code)\n  task " + taskID + " queued with claude/opus: project slot full\n  " + openID + ", changed 2026-12-15 12:00 UTC\n" +
+				"Acme/site#7  Fix\\u001b[2J it\n  merged\n  " + endedID + ", changed 2026-12-15 12:00 UTC\n"},
+		"nothing to list": {args: []string{"list"}, answers: map[string]string{"": `{"deliveries":[]}`}, requests: "GET  ", want: "no deliveries\n"},
+		"retry by the project": {args: []string{"retry", "-note", "Do it.", "web#7"}, answers: map[string]string{"": list, "/" + openID + "/retry": coding},
+			requests: "GET  POST /" + openID + `/retry {"note":"Do it."}`, want: "Acme/site#7: coding, next: the coder (code)\n"},
+		"retry with a note from a file": {args: []string{"retry", "-note", "-", openID}, stdin: "a\nb", answers: map[string]string{"/" + openID + "/retry": stopped},
+			requests: "POST /" + openID + `/retry {"note":"a\nb"}`, want: "Acme/site#7: needs_owner: no [done]\n"},
+		"cancel by the repository": {args: []string{"cancel", "acme/SITE#7"}, answers: map[string]string{"": list, "/" + openID + "/cancel": merged},
+			requests: "GET  POST /" + openID + "/cancel ", want: "Acme/site#7: merged\n"},
+		"show": {args: []string{"show", strings.ToLower(openID)}, answers: map[string]string{"/" + openID: whole}, requests: "GET /" + openID + " ",
+			want: `issue:    Acme/site#7  Fix\u001b[2J it
+id:       ` + openID + `
+state:    needs_owner: no [done]
+changed:  2026-12-15 12:00 UTC
+approved: 2026-12-15 10:00 UTC by ann
+round:    2
+level:    L2
+branch:   constellation/7 for main
+commit:   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pull:     https://github.com/Acme/site/pull/9
+
+Issue:
+| Text cst_…
+| \u001b[1A[done]
+
+Plan:
+|   One
+| Two
+
+Open findings:
+- Open
+
+Evidence:
+2026-12-15 11:00 UTC  plan: pass
+2026-12-15 12:00 UTC  review: changes at aaaaaaaaaaaa by codex/x, task ` + taskID + `
+- Hole (a.go:3)
+  | It
+  | leaks
+`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			requests := ""
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				path := strings.TrimPrefix(r.URL.Path, "/v1/deliveries")
+				requests += r.Method + " " + path + " " + string(raw)
+				answer, ok := tc.answers[path]
+				if !ok {
+					http.Error(w, "unknown", http.StatusNotFound)
+					return
+				}
+				_, _ = io.WriteString(w, answer)
+			}))
+			defer srv.Close()
+			code, stdout, stderr := hub(t, srv.URL, tc.stdin, append([]string{"delivery"}, tc.args...)...)
+			if code != 0 || stdout != tc.want || requests != tc.requests {
+				t.Errorf("exit code %d, %s\n%s\nwant\n%s\nrequests %q, want %q", code, stderr, stdout, tc.want, requests, tc.requests)
+			}
+		})
+	}
+
+	// Nothing is changed for a name that fits nothing, or by a wrong command.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("%s %s", r.Method, r.URL)
+		}
+		_, _ = io.WriteString(w, list)
+	}))
+	defer srv.Close()
+	for _, tc := range []struct {
+		code int
+		args []string
+	}{
+		{exitError, []string{"retry", "-note", "use " + token, "web#7"}}, {exitError, []string{"cancel", "web#8"}}, {exitError, []string{"cancel", "site#7"}}, {exitUsage, []string{"cancel", "7"}}, {exitUsage, []string{"cancel", "web#0"}}, {exitUsage, []string{"cancel"}},
+		{exitUsage, []string{"cancel", "-note", "x", "web#7"}}, {exitUsage, []string{"list", "web#7"}}, {exitUsage, []string{"stop", "web#7"}}, {exitUsage, nil},
+	} {
+		if code, stdout, stderr := hub(t, srv.URL, "", append([]string{"delivery"}, tc.args...)...); code != tc.code || stdout != "" {
+			t.Errorf("%q: exit code %d, %q, %q", tc.args, code, stdout, stderr)
+		}
+	}
+}

@@ -79,8 +79,23 @@ func hash(token string) []byte {
 // row when it is good, of the wanted kind and not revoked.
 func Check(ctx context.Context, db *store.Store, r *http.Request, kind string) (store.Token, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return store.Token{}, ErrUnauthenticated
+	}
+	return check(ctx, db, token, kind)
+}
+
+// CheckPassword is Check for a browser, which asks its user for the token as a password. Only
+// a page that changes nothing may use it: a browser sends the password with each request to
+// the Hub, also with one that another site has started.
+func CheckPassword(ctx context.Context, db *store.Store, r *http.Request, kind string) (store.Token, error) {
+	_, token, _ := r.BasicAuth()
+	return check(ctx, db, token, kind)
+}
+
+func check(ctx context.Context, db *store.Store, token, kind string) (store.Token, error) {
 	parts := strings.SplitN(token, "_", 4)
-	if !ok || len(parts) != 4 {
+	if len(parts) != 4 {
 		return store.Token{}, ErrUnauthenticated
 	}
 	row, err := db.Token(ctx, parts[2])

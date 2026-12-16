@@ -27,10 +27,11 @@
 - **Pairing takes a link.** A command on the Hub's machine prints a link with a code that
   works once and for 10 minutes. The page trades the code for a session. The code is in the
   part of the address that browsers do not send to servers.
-- **The session is a cookie** that scripts cannot read, for this address only, and never sent
+- **The session is a cookie** that scripts cannot read, for this host only, and never sent
   from another site. On the tailnet it is sent only over HTTPS. On loopback, where there is no
-  TLS, it is a cookie of another name. The Hub keeps only its hash, with a name, and can
-  revoke it like a token.
+  TLS, it is a cookie of another name; a browser sends it to each program that listens on
+  loopback there, so a browser is paired on loopback only on a machine whose programs the
+  owner trusts. The Hub keeps only its hash, with a name, and can revoke it like a token.
 - **Each caller can do only its part:**
 
   | Caller | Signs in with | Can do |
@@ -46,12 +47,15 @@
   [ADR-0018](0018-deliver-changes-through-a-state-machine-in-the-hub.md) names. It is for the
   exact title and text of the issue that the page has shown, by their digest. It is stored as
   the owner's, with the browser that it came from.
-- **Each change is a `POST` with JSON from the page's own origin.** The Hub answers only for
-  the host names that it has: the node's name, `localhost` and the loopback addresses. It
-  checks the origin against them, and refuses all others.
+- **Each change is a `POST` with JSON from the page's own origin.** The web app has few
+  origins, each with its scheme, name and port: the node's name over HTTPS, and `localhost`
+  and the loopback addresses with the port of `-listen`. The Hub serves the app and takes a
+  session only for these, and checks the host and the origin of each request. The API with
+  tokens works on each address, as before.
 - **Each change has an id** that the page makes. The Hub stores it with the outcome, in the
   transaction that makes the change. The same id again changes nothing and gets the stored
-  outcome, so a page that lost the answer can ask again.
+  outcome, so a page that lost the answer can ask again. An id has the time when it was made.
+  The Hub refuses one that is older than a day, and keeps the outcomes for longer than that.
 - **Events only signal.** The page shows what the Hub answered to a `GET`. An event tells the
   page to ask again, and it also asks at fixed intervals, so an event that is missed delays
   the page and cannot leave it wrong. The transcript of a task is the exception: it is the

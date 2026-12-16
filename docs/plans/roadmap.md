@@ -5,7 +5,8 @@ The order in which Constellation is built, to reach the
 something that the owner can run and judge.
 
 **What is built:** Phase 1, as its design docs describe. Phase 2 was trials and left no
-code. Everything in a later phase is planned. A choice there that has no ADR is tentative,
+code. All steps of Phase 3 are built, and its trial on real issues is running. Everything in
+a later phase is planned. A choice there that has no ADR is tentative,
 and the phase that builds it writes the ADR first.
 
 ## Phase 1 — Hub, one runner, one agent

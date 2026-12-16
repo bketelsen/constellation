@@ -45,6 +45,6 @@ the cursor is not in the log, the event stream treats it as unknown and sends
 
 ## References
 
-- Shapes: [design: Hub core](../design/hub-core.md)
+- Shapes: [design: Hub core](../design/hub-core.md), [design: Web app](../design/web-app.md)
 - Contracts: [schema/README.md](../../schema/README.md)
 - Builds on: [ADR-0007](0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md)

@@ -53,12 +53,14 @@ done, what did it cost.
 
 1. The state, the reason, and the actions that are possible now.
 2. The open findings, and the notes of the reviews that passed.
-3. The steps as a line of rounds: plan, code, checks, review, CI, the steward's check. Each has
-   its result, model and time, and opens to its findings or its transcript.
+3. The steps as a line of rounds: plan, code, checks, review, CI, the steward's check. Each
+   has its result, model and time, and opens to its findings or its transcript.
 4. The issue as it was approved, the plan, and the coder's text.
 5. Time, rounds and tokens, for each model. Tokens are the sum over all tasks of the delivery,
-   also those that failed or were tried again, as the agent programs reported them. When a task
-   reported none, the page says `at least`. It shows no price, because a plan has none.
+   also those that failed or were tried again, as the agent programs reported them. When a
+   task reported none, the page says `at least`, and so it does when one attempt at a task
+   ended without a report, for example since its runner was lost. It shows no price, because a
+   plan has none.
 
 **A transcript** is the events of one task: what the agent wrote, and its tool calls, folded. It
 follows the end while the task runs, until the owner scrolls up.
@@ -77,12 +79,14 @@ text of the issue, and the owner starts exactly that:
 
 **Other actions:**
 
-- **Retry,** with a note or without. Answering an agent that asked something is a retry with a
-  note. The page says that it starts a full set of rounds.
+- **Retry,** with a note or without; one that is ready needs a note. Answering an agent that
+  asked something is a retry with a note. The page says that it starts a full set of rounds.
 - **Cancel** asks once more, and says that the pull request stays open.
 - **Order:** each open delivery has a place, which is stored, and a new one goes to the end.
-  When several tasks of deliveries could start, the one whose delivery comes first does. The
-  limits stay as they are, and a running task is never stopped for another.
+  When several tasks of deliveries could start, the one whose delivery comes first does. Tasks
+  that are not part of a delivery keep their place by age. The scheduler and the snapshot use
+  the same rule ([ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)).
+  The limits stay as they are, and a running task is never stopped for another.
 
 ### State on the page
 
@@ -90,27 +94,30 @@ The rule of [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.
 shows answers, and events only tell it to ask.
 
 - **One answer for each view.** One `GET` has all that the view needs, read from the database
-  at one moment, with that time in it.
+  at one moment, with that time in it. Which runners are connected is not in the database, so
+  the Hub adds that from its memory.
 - **When it asks:** when the view opens, at a signal, after each action, when the page comes
   back to the front, after a reconnect, and every 30 seconds in any case. So a signal that is
-  lost, or a change that has none, such as a runner that is gone, shows after 30 seconds at
-  most.
+  lost, or a change that has none, such as a runner that is gone, shows at the next request.
 - **Signals** are the events of the streams `delivery/…`, `task-state/…` and `project/…`, also
   of ones that are new. The event stream needs a filter for that, since today's takes only
   whole names. The page opens the stream before its first `GET`, so nothing falls between the
   two. Signals within one second become one request.
-- **One request at a time for each view.** A signal that comes while a request runs leads to
-  one more after it. An answer that is older than the one on the page is dropped.
+- **One request at a time for each view.** It ends after 10 seconds without an answer. A
+  signal, or the interval, that comes while a request runs leads to one more after it. An
+  answer that is older than the one on the page is dropped.
 - **Fresh or not:** when the last good answer is older than 45 seconds, the page is not
   connected. It shows the bar, and the actions are off until a new answer has come.
 - **Only the tab in front has a stream.** The others close theirs, because a browser allows
   only a few connections to one address.
 - **Actions** carry an id from the page. When the answer is lost, the page sends the same
   request with the same id until it has the outcome, which can be a new delivery. The Hub does
-  it once.
+  it once. After an hour the page gives up, and says that it does not know the outcome.
 - **A transcript** is the stream `task/<id>` from its first event, like `hub tail`. It goes on
-  after the last event that the page has. When the Hub does not know that event any more, the
-  page starts from the first one again and replaces what it had.
+  after the last event that the page has, also when the stream was silent for 45 seconds. The
+  answer for the delivery has the number of the last event of each task. Until the page has
+  that event, it says that the transcript is not complete. When the Hub does not know that
+  event any more, the page starts from the first one again and replaces what it had.
 
 ### Sign-in
 
@@ -149,8 +156,9 @@ a client or a runner. The rest is in
 Each is a pull request or a few, and leaves something that works.
 
 1. **The address.** The Hub on the tailnet, behind a setting, with the status page as it is.
-2. **The app, read-only,** on the tailnet address and on loopback. Pairing, home with the first, second and fourth group, and the bar
-   for a lost connection. It replaces the status page.
+2. **The app, read-only,** on the tailnet address and on loopback. Pairing, home with the
+   first, second and fourth group, and the bar for a lost connection. It replaces the status
+   page.
 3. **A delivery's page,** with the transcript, time and tokens.
 4. **Actions:** retry with a note, cancel, start an issue, change the order.
 5. **Other pull requests** on the home page.

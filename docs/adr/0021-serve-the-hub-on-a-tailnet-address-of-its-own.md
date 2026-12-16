@@ -28,14 +28,15 @@
 - **The Hub joins the tailnet itself,** as one node with `tsnet`, named `constellation` unless
   the owner names it otherwise. The web app, the CLI and the runners use that one address. One
   package imports `tailscale.com`, and no other.
-- **The tailnet only.** The Hub never calls Funnel and listens on no other address than the
-  node's port 443 and loopback. Loopback stays for tests and for use on the Hub's machine.
+- **The tailnet only.** The Hub never calls Funnel. With the tailnet setting it listens on the
+  node's port 443 and on loopback, and refuses to start when `-listen` names another address.
 - **TLS comes from the node,** with the certificate that Tailscale gets for its name. The Hub
   serves HTTP/1.1 there.
 - **The node has a tag** and belongs to no user, so its key does not expire. The owner makes a
   tagged key for the first start. The node's state is in the Hub's directory, for its user only.
 - **No logs go to Tailscale.** Log upload is off before the node starts, and a test shows it.
-- **The address is optional.** Without the setting, the Hub works as before.
+- **The address is optional.** Without the setting, the Hub works as before: `-listen` takes
+  any address, without TLS.
 
 ## Consequences
 
@@ -48,6 +49,7 @@
   private.
 - A restart of the Hub takes the address away for some seconds. Clients already reconnect.
 - The Hub does not appear in lodge, and other Frostyard apps cannot use it through lodge.
+- The tailnet needs MagicDNS and HTTPS certificates turned on, and a tag for the node.
 - The tailnet's policy has to let the owner's devices and the runners reach the tag, and
   nobody else.
 

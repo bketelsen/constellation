@@ -155,9 +155,10 @@ work or leak a secret.
 Decided by the owner on 2026-12-15:
 
 - **The pilot** is this repository.
-- **Roles and models:** Claude Code codes, plans and checks, and Codex reviews. Each provider has
-  a default model for coding and one for review in the Hub's
-  [settings](../design/deliveries.md#settings), and no vendor default is ever used.
+- **Roles and models:** Claude Code codes, plans and checks, and Codex reviews. The Hub's
+  [settings](../design/deliveries.md#settings) can have a default model for coding and one for
+  review for each provider. Each model that runs is named there, and no vendor default is ever
+  used.
 - **The web app has an address of its own,** see
   [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md).
 

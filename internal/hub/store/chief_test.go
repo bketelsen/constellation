@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -335,8 +336,8 @@ func TestAnOldOrderGoes(t *testing.T) {
 	_, _, err := c.ApplyProject(ctx, project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git"}, "test", "")
 	check(err)
 	var ids []string
-	for _, key := range []string{"1", "2"} {
-		d, _, err := c.Admit(ctx, store.Approval{Key: key, By: "me", Project: "web", Repo: "acme/web", Issue: 7, Title: "T"}, c.now.Now().Add(time.Hour))
+	for issue := range 2 {
+		d, _, err := c.Admit(ctx, store.Approval{Key: strconv.Itoa(issue), By: "me", Project: "web", Repo: "acme/web", Issue: issue + 1, Title: "T"}, c.now.Now().Add(time.Hour))
 		check(err)
 		ids = append([]string{d.ID}, ids...)
 	}

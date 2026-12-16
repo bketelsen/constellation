@@ -42,6 +42,8 @@ type Config struct {
 	Clock  clock.Clock
 	Logger *slog.Logger
 	Limits Limits
+	// Version is the version of hubd, which the web app shows in its footer.
+	Version string
 	// Match says why a task must not run on a runner, without a reason when it
 	// may. It decides on trust, so there is no default.
 	Match func(runner.TaskSpec, Runner) Refusal
@@ -145,7 +147,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 	if err := cfg.Store.ExtendChief(ctx); err != nil {
 		return nil, errors.Join(err, cfg.Store.Unlock())
 	}
-	return &Hub{Config: cfg, ttl: ttl, wake: make(chan struct{}, 1), app: webapp.New(), limits: cfg.Limits, conns: map[string]*conn{}}, nil
+	return &Hub{Config: cfg, ttl: ttl, wake: make(chan struct{}, 1), app: webapp.New(cfg.Version), limits: cfg.Limits, conns: map[string]*conn{}}, nil
 }
 
 // Handler serves to runners their connection and the access to repositories, and to clients the event stream, the

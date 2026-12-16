@@ -250,6 +250,9 @@ rest is in
   keeps no files and answers no requests, so the page never comes from an old copy.
 - `icon.mjs` draws the icon for a phone's home screen from `icon.svg` at each build, because the
   repository holds no binaries.
+- **The footer** of every page says which version of `hubd` serves it. `hubd` writes its own version (set by
+  `scripts/release.sh`, `0.0.0-dev` otherwise) into the `hubd-version` meta tag of the page, and
+  that version is part of the page's tag, so a browser gets the page again after an update.
 - The page has a strict content policy, and text of issues and agents is only ever text.
 - **Tests:** the rules for state are functions without a browser, tested with `node --test`.
   `make test-web`, which CI runs, drives the built app in a browser against a Hub whose deliveries

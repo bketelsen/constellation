@@ -35,6 +35,9 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/project"
 )
 
+// version is set by the build of a release (scripts/release.sh).
+var version = "0.0.0-dev"
+
 const usage = `usage:
   hubd serve [-db FILE] [-listen ADDR] [-tailnet NAME [-tailnet-key FILE]] [-limits FILE]
       [-heartbeat TIME] [-deliveries FILE] [-keep-transcripts DAYS]
@@ -231,7 +234,7 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 		}
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Limits: limits, Match: hub.MatchProject, Heartbeat: heartbeat})
+	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Limits: limits, Version: version, Match: hub.MatchProject, Heartbeat: heartbeat})
 	if err != nil {
 		return err
 	}

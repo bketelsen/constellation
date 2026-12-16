@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "docs",
+  "correction": "When a test starts to skip in an agent's sandbox, or a limit of a program is named, fix the Limits section too, and check the limit in the program's own reference.",
+  "evidence": "bketelsen/constellation#164, review at 65bd0599f3501f52e9cecabe64911d7dcd4beee2: Limits said that only the proxy tests skip, and the comment and the note gave a limit and an outcome for every command",
+  "promoted_to": "AGENTS.md"
+}

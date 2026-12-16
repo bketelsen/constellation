@@ -282,6 +282,10 @@ when the project has a newer one and its last task is over.
 - **Time.** `-task-time` is the most that a task may take, from its fetch to the agent's
   answer, 2 hours by default. Reading the commits, pushing them and each gate have limits of
   their own.
+- **A long command of Claude Code** has 10 minutes in the foreground when the agent names no time. The
+  program's own default is 2 minutes. After its time most commands go on in the background, and one that begins with
+  `sleep` is stopped. An agent that waits for a command in the background with a loop can leave the
+  loop behind, and the program then ends only some minutes after the answer.
 - **Update the runners first.** One from before this design stops when it gets a project with
   a `sandbox` block. The Hub gives such a project only to a runner with the label `sandbox`.
 - **A failed preparation** fails the task, with the end of what it printed. The next task tries
@@ -308,8 +312,8 @@ when the project has a newer one and its last task is over.
   one, the task fails like any other.
 - A model server in a private network cannot be reached, because the proxy refuses its
   address.
-- In the sandbox of Claude Code, a command cannot open a Unix socket. The proxy tests that
-  need one skip there (see the tests above), so they do not fail a local gate; CI runs them.
+- In the sandbox of Claude Code, a command cannot open a Unix socket. The proxy tests and the test of
+  the status for systemd skip there (see the tests above), so they do not fail a local gate; CI runs them.
   Any other test that needs a Unix socket fails there, and the agent has to leave it to CI.
   The same goes for tests that need files of another user, with every runtime.
 - A home and a `PATH` without files of the agent do not help against a program that takes commands

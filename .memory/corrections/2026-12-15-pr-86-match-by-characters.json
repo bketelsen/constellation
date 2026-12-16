@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub checks",
+  "correction": "Match the names in .github/risk-paths.json by characters and not with path.Match, which can start a match in the middle of a character with more than one byte and so made a path less strict than frostyard/core does.",
+  "evidence": "bketelsen/constellation#86, cross-vendor review by Codex before the pull request opened, finding 1: the pattern *??.txt matched a name of one character.",
+  "promoted_to": "internal/hub/checks/testdata/levels.json: the list \"signs\", held by TestLevels and test/risk-levels.test.mjs"
+}

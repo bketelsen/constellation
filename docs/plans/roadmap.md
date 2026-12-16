@@ -64,7 +64,7 @@ The design is in [Deliveries](../design/deliveries.md). The steps can overlap.
 3. **The runner** (built, see [Task sandbox](../design/task-sandbox.md)). The sandbox, the proxy with its allow list, the tool cache from
    `mise`, time limits, clones with a token from the Hub, and the push from a clean clone.
 4. **The runtimes** (built, see [Task sandbox](../design/task-sandbox.md#runtimes)). Adapters for Claude Code and Codex, and API keys for pi.
-5. **Checks and review.** The risk level, the deterministic checks, the structured
+5. **Checks and review** (built, see [Deliveries](../design/deliveries.md#checks-of-a-change)). The risk level, the deterministic checks, the structured
    review, the limit of rounds, and the steward's plan and check for `L1` and `L2`. Until
    Phase 6 a steward is a role that starts fresh each time, with no notebook.
 6. **A status page and commands.** One read-only page with every delivery, its next step

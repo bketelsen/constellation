@@ -53,8 +53,10 @@ a session are socket pairs, which `/proc` does not open (ADR-0015).
   model's. An error, an invalid verdict, invalid arguments, no answer within
   the timeout and a lost connection all block the call, and the model sees the
   reason. The runner program's gate allows each call as long as the runner surely
-  holds the task's lease. It checks nothing else: a project's hooks and gates do
-  not exist yet, and the Hub gives no project that has some to a runner.
+  holds the task's lease. It checks nothing else: a project's hooks and its
+  gates with `when: tool.after` do not exist yet, and the Hub gives no project that
+  has some to a runner. Its other gates are
+  [commands after a coding step](task-sandbox.md#the-projects-gates).
 - **Arguments that cannot be sent.** The model can write arguments that the
   wire does not allow, at any depth: a number that the schema package refuses,
   such as `1e300`, or a key that is not valid Unicode. Nesting has a limit of

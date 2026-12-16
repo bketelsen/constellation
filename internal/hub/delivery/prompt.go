@@ -2,55 +2,138 @@ package delivery
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 )
 
+// maxText is how many bytes of a text that an agent wrote go to the next agent. It is more
+// than the checks let a pull request have.
+const maxText = 300_000
+
 var jobs = map[runner.StepKind]string{
 	runner.StepKindPlan: `You are the steward of this repository. Plan how to make the change below. Read the code and the
 repository's instructions first. Change nothing. Return a short plan: which files, which tests prove it, and what
 must not change.`,
 	runner.StepKindCode: `You are the coder. Make the change below in this checkout, on the current branch. Follow the
-repository's instructions. Run its checks and commit all of your work. Do not push: that happens when you are done.
-Return a title and a text for the pull request.`,
+repository's instructions. Run its checks and commit all of your work, with messages in the form of Conventional
+Commits. Add commits, and never change one that is already there. Do not push: that happens when you are done.
+Return a title and a text for the pull request. The title is a Conventional Commit too, such as
+"fix(api): keep the order of the results". The text says what changed, why, and how you checked it. The line that
+closes the issue is added for you.`,
 	runner.StepKindReview: `You are the reviewer. Another model wrote the commits on this branch for the issue below. Read the
-difference to the base branch and look for what is wrong. Change nothing. Return a verdict, and a finding for each
-thing that must change. Ask for a change only when you can say what goes wrong without it.`,
+whole difference to the base branch and the code around it, and look for what is wrong. Change nothing. CI runs the
+repository's checks at the same time, so look for what they cannot see. Return a verdict, and a finding for each
+thing that must change. Ask for a change only when you can name what goes wrong without it: the input or the
+sequence of events, and the wrong result. Report all that you find at once. Taste is no finding.`,
 	runner.StepKindAccept: `You are the steward of this repository. The commits on this branch have passed their review. Check
-that they do what the issue below asks for, and nothing else. Change nothing. Return a verdict, and a finding for
-each thing that must change.`,
+that they do what the issue below asks for, and nothing else, and that they follow the repository's instructions.
+Change nothing. Return a verdict, and a finding for each thing that must change.`,
 }
 
 // prompt is what an agent reads for a step: the job, the issue as it was approved,
-// and what is already known.
-func prompt(d store.Delivery, kind runner.StepKind) string {
+// and what is already known. failed is why the last attempt at the step was of no use.
+func prompt(d store.Delivery, kind runner.StepKind, results []store.DeliveryResult, failed string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\nIf only the owner can decide how to go on, return what they must decide as blocked.\n", jobs[kind])
+	reads := kind == runner.StepKindReview || kind == runner.StepKindAccept
+	if reads {
+		fmt.Fprintf(&b, "\nThe commits are for the branch %s. `git diff origin/%s...HEAD` shows all that they change.\n", d.Base, d.Base)
+	}
 	fmt.Fprintf(&b, "\n# Issue %d: %s\n\n%s\n", d.Approval.Issue, d.Approval.Title, d.Approval.Body)
 	if d.Plan != "" {
 		fmt.Fprintf(&b, "\n# The steward's plan\n\n%s\n", d.Plan)
 	}
-	if len(d.Findings) > 0 {
-		b.WriteString("\n# Settle each of these\n")
-		for _, f := range d.Findings {
-			fmt.Fprintf(&b, "\n## %s\n\n", f.Title)
-			if f.Path != nil {
-				b.WriteString(*f.Path)
-				if f.Line != nil {
-					fmt.Fprintf(&b, ":%d", *f.Line)
-				}
-				b.WriteString("\n\n")
+	if reads {
+		fmt.Fprintf(&b, "\n# What the coder says about it\n\nThis is a claim and no proof. Findings are about the commits, not about this text.\n\n%s\n\n%s\n", d.PullTitle, cut(d.PullBody))
+		if strict := strictPaths(d, results); len(strict) > 0 {
+			fmt.Fprintf(&b, "\n# Read these line by line\n\nThe repository says that a mistake here costs the most. The risk level of the change is %s.\n\n", d.Level)
+			for _, f := range strict {
+				fmt.Fprintf(&b, "- %s: %s\n", f.Title, f.Detail)
 			}
-			b.WriteString(f.Detail + "\n")
 		}
+		if before := earlier(d, results); len(before) > 0 {
+			b.WriteString("\n# What the last review asked for\n\nLook at first whether each of these is settled. Then read the whole change again.\n")
+			write(&b, before)
+		}
+	} else {
+		if d.PullTitle != "" {
+			fmt.Fprintf(&b, "\n# The title and the text until now\n\nReturn both again, with what you change.\n\n%s\n\n%s\n", d.PullTitle, cut(d.PullBody))
+		}
+		if len(d.Findings) > 0 {
+			b.WriteString("\n# Settle each of these\n\nWhen one is wrong, or when it comes from the place where a command runs and not from the change, make no new\ncommit for it and say why in your text. The owner then reads that.\n")
+			write(&b, d.Findings)
+		}
+	}
+	if failed != "" {
+		fmt.Fprintf(&b, "\n# The last attempt\n\nSomebody tried this step before you, and it did not end well. If they pushed commits, those are on this branch. The reason:\n\n%s\n", cut(failed))
 	}
 	return b.String()
 }
 
-// pullBody is the text of the pull request: what the coder wrote, and the line
-// that closes the issue with the merge.
-func pullBody(d store.Delivery) string {
-	return fmt.Sprintf("%s\n\nFixes #%d\n", strings.TrimSpace(d.PullBody), d.Approval.Issue)
+func write(b *strings.Builder, findings runner.Findings) {
+	for _, f := range findings {
+		fmt.Fprintf(b, "\n## %s\n\n", f.Title)
+		if f.Path != nil {
+			b.WriteString(*f.Path)
+			if f.Line != nil {
+				fmt.Fprintf(b, ":%d", *f.Line)
+			}
+			b.WriteString("\n\n")
+		}
+		b.WriteString(f.Detail + "\n")
+	}
+}
+
+func cut(s string) string {
+	if len(s) > maxText {
+		s = strings.ToValidUTF8(s[:maxText], "") + "…"
+	}
+	return s
+}
+
+// strictPaths has a note for each path that makes the commit L1 or L2.
+func strictPaths(d store.Delivery, results []store.DeliveryResult) runner.Findings {
+	if r := said(results, d.Head, store.ResultChecks); r != nil && r.Pass {
+		return r.Findings
+	}
+	return nil
+}
+
+// earlier returns what the last review of an older commit asked for.
+func earlier(d store.Delivery, results []store.DeliveryResult) runner.Findings {
+	for _, r := range slices.Backward(results) {
+		if (r.Kind == string(runner.StepKindReview) || r.Kind == string(runner.StepKindAccept)) && r.Head != d.Head {
+			if r.Pass {
+				return nil
+			}
+			return r.Findings
+		}
+	}
+	return nil
+}
+
+// pullBody is the text of the pull request: what the coder wrote, the line that closes the
+// issue with the merge, and what makes the change risky.
+func pullBody(d store.Delivery, results []store.DeliveryResult) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n\nFixes #%d\n\nRisk level: `level:%s`\n", strings.TrimSpace(d.PullBody), d.Approval.Issue, d.Level)
+	if said(results, d.Head, string(runner.StepKindCode)) == nil {
+		b.WriteString("\nNo coder reported this commit, so no gate of the project has run on it.\n")
+	}
+	const most, mostBytes = 50, 10_000 // GitHub has a limit for all of the text
+	strict, start := strictPaths(d, results), b.Len()
+	for i, f := range strict {
+		if i == 0 {
+			b.WriteString("\n")
+		}
+		if i == most || b.Len() > start+mostBytes {
+			fmt.Fprintf(&b, "- and %d more\n", len(strict)-i)
+			break
+		}
+		fmt.Fprintf(&b, "- `%s`: %s\n", f.Title, f.Detail)
+	}
+	return b.String()
 }

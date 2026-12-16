@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub deliveries",
+  "correction": "Forget the authors of a commit after its review only when a new commit comes. A new text alone must not make the author of the commit its reviewer.",
+  "evidence": "bketelsen/constellation#86, third cross-vendor review by Codex before the pull request opened, finding B1.",
+  "promoted_to": "internal/hub/delivery/engine_test.go: TestANewTextKeepsTheAuthorOfTheCommit"
+}

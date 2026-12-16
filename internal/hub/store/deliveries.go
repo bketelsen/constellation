@@ -112,6 +112,8 @@ type DeliveryResult struct {
 	// Coders are those of the delivery, for a commit that it got to.
 	Coders []string
 	At     time.Time
+	// Title and Body are the title and the text of the delivery then. The store sets them.
+	Title, Body string
 }
 
 // DeliveryTask is the task of a step.
@@ -226,8 +228,8 @@ func (s *Store) SaveDelivery(ctx context.Context, c DeliveryChange) (Delivery, e
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO delivery_results (delivery_id, kind, head, verdict, findings, task_id, model, coders, at) VALUES (?, ?, ?, ?, ?, nullif(?, ''), ?, ?, ?)",
-				d.ID, r.Kind, r.Head, verdict, list, r.TaskID, r.Model, formatList(r.Coders), s.clock.Now().UnixMilli()); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO delivery_results (delivery_id, kind, head, verdict, findings, task_id, model, coders, at, title, body) VALUES (?, ?, ?, ?, ?, nullif(?, ''), ?, ?, ?, ?, ?)",
+				d.ID, r.Kind, r.Head, verdict, list, r.TaskID, r.Model, formatList(r.Coders), s.clock.Now().UnixMilli(), d.PullTitle, d.PullBody); err != nil {
 				return err
 			}
 		}
@@ -316,7 +318,7 @@ func (s *Store) DeliveriesToMove(ctx context.Context) (ids []string, err error) 
 
 // DeliveryResults returns the evidence of a delivery, oldest first.
 func (s *Store) DeliveryResults(ctx context.Context, id string) ([]DeliveryResult, error) {
-	rows, err := s.read.QueryContext(ctx, "SELECT kind, head, verdict = 'pass', findings, coalesce(task_id, ''), model, coders, at FROM delivery_results WHERE delivery_id = ? ORDER BY ord", id)
+	rows, err := s.read.QueryContext(ctx, "SELECT kind, head, verdict = 'pass', findings, coalesce(task_id, ''), model, coders, at, title, body FROM delivery_results WHERE delivery_id = ? ORDER BY ord", id)
 	if err != nil {
 		return nil, err
 	}
@@ -326,7 +328,7 @@ func (s *Store) DeliveryResults(ctx context.Context, id string) ([]DeliveryResul
 		var r DeliveryResult
 		var findings, coders string
 		var at int64
-		if err := rows.Scan(&r.Kind, &r.Head, &r.Pass, &findings, &r.TaskID, &r.Model, &coders, &at); err != nil {
+		if err := rows.Scan(&r.Kind, &r.Head, &r.Pass, &findings, &r.TaskID, &r.Model, &coders, &at, &r.Title, &r.Body); err != nil {
 			return nil, err
 		}
 		if r.Coders, err = parseList(coders); err != nil {

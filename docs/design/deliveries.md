@@ -23,7 +23,8 @@ next. It is a program, so it forgets nothing and does not stop to wait for a rem
 ```
 
 **What is built:** the engine, its record in the store, the two contracts, and GitHub:
-the App, the label that starts a delivery, pull requests and CI. `hubd` starts them with
+the App, the label that starts a delivery, pull requests and CI. The
+[checks](#checks-of-a-change) are there too. `hubd` starts them all with
 [`-deliveries`](#settings). Claude Code, Codex and pi do the steps, each in a
 [sandbox](task-sandbox.md#runtimes). The rest of
 [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request) is
@@ -44,8 +45,11 @@ the App, the label that starts a delivery, pull requests and CI. `hubd` starts t
 | `needs_owner` | Nothing, and the reason says why | the owner | where it stopped |
 | `merged`, `closed`, `cancelled` | The end | nothing | |
 
-- **The level.** An approval can bring the level that is expected. From `checking` on,
-  the level of the real diff counts.
+- **The level.** The issue can have the label `level:L1` to `level:L4`, or `risk:high`, which
+  counts as `L2`. The strictest one is the level that is expected, so it decides whether a
+  steward plans the change. From `checking` on, the [level of the real diff](#checks-of-a-change)
+  counts. A change that turns out to be `L1` or `L2` then gets no plan any more, but it gets
+  the steward's check.
 - **Findings are settled together.** `verifying` goes back to `coding` only when the
   review and CI have both spoken about the commit. A steward looks only at what the
   reviewer has passed.
@@ -86,7 +90,10 @@ The other ways to `needs_owner`:
   returned nothing, a result of another kind or about another commit, or a result that
   lacks a field. The second task goes to the next model in the list, if there is one.
 - **Blocked.** An agent returns `blocked`, with what only the owner can decide.
-- **No new commit.** The coder answers findings without a commit. Its text is the reason.
+- **No new commit.** The coder answers findings without a commit. Its text is the reason. The
+  exceptions are findings of the checks: another title or text goes to `checking` again, and so
+  does a commit whose failed gate passes now. A gate that fails again on the same commit goes to
+  the owner at once, with what the coder says about it.
 - **Cancelled task.** Somebody cancelled the task itself. A commit that its coder has pushed
   is kept, and does not start the delivery again. The same holds for a coder that was given
   up.
@@ -117,6 +124,61 @@ The other ways to `needs_owner`:
   on where the delivery stopped. A note from the owner goes to the coder as a finding, or
   to the steward when there is no plan yet. A `ready` delivery needs a note.
 - **Cancel** ends the delivery and its task. The pull request stays open.
+
+### Checks of a change
+
+These are programs, and no model has a say in them. What they find goes to the coder in one
+round, before a pull request opens and before a reviewer spends anything.
+
+- **The project's gates.** A [project spec](../../schema/project.schema.json) names commands in
+  `gates`, such as `make verify`. After the push, the runner runs each one
+  [on the commit](task-sandbox.md#the-projects-gates), and the result of the step has what it
+  said. A required gate that passed a commit and fails on it later counts as failed. A gate with
+  `required: false` is only a hint: its failure is kept as a note. When the
+  runner says nothing about a gate, the result of the step cannot be used. A coder is told
+  at the start which commands will run. On a commit that no coder reported, such as one that the
+  owner pushed, no gate runs: CI and a review decide, and the text of the pull request says so.
+- **The risk level.** [`internal/hub/checks`](../../internal/hub/checks/risk.go) has the rules
+  of frostyard/core
+  ([spec](https://github.com/frostyard/core/blob/main/docs/specs/risk-paths.md)): the strictest
+  level of all changed paths counts, with both names of a renamed file, and the floor of the
+  organization for words such as `signing`. It reads `.github/risk-paths.json` from the base
+  branch, so no change makes itself less strict. Without the file, a path is `L3` or what the
+  floor says. A file that is not valid makes each change `L1`: nobody knows how strict it was
+  meant to be, and the change that repairs it must be possible. The level is the one at the time of
+  the check: a list that becomes stricter on the base branch later counts from the next check on,
+  and not for a commit that was checked already. The vendored code of core,
+  which sets the label in CI, and the Go code here are tested with
+  [the same cases](../../internal/hub/checks/testdata/levels.json).
+- **The size.** More than 2000 new lines are a finding that names the largest files. It comes
+  only once for each delivery, because the coder can have a good reason. A change without any
+  difference to the base is a finding too.
+- **The title** must be a Conventional Commit. The messages of the commits are not checked:
+  the runner pushes no rewritten history, so a coder could never settle such a finding. With
+  a squash merge, the title is what stays.
+- **The length.** The text can have 50,000 characters, because GitHub has a limit and the Hub adds
+  some lines.
+- **Closing words.** The title and the text may not close another issue than the approved one.
+
+### What each agent knows
+
+An agent starts fresh at each step, so its prompt has what the last ones found out:
+
+| Agent | Beside the issue as it was approved |
+| --- | --- |
+| Steward, for the plan | the owner's note, if there is one |
+| Coder | the plan, the title and the text until now, each finding that is open, and the project's gates |
+| Reviewer, and steward for the check | the plan, the command that shows the whole difference, the coder's title and text as a claim, the paths that are `L1` or `L2` and why, and what the last review of an older commit asked for |
+| Each, at a second try | why the first one was of no use |
+
+A reviewer asks for a change only when it can name what goes wrong without it.
+
+The text of the pull request ends with the line that closes the issue, the level, and at
+most the first 50 paths that are `L1` or `L2`, each with the reason that the repository gives. The title
+and the text belong to a commit: each result is stored with those of its time. When somebody sets
+the branch back to an older commit, the ones that were checked with it come back too. A review
+that passed a commit counts only together with the title and the text that it has read, so after
+a new text there is a new review.
 
 ### GitHub
 
@@ -265,9 +327,10 @@ each step. Each ends the same, with one pull request.
 
 ### Not built yet
 
-- The checks of the diff, and the project's own gate. Until then each delivery stops at
-  `checking` and needs the owner, with the reason `this Hub cannot check a change yet`.
 - The status page and `hub delivery`.
+- A default model for coding and one for reviews for each provider
+  ([bketelsen/constellation#84](https://github.com/bketelsen/constellation/issues/84)). Until
+  then each entry in `models` names its model, and the Hub does not start without one.
 
 ## References
 

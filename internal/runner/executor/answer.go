@@ -19,7 +19,7 @@ or, when nothing must change,
 {"verdict": "pass", "findings": []}`
 	example := map[runner.StepKind]string{
 		runner.StepKindPlan:   `{"plan": "…"}`,
-		runner.StepKindCode:   `{"title": "…", "body": "…"}`,
+		runner.StepKindCode:   `{"title": "fix(api): …", "body": "…"}`,
 		runner.StepKindReview: findings,
 		runner.StepKindAccept: findings,
 	}[kind]
@@ -41,7 +41,7 @@ func answerSchema(kind runner.StepKind) string {
 	case runner.StepKindPlan:
 		return fmt.Sprintf(schema, `"plan"`, `"plan": {"type": ["string", "null"], "description": "The plan. null only with blocked."}`)
 	case runner.StepKindCode:
-		return fmt.Sprintf(schema, `"title", "body"`, `"title": {"type": ["string", "null"], "description": "The title of the pull request. null only with blocked."},
+		return fmt.Sprintf(schema, `"title", "body"`, `"title": {"type": ["string", "null"], "description": "The title of the pull request, as a Conventional Commit such as fix(api): keep the order of the results. null only with blocked."},
 			"body": {"type": ["string", "null"], "description": "The text of the pull request. null only with blocked."}`)
 	}
 	return fmt.Sprintf(schema, `"verdict", "findings"`, findings)

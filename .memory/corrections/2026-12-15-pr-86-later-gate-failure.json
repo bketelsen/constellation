@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub deliveries",
+  "correction": "Store that a gate failed also when the coder made no new commit, or the older pass of the same commit counts again later.",
+  "evidence": "bketelsen/constellation#86, cross-vendor review by Codex before the pull request opened, finding 4: coded() returned before it stored the result.",
+  "promoted_to": "internal/hub/delivery/engine_test.go: TestAGateThatFailsLater"
+}

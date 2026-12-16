@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub deliveries and runner gates",
+  "correction": "Report and store a gate that failed also when the step then ends without a usable result.",
+  "evidence": "bketelsen/constellation#86, third cross-vendor review by Codex before the pull request opened, finding B2: with processes left over, or a cancelled task, the older pass of the commit counted again.",
+  "promoted_to": "internal/hub/delivery/engine_test.go: TestAGateFailsBeforeTheStepDoes; internal/runner/executor/gates_test.go: TestAGateFailsAndAnotherCannotRun"
+}

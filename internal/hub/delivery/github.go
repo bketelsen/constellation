@@ -77,6 +77,21 @@ type CI struct {
 type Diff struct {
 	Files   []File
 	Commits []Commit
+	// RiskPaths is the file RiskPathsFile on the base branch, nil without one. It is not the
+	// one of the commit, so no change can make itself less strict.
+	RiskPaths []byte
+}
+
+// RiskPathsFile is where a repository says how strict each of its paths is.
+const RiskPathsFile = ".github/risk-paths.json"
+
+// Checked is what the checks say about a change.
+type Checked struct {
+	Level string // L1 to L4, L1 is the strictest
+	// Strict has a note for each path that makes the change L1 or L2.
+	Strict runner.Findings
+	// Findings are what must change.
+	Findings runner.Findings
 }
 
 // File is one changed path. A renamed file is also in the list with its old path.

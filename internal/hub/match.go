@@ -100,7 +100,9 @@ func MatchProject(spec runner.TaskSpec, r Runner) Refusal {
 		used  bool
 	}{
 		{"hooks", len(p.Hooks) > 0},
-		{"gates", len(p.Gates) > 0},
+		{"gates with use, when: tool.after or maxAttempts", slices.ContainsFunc(p.Gates, func(g project.Gate) bool {
+			return g.Run == nil || g.When == project.GateWhenToolAfter || g.MaxAttempts != nil
+		})},
 		{"secrets", len(p.Secrets) > 0},
 		{"tools.mcp", p.Tools != nil && len(p.Tools.Mcp) > 0},
 	} {

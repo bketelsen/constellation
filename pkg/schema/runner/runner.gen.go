@@ -260,6 +260,41 @@ func (j *Finding) UnmarshalJSON(value []byte) error {
 // pass they are only notes.
 type Findings []Finding
 
+type GateResult struct {
+	// As in the project.
+	Name string `json:"name"`
+
+	// When it did not pass: how it ended, and the end of what it printed.
+	Output *string `json:"output,omitzero"`
+
+	// Passed corresponds to the JSON schema field "passed".
+	Passed bool `json:"passed"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GateResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["name"]; raw != nil && !ok {
+		return fmt.Errorf("field name in GateResult: required")
+	}
+	if _, ok := raw["passed"]; raw != nil && !ok {
+		return fmt.Errorf("field passed in GateResult: required")
+	}
+	type Plain GateResult
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Name)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "name", 1)
+	}
+	*j = GateResult(plain)
+	return nil
+}
+
 // Hub -> runner, the answer of POST /v1/runner/git-access. The token is for this
 // one repository and ends after an hour.
 type GitAccess struct {
@@ -1068,6 +1103,10 @@ type StepResult struct {
 
 	// Findings corresponds to the JSON schema field "findings".
 	Findings Findings `json:"findings,omitzero"`
+
+	// code: what each gate of the project said about head, in the project's order.
+	// The runner ran them, not the agent.
+	Gates []GateResult `json:"gates,omitzero"`
 
 	// code: the commit that the runner pushed; with another status than done, one
 	// that it pushed or may have pushed. review, accept: the commit that was read.

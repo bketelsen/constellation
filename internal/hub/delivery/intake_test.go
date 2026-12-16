@@ -102,10 +102,21 @@ func TestALabelStartsADelivery(t *testing.T) {
 		t.Errorf("deliveries %q, refused %q", got, gh.refused)
 	}
 	// The owner sets the label again.
-	gh.all["acme/web"][0] = delivery.Issue{Number: 1, Title: "Fix it well", Key: "github:new", By: owner}
+	gh.all["acme/web"][0] = delivery.Issue{Number: 1, Title: "Fix it well", Key: "github:new", By: owner, Level: "L2"}
 	in.Pass(ctx)
 	if got := w.open(); !slices.Equal(got, []string{"acme/api#6 Fix it", "acme/web#1 Fix it well"}) {
 		t.Errorf("deliveries %q after a new label", got)
+	}
+	ids, err := w.db.DeliveriesToMove(ctx)
+	w.ok(err)
+	level := ""
+	for _, id := range ids {
+		if d := w.get(id); d.Approval.Title == "Fix it well" {
+			level = d.Level
+		}
+	}
+	if level != "L2" {
+		t.Errorf("the level of the issue is %q at its delivery", level)
 	}
 }
 

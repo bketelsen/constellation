@@ -31,7 +31,7 @@ func TestStepOfADelivery(t *testing.T) {
 	sandboxtest.Need(t)
 	const gitToken = "ghs_verysecret"
 	git := sidecartest.ServeGit(t, sidecartest.Remote(t, "main"), gitToken)
-	s, _, _ := newStoppedSystem(t, 200*time.Millisecond, func(h *hub.Hub) {
+	s, _, _ := newStoppedSystem(t, time.Minute, func(h *hub.Hub) {
 		h.GitAccess = func(_ context.Context, repo string, _ bool) (runner.GitAccess, error) {
 			if repo != "acme/web" {
 				return runner.GitAccess{}, errors.New("another repository")

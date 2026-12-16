@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -93,7 +94,7 @@ func (e *Engine) took(ctx context.Context, d store.Delivery) (*move, error) {
 	if err != nil {
 		return nil, err
 	}
-	if said(results, d.Head, string(runner.StepKindReview)) == nil {
+	if read(results, d, runner.StepKindReview) == nil {
 		return e.reviewed(ctx, d, runner.StepKindReview)
 	}
 	return e.reviewed(ctx, d, runner.StepKindAccept)
@@ -153,6 +154,12 @@ func (e *Engine) compare(ctx context.Context, d store.Delivery, k *known, pull *
 	}
 	late := len(d.Trying) > 0
 	d, evidence := unknown(d, results, pull.Head)
+	for _, r := range slices.Backward(results) {
+		if r.Head == d.Head && r.Title != "" {
+			d.PullTitle, d.PullBody = r.Title, r.Body // what the newer commits say is not about this one
+			break
+		}
+	}
 	if late && d.State == events.DeliveryStateStateNeedsOwner {
 		// It can come from the coder that was stopped, so it decides nothing for the owner.
 		return &move{Delivery: d, results: evidence}, nil
@@ -204,6 +211,16 @@ func said(results []store.DeliveryResult, head, kind string) *store.DeliveryResu
 	return nil
 }
 
+// read returns the review of the commit that counts, or nil when it needs one. One that passed
+// the commit with another title or text has not read what the owner will read.
+func read(results []store.DeliveryResult, d store.Delivery, kind runner.StepKind) *store.DeliveryResult {
+	r := said(results, d.Head, string(kind))
+	if r != nil && r.Pass && (r.Title != d.PullTitle || r.Body != d.PullBody) {
+		return nil
+	}
+	return r
+}
+
 // with adds what a list does not have yet.
 func with(list []string, more ...string) []string {
 	list = slices.Clone(list)
@@ -218,7 +235,7 @@ func with(list []string, more ...string) []string {
 // wrote moves a delivery to a commit of a coder. Everybody who may have written
 // something since the last review counts as its author.
 func wrote(d store.Delivery, results []store.DeliveryResult, head string) store.Delivery {
-	if said(results, d.Head, string(runner.StepKindReview)) != nil {
+	if head != d.Head && said(results, d.Head, string(runner.StepKindReview)) != nil {
 		d.Coders = nil
 	}
 	d.Coders, d.Trying, d.Head = with(d.Coders, d.Trying...), nil, head
@@ -245,14 +262,74 @@ func (e *Engine) coded(ctx context.Context, d store.Delivery) (*move, error) {
 	if err != nil {
 		return nil, err
 	}
-	if string(*r.Head) == d.Head && said(results, d.Head, store.ResultChecks) != nil {
-		return needsOwner(d, "the coder made no new commit: "+*r.Body, events.DeliveryStateStateCoding), nil
+	// The pull request and its reviewer get the same form of it.
+	title, body := strings.TrimSpace(*r.Title), strings.TrimSpace(*r.Body)
+	pass, findings := gates(r.project, r.Gates)
+	evidence := store.DeliveryResult{Kind: string(r.Kind), Head: string(*r.Head), Pass: pass, Findings: findings, TaskID: r.task, Model: r.model, Coders: d.Coders}
+	if string(*r.Head) == d.Head && said(results, d.Head, store.ResultChecks) != nil && (!pass || !settled(d, results, title, body)) {
+		if r.attempts == 1 {
+			d.Trying = d.Trying[:len(d.Trying)-1] // it has pushed nothing, and no lost runner has
+		}
+		m = needsOwner(d, "the coder made no new commit: "+body, events.DeliveryStateStateCoding)
+		m.results = []store.DeliveryResult{evidence} // what the gates say now counts from now on
+		return m, nil
 	}
 	d = wrote(d, results, string(*r.Head))
-	d.PullTitle, d.PullBody, d.Findings = *r.Title, *r.Body, nil
+	d.PullTitle, d.PullBody, d.Findings = title, body, nil
 	m = e.await(d, events.DeliveryStateStateChecking, e.Limits.GitHub, "the checks of the diff")
-	m.results = []store.DeliveryResult{{Kind: string(r.Kind), Head: d.Head, Pass: true, TaskID: r.task, Model: r.model, Coders: d.Coders}}
+	evidence.Coders = d.Coders
+	m.results = []store.DeliveryResult{evidence}
 	return m, nil
+}
+
+// settled says whether a coder has answered the checks without a new commit: with another
+// title or text, or because a gate that failed passes now. Once the checks have passed the
+// commit, only a new one can settle something.
+func settled(d store.Delivery, results []store.DeliveryResult, title, body string) bool {
+	if said(results, d.Head, store.ResultChecks).Pass {
+		return false
+	}
+	gates := said(results, d.Head, string(runner.StepKindCode))
+	return title != d.PullTitle || body != d.PullBody || gates != nil && !gates.Pass
+}
+
+// gates returns a finding for each gate that the commit did not pass. When only gates failed
+// that are not required, it passes and the findings are notes.
+func gates(p project.ProjectSpec, said []runner.GateResult) (pass bool, findings runner.Findings) {
+	var notes runner.Findings
+	for i, g := range said {
+		if g.Passed || i >= len(p.Gates) {
+			continue
+		}
+		f := runner.Finding{Title: "The gate " + g.Name + " fails"}
+		if g.Output != nil {
+			f.Detail = *g.Output
+		}
+		if required := p.Gates[i].Required; required == nil || *required {
+			findings = append(findings, f)
+		} else {
+			notes = append(notes, f)
+		}
+	}
+	if len(findings) > 0 {
+		return false, findings
+	}
+	return true, notes
+}
+
+// missingGate returns the name of the first gate of a project that a coding step says
+// nothing about, or "". An older runner does not know them.
+func missingGate(p project.ProjectSpec, said []runner.GateResult) string {
+	for i, g := range p.Gates {
+		name := ""
+		if g.Name != nil {
+			name = *g.Name
+		}
+		if i >= len(said) || said[i].Name != name {
+			return cmp.Or(name, "without a name")
+		}
+	}
+	return ""
 }
 
 // unreported looks for a commit that a coder pushed without a usable result. The next one
@@ -262,11 +339,11 @@ func (e *Engine) unreported(ctx context.Context, d store.Delivery, task store.Ta
 	named := ""
 	switch {
 	case task.ID == "": // it cannot be read, so nobody knows whether it ran
-	case task.Result != nil && task.Result.Head != nil:
+	case task.Result != nil && task.Result.Head != nil && string(*task.Result.Head) != d.Head:
 		named = string(*task.Result.Head)
 	case task.Attempts == 0 || task.LeaseID != "" && task.Attempts == 1:
 		// It never ran, or the runner itself ended the only attempt, and would have named
-		// a commit. What is on the branch now is not by this coder.
+		// a new commit. What is on the branch now is not by this coder.
 		d.Trying = d.Trying[:len(d.Trying)-1]
 	}
 	return e.found(ctx, d, named)
@@ -277,21 +354,40 @@ func (e *Engine) check(ctx context.Context, d store.Delivery) (*move, error) {
 	if err != nil {
 		return nil, err
 	}
-	level, findings, err := e.Check(ctx, d, diff)
+	results, err := e.Store.DeliveryResults(ctx, d.ID)
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Contains([]string{"L1", "L2", "L3", "L4"}, level) {
-		return nil, fmt.Errorf("the check gives the risk level %q", level)
+	var asked []string
+	for _, r := range results {
+		if r.Kind == store.ResultChecks && !r.Pass {
+			for _, f := range r.Findings {
+				asked = append(asked, f.Title)
+			}
+		}
 	}
-	d.Level = level
+	checked := e.Check(d, diff, asked)
+	if !slices.Contains([]string{"L1", "L2", "L3", "L4"}, checked.Level) {
+		return nil, fmt.Errorf("the check gives the risk level %q", checked.Level)
+	}
+	d.Level = checked.Level
+	// One round settles what the gates and the checks found.
+	var findings runner.Findings
+	if r := said(results, d.Head, string(runner.StepKindCode)); r != nil && !r.Pass {
+		findings = slices.Clone(r.Findings)
+	}
+	findings = append(findings, checked.Findings...)
 	var m *move
 	if len(findings) > 0 {
 		m = e.sendBack(d, findings)
 	} else {
 		m = e.await(d, events.DeliveryStateStateVerifying, e.Limits.GitHub, "the pull request and the review")
 	}
-	m.results = []store.DeliveryResult{{Kind: store.ResultChecks, Head: d.Head, Pass: len(findings) == 0, Findings: findings}}
+	result := store.DeliveryResult{Kind: store.ResultChecks, Head: d.Head, Pass: len(findings) == 0, Findings: findings}
+	if result.Pass {
+		result.Findings = checked.Strict
+	}
+	m.results = []store.DeliveryResult{result}
 	return m, nil
 }
 
@@ -299,9 +395,12 @@ func (e *Engine) check(ctx context.Context, d store.Delivery) (*move, error) {
 // reviewed meanwhile. It goes on when all have spoken, so one coding round settles
 // what they found.
 func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*move, error) {
-	body := pullBody(d)
+	results, err := e.Store.DeliveryResults(ctx, d.ID)
+	if err != nil {
+		return nil, err
+	}
+	body := pullBody(d, results)
 	if pull == nil {
-		var err error
 		if pull, err = e.GitHub.OpenPull(ctx, d.Approval.Repo, NewPull{Branch: Branch(d), Base: d.Base, Title: d.PullTitle, Body: body}); err != nil {
 			return nil, err
 		}
@@ -316,10 +415,6 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 		}
 	}
 
-	results, err := e.Store.DeliveryResults(ctx, d.ID)
-	if err != nil {
-		return nil, err
-	}
 	hide := func() error {
 		if !pull.Ready {
 			return nil
@@ -331,7 +426,7 @@ func (e *Engine) verify(ctx context.Context, d store.Delivery, pull *Pull) (*mov
 		if kind == runner.StepKindAccept && (!strict(d.Level) || len(findings) > 0) {
 			break // the steward looks only at what the reviewer has passed
 		}
-		r := said(results, d.Head, string(kind))
+		r := read(results, d, kind)
 		if r == nil {
 			if err := hide(); err != nil {
 				return nil, err
@@ -400,6 +495,8 @@ func (e *Engine) reviewed(ctx context.Context, d store.Delivery, kind runner.Ste
 type result struct {
 	*runner.StepResult
 	task, model string
+	project     project.ProjectSpec // of the task
+	attempts    int
 }
 
 // result returns what the task of a step returned. When there is nothing to go on
@@ -432,6 +529,8 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 		problem = "the result has no plan"
 	case kind == runner.StepKindCode && (r.Head == nil || r.Title == nil || r.Body == nil):
 		problem = "the result lacks the commit, the title or the text"
+	case kind == runner.StepKindCode && missingGate(task.Spec.Project, r.Gates) != "":
+		problem = "the runner does not say how the gate " + missingGate(task.Spec.Project, r.Gates) + " ended"
 	case (kind == runner.StepKindReview || kind == runner.StepKindAccept) && (r.Head == nil || r.Verdict == nil):
 		problem = "the result lacks the commit or the verdict"
 	case (kind == runner.StepKindReview || kind == runner.StepKindAccept) && string(*r.Head) != d.Head:
@@ -443,7 +542,7 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 		if task.Spec.Model.ID != nil {
 			model = *task.Spec.Model.ID
 		}
-		return &result{r, task.ID, model}, nil, nil
+		return &result{r, task.ID, model, task.Spec.Project, task.Attempts}, nil, nil
 	}
 	var evidence []store.DeliveryResult
 	if kind == runner.StepKindCode {
@@ -454,6 +553,12 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 			}
 			before.Reason, before.Until = lookingUp, e.Clock.Now().Add(e.Limits.GitHub)
 			return nil, &move{Delivery: before}, nil
+		}
+		// A gate that failed before the step did is no less true.
+		if r := task.Result; r != nil && r.Head != nil && string(*r.Head) == d.Head {
+			if pass, findings := gates(task.Spec.Project, r.Gates); !pass {
+				evidence = append(evidence, store.DeliveryResult{Kind: string(kind), Head: d.Head, Findings: findings, TaskID: task.ID, Coders: d.Coders})
+			}
 		}
 	}
 	var m *move
@@ -472,7 +577,7 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 	} else {
 		m = e.ask(d, kind, task.Spec.Model)
 	}
-	m.results = evidence
+	m.results, m.failed = evidence, problem
 	return nil, m, nil
 }
 
@@ -536,7 +641,7 @@ func (e *Engine) ask(d store.Delivery, kind runner.StepKind, last sidecar.Model)
 	d.StepUntil = d.Until
 	d.Reason = fmt.Sprintf("the %s (%s)", agent, kind)
 	return &move{Delivery: d, models: models, task: &store.DeliveryTask{Step: step,
-		Task: api.NewTask{AgentID: agent, Project: project.Name(d.Approval.Project), Prompt: prompt(d, kind)}}}
+		Task: api.NewTask{AgentID: agent, Project: project.Name(d.Approval.Project)}}}
 }
 
 // await makes a delivery wait for an event.

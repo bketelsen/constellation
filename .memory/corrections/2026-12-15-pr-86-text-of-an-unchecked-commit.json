@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub deliveries",
+  "correction": "Take the text of an older commit from its newest result of any kind, because a commit can have none of the checks.",
+  "evidence": "bketelsen/constellation#86, third cross-vendor review by Codex before the pull request opened, finding B3: a commit that GitHub's failure kept from its checks got the text of the next one.",
+  "promoted_to": "internal/hub/delivery/engine_test.go: TestTheTextOfACommitWithoutChecks"
+}

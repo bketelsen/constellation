@@ -204,6 +204,9 @@ func TestLockProcessLimitsSurvivesStackGrowth(t *testing.T) {
 // Start hands no keys over, and starts nothing, when the commands of another
 // session could trace the new one or change its sidecar.
 func TestStartRefusesKeys(t *testing.T) {
+	if root, err := os.Stat("/"); err != nil || root.Sys().(*syscall.Stat_t).Uid == uint32(os.Getuid()) && os.Getuid() != 0 {
+		t.Skip("the root directory belongs to this user, as in the sandbox of a task, so no program can get keys")
+	}
 	out, err := exec.Command("sh", "-c", "readlink -f $(command -v sh) $(command -v env)").Output()
 	system := strings.Fields(string(out)) // two files of root
 	if err != nil || len(system) != 2 {

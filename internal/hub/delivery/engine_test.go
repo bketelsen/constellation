@@ -16,6 +16,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runnerproto"
 	"github.com/bketelsen/constellation/pkg/schema/events"
+	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 )
 
@@ -48,7 +49,7 @@ func TestIssueToReadyPull(t *testing.T) {
 		t.Errorf("the coder does not see the issue:\n%s", w.asked[0].prompt)
 	}
 	p := w.gh.pulls[0]
-	if len(w.gh.pulls) != 1 || !p.Ready || p.Title != "fix: cache the page" || p.Body != "It is fast now.\n\nFixes #7\n" || d.Pull != p.Number {
+	if len(w.gh.pulls) != 1 || !p.Ready || p.Title != "fix: cache the page" || p.Body != "It is fast now.\n\nFixes #7\n\nRisk level: `level:L3`\n" || d.Pull != p.Number {
 		t.Errorf("pull requests %+v, delivery at %d", p, d.Pull)
 	}
 
@@ -117,14 +118,489 @@ func TestEveryKindOfFindingGoesBackToTheCoder(t *testing.T) {
 			}
 		}
 	}
+	// What the checks ask for once, they must be able to find in here.
+	if want := []string{"", "the title is wrong", "the title is wrong", "the title is wrong"}; !slices.Equal(w.before, want) {
+		t.Errorf("the checks know of %q, want %q", w.before, want)
+	}
 	if strings.Contains(w.asked[7].prompt, "a test fails") {
 		t.Error("a settled finding comes back")
 	}
-	if p := w.gh.pulls[0]; p.Title != "fix: cache the page, round 4" || p.Body != "Round 4.\n\nFixes #7\n" {
+	if p := w.gh.pulls[0]; p.Title != "fix: cache the page, round 4" || p.Body != "Round 4.\n\nFixes #7\n\nRisk level: `level:L2`\n" {
 		t.Errorf("the pull request has the title %q and the text %q of an old round", p.Title, p.Body)
 	}
 	if d.Round != 4 || !slices.Equal(w.gh.labelled, []string{d.Head}) {
 		t.Errorf("round %d, labelled %v, at %s", d.Round, w.gh.labelled, d.Head)
+	}
+}
+
+// gated gives the project gates, and lets each coder say how they ended.
+func (w *world) gated(gates []project.Gate, ended func(n int) []runner.GateResult) {
+	w.t.Helper()
+	p, err := w.db.Project(ctx, "web", 0)
+	w.ok(err)
+	p.Spec.Gates = gates
+	_, _, err = w.db.ApplyProject(ctx, p.Spec, "test", "test")
+	w.ok(err)
+	n := 0
+	w.agents = func(i int, s runner.Step) *runner.TaskDone {
+		done := w.good(i, s)
+		if s.Kind == code {
+			n++
+			done.Result.Gates = ended(n)
+		}
+		return done
+	}
+}
+
+// What a gate of the project says goes to the coder together with what the checks find, and
+// no pull request opens before.
+func TestAGateFails(t *testing.T) {
+	w := newWorld(t)
+	gates := []project.Gate{{Name: new("verify"), Run: new("make verify")}, {Name: new("docs"), Run: new("make docs"), Required: new(false)}}
+	w.gated(gates, func(n int) []runner.GateResult {
+		return []runner.GateResult{{Name: "verify", Passed: n > 1, Output: new("a test is red")}, {Name: "docs", Output: new("a link is dead")}}
+	})
+	w.wrong["0000000000000000000000000000000000000001"] = runner.Findings{{Title: "the title is wrong"}}
+	coder := w.agents
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if n == 2 && len(w.gh.pulls) != 0 {
+			t.Error("a pull request opens before the gate passes")
+		}
+		return coder(n, s)
+	}
+	id := w.admit()
+	w.run(id, ready)
+	w.wantKinds(code, code, review)
+	for _, text := range []string{"The gate verify fails", "a test is red", "the title is wrong"} {
+		if !strings.Contains(w.asked[1].prompt, text) {
+			t.Errorf("the coder does not see %q", text)
+		}
+	}
+	if strings.Contains(w.asked[1].prompt, "a link is dead") {
+		t.Error("a gate that is only a hint sends the change back")
+	}
+	results, err := w.db.DeliveryResults(ctx, id)
+	w.ok(err)
+	if r := results[len(results)-4]; r.Kind != "code" || !r.Pass || len(r.Findings) != 1 || r.Findings[0].Detail != "a link is dead" {
+		t.Errorf("the hint is not kept: %+v", r)
+	}
+}
+
+// A gate that fails again on the same commit tells the owner what the coder says about it,
+// however often the coder finds other words. A gate that passes there the next time lets the
+// delivery go on, also with the same words.
+func TestAGateThatNoCommitCanSettle(t *testing.T) {
+	w := newWorld(t)
+	w.gated([]project.Gate{{Name: new("verify"), Run: new("make verify")}}, func(int) []runner.GateResult {
+		return []runner.GateResult{{Name: "verify", Output: new("no network")}}
+	})
+	coder := w.agents
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if n == 2 {
+			return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: cache the page"), Body: new("It needs a network, which is not there."),
+				Gates: []runner.GateResult{{Name: "verify", Output: new("no network")}}})
+		}
+		return coder(n, s)
+	}
+	id := w.admit()
+	if d := w.run(id, needsOwner); !strings.Contains(d.Reason, "no new commit: It needs a network") {
+		t.Errorf("reason: %s", d.Reason)
+	}
+	w.wantKinds(code, code)
+	if results, err := w.db.DeliveryResults(ctx, id); err != nil || results[len(results)-1].Kind != "code" || results[len(results)-1].Pass {
+		t.Errorf("the second failure is not kept: %+v, %v", results, err)
+	}
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if s.Kind == code {
+			return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: cache the page"), Body: new("It is fast now."), Gates: []runner.GateResult{{Name: "verify", Passed: true}}})
+		}
+		return coder(n, s)
+	}
+	_, err := w.engine.Retry(ctx, id, "There is one now.")
+	w.ok(err)
+	w.run(id, ready)
+	w.wantKinds(code, code, code, review)
+}
+
+// A commit that passed its gates once does not keep that when they fail later, also when
+// another commit was there in between.
+func TestAGateThatFailsLater(t *testing.T) {
+	w := newWorld(t)
+	w.gated([]project.Gate{{Name: new("verify"), Run: new("make verify")}}, func(int) []runner.GateResult {
+		return []runner.GateResult{{Name: "verify", Passed: true}}
+	})
+	coder := w.agents
+	id := w.admit()
+	first := w.run(id, ready).Head
+	w.agents = func(_ int, s runner.Step) *runner.TaskDone {
+		return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: x"), Body: new("x"), Gates: []runner.GateResult{{Name: "verify", Output: new("red")}}})
+	}
+	_, err := w.engine.Retry(ctx, id, "Look again.")
+	w.ok(err)
+	w.run(id, needsOwner)
+	w.agents = coder
+	_, err = w.engine.Retry(ctx, id, "And now?")
+	w.ok(err)
+	if d := w.run(id, ready); d.Head == first {
+		t.Fatal("there is no new commit")
+	}
+	w.gh.push(w.gh.branches[0], first)
+	w.agents = func(int, runner.Step) *runner.TaskDone { return nil }
+	for range 3 {
+		w.clock.Advance(time.Minute)
+		w.pass()
+	}
+	d := w.get(id)
+	if d.State != coding || d.Head != first || len(d.Findings) != 1 || d.Findings[0].Title != "The gate verify fails" {
+		t.Errorf("%s at %s with %v", d.State, d.Head, d.Findings)
+	}
+
+	// The gate passes there again, and the coder has a new text. The old review of the commit
+	// has not read that.
+	asked := len(w.asked)
+	w.agents = func(_ int, s runner.Step) *runner.TaskDone {
+		if s.Kind == review {
+			return returns(runner.StepResult{Kind: review, Head: s.Head, Verdict: new(runner.StepResultVerdictPass)})
+		}
+		return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: another claim"), Body: new("y"), Gates: []runner.GateResult{{Name: "verify", Passed: true}}})
+	}
+	w.run(id, ready)
+	if n := len(w.asked); n != asked+2 || w.asked[n-1].Kind != review || w.gh.pulls[0].Title != "fix: another claim" {
+		t.Errorf("%d more tasks, the last one is %s, and the title is %q", n-asked, w.asked[n-1].Kind, w.gh.pulls[0].Title)
+	}
+}
+
+// A vendor that only writes a new text for a commit does not make the one that wrote the
+// commit its reviewer.
+func TestANewTextKeepsTheAuthorOfTheCommit(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = []delivery.Model{model("one", "coder")}
+	w.models[review] = []delivery.Model{model("two", "second"), model("one", "first"), model("three", "third")}
+	w.boot()
+	w.gated([]project.Gate{{Name: new("verify"), Run: new("make verify")}}, func(int) []runner.GateResult {
+		return []runner.GateResult{{Name: "verify", Passed: true}}
+	})
+	same := func(passed bool) func(int, runner.Step) *runner.TaskDone {
+		return func(n int, s runner.Step) *runner.TaskDone {
+			if s.Kind == review {
+				return w.good(n, s)
+			}
+			return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: a new text"), Body: new("y"), Gates: []runner.GateResult{{Name: "verify", Passed: passed, Output: new("red")}}})
+		}
+	}
+	coder := w.agents
+	id := w.admit()
+	first := w.run(id, ready).Head
+	w.agents = same(false)
+	_, err := w.engine.Retry(ctx, id, "Look again.")
+	w.ok(err)
+	w.run(id, needsOwner)
+	w.agents = coder
+	_, err = w.engine.Retry(ctx, id, "And now?")
+	w.ok(err)
+	w.run(id, ready)
+	w.models[code] = []delivery.Model{model("two", "other coder")}
+	w.boot()
+	w.gh.push(w.gh.branches[0], first)
+	w.agents = same(true)
+	for range 3 {
+		w.clock.Advance(time.Minute)
+		w.pass()
+	}
+	w.run(id, ready)
+	if n := len(w.asked); w.asked[n-2].model != "other coder" || w.asked[n-1].model != "third" {
+		t.Errorf("the text is by %s, and %s reviews it", w.asked[n-2].model, w.asked[n-1].model)
+	}
+}
+
+// A coder that made no new commit is no author of the next one, so it can review that.
+func TestACoderWithoutACommitIsNoAuthor(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = []delivery.Model{model("one", "coder"), model("two", "other coder")}
+	w.models[review] = []delivery.Model{model("two", "second"), model("one", "first")}
+	w.boot()
+	id := w.admit()
+	w.run(id, ready)
+	w.agents = func(_ int, s runner.Step) *runner.TaskDone {
+		return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: x"), Body: new("Nothing to do.")})
+	}
+	_, err := w.engine.Retry(ctx, id, "Look again.")
+	w.ok(err)
+	w.run(id, needsOwner)
+	w.agents = w.good
+	w.models[code] = w.models[code][1:]
+	w.boot()
+	_, err = w.engine.Retry(ctx, id, "Do it.")
+	w.ok(err)
+	w.run(id, ready)
+	if n := len(w.asked); w.asked[n-2].model != "other coder" || w.asked[n-1].model != "first" {
+		t.Errorf("coded by %s, reviewed by %s", w.asked[n-2].model, w.asked[n-1].model)
+	}
+}
+
+// A gate that failed counts also when the step then ends without a usable result.
+func TestAGateFailsBeforeTheStepDoes(t *testing.T) {
+	w := newWorld(t)
+	w.gated([]project.Gate{{Name: new("verify"), Run: new("a")}, {Name: new("lint"), Run: new("b")}}, func(int) []runner.GateResult {
+		return []runner.GateResult{{Name: "verify", Passed: true}, {Name: "lint", Passed: true}}
+	})
+	id := w.admit()
+	first := w.run(id, ready).Head
+	w.agents = func(_ int, s runner.Step) *runner.TaskDone {
+		return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Summary: "processes may still run", Artifacts: []string{},
+			Result: &runner.StepResult{Kind: code, Head: s.Head, Gates: []runner.GateResult{{Name: "verify", Output: new("red")}}}}
+	}
+	_, err := w.engine.Retry(ctx, id, "Look again.")
+	w.ok(err)
+	d := w.run(id, needsOwner)
+	results, err := w.db.DeliveryResults(ctx, id)
+	w.ok(err)
+	if last := results[len(results)-1]; last.Kind != "code" || last.Pass || last.Head != first || len(last.Findings) != 1 {
+		t.Errorf("the failure is lost: %+v", last)
+	}
+	if len(d.Trying) != 0 {
+		t.Errorf("%v count as authors and have pushed nothing", d.Trying)
+	}
+}
+
+// What the gates say about an old commit is stored each time, also when they pass.
+func TestAGateThatPassesLater(t *testing.T) {
+	w := newWorld(t)
+	w.gated([]project.Gate{{Name: new("verify"), Run: new("make verify")}}, func(int) []runner.GateResult {
+		return []runner.GateResult{{Name: "verify", Passed: true}}
+	})
+	id := w.admit()
+	w.run(id, ready)
+	for _, passed := range []bool{false, true} {
+		w.agents = func(_ int, s runner.Step) *runner.TaskDone {
+			return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: x"), Body: new("x"), Gates: []runner.GateResult{{Name: "verify", Passed: passed}}})
+		}
+		_, err := w.engine.Retry(ctx, id, "Look again.")
+		w.ok(err)
+		w.run(id, needsOwner)
+		results, err := w.db.DeliveryResults(ctx, id)
+		w.ok(err)
+		if last := results[len(results)-1]; last.Kind != "code" || last.Pass != passed {
+			t.Errorf("the newest result is %+v, want %t", last, passed)
+		}
+	}
+}
+
+// A commit that was never checked has its text too. The pull request has the text in the form
+// that the reviewer reads.
+func TestTheTextOfACommitWithoutChecks(t *testing.T) {
+	w := newWorld(t)
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		done := w.good(n, s)
+		if s.Kind == code {
+			w.gh.down = n == 1
+			done.Result.Title, done.Result.Body = new(fmt.Sprintf("fix: number %d", n)), new(fmt.Sprintf("    key = %d\n", n))
+		}
+		return done
+	}
+	id := w.admit()
+	first := w.run(id, needsOwner).Head
+	w.gh.down = false
+	_, err := w.engine.Retry(ctx, id, "Once more, please.")
+	w.ok(err)
+	if d := w.run(id, ready); d.Head == first || w.gh.pulls[0].Title != "fix: number 2" {
+		t.Fatalf("%s at %s", w.gh.pulls[0].Title, d.Head)
+	}
+	w.gh.push(w.gh.branches[0], first)
+	for range 3 {
+		w.clock.Advance(time.Minute)
+		w.pass()
+	}
+	w.run(id, ready)
+	w.wantKinds(code, code, review, review)
+	const text = "fix: number 1\n\nkey = 1\n"
+	if p := w.gh.pulls[0]; !strings.HasPrefix(p.Title+"\n\n"+p.Body, text) || !strings.Contains(w.asked[3].prompt, "\n\n"+text) {
+		t.Errorf("the pull request has %q and %q, and the reviewer reads %s", p.Title, p.Body, w.asked[3].prompt)
+	}
+}
+
+// Who sets the branch back to a commit gets the title and the text that its review has read.
+// A commit of the owner has none of its own, and no gate has run on it.
+func TestTheTextGoesBackToo(t *testing.T) {
+	w := newWorld(t)
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		done := w.good(n, s)
+		if s.Kind == code {
+			done.Result.Title, done.Result.Body = new(fmt.Sprintf("fix: number %d", n)), new(fmt.Sprintf("Text %d.", n))
+		}
+		return done
+	}
+	const unseen = "no gate of the project has run on it"
+	id := w.admit()
+	first := w.run(id, ready).Head
+	if strings.Contains(w.gh.pulls[0].Body, unseen) {
+		t.Errorf("the commit of a coder has the text %q", w.gh.pulls[0].Body)
+	}
+	own := w.push(w.gh.branches[0])
+	w.clock.Advance(time.Minute)
+	w.run(id, verifying)
+	if w.run(id, ready); !strings.Contains(w.gh.pulls[0].Body, unseen) || w.gh.pulls[0].Title != "fix: number 1" {
+		t.Errorf("the commit of the owner has the title %q and the text %q", w.gh.pulls[0].Title, w.gh.pulls[0].Body)
+	}
+	_, err := w.engine.Retry(ctx, id, "More.")
+	w.ok(err)
+	w.run(id, ready)
+	if w.gh.pulls[0].Title != "fix: number 4" {
+		t.Fatalf("title %q", w.gh.pulls[0].Title)
+	}
+	second := w.get(id).Head
+	for i, back := range []string{own, first, second, first, own} {
+		title, text := "fix: number 1", "Text 1."
+		if back == second {
+			title, text = "fix: number 4", "Text 4."
+		}
+		w.gh.push(w.gh.branches[0], back)
+		for range 3 {
+			w.clock.Advance(time.Minute)
+			w.pass()
+		}
+		if d := w.run(id, ready); d.Head != back || w.gh.pulls[0].Title != title || !strings.HasPrefix(w.gh.pulls[0].Body, text) {
+			t.Errorf("%d: back at %s the title is %q and the text %q", i, d.Head, w.gh.pulls[0].Title, w.gh.pulls[0].Body)
+		}
+	}
+	w.wantKinds(code, review, review, code, review) // each has read what is there now
+}
+
+// A runner that does not know the gates of a project must not look like one that passed them.
+func TestAGateThatDidNotRun(t *testing.T) {
+	for name, said := range map[string][]runner.GateResult{
+		"nothing":       nil,
+		"another one":   {{Name: "docs", Passed: true}},
+		"only a few":    {{Name: "verify", Passed: true}},
+		"another order": {{Name: "lint", Passed: true}, {Name: "verify", Passed: true}},
+	} {
+		w := newWorld(t)
+		w.gated([]project.Gate{{Name: new("verify"), Run: new("a")}, {Name: new("lint"), Run: new("b")}}, func(int) []runner.GateResult { return said })
+		if d := w.run(w.admit(), needsOwner); !strings.Contains(d.Reason, "does not say how the gate") {
+			t.Errorf("%s: %s", name, d.Reason)
+		}
+	}
+	w := newWorld(t) // the project has lost a gate since the offer, or a runner makes one up
+	w.gated(nil, func(int) []runner.GateResult { return []runner.GateResult{{Name: "verify", Output: new("red")}} })
+	w.run(w.admit(), ready)
+}
+
+// What the checks say about the title or the text needs no new commit.
+func TestOnlyTheTextIsWrong(t *testing.T) {
+	const first = "0000000000000000000000000000000000000001"
+	again := func(title, body string) func(*world) func(int, runner.Step) *runner.TaskDone {
+		return func(w *world) func(int, runner.Step) *runner.TaskDone {
+			return func(n int, s runner.Step) *runner.TaskDone {
+				if s.Kind == code && s.Head != nil {
+					delete(w.wrong, first)
+					return returns(runner.StepResult{Kind: s.Kind, Head: s.Head, Title: new(title), Body: new(body)})
+				}
+				return w.good(n, s)
+			}
+		}
+	}
+	w := newWorld(t)
+	w.wrong[first] = runner.Findings{{Title: "the title is wrong"}}
+	w.agents = again("fix: a better title", "It is fast now.")(w)
+	w.run(w.admit(), ready)
+	if !strings.Contains(w.asked[1].prompt, "fix: cache the page\n\nIt is fast now.") {
+		t.Error("the coder has to write a new text without the old one")
+	}
+	w.wantKinds(code, code, review)
+	if p := w.gh.pulls[0]; p.Title != "fix: a better title" {
+		t.Errorf("title %q", p.Title)
+	}
+
+	w = newWorld(t)
+	w.wrong[first] = runner.Findings{{Title: "it is too large"}}
+	w.agents = again("fix: cache the page", "It is fast now.")(w)
+	if d := w.run(w.admit(), needsOwner); !strings.Contains(d.Reason, "no new commit") {
+		t.Errorf("the same text again: %s", d.Reason)
+	}
+
+	// Rounds are limited here too.
+	w = newWorld(t)
+	w.wrong[first] = runner.Findings{{Title: "the title is wrong"}}
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if s.Head != nil {
+			return returns(runner.StepResult{Kind: s.Kind, Head: s.Head, Title: new(fmt.Sprint("title ", n)), Body: new("x")})
+		}
+		return w.good(n, s)
+	}
+	if d := w.run(w.admit(), needsOwner); !strings.Contains(d.Reason, "after 3 coding rounds: the title is wrong") {
+		t.Errorf("titles without end: %s", d.Reason)
+	}
+}
+
+// A reviewer knows what the change goes to, what makes it risky, and what the last one asked
+// for, so a new round does not start from nothing.
+func TestWhatAReviewerKnows(t *testing.T) {
+	w, id := hard(t)
+	w.strict = runner.Findings{{Title: "auth.go", Detail: "L2, auth: who may read"}}
+	w.run(id, ready)
+	first, second, steward, last := w.asked[3].prompt, w.asked[5].prompt, w.asked[6].prompt, w.asked[8].prompt
+	for name, tc := range map[string]struct {
+		prompt     string
+		has, lacks []string
+	}{
+		"the first review":  {first, []string{"git diff origin/trunk...HEAD", "Cache it.", "Round 2.", "fix: cache the page, round 2", "auth.go: L2, auth: who may read", "is L2"}, []string{"an error is dropped", "last review"}},
+		"the second review": {second, []string{"What the last review asked for", "an error is dropped", "detail of an error is dropped"}, []string{"a test fails"}},
+		"the steward":       {steward, []string{"Cache it.", "auth.go"}, []string{"Settle each"}},
+		"the third review":  {last, []string{"half of the issue is missing"}, []string{"an error is dropped"}},
+	} {
+		for _, text := range tc.has {
+			if !strings.Contains(tc.prompt, text) {
+				t.Errorf("%s does not see %q", name, text)
+			}
+		}
+		for _, text := range tc.lacks {
+			if strings.Contains(tc.prompt, text) {
+				t.Errorf("%s sees %q", name, text)
+			}
+		}
+	}
+	if body := w.gh.pulls[0].Body; !strings.HasSuffix(body, "Fixes #7\n\nRisk level: `level:L2`\n\n- `auth.go`: L2, auth: who may read\n") {
+		t.Errorf("the pull request does not say what is risky: %q", body)
+	}
+}
+
+// What a review that passed the change only remarked on is nothing to settle.
+func TestAPassLeavesNothingToSettle(t *testing.T) {
+	w := newWorld(t)
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		done := w.good(n, s)
+		if s.Kind == review {
+			done.Result.Findings = runner.Findings{{Title: "only a remark"}}
+		}
+		return done
+	}
+	id := w.admit()
+	w.run(id, ready)
+	_, err := w.engine.Retry(ctx, id, "Once more.")
+	w.ok(err)
+	w.run(id, ready)
+	w.wantKinds(code, review, code, review)
+	if strings.Contains(w.asked[3].prompt, "only a remark") {
+		t.Error("the next reviewer has to look at a remark")
+	}
+}
+
+// Who tries a step again learns why the last attempt was of no use.
+func TestTheNextCoderKnowsWhatWentWrong(t *testing.T) {
+	w := newWorld(t)
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if n == 1 {
+			return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Summary: "new files are in no commit: .mcp.json", Artifacts: []string{}}
+		}
+		return w.good(n, s)
+	}
+	w.run(w.admit(), ready)
+	w.wantKinds(code, code, review)
+	if strings.Contains(w.asked[1].prompt, "until now") {
+		t.Error("there is no text yet")
+	}
+	if !strings.Contains(w.asked[1].prompt, "new files are in no commit: .mcp.json") || strings.Contains(w.asked[2].prompt, "The last attempt") {
+		t.Errorf("the second coder reads %s", w.asked[1].prompt)
 	}
 }
 
@@ -142,7 +618,7 @@ func TestKilledAtAnyMoment(t *testing.T) {
 		w.killAt = at
 		d := w.run(id, ready)
 		w.wantKinds(hardKinds...)
-		if len(w.gh.pulls) != 1 || !w.gh.pulls[0].Ready || !slices.Equal(w.gh.labelled, []string{d.Head}) || d.Round != 4 || w.gh.pulls[0].Title != "fix: cache the page, round 4" || w.gh.pulls[0].Body != "Round 4.\n\nFixes #7\n" {
+		if len(w.gh.pulls) != 1 || !w.gh.pulls[0].Ready || !slices.Equal(w.gh.labelled, []string{d.Head}) || d.Round != 4 || w.gh.pulls[0].Title != "fix: cache the page, round 4" || w.gh.pulls[0].Body != "Round 4.\n\nFixes #7\n\nRisk level: `level:L2`\n" {
 			t.Errorf("killed at %d: %d pull requests, labelled %v, round %d", at, len(w.gh.pulls), w.gh.labelled, d.Round)
 		}
 		if w.points < at {
@@ -526,6 +1002,7 @@ func TestACoderThatChangesNothingAsksTheOwner(t *testing.T) {
 	if d := w.run(id, needsOwner); !strings.Contains(d.Reason, "no new commit: The finding is wrong.") {
 		t.Errorf("reason: %s", d.Reason)
 	}
+	w.wantKinds(code, review, code) // another title settles nothing that a review has found
 }
 
 // A second try goes to the next model, and its reviewer still has another vendor.

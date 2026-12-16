@@ -49,6 +49,9 @@ removed. -->
   runs under (for example `make ci BASE=<ref>`, not `make ci`) and each change
   the gate allows (for example a filled empty `promoted_to`), as the
   `Makefile`, the workflow and the gate's code define them.
+- When a change alters behavior that a doc describes, search the whole doc
+  (for example its Limits section) for other statements of that behavior and
+  fix them in the same PR.
 - `mise.toml` and `mise.lock` pin every tool the gate runs (ADR-0043 in core);
   run `mise install` to get those versions. Change a pin only with `mise lock`,
   in a commit of its own.

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -146,9 +147,13 @@ func New(c Config) (*Engine, error) {
 		if len(c.Models[kind]) == 0 {
 			return nil, fmt.Errorf("delivery: no model for %s", kind)
 		}
-		for _, m := range c.Models[kind] {
+		for i, m := range c.Models[kind] {
 			if m.Vendor == "" {
 				return nil, fmt.Errorf("delivery: a model for %s has no vendor", kind)
+			}
+			// After a failure comes the model behind the one that failed.
+			if slices.ContainsFunc(c.Models[kind][:i], func(o Model) bool { return reflect.DeepEqual(o.Model, m.Model) }) {
+				return nil, fmt.Errorf("delivery: a model is in the list for %s twice", kind)
 			}
 		}
 	}
@@ -235,7 +240,9 @@ func (e *Engine) Pass(ctx context.Context) (next time.Time, err error) {
 // move is the next form of a delivery, as store.DeliveryChange has it.
 type move struct {
 	store.Delivery
-	task    *store.DeliveryTask
+	task *store.DeliveryTask
+	// models can do the task, the preferred one first. save chooses one.
+	models  []Model
 	results []store.DeliveryResult
 	givesUp bool
 }
@@ -336,6 +343,11 @@ func (e *Engine) taskEnded(ctx context.Context, d store.Delivery) (bool, error) 
 }
 
 func (e *Engine) save(ctx context.Context, m *move) (store.Delivery, error) {
+	if m.task != nil {
+		if err := e.choose(ctx, m); err != nil {
+			return m.Delivery, err
+		}
+	}
 	d, err := e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Task: m.task, Results: m.results, GivesUp: m.givesUp})
 	if errors.Is(err, store.ErrSpecTooLarge) {
 		stopped := needsOwner(m.Delivery, "the prompt is too long: "+err.Error(), m.State)
@@ -350,6 +362,23 @@ func (e *Engine) save(ctx context.Context, m *move) (store.Delivery, error) {
 		e.Wake()
 	}
 	return d, nil
+}
+
+// choose takes the first model whose plan has room. When none has, it takes the one that
+// comes back first, and the task waits for it in the queue.
+func (e *Engine) choose(ctx context.Context, m *move) error {
+	paused, err := e.Store.Pauses(ctx)
+	if err != nil {
+		return err
+	}
+	// Zero for a model with room, so that is the earliest.
+	model := slices.MinFunc(m.models, func(a, b Model) int { return paused[store.Provider(a.Model)].Compare(paused[store.Provider(b.Model)]) })
+	m.task.Task.Model = model.Model
+	if m.task.Step.Kind == runner.StepKindCode {
+		// One entry for each task, the newest one last.
+		m.Trying = append(slices.Clone(m.Trying), model.Vendor)
+	}
+	return nil
 }
 
 // Admit starts a delivery for an issue that the owner approved on GitHub. The same

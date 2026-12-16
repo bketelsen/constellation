@@ -220,7 +220,7 @@ func (c *Client) take(ctx context.Context, offer *runner.LeaseOffer) {
 		defer cancel(nil)
 		result, err := c.cfg.Executor.Execute(taskCtx, l.Task, func(b events.Body) error { return c.emit(l, b) })
 		if err != nil {
-			result = Result{Status: runner.TaskDoneStatusFailed, Summary: err.Error(), Step: result.Step}
+			result = Result{Status: runner.TaskDoneStatusFailed, Summary: err.Error(), Step: result.Step, LimitedUntil: result.LimitedUntil}
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -244,7 +244,11 @@ func (c *Client) encodeDone(id events.Ulid, r Result) []byte {
 	if r.Artifacts == nil {
 		r.Artifacts = []string{}
 	}
-	raw, err := encode(c.cfg, runner.TaskDone{LeaseID: id, Status: r.Status, Summary: r.Summary, Artifacts: r.Artifacts, Result: r.Step})
+	done := runner.TaskDone{LeaseID: id, Status: r.Status, Summary: r.Summary, Artifacts: r.Artifacts, Result: r.Step}
+	if r.Status == runner.TaskDoneStatusFailed && !r.LimitedUntil.IsZero() {
+		done.LimitedForMs = new(int(max(1, r.LimitedUntil.Sub(c.cfg.Clock.Now()).Milliseconds())))
+	}
+	raw, err := encode(c.cfg, done)
 	if err != nil {
 		var badID invalidFrameID
 		if errors.As(err, &badID) {

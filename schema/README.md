@@ -102,6 +102,10 @@ Rationale: [ADR-0005](../docs/adr/0005-refuse-duplicate-object-members-and-out-o
   The schema has every field of a result as optional but `kind`: the Hub refuses a result
   that lacks what its kind needs ([Deliveries](../docs/design/deliveries.md)). Only the
   Hub writes `delivery.state`, to `delivery/<id>`.
+- A `Model` of the kind `claude` or `codex` has only an `id`, because the program of its vendor
+  knows the rest ([Task sandbox](../docs/design/task-sandbox.md#runtimes)). The sidecar refuses
+  both kinds. A `task.done` that failed can say with `limitedForMs` that the plan of the model
+  has reached its limit.
 - A snapshot's `cursor` is the newest event id at that read or `null` while the
   log is empty, and `tasks` holds every task that has not ended, in run order.
 - A task's runner owns the stream `task/<id>` and continues it at

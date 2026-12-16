@@ -51,6 +51,8 @@ type Usage struct {
 	Reserved map[string]Resources
 	// Starts are the task starts of each provider in the last Minute, oldest first.
 	Starts map[string][]time.Time
+	// Paused are the providers whose limit is reached, with the time to try them again.
+	Paused map[string]time.Time
 }
 
 // Board is what one scheduler pass decides on.
@@ -107,7 +109,51 @@ func (s *Store) Board(ctx context.Context) (b Board, err error) {
 		b.Usage.Starts[provider] = append(b.Usage.Starts[provider], time.UnixMilli(at))
 		return err
 	})
+	if err == nil {
+		b.Usage.Paused, err = s.pauses(ctx, t)
+	}
 	return b, err
+}
+
+// How long a provider stays paused. A runner may not know when its limit ends, and a limit
+// can end early, so a pause is never longer than maxPause: then one task tries again.
+const (
+	minPause = time.Minute
+	maxPause = 6 * time.Hour
+)
+
+// Pauses returns the providers that no task may use now, each with the time to try it
+// again.
+func (s *Store) Pauses(ctx context.Context) (map[string]time.Time, error) {
+	return s.pauses(ctx, s.read)
+}
+
+func (s *Store) pauses(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}) (map[string]time.Time, error) {
+	rows, err := q.QueryContext(ctx, "SELECT provider, until FROM provider_pauses WHERE until > ?", s.clock.Now().UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
+	all := map[string]time.Time{}
+	for rows.Next() {
+		var provider string
+		var until int64
+		if err := rows.Scan(&provider, &until); err != nil {
+			return nil, err
+		}
+		all[provider] = time.UnixMilli(until).UTC()
+	}
+	return all, rows.Err()
+}
+
+// pause keeps the provider of a task from new tasks. It returns false for a task without
+// one.
+func (s *Store) pause(ctx context.Context, tx *tx, taskID string, length time.Duration) (bool, error) {
+	until := s.clock.Now().Add(min(max(length, minPause), maxPause))
+	return update(ctx, tx, `INSERT INTO provider_pauses SELECT provider, ? FROM tasks WHERE id = ? AND provider <> ''
+		ON CONFLICT (provider) DO UPDATE SET until = max(until, excluded.until)`, until.UnixMilli(), taskID)
 }
 
 // Take counts one more running task.
@@ -124,13 +170,16 @@ func (u *Usage) Take(w Waiting, runnerID string) {
 // send, without its leaseTtlMs. The first lease pins the task to the version of
 // its project: no later version and no later lease changes it. version is the
 // one that the caller matched with the runner; when the project changed since,
-// the answer is ErrNotQueued.
+// the answer is ErrNotQueued. It is the same when the time for a step of a delivery is over:
+// the delivery then ends the task.
 func (s *Store) Lease(ctx context.Context, taskID string, version int, runnerID string, until time.Time) (runner.LeaseOffer, error) {
 	leaseID := ulid.Make().String()
 	err := s.tx(ctx, func(tx *tx) error {
 		ok, err := update(ctx, tx, `UPDATE tasks SET state = 'leased', pinned = 1, reason = '', attempts = attempts + 1, runner_id = ?1, lease_id = ?2, lease_until = ?3
-			WHERE id = ?4 AND state = 'queued' AND project_version = ?5 AND EXISTS (SELECT 1 FROM tokens WHERE id = ?1 AND revoked_at IS NULL)`,
-			runnerID, leaseID, until.UnixMilli(), taskID, version)
+			WHERE id = ?4 AND state = 'queued' AND project_version = ?5 AND EXISTS (SELECT 1 FROM tokens WHERE id = ?1 AND revoked_at IS NULL)
+			AND NOT EXISTS (SELECT 1 FROM provider_pauses WHERE provider = tasks.provider AND until > ?6)
+			AND NOT EXISTS (SELECT 1 FROM deliveries WHERE task_id = tasks.id AND until <= ?6)`,
+			runnerID, leaseID, until.UnixMilli(), taskID, version, s.clock.Now().UnixMilli())
 		if err != nil {
 			return err
 		}
@@ -482,8 +531,16 @@ func (s *Store) Finish(ctx context.Context, runnerID string, done *runner.TaskDo
 			}
 			result = new(string(raw))
 		}
-		_, err = update(ctx, tx, "UPDATE tasks SET state = ?, reason = ?, lease_until = NULL, summary = ?, artifacts = ?, result = ? WHERE id = ?",
-			string(state), reason, done.Summary, formatList(done.Artifacts), result, h.taskID)
+		limited := false
+		if state == events.TaskStateFailed && done.LimitedForMs != nil {
+			// More milliseconds than a time.Duration has are more than the longest pause too.
+			length := time.Duration(min(*done.LimitedForMs, int(maxPause/time.Millisecond))) * time.Millisecond
+			if limited, err = s.pause(ctx, tx, h.taskID, length); err != nil {
+				return err
+			}
+		}
+		_, err = update(ctx, tx, "UPDATE tasks SET state = ?, reason = ?, lease_until = NULL, summary = ?, artifacts = ?, result = ?, limited = ? WHERE id = ?",
+			string(state), reason, done.Summary, formatList(done.Artifacts), result, limited, h.taskID)
 		if err != nil {
 			return err
 		}

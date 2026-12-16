@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "When a context ends in the moment in which a program has already ended well, the error of the program is nil. Return the cause of the context then, or a task without an answer counts as done.",
+  "evidence": "bketelsen/constellation#82, cross-vendor review of head 0085bec",
+  "promoted_to": "internal/runner/vendors/vendors_test.go"
+}

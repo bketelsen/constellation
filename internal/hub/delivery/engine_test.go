@@ -550,6 +550,171 @@ func TestTheNextModelTriesAgain(t *testing.T) {
 	}
 }
 
+// limited is a task that ended at the limit of its model's plan.
+func limited(length time.Duration) *runner.TaskDone {
+	return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Summary: "the plan is used up", Artifacts: []string{}, LimitedForMs: new(int(length.Milliseconds()))}
+}
+
+// A plan that is used up is no failure of a step: the next model with a plan takes over, and
+// both tries are still there.
+func TestAUsedUpPlan(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = append(w.models[code], model("two", "other coder"))
+	w.models[review] = []delivery.Model{model("one", "same"), model("three", "third")}
+	w.boot()
+	id := w.admit()
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		switch n {
+		case 1:
+			return limited(2 * time.Hour)
+		case 2:
+			return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Artifacts: []string{}}
+		}
+		return w.good(n, s)
+	}
+	w.run(id, ready)
+	var models []string
+	for _, a := range w.asked {
+		models = append(models, a.model)
+	}
+	// Without the limit, the third task would be the last one that a step can have, and the
+	// reviewer the first in the list.
+	if want := []string{"coder", "other coder", "other coder", "third"}; !slices.Equal(models, want) {
+		t.Errorf("models %v, want %v", models, want)
+	}
+}
+
+// A coder pushes a commit, and then its plan is used up. The next one goes on from the
+// commit, and the reviewer is of neither of their vendors.
+func TestAUsedUpPlanAfterAPush(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = append(w.models[code], model("two", "other coder"))
+	// The vendor of the first coder has a way around the limit, which no reviewer may take.
+	around := model("one", "same")
+	around.Provider = new("router")
+	w.models[review] = []delivery.Model{around, model("two", "other"), model("three", "third")}
+	w.boot()
+	id := w.admit()
+	var pushed string
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if n == 1 {
+			pushed = w.push(s.Branch)
+			done := limited(time.Hour)
+			done.Result = &runner.StepResult{Kind: s.Kind, Head: new(runner.Commit(pushed))}
+			return done
+		}
+		return w.good(n, s)
+	}
+	w.run(id, ready)
+	if len(w.asked) != 3 || w.asked[1].model != "other coder" || w.asked[1].Head == nil || string(*w.asked[1].Head) != pushed || w.asked[2].model != "third" {
+		t.Errorf("after the commit %s, asked %+v", pushed, w.asked)
+	}
+}
+
+// When every plan is used up, the task is for the one that comes back first. The step still
+// ends at the time that its first task had.
+func TestEveryPlanIsUsedUp(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = append(w.models[code], model("two", "other coder"))
+	w.limits.Task = 4 * time.Hour
+	w.boot()
+	id := w.admit()
+	start := w.clock.Now()
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		w.clock.Advance(10 * time.Minute)
+		if n == 2 {
+			return limited(time.Hour)
+		}
+		return limited(2 * time.Hour)
+	}
+	d := w.run(id, needsOwner)
+	if took := w.clock.Now().Sub(start); !strings.Contains(d.Reason, "took too long") || took != 4*time.Hour {
+		t.Errorf("after %s: %s", took, d.Reason)
+	}
+	var models []string
+	for _, a := range w.asked {
+		models = append(models, a.model)
+	}
+	if want := []string{"coder", "other coder", "other coder", "coder", "other coder"}; !slices.Equal(models, want) {
+		t.Errorf("models %v, want %v", models, want)
+	}
+}
+
+// Looking for a commit at GitHub takes nothing from the time of the step, and adds nothing.
+func TestALimitWhileGitHubIsDown(t *testing.T) {
+	w := newWorld(t)
+	w.boot()
+	id := w.admit()
+	start := w.clock.Now()
+	w.agents = func(int, runner.Step) *runner.TaskDone {
+		w.clock.Advance(50 * time.Minute)
+		w.gh.down = true
+		return limited(time.Minute)
+	}
+	w.run(id, coding)
+	w.work()
+	w.pass()
+	if d := w.get(id); d.Until.Equal(start.Add(time.Hour)) {
+		t.Errorf("it does not look for a commit: %s", d.Reason)
+	}
+	w.clock.Advance(2 * time.Minute)
+	w.gh.down = false
+	w.pass()
+	if d := w.get(id); !d.Until.Equal(start.Add(time.Hour)) {
+		t.Errorf("the step has time until %s, and it began at %s", d.Until, start)
+	}
+}
+
+// No task starts when the time of the step is over while GitHub is down.
+func TestNoTaskAfterTheTimeOfAStep(t *testing.T) {
+	w := newWorld(t)
+	id := w.admit()
+	w.agents = func(int, runner.Step) *runner.TaskDone {
+		w.clock.Advance(59 * time.Minute)
+		w.gh.down = true
+		return limited(time.Minute)
+	}
+	w.run(id, coding)
+	w.work()
+	w.pass()
+	w.clock.Advance(2 * time.Minute)
+	w.gh.down = false
+	w.pass()
+	all, err := w.db.EventsAfter(ctx, 0, nil, 1000)
+	w.ok(err)
+	tasks := map[string]bool{}
+	for _, e := range all {
+		if strings.HasPrefix(e.Event.Stream, "task-state/") {
+			tasks[e.Event.Stream] = true
+		}
+	}
+	if d := w.get(id); d.State != needsOwner || !strings.Contains(d.Reason, "took too long") || len(tasks) != 1 {
+		t.Errorf("%s: %s, after the tasks %v", d.State, d.Reason, tasks)
+	}
+}
+
+// Each model of the list gets its turn, also when a limit has changed the order.
+func TestAFailureAfterALimitGoesToTheNextModel(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = []delivery.Model{model("one", "a"), model("two", "b"), model("three", "c")}
+	w.models[review] = []delivery.Model{model("four", "reviewer")}
+	w.boot()
+	id := w.admit()
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		switch n {
+		case 1:
+			return limited(6 * time.Hour)
+		case 2:
+			return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Artifacts: []string{}}
+		}
+		return w.good(n, s)
+	}
+	w.run(id, ready)
+	if len(w.asked) != 4 || w.asked[1].model != "b" || w.asked[2].model != "c" {
+		t.Errorf("asked %+v", w.asked)
+	}
+}
+
 func TestAnIssueThatNoTaskCanCarry(t *testing.T) {
 	w := newWorld(t)
 	a := approval("label 1")
@@ -803,12 +968,21 @@ func (c *secondLook) Now() time.Time {
 // A task ends at the moment at which the engine gives it up. Its result counts.
 func TestATaskEndsAtItsLimit(t *testing.T) {
 	w := newWorld(t)
-	ticks := &secondLook{Fake: w.clock, limit: w.clock.Now().Add(time.Hour), f: func() { w.work() }}
+	var finish func()
+	ticks := &secondLook{Fake: w.clock, limit: w.clock.Now().Add(time.Hour), f: func() { finish() }}
 	w.ticks = ticks
 	w.ok(w.db.Close())
 	w.boot()
 	id := w.admit()
 	w.pass()
+	tasks, err := w.db.OpenTasks(ctx)
+	w.ok(err)
+	// It runs since before the limit: no task starts after it.
+	done := w.agents(1, *tasks[0].Spec.Step)
+	done.LeaseID = w.take(tasks[0]).LeaseID
+	finish = func() { w.ok(w.db.Finish(ctx, w.runner, done)) }
+	_, _, err = w.db.Heartbeat(ctx, w.runner, []events.Ulid{done.LeaseID}, w.clock.Now().Add(2*time.Hour))
+	w.ok(err)
 	w.clock.Advance(time.Hour)
 	w.pass()
 	if d := w.get(id); d.State != verifying || ticks.asked < 2 {

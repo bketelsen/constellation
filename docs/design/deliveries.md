@@ -24,7 +24,8 @@ next. It is a program, so it forgets nothing and does not stop to wait for a rem
 
 **What is built:** the engine, its record in the store, the two contracts, and GitHub:
 the App, the label that starts a delivery, pull requests and CI. `hubd` starts them with
-[`-deliveries`](#settings). Agents do not work on deliveries yet. The rest of
+[`-deliveries`](#settings). Claude Code, Codex and pi do the steps, each in a
+[sandbox](task-sandbox.md#runtimes). The rest of
 [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request) is
 [listed below](#not-built-yet).
 
@@ -166,6 +167,17 @@ until a new commit is there. A task that never ran does not count, and one whose
 cannot be read does. The engine does not start when a coder in the list has no reviewer of
 another vendor. When none is left for a commit, the delivery needs the owner.
 
+### When a plan is used up
+
+A task that ends at the [limit of a plan](task-sandbox.md#runtimes) is no failed try. The Hub
+pauses the provider of its model for the time that the runner told, but for at least 1 min and
+at most 6 h: `claude`, `codex`, or the provider of a model of pi. The next task of the step is
+for the first model in the list that fits and is not paused. When all are paused, it is for
+the one that comes back first, and waits in the queue with the reason. All tasks of the step
+that come after a limit share the time limit that the first one had, also when the engine has
+to look for a commit at GitHub in between, so the owner hears of a step that waits too long. A queued task of somebody else for the same provider waits too, and
+the pause stays after a restart of the Hub.
+
 ### Results
 
 A task of a delivery carries a `step`: its kind, the branch and the commit to start from.
@@ -215,10 +227,10 @@ each step. Each ends the same, with one pull request.
   "label": "ready-for-agent",
   "app": { "id": 1234567, "key": "app.private-key.pem" },
   "models": {
-    "plan":   [{ "vendor": "anthropic", "provider": "anthropic", "id": "…" }],
-    "code":   [{ "vendor": "anthropic", "provider": "anthropic", "id": "…" }],
-    "review": [{ "vendor": "openai", "provider": "openai", "id": "…" }],
-    "accept": [{ "vendor": "anthropic", "provider": "anthropic", "id": "…" }]
+    "plan":   [{ "runtime": "claude", "id": "opus" }],
+    "code":   [{ "runtime": "claude", "id": "opus" }, { "vendor": "deepseek", "provider": "deepseek", "id": "…" }],
+    "review": [{ "runtime": "codex", "id": "…" }, { "runtime": "claude", "id": "opus" }],
+    "accept": [{ "runtime": "claude", "id": "opus" }]
   }
 }
 ```
@@ -226,6 +238,10 @@ each step. Each ends the same, with one pull request.
 - `owner` is the one person whose label counts. `gh api user --jq .id` prints the id.
 - `label` can be left out. A relative `key` counts from the folder of the file. The Hub
   refuses a key that other accounts of the machine can read.
+- `models` has a list for each kind of step, the preferred one first. `runtime` is `claude` or
+  `codex`, whose vendors are known: `anthropic` and `openai`. Without it the model is one of
+  pi: `provider` is the name that pi has for it, and `vendor` says who made the model, also
+  when somebody else runs it. Write each vendor in one way. A list cannot have a model twice.
 - **The App** needs these permissions for repositories: read and write for contents, issues,
   pull requests and workflows, and read for actions, checks and commit statuses. It needs no
   webhook. It must be installed on each repository.
@@ -251,7 +267,6 @@ each step. Each ends the same, with one pull request.
 
 - The checks of the diff, and the project's own gate. Until then each delivery stops at
   `checking` and needs the owner, with the reason `this Hub cannot check a change yet`.
-- The models of Claude Code and Codex.
 - The status page and `hub delivery`.
 
 ## References

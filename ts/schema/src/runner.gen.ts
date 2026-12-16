@@ -499,6 +499,10 @@ export interface TaskDone {
    */
   artifacts: string[];
   result?: StepResult;
+  /**
+   * With the status failed: the plan or the key that the model is used with has reached its limit, and for how long, as far as the runner knows. The Hub starts no task of that provider for a while, and the task counts as no attempt of its step.
+   */
+  limitedForMs?: number;
 }
 /**
  * Only for a step of a delivery: when it is done, and also when a code step failed or was cancelled after its push, with the commit. So a code step that the runner ends without a commit has pushed none.

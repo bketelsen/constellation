@@ -51,6 +51,35 @@ func TestPushedCommitIsReported(t *testing.T) {
 	}
 }
 
+// The Hub learns of a limit only beside a failure: what is done or cancelled needs no
+// other model.
+func TestALimitIsReported(t *testing.T) {
+	for name, tc := range map[string]struct {
+		result hubclient.Result
+		err    error
+		cancel bool
+		ms     int
+	}{
+		"failed":    {hubclient.Result{LimitedUntil: epoch.Add(time.Hour)}, errors.New("used up"), false, 3600_000},
+		"over":      {hubclient.Result{LimitedUntil: epoch.Add(-time.Hour)}, errors.New("used up"), false, 1},
+		"no limit":  {hubclient.Result{}, errors.New("no"), false, 0},
+		"done":      {hubclient.Result{Status: "done", LimitedUntil: epoch.Add(time.Hour)}, nil, false, 0},
+		"cancelled": {hubclient.Result{LimitedUntil: epoch.Add(time.Hour)}, hubclient.ErrCancelled, true, 0},
+	} {
+		f := newFence(t)
+		run := f.take(time.Hour)
+		lease := expect[runner.LeaseAccept](f.p).LeaseID
+		if tc.cancel {
+			f.p.send(runner.TaskCancel{LeaseID: lease})
+			get(t, run.ctx.Done(), "end of the task")
+		}
+		run.end(tc.result, tc.err)
+		if done := expect[runner.TaskDone](f.p); (done.LimitedForMs != nil) != (tc.ms > 0) || tc.ms > 0 && *done.LimitedForMs != tc.ms {
+			t.Errorf("%s: %+v", name, done)
+		}
+	}
+}
+
 // The runner asks again only when that can help, and shows its token to the Hub alone.
 func TestGitAccess(t *testing.T) {
 	const good = `{"url":"https://github.com/acme/web.git","token":"ghs_x","authorName":"a","authorEmail":"a@b"}`

@@ -20,11 +20,18 @@ import (
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/project"
+	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 const goodSettings = `{"owner": {"login": "ann", "id": 1}, "app": {"id": 7, "key": "app.pem"}, "models": {
 	"plan": [{"vendor": "one", "provider": "a", "id": "m"}], "code": [{"vendor": "one", "provider": "a", "id": "m"}],
 	"review": [{"vendor": "two", "provider": "b", "id": "n"}], "accept": [{"vendor": "one", "provider": "a", "id": "m"}]}}`
+
+// programs has the models of the two vendors' own programs.
+const programs = `{"owner": {"login": "ann", "id": 1}, "app": {"id": 7, "key": "app.pem"}, "models": {
+	"plan": [{"runtime": "claude", "id": "opus"}], "code": [{"runtime": "claude", "id": "opus"}],
+	"review": [{"runtime": "claude", "id": "opus"}, {"runtime": "codex", "id": "gpt"}], "accept": [{"runtime": "claude", "id": "opus"}]}}`
 
 func writeSettings(t *testing.T, settings string, mode os.FileMode) string {
 	t.Helper()
@@ -53,20 +60,42 @@ func TestDeliverySettings(t *testing.T) {
 		mode     os.FileMode
 		want     string
 	}{
-		"a misspelled name":      {strings.Replace(goodSettings, `"owner"`, `"owners"`, 1), 0o600, "owners"},
-		"no owner":               {strings.Replace(goodSettings, `"ann"`, `""`, 1), 0o600, "required"},
-		"an owner without an id": {strings.Replace(goodSettings, `, "id": 1`, ``, 1), 0o600, "required"},
-		"no models":              {`{"owner": {"login": "ann", "id": 1}, "app": {"id": 7, "key": "app.pem"}}`, 0o600, "no model for plan"},
-		"an unknown step":        {strings.Replace(goodSettings, `"accept"`, `"merge"`, 1), 0o600, `no step "merge"`},
-		"a reviewer that coded":  {strings.Replace(goodSettings, `"two"`, `"one"`, 1), 0o600, "another vendor"},
-		"a model without an id":  {strings.Replace(goodSettings, `"n"`, `""`, 1), 0o600, "needs a provider and an id"},
-		"a key for everybody":    {goodSettings, 0o644, "chmod 600"},
+		"a misspelled name":        {strings.Replace(goodSettings, `"owner"`, `"owners"`, 1), 0o600, "owners"},
+		"no owner":                 {strings.Replace(goodSettings, `"ann"`, `""`, 1), 0o600, "required"},
+		"an owner without an id":   {strings.Replace(goodSettings, `, "id": 1`, ``, 1), 0o600, "required"},
+		"no models":                {`{"owner": {"login": "ann", "id": 1}, "app": {"id": 7, "key": "app.pem"}}`, 0o600, "no model for plan"},
+		"an unknown step":          {strings.Replace(goodSettings, `"accept"`, `"merge"`, 1), 0o600, `no step "merge"`},
+		"a reviewer that coded":    {strings.Replace(goodSettings, `"two"`, `"one"`, 1), 0o600, "another vendor"},
+		"a model without an id":    {strings.Replace(goodSettings, `"n"`, `""`, 1), 0o600, "a model needs an id"},
+		"a model without a vendor": {strings.Replace(goodSettings, `"vendor": "two", `, ``, 1), 0o600, "needs a vendor and a provider"},
+		"an unknown runtime":       {strings.Replace(goodSettings, `"vendor": "two"`, `"runtime": "gemini"`, 1), 0o600, `no runtime "gemini"`},
+		"a program with a vendor":  {strings.Replace(goodSettings, `"vendor": "two"`, `"runtime": "codex"`, 1), 0o600, "has no vendor and no provider here"},
+		"the same vendor, in pi":   {strings.Replace(programs, `"runtime": "codex"`, `"vendor": "Anthropic", "provider": "openrouter"`, 1), 0o600, "another vendor"},
+		"a model twice":            {strings.Replace(programs, `{"runtime": "claude", "id": "opus"}, {"runtime": "codex"`, `{"runtime": "codex", "id": "gpt"}, {"runtime": "codex"`, 1), 0o600, "twice"},
+		"a key for everybody":      {goodSettings, 0o644, "chmod 600"},
 	} {
 		path := writeSettings(t, c.settings, c.mode)
 		err := run(context.Background(), []string{"serve", "-db", filepath.Join(t.TempDir(), "hub.db"), "-listen", "127.0.0.1:0", "-deliveries", path}, io.Discard, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want %q", name, err, c.want)
 		}
+	}
+}
+
+// The vendor of a program is known, so its models can review each other's code.
+func TestModelsOfPrograms(t *testing.T) {
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "hub.db"), clock.Real{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close() //nolint:errcheck // the test is over
+	d, err := newDeliveries(db, writeSettings(t, programs, 0o600), "", nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := d.engine.Models[runner.StepKindReview]
+	if len(got) != 2 || got[0].Vendor != "anthropic" || got[0].Kind != sidecar.ModelKindClaude || got[1].Vendor != "openai" || got[1].Kind != sidecar.ModelKindCodex || *got[1].ID != "gpt" || got[1].Provider != nil {
+		t.Errorf("%+v", got)
 	}
 }
 

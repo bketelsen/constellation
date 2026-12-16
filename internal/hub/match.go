@@ -7,6 +7,7 @@ import (
 
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 // Refusal says why a task must not run on a runner. The zero value is none.
@@ -24,6 +25,7 @@ const (
 	stepOwner
 	stepProject
 	stepSandbox
+	stepModel
 	stepLabels
 	stepResources
 	stepUnsupported
@@ -63,6 +65,9 @@ func MatchProject(spec runner.TaskSpec, r Runner) Refusal {
 	// Another runner would ignore this part, and an older one stops at it.
 	if p.Sandbox != nil && !boxed {
 		return Refusal{"the project has a sandbox block, so it needs a runner started with -sandbox", stepSandbox}
+	}
+	if want := modelLabel(spec.Model, boxed); want != "" && !slices.Contains(r.Hello.Labels, project.Label(want)) {
+		return Refusal{"the model needs a runner with the label " + want, stepModel}
 	}
 	for _, label := range needs.Labels {
 		if !slices.Contains(r.Hello.Labels, label) {
@@ -104,6 +109,18 @@ func MatchProject(spec runner.TaskSpec, r Runner) Refusal {
 		}
 	}
 	return Refusal{}
+}
+
+// modelLabel is the label of a runner that can use a model. Without a sandbox, pi can have a
+// sign-in of its own on the machine, which the runner does not know about.
+func modelLabel(m sidecar.Model, boxed bool) string {
+	switch {
+	case m.Kind == sidecar.ModelKindClaude, m.Kind == sidecar.ModelKindCodex:
+		return "runtime:" + string(m.Kind)
+	case m.Kind == sidecar.ModelKindPi && boxed && m.Provider != nil:
+		return "provider:" + *m.Provider
+	}
+	return ""
 }
 
 func join(labels []project.Label) string {

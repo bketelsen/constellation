@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "runner",
+  "correction": "Names that a runner adds to .git/info/exclude hide real new files with the same name from git add -A, so a commit silently lacks them. Exclude files only, never directories, and compare with the files of the last commit, not with the list of untracked files: a file that is only staged, a link, or a link in the place of a directory is lost too.",
+  "evidence": "bketelsen/constellation#82, cross-vendor review of head 0085bec",
+  "promoted_to": "internal/runner/executor/sandboxed_test.go"
+}

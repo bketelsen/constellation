@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub",
+  "correction": "A task that waits for a paused provider can be leased after the time of its step is over, because the scheduler does not wait for the engine. Check the deadline in the transaction that gives the lease.",
+  "evidence": "bketelsen/constellation#82, cross-vendor review of head 624b7f5",
+  "promoted_to": "internal/hub/store/leases_test.go"
+}

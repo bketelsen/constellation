@@ -16,6 +16,7 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
 
@@ -35,7 +36,7 @@ var (
 	// ErrFinished is returned for a change to a task that has ended.
 	ErrFinished = errors.New("the task has already ended")
 	// ErrNotQueued is returned when a task can no longer be leased.
-	ErrNotQueued = errors.New("the task is not queued or its project changed, or the runner is revoked")
+	ErrNotQueued = errors.New("the task is not queued, its project changed, its provider is paused, its time is over, or the runner is revoked")
 	// ErrUnreadable is returned for a task row whose stored spec or artifacts
 	// cannot be read. The task cannot run, and the scheduler must not let it
 	// hold up the queue.
@@ -106,8 +107,23 @@ type Task struct {
 	Summary    string
 	Artifacts  []string
 	// Result is what a step of a delivery ended with, if it has one.
-	Result    *runner.StepResult
+	Result *runner.StepResult
+	// Limited says that the task failed because its model's plan or key had reached its
+	// limit. No task of that provider starts for a while, see Pauses.
+	Limited   bool
 	CreatedAt time.Time
+}
+
+// Provider names what a model is used through, for the limits of it: the model provider, or
+// the vendor's program, which has a plan of its own. It is "" for the scripted model.
+func Provider(m sidecar.Model) string {
+	switch {
+	case m.Provider != nil:
+		return *m.Provider
+	case m.Kind == sidecar.ModelKindClaude, m.Kind == sidecar.ModelKindCodex:
+		return string(m.Kind)
+	}
+	return ""
 }
 
 // CreateTask puts a task at the end of the queue of its priority, with the
@@ -128,10 +144,7 @@ func (s *Store) createTask(ctx context.Context, tx *tx, n api.NewTask, step *run
 	if p < UserStarted || p > Scheduled {
 		return "", fmt.Errorf("unknown priority %d", p)
 	}
-	provider := ""
-	if n.Model.Provider != nil {
-		provider = *n.Model.Provider
-	}
+	provider := Provider(n.Model)
 	id := ulid.Make().String()
 	current, err := currentProject(ctx, tx, string(n.Project))
 	if err != nil {
@@ -189,7 +202,7 @@ func (s *Store) OpenTasks(ctx context.Context) ([]Task, error) {
 
 func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT id, spec, priority, state, reason, attempts, cancelling, coalesce(runner_id, ''),
-		coalesce(lease_id, ''), coalesce(lease_until, 0), summary, artifacts, coalesce(result, ''), created_at FROM tasks `+where, args...)
+		coalesce(lease_id, ''), coalesce(lease_until, 0), summary, artifacts, coalesce(result, ''), limited, created_at FROM tasks `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +213,7 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 		var spec, artifacts, result string
 		var until, created int64
 		if err := rows.Scan(&t.ID, &spec, &t.Priority, &t.State, &t.Reason, &t.Attempts, &t.Cancelling, &t.RunnerID,
-			&t.LeaseID, &until, &t.Summary, &artifacts, &result, &created); err != nil {
+			&t.LeaseID, &until, &t.Summary, &artifacts, &result, &t.Limited, &created); err != nil {
 			return nil, err
 		}
 		var err error

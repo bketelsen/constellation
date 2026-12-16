@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -127,12 +128,40 @@ git config --global advice.detachedHead false
 git clone --quiet --branch="$1" ` + sandbox.Source + ` ` + sandbox.Work + `
 git remote set-url origin "$2"`
 
-	// commitsScript puts the new commits into a file, or says what is not committed. It
-	// runs git where an agent could change everything, so nothing that it says counts.
+	// commitsScript puts the new commits into a file, or says what is not committed. It runs
+	// git where an agent could change everything, so nothing that it says counts.
+	//
+	// After the commit to start from, its arguments are names that git does not show to the
+	// agent. A line with hiddenMark says that there is such a file or link, with something in
+	// it, in the checkout or only staged, that the last commit lacks and the project does not
+	// ignore.
 	commitsScript = `set -e
-if [ "$(git rev-parse HEAD)" = "$1" ]; then git status --short | head -n 20; exit; fi
-git bundle create --quiet ` + sandbox.Out + `/commits HEAD "^$1"`
+for name in "${@:2}"; do
+	if [ "$(git cat-file -t "HEAD:$name" 2> /dev/null)" = blob ]; then continue; fi
+	staged=$(git cat-file -s ":$name" 2> /dev/null) || staged=0
+	if [ -f "$name" ] && [ -s "$name" ] || [ -L "$name" ] || [ "$staged" -gt 0 ]; then
+		case $(git check-ignore --no-index --verbose -- "$name" 2> /dev/null) in .git/info/exclude:*) echo "` + hiddenMark + `$name" ;; esac
+	fi
+done
+if [ "$(git rev-parse --verify HEAD)" = "$1" ]; then git status --short | head -n 20; exit; fi
+git bundle create --quiet ` + sandbox.Out + `/commits HEAD "^$1" --`
 )
+
+const hiddenMark = "not shown by git: "
+
+// hidden returns those of the names that commitsScript found.
+func hidden(said string, names []string) error {
+	var found []string
+	for _, name := range names {
+		if slices.Contains(strings.Split(said, "\n"), hiddenMark+name) {
+			found = append(found, name)
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	return fmt.Errorf("new files are in no commit, because git ignores these names here without git add --force: %s", strings.Join(found, ", "))
+}
 
 // take reads the commits that commitsScript left in out. It returns the newest one, or
 // "" when there is none.

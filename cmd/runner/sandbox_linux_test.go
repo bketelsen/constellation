@@ -4,19 +4,24 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/internal/runner/executor"
 	"github.com/bketelsen/constellation/internal/runner/sandbox/sandboxtest"
 	"github.com/bketelsen/constellation/internal/runner/sidecartest"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 // A coding step goes from the Hub to the runner program, through a sandbox and back, and
@@ -120,11 +125,12 @@ func TestSandboxFlags(t *testing.T) {
 	sandboxtest.Need(t)
 	const token = "cst_runner_01ARZ3NDEKTSV4RRFFQ69G5FAV_secret"
 	for want, args := range map[string][]string{
-		"-hosts and -programs need -sandbox": {"-hosts", "example.com", "true"},
-		"-task-time must be more than 0":     {"-task-time", "0s", "true"},
-		"no-such-program":                    {"-sandbox", "no-such-program"},
-		"not an absolute path":               {"-sandbox", "-programs", "dir", "true"},
-		"/no/such/dir":                       {"-sandbox", "-programs", "/no/such/dir", "true"},
+		"-hosts, -programs and -signin need -sandbox": {"-hosts", "example.com", "true"},
+		"-programs and -signin need -sandbox":         {"-signin", "/tmp", "true"},
+		"-task-time must be more than 0":              {"-task-time", "0s", "true"},
+		"no-such-program":                             {"-sandbox", "no-such-program"},
+		"not an absolute path":                        {"-sandbox", "-programs", "dir", "true"},
+		"/no/such/dir":                                {"-sandbox", "-programs", "/no/such/dir", "true"},
 	} {
 		args = append([]string{"-hub", "http://127.0.0.1:1", "-work", t.TempDir()}, args...)
 		if err := run(t.Context(), token, args, t.Output()); err == nil || !strings.Contains(err.Error(), want) {
@@ -134,5 +140,44 @@ func TestSandboxFlags(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if err := run(t.Context(), token, []string{"-hub", "http://127.0.0.1:1", "-work", t.TempDir(), "-sandbox", "/usr/bin/true"}, t.Output()); err == nil || !strings.Contains(err.Error(), "no bubblewrap") {
 		t.Errorf("without bubblewrap: %v", err)
+	}
+}
+
+// The runner offers what it has a sign-in and a program for, and no more.
+func TestAgents(t *testing.T) {
+	sandboxtest.Need(t, "socat") // Claude Code's own sandbox uses it
+	dir := t.TempDir()
+	write := func(name, text string, mode os.FileMode) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(text), mode)); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	claude := write("bin/claude", "#!/bin/sh\necho '2.1.346 (Claude Code)'\n", 0o700)
+	write("signin/claude/.credentials.json", "{}", 0o600)
+	write("signin/pi/auth.json", `{"deepseek":{"type":"api_key","key":"secret"}}`, 0o600)
+	start := func(files map[sidecar.ModelKind]string) (*executor.Sandbox, []string, runner.FactsTools, error) {
+		box, tools := &executor.Sandbox{}, runner.FactsTools{}
+		labels, err := agents(t.Context(), box, filepath.Join(dir, "signin"), files, tools)
+		return box, labels, tools, err
+	}
+	box, labels, tools, err := start(map[sidecar.ModelKind]string{"claude": claude, "codex": ""})
+	if err != nil || !slices.Equal(labels, []string{"runtime:claude", "provider:deepseek"}) || tools["claude"] != "2.1.346" || len(tools) != 1 ||
+		!slices.Equal(box.Programs, []string{claude}) || len(box.Vendors) != 1 || box.Keys["deepseek"] != "secret" {
+		t.Errorf("%+v, %q, %v, %v", box, labels, tools, err)
+	}
+	if _, _, _, err := start(map[sidecar.ModelKind]string{"codex": claude}); err == nil || !strings.Contains(err.Error(), "codex has no sign-in") {
+		t.Errorf("without a sign-in: %v", err)
+	}
+	if _, _, _, err := start(map[sidecar.ModelKind]string{"claude": filepath.Join(dir, "nothing")}); err == nil {
+		t.Error("a program that is not there")
+	}
+	if err := os.Chmod(filepath.Join(dir, "signin/pi/auth.json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := start(nil); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("keys that everybody can read: %v", err)
 	}
 }

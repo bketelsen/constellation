@@ -32,8 +32,11 @@ var pluginsSQL string
 //go:embed deliveries.sql
 var deliveriesSQL string
 
+//go:embed limits.sql
+var limitsSQL string
+
 // migrations[i] takes the database from version i to i+1.
-var migrations = []string{schemaSQL, projectsSQL, pluginsSQL, deliveriesSQL}
+var migrations = []string{schemaSQL, projectsSQL, pluginsSQL, deliveriesSQL, limitsSQL}
 
 // Store is the Hub's database. Its methods are safe for concurrent use.
 type Store struct {

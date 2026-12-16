@@ -124,6 +124,25 @@ func TestStackedSlotLevels(t *testing.T) {
 	f.untilState(f.create(spec("other", "api")), events.TaskStateQueued, "global slot full")
 }
 
+// A task that meets the limit of its provider keeps the next ones away from it, until the
+// limit is over. Other providers go on.
+func TestALimitPausesItsProvider(t *testing.T) {
+	f := start(t, hub.Limits{})
+	m := f.connected("a", 4)
+	lease := m.accept(f.create(spec("acme", "web", provider("p")))).LeaseID
+	m.send(runner.TaskDone{LeaseID: lease, Status: runner.TaskDoneStatusFailed, Summary: "used up", Artifacts: []string{}, LimitedForMs: new(int((90 * time.Second).Milliseconds()))})
+	expect[runner.TaskAck](m)
+	until := f.clock.Now().Add(90 * time.Second)
+	waiting := f.create(spec("acme", "web", provider("p")))
+	f.untilState(waiting, events.TaskStateQueued, "the limit of p is reached, next try at "+until.UTC().Format("2006-01-02 15:04 UTC"))
+	other := m.accept(f.create(spec("acme", "web", provider("q")))).LeaseID
+	m.quiet()
+	f.pass(90*time.Second-beat, map[*machine][]events.Ulid{m: {other}})
+	m.quiet()
+	f.clock.Advance(beat)
+	m.accept(waiting)
+}
+
 func TestQueueOrder(t *testing.T) {
 	f := start(t, hub.Limits{Global: 1})
 	var ids []string

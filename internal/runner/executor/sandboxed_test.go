@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -20,6 +21,8 @@ import (
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
 	"github.com/bketelsen/constellation/internal/runner/sandbox/sandboxtest"
 	"github.com/bketelsen/constellation/internal/runner/sidecartest"
+	"github.com/bketelsen/constellation/internal/runner/vendors"
+	"github.com/bketelsen/constellation/pkg/jsonint"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -696,6 +699,178 @@ func TestSandboxedTasks(t *testing.T) {
 	s.clean()
 }
 
+// program is a vendor's program for tests: it runs its prompt as a script.
+func (s *steps) program(kind sidecar.ModelKind) vendors.Runtime {
+	s.t.Helper()
+	dir := s.t.TempDir()
+	r := vendors.Runtime{Kind: kind, Program: filepath.Join(dir, "program"), SignIn: filepath.Join(dir, "signin")}
+	if err := errors.Join(os.WriteFile(r.Program, []byte("#!/bin/bash\nsource /dev/stdin\n"), 0o700), os.Mkdir(r.SignIn, 0o700),
+		os.WriteFile(filepath.Join(r.SignIn, ".credentials.json"), []byte("old"), 0o600)); err != nil {
+		s.t.Fatal(err)
+	}
+	s.e.cfg.Sandbox.Vendors = append(s.e.cfg.Sandbox.Vendors, r)
+	s.e.cfg.Sandbox.Programs = append(s.e.cfg.Sandbox.Programs, r.Program)
+	return r
+}
+
+func vendorTask(s *steps, kind sidecar.ModelKind, script string) hubclient.Task {
+	task := s.task(runner.StepKindCode, "")
+	task.Spec.Model, task.Spec.Prompt = sidecar.Model{Kind: kind, ID: new("m")}, script
+	return task
+}
+
+// A vendor's program does a coding step: it finds its sign-in, the form of the answer and its
+// hosts, and nothing of the runner or of GitHub.
+func TestAVendorsProgramCodes(t *testing.T) {
+	s := newSteps(t)
+	claude := s.program("claude")
+	codex := s.program("codex")
+	const (
+		says = `echo '{"type":"system","subtype":"init","sandbox_enabled":true}'
+`
+		answers = `echo '{"type":"result","subtype":"success","structured_output":{"blocked":null,"title":"feat: more","body":"It is more."}}'
+`
+	)
+	result, err := s.e.Execute(t.Context(), vendorTask(s, "claude", says+commit+`
+echo new > "$CLAUDE_CONFIG_DIR/.credentials.json"
+{ cat "$CLAUDE_CONFIG_DIR/../config/answer.schema.json"; env; ls "`+codex.SignIn+`" "`+s.work+`" 2>&1; } > seen
+curl -sS -m 5 -o /dev/null https://platform.claude.com.example.invalid 2> /dev/null
+git add -A; git commit --quiet --message look
+`+answers), ignore)
+	if err != nil || result.Step == nil || *result.Step.Title != "feat: more" || result.Step.Blocked != nil || string(*result.Step.Head) != s.tip(branch) {
+		t.Fatalf("%+v, %v", result, err)
+	}
+	seen := sidecartest.Git(t, s.git.Dir, "show", branch+":seen")
+	if !strings.Contains(seen, `"required": ["blocked", "title", "body"]`) || strings.Contains(seen, "ghs_") || strings.Count(seen, "No such file") != 2 {
+		t.Errorf("it has seen %s", seen)
+	}
+	if raw, err := os.ReadFile(filepath.Join(claude.SignIn, ".credentials.json")); err != nil || string(raw) != "new\n" {
+		t.Errorf("the new sign-in is not kept: %q, %v", raw, err)
+	}
+
+	// At a limit, what is committed is not lost, and the Hub learns of both.
+	before := s.tip(branch)
+	task := vendorTask(s, "claude", says+commit+`
+echo '{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"used up"}'; exit 1`)
+	task.Spec.Step.Head = new(runner.Commit(before))
+	result, err = s.e.Execute(t.Context(), task, ignore)
+	if err == nil || !strings.Contains(err.Error(), "used up") || result.LimitedUntil.IsZero() || result.Step == nil || string(*result.Step.Head) != s.tip(branch) || s.tip(branch) == before {
+		t.Errorf("%+v, %v", result, err)
+	}
+	s.clean()
+}
+
+// Claude Code's sandbox makes git ignore some names in the checkout. What an agent really
+// writes there is in the commit, or the step says that it is not.
+func TestNamesThatGitDoesNotShow(t *testing.T) {
+	s := newSteps(t)
+	s.program("claude")
+	step := func(head, script string) (hubclient.Result, string, error) {
+		t.Helper()
+		task := vendorTask(s, "claude", `echo '{"type":"system","subtype":"init","sandbox_enabled":true}'
+`+script+`
+echo '{"type":"result","subtype":"success","structured_output":{"blocked":null,"title":"feat: more","body":"It is more."}}'`)
+		if head != "" {
+			task.Spec.Step.Head = new(runner.Commit(head))
+		}
+		result, err := s.e.Execute(t.Context(), task, ignore)
+		return result, s.tip(branch), err
+	}
+	// A directory and what was forced are in the commit, and what is empty, or what the
+	// project ignores itself, does not count. Git says much here.
+	result, tip, err := step("", `git config core.fsyncObjectFiles true
+mkdir .vscode; echo '{}' > .vscode/tasks.json; : > .bashrc; echo '.profile' > .gitignore; echo mine > .profile; echo '{}' > .ripgreprc
+git add --force .ripgreprc; git add -A; git commit --quiet --message work`)
+	if files := sidecartest.Git(t, s.git.Dir, "ls-tree", "-r", "--name-only", branch); files != ".gitignore\n.ripgreprc\n.vscode/tasks.json\nname.txt" {
+		t.Errorf("the commit has %q", files)
+	}
+	if err != nil || result.Step == nil || string(*result.Step.Head) != tip {
+		t.Errorf("%+v, %v", result, err)
+	}
+	for name, tc := range map[string]struct{ script, hidden string }{
+		"a new file":        {"echo '{}' > .mcp.json", ".mcp.json"},
+		"only staged":       {"echo '{}' > .mcp.json; git add --force .mcp.json; git stash list", ".mcp.json"},
+		"staged, then gone": {"echo '{}' > .mcp.json; git add --force .mcp.json; rm .mcp.json", ".mcp.json"},
+		"a link, a file":    {"mkdir -p settings .claude; ln -s settings .idea; echo '{}' > .claude/settings.json", ".claude/settings.json, .idea"},
+	} {
+		// With a commit, which stays, and then without one.
+		result, next, err := step(tip, "echo more >> name.txt; git commit --quiet --all --message more\n"+tc.script)
+		if next == tip || err == nil || !strings.HasSuffix(err.Error(), "git add --force: "+tc.hidden) || result.Step == nil || string(*result.Step.Head) != next {
+			t.Errorf("%s: %+v, %v", name, result, err)
+		}
+		tip = next
+		result, next, err = step(tip, tc.script)
+		if next != tip || err == nil || !strings.Contains(err.Error(), hiddenMark) || result.Step != nil {
+			t.Errorf("%s, without a commit: %+v, %v", name, result, err)
+		}
+	}
+
+	// A directory in the last commit is not the link that takes its place.
+	_, tip, err = step(tip, "mkdir -p .claude/skills; echo a > .claude/skills/a; git add --all --force .claude/skills; git commit --quiet --message skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, next, err := step(tip, "echo more >> name.txt; git commit --quiet --all --message more; rm -r .claude/skills; ln -s ../skills .claude/skills; git add --force .claude/skills"); next == tip || err == nil || !strings.HasSuffix(err.Error(), ": .claude/skills") {
+		t.Errorf("a link in the place of a directory: %v", err)
+	} else {
+		tip = next
+	}
+
+	// Whoever reads that the plan is used up also reads what is missing.
+	task := vendorTask(s, "claude", `echo '{"type":"system","subtype":"init","sandbox_enabled":true}'
+echo '{}' > .mcp.json
+echo '{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"used up"}'`)
+	task.Spec.Step.Head = new(runner.Commit(tip))
+	if result, err := s.e.Execute(t.Context(), task, ignore); err == nil || !strings.Contains(err.Error(), "used up") || !strings.HasSuffix(err.Error(), ": .mcp.json") || result.LimitedUntil.IsZero() {
+		t.Errorf("a limit without a commit: %+v, %v", result, err)
+	}
+
+	// Git must not take the file for the commit.
+	if _, next, err := step(tip, "echo x > HEAD; git add HEAD; git commit --quiet --message head"); err != nil || next == tip {
+		t.Errorf("a file HEAD: %v", err)
+	}
+	s.clean()
+}
+
+// pi gets the key of its own provider and no other, through the sandbox's start.
+func TestAKeyForPi(t *testing.T) {
+	s := newSteps(t)
+	s.e.cfg.Sandbox.Keys = map[string]string{"deepseek": "key-one", "openai": "key-two"}
+	var said strings.Builder
+	s.e.cfg.Stderr = &said
+	s.e.cfg.Sidecar = []string{"/bin/sh", "-c", `echo "$0 $*" >&2; cat <&3 >&2; env >&2`, "sidecar"}
+	task := s.task(runner.StepKindPlan, "")
+	task.Spec.Model = sidecar.Model{Kind: sidecar.ModelKindPi, Provider: new("deepseek"), ID: new("m")}
+	if _, err := s.e.Execute(t.Context(), task, ignore); err == nil {
+		t.Error("a sidecar that says nothing did the task")
+	}
+	if got := said.String(); !strings.Contains(got, "--model-auth-fd=3") || strings.Count(got, "key-one") != 1 || !strings.Contains(got, `{"deepseek":"key-one"}`) || strings.Contains(got, "key-two") {
+		t.Errorf("the sidecar got %s", got)
+	}
+}
+
+// A task that its runner cannot do says why, before it starts anything.
+func TestModelsThatARunnerLacks(t *testing.T) {
+	s := newSteps(t)
+	s.e.cfg.Sandbox.Keys = map[string]string{"deepseek": "key"}
+	for want, model := range map[string]sidecar.Model{
+		"this runner has no codex":          {Kind: sidecar.ModelKindCodex, ID: new("m")},
+		"this runner has no key for openai": {Kind: sidecar.ModelKindPi, Provider: new("openai"), ID: new("m")},
+	} {
+		task := s.task(runner.StepKindPlan, "")
+		task.Spec.Model = model
+		if _, err := s.e.Execute(t.Context(), task, ignore); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v, want %q", err, want)
+		}
+	}
+	plain := newExecutor(t, t.TempDir())
+	task := task("file:///not-used", "main")
+	task.Spec.Model = sidecar.Model{Kind: sidecar.ModelKindClaude, ID: new("m")}
+	if _, err := plain.Execute(t.Context(), task, ignore); err == nil || !strings.Contains(err.Error(), "claude runs only in a sandbox") {
+		t.Errorf("%v", err)
+	}
+}
+
 func TestStepsNeedASandbox(t *testing.T) {
 	e := newExecutor(t, t.TempDir())
 	task := task("file://"+sidecartest.Remote(t, "main"), "main", sidecartest.Text(codeAnswer))
@@ -708,13 +883,16 @@ func TestStepsNeedASandbox(t *testing.T) {
 func TestAnswers(t *testing.T) {
 	for text, want := range map[string]string{
 		`{"verdict":"pass"}`: "", "  {\"verdict\":\"pass\",\"findings\":[]}\n": "",
-		"Here:\n```\n{}\n```\nand\n```json\n{\"verdict\":\"pass\"}\n```\nBye.": "",
-		"```json\n{\"verdict\":\"pass\"}\n```":                                 "",
-		`{"blocked":"why"}`:                                                    "",
-		`{"verdict":"changes","findings":[]}`:                                  "it has no findings",
-		`{"findings":[]}`:                                                      "it has no verdict",
-		`{"verdict":"maybe"}`:                                                  "verdict",
-		`{"verdict":"pass","more":1}`:                                          "more",
+		"Here:\n```\n{}\n```\nand\n```json\n{\"verdict\":\"pass\"}\n```\nBye.":                              "",
+		"```json\n{\"verdict\":\"pass\"}\n```":                                                              "",
+		`{"blocked":null,"verdict":"pass","findings":[{"title":"t","detail":"d","path":null,"line":null}]}`: "",
+		`{"blocked":"","verdict":"pass","findings":[{"title":"t","detail":"d","path":"","line":0}]}`:        "",
+		`{"blocked":null,"verdict":null,"findings":[]}`:                                                     "it has no verdict",
+		`{"blocked":"why"}`:                   "",
+		`{"verdict":"changes","findings":[]}`: "it has no findings",
+		`{"findings":[]}`:                     "it has no verdict",
+		`{"verdict":"maybe"}`:                 "verdict",
+		`{"verdict":"pass","more":1}`:         "more",
 		`{"verdict":"changes","findings":[{"title":"t","detail":"d"}],"verdict":"pass"}`: "duplicate",
 		`{"verdict":"changes","findings":[{"title":"t","detail":"d","title":"u"}]}`:      "duplicate",
 		`null`:    "no result",
@@ -726,5 +904,39 @@ func TestAnswers(t *testing.T) {
 		if want == "" && (err != nil || r == nil || r.Kind != runner.StepKindReview) || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("%q: %+v, %v", text, r, err)
 		}
+	}
+}
+
+// Codex takes a schema only when every object lists all of its fields as required and allows
+// no others.
+func TestAnswerSchemas(t *testing.T) {
+	var check func(kind runner.StepKind, schema map[string]any)
+	check = func(kind runner.StepKind, schema map[string]any) {
+		if fields, ok := schema["properties"].(map[string]any); ok {
+			names := []any{}
+			for name, field := range fields {
+				names = append(names, name)
+				check(kind, field.(map[string]any))
+			}
+			required := schema["required"].([]any)
+			if len(required) != len(names) || !slices.ContainsFunc(required, func(r any) bool { return slices.Contains(names, r) }) || schema["additionalProperties"] != false {
+				t.Errorf("%s: %v requires %v", kind, names, required)
+			}
+			for _, name := range names {
+				if !slices.Contains(required, name) {
+					t.Errorf("%s: %v is not required", kind, name)
+				}
+			}
+		}
+		if items, ok := schema["items"].(map[string]any); ok {
+			check(kind, items)
+		}
+	}
+	for _, kind := range []runner.StepKind{runner.StepKindPlan, runner.StepKindCode, runner.StepKindReview, runner.StepKindAccept} {
+		var schema map[string]any
+		if err := jsonint.Unmarshal([]byte(answerSchema(kind)), &schema); err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		check(kind, schema)
 	}
 }

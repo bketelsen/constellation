@@ -26,7 +26,29 @@ func object(message, kind string) ([]byte, error) {
 	if fields == nil { // the text was null
 		return nil, errors.New("it is no object")
 	}
+	drop(fields)
+	if findings, ok := fields["findings"].([]any); ok {
+		for _, f := range findings {
+			if finding, ok := f.(map[string]any); ok {
+				drop(finding)
+			}
+		}
+	}
 	fields["kind"] = kind
 	delete(fields, "head")
 	return json.Marshal(fields)
+}
+
+// drop removes the fields that say that there is nothing: an agent must fill each one of an
+// answer whose form is forced.
+func drop(fields map[string]any) {
+	for name, value := range fields {
+		empty := value == "" && (name == "blocked" || name == "path")
+		if line, ok := value.(float64); ok && name == "line" && line < 1 {
+			empty = true
+		}
+		if value == nil || empty {
+			delete(fields, name)
+		}
+	}
 }

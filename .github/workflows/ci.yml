@@ -37,10 +37,11 @@ jobs:
       - run: npm ci --ignore-scripts
       # For the tests of the task sandbox (ADR-0019), which makes user namespaces
       # without root. Ubuntu's AppArmor allows that to no program, and to bubblewrap only
-      # with a profile that forbids a sandbox in the sandbox.
+      # with a profile that forbids a sandbox in the sandbox. A runner that has Claude Code
+      # also needs socat.
       - run: |
           sudo apt-get update --quiet
-          sudo apt-get install --quiet --yes --no-install-recommends bubblewrap
+          sudo apt-get install --quiet --yes --no-install-recommends bubblewrap socat
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           profile=/etc/apparmor.d/bwrap-userns-restrict
           if [ -e "$profile" ]; then sudo apparmor_parser --remove "$profile"; fi

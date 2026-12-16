@@ -9,6 +9,7 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 func TestMatchProject(t *testing.T) {
@@ -23,6 +24,16 @@ func TestMatchProject(t *testing.T) {
 	}
 	const notSandbox = "the project needs a runner registered as sandbox"
 	const noSteps = "a step of a delivery needs a runner that is registered as sandbox and started with -sandbox"
+	pi := func(provider string) sidecar.Model {
+		return sidecar.Model{Kind: sidecar.ModelKindPi, Provider: &provider, ID: new("m")}
+	}
+	models := map[string]sidecar.Model{
+		"its vendor's program":        {Kind: sidecar.ModelKindClaude, ID: new("opus")},
+		"another vendor's program":    {Kind: sidecar.ModelKindCodex, ID: new("gpt")},
+		"a key that it has":           pi("deepseek"),
+		"a key that it lacks":         pi("other"),
+		"a sign-in of pi, no sandbox": pi("other"),
+	}
 	for name, tc := range map[string]struct {
 		trust  store.Trust
 		change func(*project.ProjectSpec)
@@ -56,12 +67,17 @@ func TestMatchProject(t *testing.T) {
 		"a step on a host":            {host, needs("host"), noSteps},
 		"a sandbox block":             {sandbox, func(p *project.ProjectSpec) { p.Sandbox = &project.Sandbox{} }, ""},
 		"a sandbox block, no sandbox": {sandbox, func(p *project.ProjectSpec) { p.Sandbox = &project.Sandbox{} }, "the project has a sandbox block, so it needs a runner started with -sandbox"},
+		"its vendor's program":        {sandbox, nil, ""},
+		"another vendor's program":    {sandbox, nil, "the model needs a runner with the label runtime:codex"},
+		"a key that it has":           {sandbox, nil, ""},
+		"a key that it lacks":         {sandbox, nil, "the model needs a runner with the label provider:other"},
+		"a sign-in of pi, no sandbox": {sandbox, nil, ""},
 		"no tools":                    {sandbox, func(p *project.ProjectSpec) { p.Tools = &project.Tools{} }, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := spec("acme", "web")
-			labels := []project.Label{hub.LabelSandbox, "isolation:sandbox", "gpu"}
-			if name == "a step without a sandbox" || name == "a sandbox block, no sandbox" {
+			labels := []project.Label{hub.LabelSandbox, "isolation:sandbox", "gpu", "runtime:claude", "provider:deepseek"}
+			if name == "a sign-in of pi, no sandbox" || name == "a step without a sandbox" || name == "a sandbox block, no sandbox" {
 				labels = labels[1:]
 			}
 			if strings.HasPrefix(name, "a step") {
@@ -69,6 +85,9 @@ func TestMatchProject(t *testing.T) {
 			}
 			if tc.change != nil {
 				tc.change(&s.Project)
+			}
+			if model, ok := models[name]; ok {
+				s.Model = model
 			}
 			r := hub.Runner{Name: "box", Trust: tc.trust, Hello: runner.Hello{Labels: labels,
 				Facts: runner.Facts{Cpus: 4, MemoryMiB: 2048}}, Reserved: store.Resources{CPUs: 1, MemoryMiB: 1024}}

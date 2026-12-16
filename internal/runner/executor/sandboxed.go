@@ -6,14 +6,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
 	"github.com/bketelsen/constellation/internal/runner/sandbox"
 	"github.com/bketelsen/constellation/internal/runner/session"
+	"github.com/bketelsen/constellation/internal/runner/vendors"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
+	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
 
 // saveTime is for the new commits of an agent, from the sandbox into the clean repository.
@@ -109,7 +112,8 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 	if err := os.Mkdir(box.Out, 0o700); err != nil {
 		return result, err
 	}
-	open, err := inside(save, box, dir, commitsScript, src.start)
+	program, _ := e.cfg.Sandbox.vendor(task.Spec.Model.Kind)
+	open, err := inside(save, box, dir, commitsScript, append([]string{src.start}, program.Hidden()...)...)
 	if err != nil {
 		return result, errors.Join(failure, fmt.Errorf("read the new commits: %w", err))
 	}
@@ -117,6 +121,7 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 	if err != nil {
 		return result, errors.Join(failure, fmt.Errorf("read the new commits: %w", err))
 	}
+	badAnswer = errors.Join(badAnswer, hidden(open, program.Hidden()))
 	if commit == "" || commit == src.start {
 		if badAnswer == nil && step.Head != nil {
 			// The Hub asks the owner, with what the coder says about it.
@@ -124,7 +129,7 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 			return result, nil
 		}
 		if failure != nil {
-			return result, failure
+			return result, badAnswer
 		}
 		return result, fmt.Errorf("the coder made no commit\nnot committed: %s\nit says: %s", strings.TrimSpace(open), clip(answer))
 	}
@@ -138,30 +143,67 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 	return result, err
 }
 
-// session runs the agent in the sandbox, with the network that the project has.
+// keyHosts are the hosts of the model providers that pi can use with a key. Others need
+// the runner's flag -hosts.
+var keyHosts = map[string]string{
+	"anthropic": "api.anthropic.com", "deepseek": "api.deepseek.com", "google": "generativelanguage.googleapis.com", "groq": "api.groq.com",
+	"mistral": "api.mistral.ai", "openai": "api.openai.com", "openrouter": "openrouter.ai", "xai": "api.x.ai",
+}
+
+// session runs the agent in the sandbox, with the network that the project and its model
+// have.
 func (e *Executor) session(ctx context.Context, task hubclient.Task, box sandbox.Sandbox, dir string, emit func(events.Body) error) (string, error) {
-	hosts := e.cfg.Sandbox.Hosts
+	hosts := slices.Clone(e.cfg.Sandbox.Hosts)
 	if own := task.Spec.Project.Sandbox; own != nil {
 		for _, host := range own.Hosts {
-			hosts = append(hosts[:len(hosts):len(hosts)], string(host))
+			hosts = append(hosts, string(host))
 		}
 	}
+	model, step := task.Spec.Model, task.Spec.Step
+	program, vendor := e.cfg.Sandbox.vendor(model.Kind)
+	needs, keys := program.Hosts(), map[string]string(nil)
+	switch model.Kind {
+	case sidecar.ModelKindClaude, sidecar.ModelKindCodex:
+		if !vendor {
+			return "", fmt.Errorf("this runner has no %s", model.Kind)
+		}
+	case sidecar.ModelKindPi:
+		key, ok := e.cfg.Sandbox.Keys[*model.Provider]
+		if !ok {
+			return "", fmt.Errorf("this runner has no key for %s", *model.Provider)
+		}
+		keys = map[string]string{*model.Provider: key}
+		if host, ok := keyHosts[*model.Provider]; ok {
+			needs = []string{host}
+		}
+	}
+
 	box.Proxy, box.Source = filepath.Join(dir, "net"), ""
-	proxy, err := sandbox.Listen(box.Proxy, hosts, e.cfg.Logger.With("task", task.ID))
+	proxy, err := sandbox.Listen(box.Proxy, slices.Concat(hosts, needs), e.cfg.Logger.With("task", task.ID))
 	if err != nil {
 		return "", err
 	}
 	defer proxy.Close()
-	command, err := box.Command(e.cfg.Sidecar...)
-	if err != nil {
-		return "", err
+	var answer string
+	if vendor {
+		schema := ""
+		if step != nil {
+			schema = answerSchema(step.Kind)
+		}
+		answer, err = program.Run(ctx, vendors.Task{Box: box, Dir: dir, Hosts: hosts, ID: task.ID, AgentID: task.Spec.AgentID, Model: *model.ID,
+			Prompt: task.Spec.Prompt, Schema: schema, Emit: emit, Stderr: e.cfg.Stderr, Clock: e.cfg.Clock})
+	} else {
+		command, commandErr := box.Command(e.cfg.Sidecar...)
+		if commandErr != nil {
+			return "", commandErr
+		}
+		prompt := task.Spec.Prompt
+		if step != nil {
+			prompt += answerFormat(step.Kind)
+		}
+		answer, err = converse(ctx, session.Config{Command: command, Boxed: true, ModelAuth: keys, Dir: dir, Cwd: sandbox.Work, Stderr: e.cfg.Stderr,
+			TaskID: task.ID, AgentID: task.Spec.AgentID, Model: model, Gate: gate(task), OnEvent: emit}, prompt)
 	}
-	prompt := task.Spec.Prompt
-	if step := task.Spec.Step; step != nil {
-		prompt += answerFormat(step.Kind)
-	}
-	answer, err := converse(ctx, session.Config{Command: command, Dir: dir, Cwd: sandbox.Work, Stderr: e.cfg.Stderr,
-		TaskID: task.ID, AgentID: task.Spec.AgentID, Model: task.Spec.Model, Gate: gate(task), OnEvent: emit}, prompt)
 	if denied := proxy.Denied(); err != nil && len(denied) > 0 {
 		err = fmt.Errorf("%w\nthe task asked for hosts that it may not reach: %s", err, strings.Join(denied, ", "))
 	}

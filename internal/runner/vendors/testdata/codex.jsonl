@@ -1,0 +1,13 @@
+{"type": "thread.started", "thread_id": "uuid-44"}
+{"type": "turn.started"}
+{"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": "I’ll make the requested edit, verify it, commit it locally, and provide a pull request title and one-sentence description."}}
+{"type": "item.started", "item": {"id": "item_1", "type": "command_execution", "command": "/bin/bash -lc 'ls no-such-file'", "aggregated_output": "", "exit_code": null, "status": "in_progress"}}
+{"type": "item.completed", "item": {"id": "item_1", "type": "command_execution", "command": "/bin/bash -lc 'ls no-such-file'", "aggregated_output": "ls: cannot access 'no-such-file': No such file or directory\n", "exit_code": 2, "status": "failed"}}
+{"type": "item.started", "item": {"id": "item_2", "type": "command_execution", "command": "/bin/bash -lc 'pwd && git status --short && cat list.txt'", "aggregated_output": "", "exit_code": null, "status": "in_progress"}}
+{"type": "item.completed", "item": {"id": "item_2", "type": "command_execution", "command": "/bin/bash -lc 'pwd && git status --short && cat list.txt'", "aggregated_output": "/work\none\n", "exit_code": 0, "status": "completed"}}
+{"type": "item.started", "item": {"id": "item_3", "type": "file_change", "changes": [{"path": "/work/list.txt", "kind": "update"}], "status": "in_progress"}}
+{"type": "item.completed", "item": {"id": "item_3", "type": "file_change", "changes": [{"path": "/work/list.txt", "kind": "update"}], "status": "completed"}}
+{"type": "item.started", "item": {"id": "item_4", "type": "command_execution", "command": "/bin/bash -lc 'cat list.txt && git add list.txt && git commit -m \"feat: two\" && git status --short'", "aggregated_output": "", "exit_code": null, "status": "in_progress"}}
+{"type": "item.completed", "item": {"id": "item_4", "type": "command_execution", "command": "/bin/bash -lc 'cat list.txt && git add list.txt && git commit -m \"feat: two\" && git status --short'", "aggregated_output": "one\ntwo\n[main 5fc030f] feat: two\n 1 file changed, 1 insertion(+)\n", "exit_code": 0, "status": "completed"}}
+{"type": "item.completed", "item": {"id": "item_5", "type": "agent_message", "text": "{\"blocked\":null,\"title\":\"Add two to list.txt\",\"body\":\"Add the line `two` to `list.txt`.\"}"}}
+{"type": "turn.completed", "usage": {"input_tokens": 56286, "cached_input_tokens": 44825, "cache_write_input_tokens": 0, "output_tokens": 273, "reasoning_output_tokens": 0}}

@@ -66,6 +66,7 @@ export async function chooseModel(model: wire.Model, auth: ModelAuth) {
     modelRuntime.registerNativeProvider(faux.provider);
     return { modelRuntime, model: faux.getModel() };
   }
+  if (model.kind !== "pi") throw new RpcError(errorCode.invalidParams, `a ${model.kind} model does not run in this sidecar`);
   if (auth.size > 0 && !auth.has(model.provider!)) {
     throw new RpcError(errorCode.invalidParams, `the runner gave no credentials for ${model.provider}`);
   }

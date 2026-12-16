@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -26,12 +25,6 @@ type shelf struct {
 	read  func() // during a read
 }
 
-func (s *shelf) set(name string, i delivery.OpenIssue) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.all[name] = i
-}
-
 func (s *shelf) OpenIssues(_ context.Context, repo string) (issues []delivery.OpenIssue, more bool, err error) {
 	if s.down[repo] {
 		return nil, false, errDown
@@ -45,8 +38,6 @@ func (s *shelf) OpenIssues(_ context.Context, repo string) (issues []delivery.Op
 }
 
 func (s *shelf) OpenIssue(_ context.Context, repo string, number int) (delivery.OpenIssue, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.reads++
 	if s.read != nil {
 		s.read()
@@ -147,24 +138,22 @@ func TestTheOwnerStartsAnIssue(t *testing.T) {
 	if _, err := desk.Start(gone, delivery.Start{Project: "web", Number: 7, Digest: read.Digest(), Browser: "phone", ChangeID: id}); !errors.Is(err, delivery.ErrUnsure) {
 		t.Errorf("a lookup that fails: %v", err)
 	}
-	// The same request comes again while the first one is at GitHub, and the issue changes then.
-	// The second one hears that it has started.
+	// The same request starts it while this one is at GitHub, and then the issue changes. This one
+	// must not say that nothing has started. Each desk has a lock of its own.
 	gh.down["acme/web"] = false
 	w.clock.Advance(time.Minute)
 	twice := delivery.Start{Project: "web", Number: 7, Digest: read.Digest(), Browser: "phone", ChangeID: newID()}
-	second := make(chan error, 1)
+	var one store.Delivery
 	gh.read = func() {
 		gh.read = nil
-		go func() {
-			_, err := desk.Start(ctx, twice)
-			second <- err
-		}()
+		one, err = (&delivery.Desk{Engine: w.engine, GitHub: gh}).Start(ctx, twice)
+		w.ok(err)
+		gh.all["acme/web#7"] = delivery.OpenIssue{Number: 7, Title: "Another"}
 	}
-	one, err := desk.Start(ctx, twice)
-	w.ok(err)
-	gh.set("acme/web#7", delivery.OpenIssue{Number: 7, Title: "Another"})
-	w.ok(<-second)
-	gh.set("acme/web#7", read)
+	if late, err := desk.Start(ctx, twice); err != nil || late.ID != one.ID {
+		t.Errorf("the same start, whose issue has changed since: %s, %v", late.ID, err)
+	}
+	gh.all["acme/web#7"] = read
 	_, err = w.engine.Cancel(ctx, one.ID, "")
 	w.ok(err)
 

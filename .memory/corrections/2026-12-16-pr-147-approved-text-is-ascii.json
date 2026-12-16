@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A text that the owner approves shows each character that is not ASCII as its number. Some are invisible or look like another one.",
+  "evidence": "bketelsen/constellation#147, cross-review of 2fe7098",
+  "promoted_to": "internal/hub/store/proposals_test.go"
+}

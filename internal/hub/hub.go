@@ -145,6 +145,9 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/tasks/{task}/cancel", h.guard(auth.Client, h.serveCancelTask))
 	mux.HandleFunc("POST /v1/projects", h.guard(auth.Client, h.serveApplyProject))
 	mux.HandleFunc("GET /v1/projects/{project}", h.guard(auth.Client, h.serveProject))
+	mux.HandleFunc("GET /v1/project-proposals/{proposal}", h.guardOwner(h.serveProposal))
+	mux.HandleFunc("POST /v1/project-proposals/{proposal}/approve", h.guardBrowser(h.serveApprove))
+	mux.HandleFunc("POST /v1/project-proposals/{proposal}/reject", h.guardBrowser(h.serveReject))
 	mux.HandleFunc("GET /v1/deliveries", h.guardOwner(h.serveDeliveries))
 	mux.HandleFunc("GET /v1/deliveries/{delivery}", h.guardOwner(h.serveDelivery))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/retry", h.guardOwner(h.serveRetry))
@@ -172,8 +175,8 @@ func (h *Hub) CreateTask(ctx context.Context, n api.NewTask, p store.Priority) (
 	return t, err
 }
 
-// ApplyProject saves a project's spec; see Store.ApplyProject. A queued task may
-// now fit a runner, or no longer.
+// ApplyProject saves a project's spec, or stores it as a proposal; see Store.ApplyProject.
+// A queued task may now fit a runner, or no longer.
 func (h *Hub) ApplyProject(ctx context.Context, spec project.ProjectSpec, author, reason string) (api.ProjectVersion, bool, error) {
 	v, created, err := h.Store.ApplyProject(ctx, spec, author, reason)
 	h.poke()

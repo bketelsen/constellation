@@ -33,6 +33,23 @@ func Clean(text string) string {
 	return out.String()
 }
 
+// ASCII is Clean for a text that somebody approves: each character that is not ASCII becomes an
+// escape too, because many look like another one or like nothing.
+func ASCII(text string) string {
+	var out strings.Builder
+	for _, r := range Clean(text) {
+		switch {
+		case r < 0x80:
+			out.WriteRune(r)
+		case r > 0xffff:
+			_, _ = fmt.Fprintf(&out, `\U%08x`, r)
+		default:
+			_, _ = fmt.Fprintf(&out, `\u%04x`, r)
+		}
+	}
+	return out.String()
+}
+
 // Line makes a text one clean line of at most about limit bytes.
 func Line(text string, limit int) string {
 	cut := len(text) > limit

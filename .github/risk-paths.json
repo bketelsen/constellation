@@ -133,6 +133,16 @@
       "why": "auth: the project versions, the owner that a project keeps, and the pin that holds a leased task to its version"
     },
     {
+      "glob": "internal/hub/{proposals.go,store/proposals.go,store/proposals.sql,weaken/**}",
+      "level": "L1",
+      "why": "auth: which change of a project needs the owner's approval, who can give it, and that it is for exactly what was shown"
+    },
+    {
+      "glob": "cmd/hubd/project.go",
+      "level": "L1",
+      "why": "auth: the approval of a project's change on the Hub's machine"
+    },
+    {
       "glob": "internal/hub/match.go",
       "level": "L1",
       "why": "auth: decides from the stored trust which runner may get a project's task"

@@ -149,6 +149,8 @@ func (s *scripted) do(ctx context.Context, c command) error {
 	case c.Prune != "":
 		_, err := s.db.RemoveTranscript(ctx, c.Prune, 1000)
 		return err
+	case c.Propose != "":
+		return s.propose(ctx, c.Propose, c.Prepare, c.Reason)
 	case c.Issue != nil:
 		s.issues.set(c.Issue.Number, c.Issue.Title, c.Issue.Body)
 		return nil
@@ -163,10 +165,34 @@ func (s *scripted) do(ctx context.Context, c command) error {
 	return s.deliver(ctx, c.Delivery.Issue, c.Delivery.Title, events.DeliveryStateState(c.Delivery.State), c.Delivery.Reason)
 }
 
+// propose asks for one more host, as an agent does with a client's token.
+func (s *scripted) propose(ctx context.Context, host, script, reason string) error {
+	v, err := s.db.Project(ctx, "web", 0)
+	if err != nil {
+		return err
+	}
+	hosts := []project.Host{project.Host(host)}
+	if v.Spec.Sandbox != nil {
+		hosts = append(hosts, v.Spec.Sandbox.Hosts...)
+	}
+	v.Spec.Sandbox = &project.Sandbox{Hosts: hosts}
+	if script != "" {
+		v.Spec.Sandbox.Prepare = &script
+	}
+	if _, _, err = s.db.ApplyProject(ctx, v.Spec, "agent", reason); errors.As(err, new(*store.WaitsError)) {
+		return nil
+	}
+	return fmt.Errorf("it does not wait: %w", err)
+}
+
 // project makes a project, or gives it another repository. All have the same issues.
 func (s *scripted) project(ctx context.Context, name, repo string, broken bool) error {
 	p := project.ProjectSpec{Project: project.Name(name), Owner: "acme", Repo: "https://github.com/" + repo + ".git"}
-	if _, _, err := s.db.ApplyProject(ctx, p, "test", ""); err != nil || !broken {
+	_, _, err := s.db.ApplyProject(ctx, p, "test", "")
+	if waits, ok := errors.AsType[*store.WaitsError](err); ok {
+		err = s.db.DecideProposal(ctx, string(waits.Proposal.ID), true, store.Machine, "")
+	}
+	if err != nil || !broken {
 		return err
 	}
 	db, err := sql.Open("sqlite", filepath.Join(s.dir, "hub.db"))

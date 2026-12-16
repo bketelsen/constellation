@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A command that hubd prints to be copied names the database that it was read from. Without -db it opens another one.",
+  "evidence": "bketelsen/constellation#147, cross-review of head before it was pushed",
+  "promoted_to": "cmd/hubd/project_test.go"
+}

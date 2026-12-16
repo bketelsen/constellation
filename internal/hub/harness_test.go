@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -178,9 +179,15 @@ func (f *fixture) queue(s runner.TaskSpec, p store.Priority) string {
 	return task.ID
 }
 
+// apply saves a spec, and approves it when it weakens the project.
 func (f *fixture) apply(p project.ProjectSpec) api.ProjectVersion {
 	f.t.Helper()
 	v, _, err := f.hub.ApplyProject(context.Background(), p, "laptop", "")
+	if waits, ok := errors.AsType[*store.WaitsError](err); ok {
+		f.ok(f.db.DecideProposal(context.Background(), string(waits.Proposal.ID), true, store.Machine, ""))
+		f.hub.Wake()
+		v, err = f.db.Project(context.Background(), string(p.Project), 0)
+	}
 	f.ok(err)
 	return v
 }

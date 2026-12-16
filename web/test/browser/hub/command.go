@@ -25,6 +25,9 @@ type command struct {
 		Title, By string
 		Closed    bool
 	}
+	Propose string    // an agent asks for this host in the project
+	Prepare string    // and for this script
+	Reason  string    // of the agent
 	Project *struct { // make it, or give it another repository
 		Name, Repo string
 		Broken     bool // so that the Hub cannot read it

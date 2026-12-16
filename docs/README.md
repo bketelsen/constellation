@@ -41,6 +41,7 @@ Docs are split by the question they answer:
 - [0027 — Release by the owner's tag, and update machines from attested archives](adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md) (Proposed)
 - [0029 — Run git where the sign-in is not](adr/0029-run-git-where-the-sign-in-is-not.md)
 - [0030 — Let the chief read and prepare, and the owner tap](adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md)
+- [0031 — Let the owner approve what weakens a project](adr/0031-let-the-owner-approve-what-weakens-a-project.md)
 - [0032 — Send notifications through channels](adr/0032-send-notifications-through-channels.md)
 
 ### Org-wide decisions

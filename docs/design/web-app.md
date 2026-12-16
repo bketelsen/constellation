@@ -124,6 +124,7 @@ The home page links to a page of their own, `/#rules`. It has each branch that a
 says what the Hub merges there by itself: nothing, until the owner turns a rule on.
 
 - The owner chooses `L4`, or `L3 and L4`. The page then says what that means, and asks once more. `L1` and `L2` are not offered.
+- While the page has no fresh answer, or does not know what came of a request, it does not say that the Hub merges nothing.
 - A rule that is on says since when, and which browser turned it on. One click turns it off, without another question. When the page
   shows it as off, the Hub merges nothing by it any more, except what GitHub was asked for and has not answered. Another page that is open shows a change at its next question, within 30
   seconds, and cannot turn a rule on before that.

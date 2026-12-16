@@ -132,3 +132,20 @@ Evidence:
 		}
 	}
 }
+
+// A commit that a rule took up is about to be merged only while the delivery waits for that.
+func TestWhatARuleDoes(t *testing.T) {
+	for state, want := range map[string]string{"verifying": "the Hub is about to merge it", "needs_owner": "not merged by the Hub", "coding": "not merged by the Hub"} {
+		const head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"at":"2026-12-15T13:00:00Z","app":"","summary":{"id":"`+openID+`"`+about+`"status":{"state":"`+state+`","waitsFor":"event","round":1,"head":"`+head+`"}},
+				"approvedBy":"ann","body":"","base":"main","branch":"b","findings":[],"notes":[],"results":[],"tasks":[],
+				"merges":[{"head":"`+head+`","at":"2026-12-15T12:00:00Z","rule":{"upTo":"L3","browser":"phone","at":"2026-12-15T09:00:00Z"}}]}`)
+		}))
+		code, stdout, stderr := hub(t, srv.URL, "", "delivery", "show", openID)
+		srv.Close()
+		if code != 0 || !strings.Contains(stdout, "- aaaaaaaaaaaa: "+want+"\n") {
+			t.Errorf("%s: exit code %d, %s\n%s\nwant %q", state, code, stderr, stdout, want)
+		}
+	}
+}

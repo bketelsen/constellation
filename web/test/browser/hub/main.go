@@ -160,7 +160,7 @@ func (s *scripted) do(ctx context.Context, c command) error {
 	case c.Task != nil:
 		return s.work(ctx, c)
 	case c.Try != nil:
-		return s.try(ctx, c.Try.Issue, c.Try.Refused)
+		return s.try(ctx, c.Try.Issue, c.Try.Refused, c.Try.Waits)
 	}
 	return s.deliver(ctx, c.Delivery.Issue, c.Delivery.Title, events.DeliveryStateState(c.Delivery.State), c.Delivery.Reason)
 }
@@ -203,8 +203,8 @@ func (s *scripted) deliver(ctx context.Context, issue int, title string, state e
 	return err
 }
 
-// try stores what the engine stores when it asks GitHub for a merge.
-func (s *scripted) try(ctx context.Context, issue int, refused string) error {
+// try stores what the engine stores when a rule takes up a commit, and when it asks GitHub for the merge.
+func (s *scripted) try(ctx context.Context, issue int, refused string, waits bool) error {
 	d, err := s.admit(ctx, issue, "")
 	if err != nil {
 		return err
@@ -214,7 +214,7 @@ func (s *scripted) try(ctx context.Context, issue int, refused string) error {
 		return errors.Join(err, store.ErrNoRule)
 	}
 	t := store.MergeTry{Head: d.Head, Rule: *rule}
-	if d, err = s.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Try: &t}); err != nil {
+	if d, err = s.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Try: &t}); err != nil || waits {
 		return err
 	}
 	if err := s.db.AskMerge(ctx, d.ID, d.Head); err != nil || refused == "" {

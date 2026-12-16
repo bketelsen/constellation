@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub checks",
+  "correction": "GitHub closes an issue also for GH-9, for Closes:#9 and after an unusual space. One pattern, delivery.Closing, is used where such words are refused and where they are broken.",
+  "evidence": "bketelsen/constellation#143, independent review of head e8cb56eaac212a4706c22abc2d58d5a62694c9e7",
+  "promoted_to": "internal/hub/checks/checks_test.go"
+}

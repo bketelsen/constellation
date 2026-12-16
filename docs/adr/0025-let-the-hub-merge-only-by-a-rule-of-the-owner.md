@@ -47,15 +47,21 @@ before it asks, and at what GitHub says last, right before the request:
   and the text that were checked.
 - A coder has reported this commit, and its gates, the Hub's own checks and the reviews have passed it. A commit that
   somebody else pushed had no gates, and is the owner's.
-- CI of this commit has passed and is not empty, and more has run than what somebody started by hand
-  ([when CI is over](../design/deliveries.md#github)).
+- CI of this commit is over without a failure ([when that is](../design/deliveries.md#github)), and at least one check that
+  ran by itself for this change ended in success. One that was skipped or neutral does not count for this, nor one that
+  somebody started by hand, nor one of `pull_request_target`, which runs from the base branch.
 - The risk level is computed again, with the list that the base has now. The stricter one of both counts.
 - The issue was not marked as `L1` or `L2` when the owner approved it, and no note for the agents can have come with a client token. Nobody knows
   that of a delivery from before this decision, so those are the owner's.
+- No label that the issue or the pull request has now asks for a stricter level than the rule's, whoever set it. A label never
+  makes anything less strict.
 - The pull request is no draft, and nobody has made it one since the Hub opened it. Nobody asks for changes at GitHub, also nobody without the right to write. No
   review of a person that a rule of GitHub requires is missing. GitHub itself says that it can be merged.
 
-**How.** A squash of exactly that commit, with the checked title and text as its message. The token for it has only the
+**How.** A squash of exactly that commit. Its title is the checked one with the number of the pull request. The Hub writes the rest of
+the message itself: the line that closes the approved issue, and the address of the pull request. Programs read commands in
+a message, such as `[skip ci]` and words that close an issue, so no text of a coder goes in. A commit whose title has square
+brackets or `***`, where such commands stand, is the owner's. The token for it has only the
 right to write contents in this repository. It is made for the one request and not kept. The App gets no new
 permission. Where it has less than the settings ask for, the delivery goes to the owner with this reason.
 
@@ -94,6 +100,9 @@ has it after all. The page of the delivery and `hub delivery show` have it.
   the change there, and the level does not show it.
 - GitHub makes sure of the commit only. Somebody who asks for changes, or sends the pull request to another branch, in
   the moment between the last look and the request comes too late, as with a merge by hand.
+- The Hub cannot know what a check tests. When one job passes and the one with the tests is skipped, that counts. Required
+  checks at GitHub name the ones that matter.
+- The text of the coder stays at the pull request and is not in the history of the base branch.
 - The base can have moved since CI ran, as with a merge by hand. Only a rule of GitHub that wants the
   branch up to date prevents that. The Hub does not update the branch, so the owner gets such a pull request.
 - Notes of a passing review are read by nobody before the merge. They stay on the page of the delivery.

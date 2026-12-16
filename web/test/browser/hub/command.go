@@ -28,6 +28,7 @@ type command struct {
 	Try *struct { // a merge rule takes up the commit of the delivery, and leaves it to the owner or not
 		Issue   int
 		Refused string
+		Waits   bool // GitHub was not asked yet
 	}
 	Project *struct { // make it, or give it another repository
 		Name, Repo string

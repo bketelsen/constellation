@@ -186,7 +186,8 @@ round, before a pull request opens and before a reviewer spends anything.
   a squash merge, the title is what stays.
 - **The length.** The text can have 50,000 characters, because GitHub has a limit and the Hub adds
   some lines.
-- **Closing words.** The title and the text may not close another issue than the approved one.
+- **Closing words.** The title and the text may not close another issue than the approved one, also not
+  as `GH-9`, without a space or with an unusual one.
 
 ### Merging by a rule
 
@@ -200,8 +201,10 @@ Without a rule the Hub merges nothing, and there is none until the owner turns o
   stored first. The delivery stays in `verifying` and waits for the merge, without the label. A delivery that is
   `ready` already stays the owner's.
 - **The last look.** Each pass of the engine looks again at the pull request, its reviews and its CI, then at the rule, the
-  diff and its level. With the token for the merge in hand it looks once more at the pull request and its base, and at what GitHub says about a merge. Then it asks for a squash of exactly
-  this commit.
+  diff and its level. With the token for the merge in hand it looks once more at the pull request and its base, and at what GitHub says about a merge. Labels count there too: one on the issue or the pull
+  request that asks for a stricter level than the rule's leaves the commit to the owner. Then it asks for a squash of exactly this commit.
+- **The message** is the Hub's own: the checked title, the line that closes the issue, and the address of the pull request. A title
+  with square brackets or `***` is the owner's to merge, because commands such as `[skip ci]` stand there.
 - **Not now** for what can pass by itself, such as a base that has just changed: every 30 s for 15 minutes. After that, and at once for
   what only a person can change, the commit is the owner's: the label is set, and the reason of `ready` goes on with `The Hub did not merge it: …`.
 - **CI that runs again** and does not end in that time, or a GitHub that does not answer, leads to `needs_owner` as for any
@@ -262,10 +265,13 @@ review.
   GitHub starts them one after the other. And each check that the rules of the base branch
   require has passed. If the rule names an app, the check must come from it; a commit
   status does not say its app, so it counts only when the rule names none. A check that
-  somebody started by hand does not count for that. When nothing else has run, it is enough for `ready` and not for a [merge by a
-  rule](#merging-by-a-rule). The App cannot read an old branch protection:
+  somebody started by hand does not count for that. The App cannot read an old branch protection:
   there, a check that never starts is not missed. A rule that requires a workflow of
   another repository needs the owner, because the Hub cannot tell whether it passed.
+- **Was anything tested?** Only when a check of a `pull_request` or `push` run, a check of another app or a commit status ended
+  in success. A skipped or neutral one is no failure and no test. The Hub opens a draft, so a job that waits for its end is
+  skipped, and no new run starts then unless the workflow asks for one. Such a commit becomes `ready` with a reason that
+  says so, and no [rule](#merging-by-a-rule) merges it.
 - **One pull request for a branch.** With a second one for the same commit, nobody can tell
   whose CI it is, so the delivery waits and then needs the owner.
 - **Not CI:** the job `pr-triage` of frostyard/core, which judges CI.

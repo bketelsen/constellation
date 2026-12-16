@@ -538,6 +538,18 @@ test("the owner lets the Hub merge, and stops it", async () => {
   await shows("the Hub asked GitHub to merge it now. It is yours: <b>bob</b> asked for changes");
   await deliver(31, "Tenth", "merged");
 
+  // Only while the delivery waits for the merge is the Hub about to do it.
+  await deliver(33, "Eleventh", "ready");
+  await deliver(33, "Eleventh", "verifying");
+  await tell({ try: { issue: 33, waits: true } });
+  await page.goto(`${url}/#`);
+  await page.getByRole("link", { name: "Eleventh" }).click();
+  await shows("the Hub is about to merge it");
+  await deliver(33, "Eleventh", "needs_owner");
+  await shows("not merged by the Hub");
+  assert.equal(await page.getByText("the Hub is about to merge it").count(), 0);
+  await deliver(33, "Eleventh", "merged");
+
   // The answer gets lost, and the rule is off all the same.
   await page.goto(`${url}/#rules`);
   const sent: string[] = [];

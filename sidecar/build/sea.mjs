@@ -22,7 +22,23 @@ if (process.platform !== "linux") throw new Error(`no single executable for ${pr
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
-await build({
+// The library that shrinks the images of the read tool loads a WebAssembly file from beside
+// its script. When that is not there, pi takes one from the current directory: the checkout,
+// where the agent can write, so its code would run beside the model keys. So the bundle
+// itself has the file, and nothing looks for it.
+const imageLibrary = {
+  name: "image-library",
+  setup(bundler) {
+    bundler.onLoad({ filter: /[\\/]photon-node[\\/]photon_rs\.js$/ }, ({ path }) => {
+      const read = "const bytes = require('fs').readFileSync(path);";
+      const [before, after, ...more] = readFileSync(path, "utf8").split(read);
+      if (after === undefined || more.length > 0) throw new Error(`${path} no longer reads its WebAssembly file as this build expects`);
+      return { contents: `${before}const bytes = require("./photon_rs_bg.wasm");${after}`, loader: "js" };
+    });
+  },
+};
+
+const { metafile } = await build({
   entryPoints: [`${root}sidecar/src/main.ts`],
   outfile: `${dist}/sidecar.cjs`,
   bundle: true,
@@ -33,8 +49,12 @@ await build({
   banner: { js: 'const importMetaUrl = require("node:url").pathToFileURL(__filename).href;' },
   define: { "import.meta.url": "importMetaUrl", __PI_VERSION__: JSON.stringify(piVersion) },
   legalComments: "external",
+  loader: { ".wasm": "binary" },
+  plugins: [imageLibrary],
+  metafile: true,
   logLevel: "warning",
 });
+if (!Object.keys(metafile.inputs).some((file) => file.endsWith("/photon_rs_bg.wasm"))) throw new Error("the bundle has no photon_rs_bg.wasm");
 
 const blob = `${dist}/sea.blob`;
 const config = `${dist}/sea.json`;

@@ -66,7 +66,7 @@ func (f *fixture) delivered(client, id string) api.Delivery {
 func TestDeliveryHasItsTasks(t *testing.T) {
 	f := start(t, hub.Limits{})
 	client := f.client("laptop")
-	m := f.connected("a", 2)
+	m := f.connected("a", 1) // so the last task stays queued while the one before it runs
 	d := f.admit("Title", "why")
 
 	if got := f.delivered(client, d.ID); got.Tasks == nil || len(got.Tasks) != 0 {

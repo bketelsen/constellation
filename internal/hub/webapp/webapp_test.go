@@ -51,6 +51,9 @@ func TestServe(t *testing.T) {
 	if read(files, "1.2.4").files["index.html"].tag == page.Header.Get("ETag") {
 		t.Error("the page of another hubd has the same tag")
 	}
+	if read(files, "1.2.4").Version() == app.Version() {
+		t.Error("an open page would not reload for another hubd, and would show its old version")
+	}
 	if got := string(read(files, `"><x`).files["index.html"].body); strings.Contains(got, "<x") {
 		t.Errorf("the version is not escaped: %s", got)
 	}

@@ -252,7 +252,7 @@ rest is in
   repository holds no binaries.
 - **The footer** of every page says which version of `hubd` serves it. `hubd` writes its own version (set by
   `scripts/release.sh`, `0.0.0-dev` otherwise) into the `hubd-version` meta tag of the page, and
-  that version is part of the page's tag, so a browser gets the page again after an update.
+  that version is part of the page's tag and of the `app` version that every answer carries, so a browser gets the page again after an update, and an open tab loads itself again.
 - The page has a strict content policy, and text of issues and agents is only ever text.
 - **Tests:** the rules for state are functions without a browser, tested with `node --test`.
   `make test-web`, which CI runs, drives the built app in a browser against a Hub whose deliveries

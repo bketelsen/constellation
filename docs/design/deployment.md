@@ -53,7 +53,8 @@ who may use Incus and `sudo` there:
   checked against sums in the script. The agent programs come from npm by their version.
 - **Programs that a project's checks need** come from its [tool files](task-sandbox.md#tools-and-dependencies)
   or its `sandbox.prepare`, because a task cannot install packages. What only Debian has must be in the
-  VM, such as `erofs-utils` for `frostyard/updex`. It goes into the last line of `create.sh`, and by hand into each VM that
+  VM, such as `erofs-utils` for `frostyard/updex`, and Pango with a font for the window tests of
+  `frostyard/chairlift`. It goes into the last line of `create.sh`, and by hand into each VM that
   is there already, with `incus exec constellation-runner -- apt-get install PACKAGE`. Do not put it into
   `setup.sh`: a release that changes that file [has to be installed by hand](updater.md#design).
 

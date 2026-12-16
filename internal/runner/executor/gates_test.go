@@ -19,7 +19,7 @@ import (
 // own checkout. It sees no token and no sign-in.
 func TestGates(t *testing.T) {
 	s := newSteps(t)
-	task := s.task(runner.StepKindCode, "", sidecartest.Bash("touch helper; echo changed > ~/state; "+commit), sidecartest.Text(codeAnswer))
+	task := s.task(runner.StepKindCode, "", sidecartest.Bash("touch helper; echo changed > ~/state; "+commit), sidecartest.Submit(codeAnswer))
 	task.Spec.Project.Gates = []project.Gate{
 		{Name: new("good"), Run: new("grep -q more name.txt && git diff --quiet origin/main~0 origin/main && echo fine")},
 		{Name: new("needs a file"), Run: new("echo first; test -e helper || { echo 'helper is missing' >&2; exit 3; }")},
@@ -53,18 +53,18 @@ func TestGates(t *testing.T) {
 	s.clean()
 
 	// The coder has nothing to add to its commit. The gates still say what they say about it.
-	again := s.task(runner.StepKindCode, s.tip(branch), sidecartest.Text(codeAnswer))
+	again := s.task(runner.StepKindCode, s.tip(branch), sidecartest.Submit(codeAnswer))
 	again.Spec.Project.Gates = task.Spec.Project.Gates[:2]
 	result, err = s.e.Execute(t.Context(), again, ignore)
 	if err != nil || len(result.Step.Gates) != 2 || !result.Step.Gates[0].Passed || result.Step.Gates[1].Passed {
 		t.Errorf("without a new commit: %+v, %v", result.Step, err)
 	}
 	for _, kind := range []runner.StepKind{runner.StepKindPlan, runner.StepKindReview} {
-		answer, head := `{"plan":"x"}`, ""
+		answer, head := `{"blocked":null,"plan":"x"}`, ""
 		if kind == runner.StepKindReview {
-			answer, head = `{"verdict":"pass","findings":[]}`, s.tip(branch)
+			answer, head = `{"blocked":null,"verdict":"pass","findings":[]}`, s.tip(branch)
 		}
-		other := s.task(kind, head, sidecartest.Text(answer))
+		other := s.task(kind, head, sidecartest.Submit(answer))
 		other.Spec.Project.Gates = task.Spec.Project.Gates
 		if result, err := s.e.Execute(t.Context(), other, ignore); err != nil || result.Step.Gates != nil {
 			t.Errorf("%s runs gates: %+v, %v", kind, result.Step, err)
@@ -74,7 +74,7 @@ func TestGates(t *testing.T) {
 
 func TestAGateHasALimit(t *testing.T) {
 	s := newSteps(t)
-	task := s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Text(codeAnswer))
+	task := s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Submit(codeAnswer))
 	task.Spec.Project.Gates = []project.Gate{{Name: new("slow"), Run: new("echo begins; sleep 600 & wait"), Timeout: new(project.Duration("1s"))}, {Name: new("after"), Run: new("true")}}
 	result, err := s.e.Execute(t.Context(), task, ignore)
 	if err != nil || len(result.Step.Gates) != 2 || !result.Step.Gates[1].Passed {
@@ -88,7 +88,7 @@ func TestAGateHasALimit(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
 	stopped := errors.New("stopped while the gate ran")
-	task = s.task(runner.StepKindCode, s.tip(branch), sidecartest.Bash(commit), sidecartest.Text(codeAnswer))
+	task = s.task(runner.StepKindCode, s.tip(branch), sidecartest.Bash(commit), sidecartest.Submit(codeAnswer))
 	task.Spec.Project.Gates = []project.Gate{{Name: new("slow"), Run: new("curl --silent https://it-runs.invalid/; sleep 600")}}
 	before := s.tip(branch)
 	s.e.cfg.Logger = slog.New(slog.NewTextHandler(writer(func(line string) {
@@ -107,7 +107,7 @@ func TestAGateHasALimit(t *testing.T) {
 func TestAGateFailsAndAnotherCannotRun(t *testing.T) {
 	s := newSteps(t)
 	broken := project.Gate{Name: new("broken"), Run: new("true"), Timeout: new(project.Duration("no time"))}
-	task := s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Text(codeAnswer))
+	task := s.task(runner.StepKindCode, "", sidecartest.Bash(commit), sidecartest.Submit(codeAnswer))
 	task.Spec.Project.Gates = []project.Gate{{Name: new("red"), Run: new("false")}, broken, {Name: new("green"), Run: new("true")}}
 	result, err := s.e.Execute(t.Context(), task, ignore)
 	if err != nil || len(result.Step.Gates) != 3 || result.Step.Gates[0].Passed || result.Step.Gates[1].Passed || !result.Step.Gates[2].Passed {
@@ -117,14 +117,14 @@ func TestAGateFailsAndAnotherCannotRun(t *testing.T) {
 		t.Errorf("the second one says %q", out)
 	}
 	// Without a required gate that failed, nobody knows whether the commit passes.
-	task = s.task(runner.StepKindCode, s.tip(branch), sidecartest.Bash(commit), sidecartest.Text(codeAnswer))
+	task = s.task(runner.StepKindCode, s.tip(branch), sidecartest.Bash(commit), sidecartest.Submit(codeAnswer))
 	task.Spec.Project.Gates = []project.Gate{{Name: new("hint"), Run: new("false"), Required: new(false)}, broken}
 	if result, err = s.e.Execute(t.Context(), task, ignore); err == nil || len(result.Step.Gates) != 1 || string(*result.Step.Head) != s.tip(branch) {
 		t.Errorf("%+v, %v", result.Step, err)
 	}
 	// The same without a new commit.
 	head := s.tip(branch)
-	task = s.task(runner.StepKindCode, head, sidecartest.Text(codeAnswer))
+	task = s.task(runner.StepKindCode, head, sidecartest.Submit(codeAnswer))
 	task.Spec.Project.Gates = []project.Gate{{Name: new("green"), Run: new("true")}, broken}
 	if result, err = s.e.Execute(t.Context(), task, ignore); err == nil || len(result.Step.Gates) != 1 || string(*result.Step.Head) != head || result.Step.Title != nil {
 		t.Errorf("%+v, %v", result.Step, err)

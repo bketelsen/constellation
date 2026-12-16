@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "sidecar",
+  "correction": "pi converts the arguments of a tool call to the types of its schema before it checks them, so false becomes the text \"false\". A tool whose arguments are a result checks them as the model wrote them, in prepareArguments: a converted \"blocked\" ended a step as a question and dropped its commit.",
+  "evidence": "bketelsen/constellation#137, independent review of head 767682285e995a0e6774404cc626c48a657220a3",
+  "promoted_to": "internal/runner/executor/sandboxed_test.go"
+}

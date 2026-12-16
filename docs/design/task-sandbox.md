@@ -68,9 +68,9 @@ like name a port there, which a small program connects to a socket of the runner
 2. **Tools.** See below.
 3. **Checkout,** in a sandbox without network. It is on the branch of the step, with the
    base branch as `origin/<base>`. The commits are by the App's account.
-4. **Session,** with the network of the project. Claude Code and Codex get the form of a
-   step's answer as a JSON Schema. For pi, the prompt ends with the JSON object that the last
-   message must be.
+4. **Session,** with the network of the project. Every runtime gets the form of a step's answer
+   as the same JSON Schema: Claude Code and Codex with their own option, and pi as
+   [a tool that it must call](runner-sidecar.md#a-result-in-a-fixed-form).
 5. **Commits.** When all processes of the agent are gone, a sandbox without network writes
    the new commits to a bundle, also when the model failed or the task took too long. Outside, git reads it into `source.git`: at most 200 MiB,
    each object checked, and the newest commit must descend from the one that the task
@@ -113,7 +113,7 @@ one of them to no runner.
 | What happens | The result |
 | --- | --- |
 | The commit is on the branch | `done`, with the commit, the title and the text |
-| The commit is on the branch, but the model failed, the time was over, the last message cannot be used, or a new file that git hides is not in it | `failed`, with the commit |
+| The commit is on the branch, but the model failed, the time was over, the answer cannot be used, or a new file that git hides is not in it | `failed`, with the commit |
 | The runner did not see how its push ended | `failed`, with the commit |
 | It was cancelled while it pushed | `cancelled`, with the commit |
 | The branch has moved, or the history was rewritten | `failed`, and nothing is pushed |

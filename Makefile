@@ -1,6 +1,6 @@
 NODE_MAJOR := $(shell node -p "process.versions.node.split('.')[0]" 2>/dev/null)
 
-.PHONY: verify check ci generate check-generated test-go test-ts web test-web sidecar test-sidecar test-keys
+.PHONY: verify check ci generate check-generated test-go test-ts web test-web sidecar test-sidecar test-keys test-pi-result
 
 verify:
 	@if ! command -v node >/dev/null 2>&1; then echo "FAIL: make verify requires Node.js 22 or later and make; run: mise install"; exit 1; fi
@@ -64,6 +64,12 @@ test-keys: sidecar
 	sudo install -m 0711 sidecar/dist/constellation-sidecar $(KEYS_DIR)
 	SIDECAR_KEYS_CMD="$(KEYS_DIR)/node --disable-sigusr1 --no-global-search-paths $(KEYS_DIR)/sidecar/src/main.ts" $(KEYS_TEST)
 	SIDECAR_KEYS_CMD=$(KEYS_DIR)/constellation-sidecar $(KEYS_TEST)
+
+# Asks a real model of pi for 20 reviews, each in a sandbox, and says how many come back in
+# the right form. It costs money. MODEL is provider/id, and KEYS the file auth.json of pi.
+test-pi-result: sidecar
+	PI_TRIAL_MODEL="$(MODEL)" PI_TRIAL_KEYS="$(KEYS)" SANDBOX_TESTS=required SIDECAR_CMD="$(CURDIR)/sidecar/dist/constellation-sidecar" \
+		go test -count=1 -timeout 0 -v -run '^TestPiReviews$$' ./internal/runner/executor
 
 ci: verify
 	@if [ -n "$(BASE)" ]; then node scripts/check-corrections.mjs --base "$(BASE)"; fi

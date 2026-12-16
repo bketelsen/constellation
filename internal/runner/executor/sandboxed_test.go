@@ -704,7 +704,7 @@ func (s *steps) program(kind sidecar.ModelKind) vendors.Runtime {
 	s.t.Helper()
 	dir := s.t.TempDir()
 	r := vendors.Runtime{Kind: kind, Program: filepath.Join(dir, "program"), SignIn: filepath.Join(dir, "signin")}
-	if err := errors.Join(os.WriteFile(r.Program, []byte("#!/bin/bash\nsource /dev/stdin\n"), 0o700), os.Mkdir(r.SignIn, 0o700),
+	if err := errors.Join(os.WriteFile(r.Program, []byte("#!/bin/bash\n# As for a command of the agent.\nsource \"$CLAUDE_ENV_FILE\"\nsource /dev/stdin\n"), 0o700), os.Mkdir(r.SignIn, 0o700),
 		os.WriteFile(filepath.Join(r.SignIn, ".credentials.json"), []byte("old"), 0o600)); err != nil {
 		s.t.Fatal(err)
 	}

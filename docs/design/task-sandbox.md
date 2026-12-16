@@ -41,6 +41,7 @@ GitHub ◄── token to push ────┴── checks ◄──┼──�
 | `/usr`, a few files of `/etc` | the system | no |
 | the sidecar, the agent programs, and what `-programs` names | at the same path as outside | no |
 | `/run/constellation/signin` | the sign-in of Claude Code or Codex, for a task of that program | the program, yes; the agent's commands can neither read nor write it |
+| `/run/constellation/home` | the home of Claude Code and Codex themselves, which stays empty | no |
 | `/run/constellation/config` | the runner's settings for that program, and the form of the answer | no |
 
 There is nothing else: no other file of the machine, no process but its own, no variable of
@@ -147,6 +148,15 @@ programs.
   before it has said that it is on. For
   Codex, the runner tries the same settings at its start, without a model: a command in them
   must not be able to read the sign-in.
+- **The program and its commands have different homes and tools.** What the program starts by
+  itself, such as a shell, is outside of its own sandbox. So its `HOME` is an empty, read-only
+  directory, and its `PATH` has the programs of the system only: no folder in them is one that
+  the agent can write to. The commands of the agent get `/home/agent` and the project's tools,
+  through `CLAUDE_ENV_FILE` with Claude Code and `shell_environment_policy` with Codex. If a
+  program ignored that, its commands would lack their tools, and the sign-in would stay closed.
+  A trial on 2026-12-16 with Claude Code 2.1.346, Codex 0.171.0, a made-up sign-in and a made-up
+  model showed that neither program runs a startup file of a shell or a tool that the agent wrote,
+  and that the commands work as before.
 - **The sign-in is shared** by all tasks of a program, also while they run at once, because a
   program changes it at each refresh. A command cannot read the folder, so no task can read
   what another one left there.
@@ -266,6 +276,9 @@ when the project has a newer one and its last task is over.
   need one skip there (see the tests above), so they do not fail a local gate; CI runs them.
   Any other test that needs a Unix socket fails there, and the agent has to leave it to CI.
   The same goes for tests that need files of another user, with every runtime.
+- A home and a `PATH` without files of the agent do not help against a program that takes commands
+  from another place that the agent can write, such as the checkout or `/tmp`. What an agent
+  program starts there by itself has to be looked at again with each new version.
 - The program itself can read its sign-in, so a flaw in its own file tools would show it. That
   its commands cannot read it rests on a sandbox that Anthropic does not call a security
   boundary (ADR-0019).

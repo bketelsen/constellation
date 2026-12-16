@@ -15,10 +15,13 @@ export const again = 5_000;
 /** After this time the page gives up. */
 export const limit = 60 * 60_000;
 
-/** Sends until the outcome is known. late is called when the first answer does not come. */
-export async function perform(send: (signal: AbortSignal) => Promise<Response>, env: Env, late: () => void): Promise<Outcome> {
-  const end = env.now() + limit;
-  for (let lost = false; env.now() < end; ) {
+/**
+ * Sends until the outcome is known. late is called when the first answer does not come. before is
+ * when the request was sent first, if that was by a page that was loaded again since.
+ */
+export async function perform(send: (signal: AbortSignal) => Promise<Response>, env: Env, late: () => void, before?: number): Promise<Outcome> {
+  const end = (before ?? env.now()) + limit;
+  for (let lost = before !== undefined; env.now() < end; ) {
     const running = new AbortController();
     const timer = env.setTimer(() => running.abort(), Math.min(patience, end - env.now()));
     const timeout = new Promise<never>((_, fail) => running.signal.addEventListener("abort", () => fail(new Error("no answer"))));
@@ -39,7 +42,8 @@ export async function perform(send: (signal: AbortSignal) => Promise<Response>, 
     }
     if (!lost) late();
     lost = true;
-    await new Promise<void>((done) => env.setTimer(done, Math.max(0, Math.min(again, end - env.now()))));
+    if (env.now() >= end) break;
+    await new Promise<void>((done) => env.setTimer(done, Math.min(again, end - env.now())));
   }
   return { status: "unknown", text: "For an hour the Hub has not said whether it has done this, and this page does not ask any more." };
 }
@@ -60,50 +64,86 @@ export interface Action {
   turn?: number;
 }
 
-/** The actions of the page by what they are about, also while another page is open. */
+/** A request whose outcome is not known. It is the same each time that it is sent. */
+interface Open {
+  path: string;
+  body: { changeId: string };
+  began: number;
+}
+
+export type Send = (path: string, body: object, signal: AbortSignal) => Promise<Response>;
+
+/** So long after the last key the owner still writes. */
+export const writing = 60_000;
+
+/**
+ * The actions of the page by what they are about, also while another page is open. The tab keeps
+ * the open ones and the notes, so a page that is loaded again goes on with them.
+ */
 export class Actions {
-  /** Keeps what the owner has typed, also when the page loads itself again. */
-  readonly #notes: Pick<Storage, "getItem" | "setItem" | "removeItem">;
-  #turn = 0;
-  readonly #all = new Map<string, Action>();
+  readonly #tab: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   readonly #env: Env;
+  readonly #send: Send;
   readonly #changed: () => void;
   readonly #done: () => void;
+  readonly #all = new Map<string, Action>();
+  readonly #open: Map<string, Open>;
+  #turn = 0;
+  #wrote = -Infinity;
 
-  constructor(env: Env, notes: Pick<Storage, "getItem" | "setItem" | "removeItem">, changed: () => void, done: () => void) {
-    this.#notes = notes;
+  constructor(env: Env, tab: Pick<Storage, "getItem" | "setItem" | "removeItem">, send: Send, changed: () => void, done: () => void) {
     this.#env = env;
+    this.#tab = tab;
+    this.#send = send;
     this.#changed = changed;
     this.#done = done;
+    this.#open = new Map(JSON.parse(tab.getItem("open") ?? "[]") as [string, Open][]);
+  }
+
+  /** Goes on with what was open when the page was loaded again. */
+  resume(): void {
+    for (const [key, open] of this.#open) void this.#run(key, open, true);
   }
 
   get(key: string): Action | undefined {
     return this.#all.get(key);
   }
 
-  /** An outcome would be lost if the page loaded itself again. */
+  /** The page must not load itself again now. */
   get busy(): boolean {
-    return [...this.#all.values()].some((a) => a.state === "sending" || a.state === "late");
+    return this.#open.size > 0 || this.#env.now() - this.#wrote < writing;
   }
 
   /** What the owner has typed and not sent. */
   note(key: string): string {
-    return this.#notes.getItem(`note ${key}`) ?? "";
+    return this.#tab.getItem(`note ${key}`) ?? "";
   }
 
   write(key: string, note: string): void {
-    this.#notes.setItem(`note ${key}`, note);
+    this.#wrote = this.#env.now();
+    this.#tab.setItem(`note ${key}`, note);
     this.#changed();
   }
 
-  /** Asks the Hub once for what is in the body. send gets it with the id. */
-  async ask(key: string, send: (body: { changeId: string }, signal: AbortSignal) => Promise<Response>): Promise<void> {
-    if (["sending", "late", "done"].includes(this.#all.get(key)?.state ?? "")) return;
-    this.#set(key, { state: "sending", text: "Sending." });
-    const body = { changeId: ulid(this.#env.now()) };
+  /** Asks the Hub once for what is in the body, which gets an id. */
+  async ask(key: string, path: string, body: object): Promise<void> {
+    if (this.#open.has(key) || this.#all.get(key)?.state === "done") return;
+    const began = this.#env.now();
+    const open = { path, body: { ...body, changeId: ulid(began) }, began };
+    this.#open.set(key, open);
+    this.#keep();
+    await this.#run(key, open, false);
+  }
+
+  async #run(key: string, open: Open, again: boolean): Promise<void> {
     const late = () => this.#set(key, { state: "late", text: "The Hub has not answered yet. This page asks again until it does, and the Hub does it only once." });
-    const outcome = await perform((signal) => send(body, signal), this.#env, late);
-    if (outcome.status === "done") this.#notes.removeItem(`note ${key}`);
+    if (again) late();
+    else this.#set(key, { state: "sending", text: "Sending." });
+    const outcome = await perform((signal) => this.#send(open.path, open.body, signal), this.#env, late, again ? open.began : undefined);
+    this.#open.delete(key);
+    if (outcome.status === "done") this.#tab.removeItem(`note ${key}`);
+    this.#keep();
+    this.#wrote = -Infinity;
     this.#set(key, { state: outcome.status, text: outcome.status === "done" ? "Done." : outcome.text, turn: this.turn() });
     this.#done();
   }
@@ -116,6 +156,10 @@ export class Actions {
   /** The page has the answer to a request of this turn, so it shows what was done before. */
   answered(turn: number): void {
     for (const [key, a] of this.#all) if (a.state === "done" && turn > a.turn!) this.#all.delete(key);
+  }
+
+  #keep(): void {
+    this.#tab.setItem("open", JSON.stringify([...this.#open]));
   }
 
   #set(key: string, action: Action): void {

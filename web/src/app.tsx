@@ -5,7 +5,7 @@ import { DeliveryPage } from "./delivery.tsx";
 import { Frame } from "./frame.tsx";
 import { HomePage } from "./home.tsx";
 import { type Answer, type Env, type Shown, View } from "./view.ts";
-import { Signals, delivery, home, pair } from "./hub.ts";
+import { Signals, change, delivery, home, pair } from "./hub.ts";
 import { clean, deliveryIn, groups, pairingCode } from "./words.ts";
 
 const root = document.getElementById("app")!;
@@ -20,7 +20,7 @@ let notice: string | undefined;
 const version = document.querySelector<HTMLMetaElement>("meta[name=version]")!.content;
 let view: Pick<View<unknown>, "open" | "close" | "signal" | "ask"> | undefined;
 let draw = () => {};
-const actions = new Actions(env, sessionStorage, () => draw(), () => view?.ask());
+const actions = new Actions(env, sessionStorage, change, () => draw(), () => view?.ask());
 
 /** Makes the view of a page, which then gets the answers and the signals. */
 function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<Answer<T>>, page: (shown: Shown<T>) => ComponentChild, title: (value: T) => string): void {
@@ -38,8 +38,7 @@ function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<A
     shown = next;
     // The Hub has another version of the app: this page is old. A Hub without the app has none.
     // It waits while the owner writes, or while the outcome of an action is not known.
-    const writes = document.activeElement instanceof HTMLTextAreaElement;
-    if (next.value?.app && next.value.app !== version && !writes && !actions.busy) location.reload();
+    if (next.value?.app && next.value.app !== version && !actions.busy) location.reload();
     if (next.value) actions.answered(turns.get(next.value)!);
     if (next.refused && next.refused.code !== 404) signals.close();
     else if (next.fresh && !document.hidden) signals.open(); // also after a browser gave up on the stream
@@ -129,3 +128,4 @@ document.addEventListener("visibilitychange", front);
 window.addEventListener("online", () => view?.ask());
 window.addEventListener("hashchange", () => void start());
 void start();
+actions.resume();

@@ -767,8 +767,8 @@ func (j *ProjectVersion) UnmarshalJSON(value []byte) error {
 type RetryDelivery struct {
 	// Made by the page for this change. The same request again changes nothing and is
 	// answered as the first one, so a page that lost the answer can ask again.
-	// Refused when its time is more than a day from the Hub's. A browser must send
-	// one.
+	// Refused when the Hub does not know it and its time is more than a day from the
+	// Hub's. A browser must send one.
 	ChangeID *events.Ulid `json:"changeId,omitzero"`
 
 	// What the coder has to do, or the steward when there is no plan yet. A ready

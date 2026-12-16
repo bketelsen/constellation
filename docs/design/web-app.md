@@ -121,9 +121,10 @@ shows answers, and events only tell it to ask.
   request with the same id until it has the outcome, which can be a new delivery. The Hub does
   it once. After a lost answer, only a Hub that has looked for the id can refuse (409 or 502);
   with any other answer the page asks again. After an hour the page gives up, and says that it
-  does not know the outcome. While an outcome is open, or the owner is in the field for a note, the
-  page does not load itself again for a new version of the app. The tab keeps a note that was not
-  sent.
+  does not know the outcome. While an outcome is open, and for a minute after the last key in the
+  field for a note, the page does not load itself again for a new version of the app. The tab keeps
+  an open request with its id, and a note that was not sent. A page that is loaded again in it goes
+  on with both.
 - **A transcript** is the stream `task/<id>` from its first event, like `hub tail`. It goes on
   after the last event that the page has, also when the stream was silent for 45 seconds. The
   answer for the delivery has the number of the last event of each task. Until the page has

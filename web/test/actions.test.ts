@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Actions, again, limit, patience, perform, ulid } from "../src/actions.ts";
+import { Actions, again, limit, perform, ulid, writing } from "../src/actions.ts";
 
 const settled = () => new Promise((done) => setImmediate(done));
 
@@ -93,32 +93,79 @@ function storage() {
   return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
 }
 
+/** The actions of a page that a tab has loaded, and what they sent. */
+function page(env: ReturnType<typeof world>["env"], tab: ReturnType<typeof storage>, ...says: Say[]) {
+  const { send, asked } = hub(...says);
+  const sent: string[] = [];
+  let done = 0;
+  const actions = new Actions(env, tab, (path, body, signal) => (sent.push(`${path} ${JSON.stringify(body)}`), send(signal)), () => {}, () => done++);
+  return { actions, asked, sent, done: () => done };
+}
+
 test("one action at a time, with one id, until the page shows it", async () => {
   const { env, pass } = world();
-  const notes = storage();
-  let done = 0;
-  const actions = new Actions(env, notes, () => {}, () => done++);
-  const { send, asked } = hub("lost", 200);
-  const ids: string[] = [];
-  const ask = () => actions.ask("d", (body, signal) => (ids.push(body.changeId), send(signal)));
+  const { actions, sent, done } = page(env, storage(), "lost", 200);
   actions.write("d", "Less.");
   actions.write("e", "More.");
-  assert.equal(new Actions(env, notes, () => {}, () => {}).note("d"), "Less.", "a page that was loaded again has the note");
-  void ask();
-  void ask();
+  void actions.ask("d", "/retry", { note: "Less." });
+  void actions.ask("d", "/retry", { note: "Less." });
   await settled();
-  assert.deepEqual([asked.length, actions.get("d")!.state, actions.busy], [1, "late", true]);
+  assert.deepEqual([sent.length, actions.get("d")!.state, actions.busy], [1, "late", true]);
   const before = actions.turn();
   await pass(again);
   await settled();
-  assert.deepEqual([asked.length, new Set(ids).size, actions.get("d")!.state, actions.busy, done], [2, 1, "done", false, 1]);
+  assert.deepEqual([sent.length, new Set(sent).size, actions.get("d")!.state, actions.busy, done()], [2, 1, "done", false, 1]);
   assert.deepEqual([actions.note("d"), actions.note("e")], ["", "More."]);
-  void ask();
+  void actions.ask("d", "/retry", {});
   actions.answered(before); // asked for before it was done, if also at the same time
   assert.equal(actions.get("d")!.state, "done");
   actions.answered(actions.turn());
   assert.equal(actions.get("d"), undefined);
-  assert.equal(asked.length, 2);
+  assert.equal(sent.length, 2);
+});
+
+test("a page that is loaded again goes on with the same request", async () => {
+  const { env, pass } = world();
+  const tab = storage();
+  const first = page(env, tab, "silent");
+  first.actions.write("d", "Less.");
+  void first.actions.ask("d", "/retry", { note: "Less." });
+  await settled();
+  // 401 is no outcome, because the first page may have got through.
+  const second = page(env, tab, 401, 200);
+  assert.equal(second.actions.note("d"), "Less.");
+  second.actions.resume();
+  await settled();
+  assert.deepEqual([second.actions.get("d")!.state, second.actions.busy], ["late", true]);
+  await pass(again);
+  await settled();
+  assert.deepEqual([second.sent, second.actions.get("d")!.state, second.actions.note("d")], [[first.sent[0], first.sent[0]], "done", ""]);
+  const third = page(env, tab, 200);
+  third.actions.resume();
+  assert.deepEqual([third.sent.length, third.actions.busy], [0, false]);
+});
+
+test("the hour goes on while the page is loaded again", async () => {
+  const { env, pass } = world();
+  const tab = storage();
+  void page(env, tab, "silent").actions.ask("d", "/retry", {});
+  await pass(limit - 1);
+  const { actions, sent } = page(env, tab, "silent");
+  actions.resume();
+  await pass(1);
+  await settled();
+  assert.deepEqual([sent.length, actions.get("d")!.state, actions.busy], [1, "unknown", false]);
+});
+
+test("a page that nobody writes on can load itself again", async () => {
+  const { env, pass } = world();
+  const { actions } = page(env, storage());
+  assert.equal(actions.busy, false);
+  actions.write("d", "Less.");
+  await pass(writing - 1);
+  assert.equal(actions.busy, true);
+  await pass(1);
+  assert.equal(actions.busy, false);
 });
 
 test("an id has its time", () => {

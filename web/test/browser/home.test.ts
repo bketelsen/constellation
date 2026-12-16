@@ -222,6 +222,7 @@ test("the owner decides, and lost answers change nothing", async () => {
   });
   await send.click();
   await shows("The Hub has not answered yet.");
+  await page.reload(); // as a phone does by itself
   for (const n of [2, 3]) {
     await page.clock.runFor(5_500);
     for (const limit = Date.now() + 5_000; sent.length < n; await page.waitForTimeout(20)) assert.ok(Date.now() < limit, `${sent.length} requests`);

@@ -1,7 +1,6 @@
 import type { Delivery } from "@constellation/schema/api";
 import { useState } from "preact/hooks";
 import type { Actions } from "./actions.ts";
-import { change } from "./hub.ts";
 import { clean } from "./words.ts";
 
 /** What the owner can do with a delivery now. */
@@ -12,10 +11,10 @@ export function Decide({ value: d, fresh, actions }: { value: Delivery; fresh: b
   const action = actions.get(id);
   const waits = action?.state === "sending" || action?.state === "late" || action?.state === "done";
   const off = !fresh || waits;
-  const retry = () => void actions.ask(id, (body, signal) => change(`/v1/deliveries/${id}/retry`, { ...body, note }, signal));
+  const retry = () => void actions.ask(id, `/v1/deliveries/${id}/retry`, { note });
   const cancel = () => {
     setSure(false);
-    void actions.ask(id, (body, signal) => change(`/v1/deliveries/${id}/cancel`, body, signal));
+    void actions.ask(id, `/v1/deliveries/${id}/cancel`, {});
   };
   const said = action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"} role="status">{clean(action.text)}</p>;
   if (status.waitsFor === "nothing") return said ? <section>{said}</section> : null;

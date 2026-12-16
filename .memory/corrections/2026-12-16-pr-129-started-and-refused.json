@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A change that begins with a request to GitHub must look for its id again before it reports a failure, and one such change runs at a time. Otherwise the same request that comes twice at once, or one whose delivery was stored and then could not be read, is answered as refused although it has started the work.",
+  "evidence": "bketelsen/constellation#129, cross-review of head 313b54e3da3bf32f3abb0d504f021a490bd7e62d",
+  "promoted_to": "internal/hub/delivery/desk_test.go"
+}

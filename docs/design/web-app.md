@@ -112,8 +112,8 @@ shows answers, and events only tell it to ask.
   lost, or a change that has none, such as a runner that is gone, shows at the next request.
 - **Signals** are the events of the streams `delivery/…`, `task-state/…` and `project/…`, also
   of ones that are new, from the end of the log on. The page opens the stream before its first `GET`, so nothing falls between the
-  two. Signals within one second become one request. The pages about issues ask at intervals only,
-  because each of their answers is a question to GitHub.
+  two. Signals within one second become one request. The pages about issues have no
+  signals, because each of their answers is a question to GitHub.
 - **One request at a time for each view.** It ends after 10 seconds without an answer. A
   signal, or the interval, that comes while a request runs leads to one more after it. An
   answer that is older than the one on the page is dropped.

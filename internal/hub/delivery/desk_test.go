@@ -21,6 +21,7 @@ type shelf struct {
 	all   map[string]delivery.OpenIssue // by owner/name#number
 	down  map[string]bool
 	reads int
+	read  func() // during a read
 }
 
 func (s *shelf) OpenIssues(_ context.Context, repo string) (issues []delivery.OpenIssue, more bool, err error) {
@@ -37,6 +38,9 @@ func (s *shelf) OpenIssues(_ context.Context, repo string) (issues []delivery.Op
 
 func (s *shelf) OpenIssue(_ context.Context, repo string, number int) (delivery.OpenIssue, error) {
 	s.reads++
+	if s.read != nil {
+		s.read()
+	}
 	if s.down[repo] {
 		return delivery.OpenIssue{}, errDown
 	}
@@ -133,8 +137,26 @@ func TestTheOwnerStartsAnIssue(t *testing.T) {
 	if _, err := desk.Start(gone, delivery.Start{Project: "web", Number: 7, Digest: read.Digest(), Browser: "phone", ChangeID: id}); !errors.Is(err, delivery.ErrUnsure) {
 		t.Errorf("a lookup that fails: %v", err)
 	}
-	// A new one starts it again.
+	// The same request starts it while this one is at GitHub, and then the issue changes. This one
+	// must not say that nothing has started. Each desk has a lock of its own.
 	gh.down["acme/web"] = false
+	w.clock.Advance(time.Minute)
+	twice := delivery.Start{Project: "web", Number: 7, Digest: read.Digest(), Browser: "phone", ChangeID: newID()}
+	var one store.Delivery
+	gh.read = func() {
+		gh.read = nil
+		one, err = (&delivery.Desk{Engine: w.engine, GitHub: gh}).Start(ctx, twice)
+		w.ok(err)
+		gh.all["acme/web#7"] = delivery.OpenIssue{Number: 7, Title: "Another"}
+	}
+	if late, err := desk.Start(ctx, twice); err != nil || late.ID != one.ID {
+		t.Errorf("the same start, whose issue has changed since: %s, %v", late.ID, err)
+	}
+	gh.all["acme/web#7"] = read
+	_, err = w.engine.Cancel(ctx, one.ID, "")
+	w.ok(err)
+
+	// A new one starts it again.
 	w.clock.Advance(time.Minute)
 	if next, err := ask(func(*delivery.Start) {}); err != nil || next.ID == d.ID {
 		t.Errorf("a new start after the end: %s, %v", next.ID, err)

@@ -285,8 +285,11 @@ client token can be that of an agent. What a start does is in
 | `GET /v1/issues/{project}/{number}` | 200 with an `Issue`: also the text, and the digest of the title and the text. 404: no such open issue. 502: GitHub does not answer |
 | `POST /v1/issues/{project}/{number}/start` with a `StartIssue` | 200 with the `DeliverySummary` of the new delivery, or of the open one that the issue has. 409: the digest is not that of the issue now, the issue is not open any more, or the id of the change is refused. 500 and 502: as for a retry |
 
-- Each answer asks GitHub, for at most 8 seconds, so a page asks for them every 30 seconds and
-  not at each event.
+- Each answer asks GitHub, for at most 8 seconds. So a page asks for them when it opens or comes
+  back to the front, after a start, every 30 seconds, and 5 seconds after a request without an
+  answer, but not at each event.
+- The Hub does one start at a time, and looks for the id once more when one fails. So the same
+  request that comes twice at once is not refused when one of the two has started the delivery.
 - The [id of a change](#deliveries-in-the-api) has the same rules here. A start that is sent again
   gets its delivery without a look at GitHub, also when that delivery has ended.
 

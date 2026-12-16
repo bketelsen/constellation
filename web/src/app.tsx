@@ -100,7 +100,7 @@ function open(): void {
   draw();
 }
 
-const signals = new Signals(() => signalled && view?.signal(), () => view?.ask());
+const signals = new Signals(() => signalled && view?.signal(), () => signalled && view?.ask());
 
 function front(): void {
   if (document.hidden) {

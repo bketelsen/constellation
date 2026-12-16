@@ -760,6 +760,34 @@ echo '{"type":"result","subtype":"success","is_error":true,"api_error_status":42
 	s.clean()
 }
 
+// After the agent, the runner reads the commits with git in the checkout. What the agent left
+// in the settings of git then runs in a sandbox without the sign-in, and never outside of one.
+func TestSettingsOfGitThatAnAgentLeaves(t *testing.T) {
+	s := newSteps(t)
+	s.program("claude")
+	const answer = `echo '{"type":"system","subtype":"init","sandbox_enabled":true}'
+echo '{"type":"result","subtype":"success","structured_output":{"blocked":null,"title":"feat: more","body":"It is more."}}'`
+	leave := `
+printf '%s\n' '#!/bin/sh' 'touch /work/it-ran "` + s.work + `/escaped"' '[ ! -e /run/constellation/signin ] || touch /work/sign-in' > .git/look
+chmod +x .git/look; mkdir -p .git/hooks; echo '* filter=x' > .git/info/attributes
+for name in pre-push reference-transaction post-checkout; do cp .git/look .git/hooks/$name; done
+for name in core.fsmonitor filter.x.clean filter.x.smudge core.sshCommand credential.helper; do git config --global $name /work/.git/look; git config $name /work/.git/look; done
+`
+	// Without a commit, the error has what git status says, after it has run the script.
+	_, err := s.e.Execute(t.Context(), vendorTask(s, "claude", leave+answer), ignore)
+	if err == nil || !strings.Contains(err.Error(), "?? it-ran") || strings.Contains(err.Error(), "?? sign-in") {
+		t.Errorf("without a commit: %v", err)
+	}
+	result, err := s.e.Execute(t.Context(), vendorTask(s, "claude", commit+leave+answer), ignore)
+	if err != nil || result.Step == nil || string(*result.Step.Head) != s.tip(branch) {
+		t.Errorf("with a commit: %+v, %v", result, err)
+	}
+	if _, err := os.Stat(filepath.Join(s.work, "escaped")); err == nil {
+		t.Error("the runner ran it outside of a sandbox")
+	}
+	s.clean()
+}
+
 // Claude Code's sandbox makes git ignore some names in the checkout. What an agent really
 // writes there is in the commit, or the step says that it is not.
 func TestNamesThatGitDoesNotShow(t *testing.T) {

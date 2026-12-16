@@ -1,7 +1,8 @@
 # Task sandbox
 
 Living document. Rationale: [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md),
-[ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md).
+[ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md),
+[ADR-0029](../adr/0029-run-git-where-the-sign-in-is-not.md).
 Contracts: [runner.schema.json](../../schema/runner.schema.json) (`Step`, `StepResult`,
 `GitAccessRequest` and `GitAccess`), [project.schema.json](../../schema/project.schema.json)
 (`Sandbox`), [schema/README.md](../../schema/README.md).
@@ -40,11 +41,37 @@ GitHub ◄── token to push ────┴── checks ◄──┼──�
 | `/cache` | the project's tools and dependencies | yes, into a layer that ends with the task |
 | `/usr`, a few files of `/etc` | the system | no |
 | the sidecar, the agent programs, and what `-programs` names | at the same path as outside | no |
-| `/run/constellation/signin` | the sign-in of Claude Code or Codex, for a task of that program | the program, yes; the agent's commands can neither read nor write it |
+| `/run/constellation/signin` | the sign-in of Claude Code or Codex, for a task of that program | the program, yes; the agent's commands, and what git starts, can neither read nor write it |
 | `/run/constellation/config` | the runner's settings for that program, and the form of the answer | no |
 
 There is nothing else: no other file of the machine, no process but its own, no variable of
 the runner, and no name of the machine. The root directory is read-only.
+
+### Git beside a sign-in
+
+Claude Code and Codex run git themselves, outside the sandbox that they have for the commands of
+the agent. Git runs commands that its settings name, and the agent can write settings. So in a
+sandbox with a sign-in, the runner's own program is at `/usr/bin/git` and, as `git`, first in
+`PATH` ([`git.go`](../../internal/runner/sandbox/git.go),
+[ADR-0029](../adr/0029-run-git-where-the-sign-in-is-not.md)):
+
+- When the folder of the sign-in has something in it, it starts the real git in one more
+  bubblewrap sandbox: everything is at its place and as writable as before, but that folder is
+  empty, and no process of the agent program is in sight. There is no network in it but the
+  socket of the proxy.
+- When the folder is empty or closed, as for the commands of the agent, it becomes the real git.
+
+So **what git runs for the agent program can still come from the checkout or the home, but it
+cannot read the sign-in**, whatever the setting is called and in whichever repository it is. An
+agent can commit, branch, rebase, merge and stash, and a project can set up hooks and settings of
+its own, as without all this.
+
+A trial on 2026-12-16 with Claude Code 2.1.346, Codex 0.171.0, a made-up sign-in and a made-up
+model showed both sides. Both programs turn off some settings of git, such as `core.fsmonitor`.
+Before this was built, a `filter` in the home's `.gitconfig` still ran in the git of each of them
+and read the sign-in, and for Codex so did one in `.git/config`. Now the same filter runs and
+finds no sign-in. In the trial the settings were there before the program started. Neither
+program ran git again after the agent's commands in those short sessions.
 
 ### The network
 
@@ -142,11 +169,13 @@ program with the prompt on its standard input, and turns the JSON lines that it 
 [events](../../schema/events.schema.json). The recordings in its `testdata` are from the real
 programs.
 
-- **The program's own sandbox is on.** It keeps the sign-in from the commands of the agent.
+- **The program's own sandbox is on.** It keeps the sign-in from the commands of the agent. What
+  the program's own git starts is outside of it, see [above](#git-beside-a-sign-in).
   The adapter stops Claude Code when it says that its sandbox is off, and takes no answer
   before it has said that it is on. For
   Codex, the runner tries the same settings at its start, without a model: a command in them
-  must not be able to read the sign-in.
+  must not be able to read the sign-in. For both programs it tries the same with a command that
+  git starts.
 - **The sign-in is shared** by all tasks of a program, also while they run at once, because a
   program changes it at each refresh. A command cannot read the folder, so no task can read
   what another one left there.
@@ -196,7 +225,7 @@ when the project has a newer one and its last task is over.
 ## Operational notes
 
 - **A VM with all of this** comes from the scripts in [Deployment](deployment.md).
-- **The machine** needs bubblewrap 0.11 or newer, git (tested with 2.47), and `mise` in `/usr` for
+- **The machine** needs bubblewrap 0.11 or newer, git at `/usr/bin/git` (tested with 2.47), and `mise` in `/usr` for
   projects that use it. The kernel must allow user namespaces without root, also
   inside a sandbox, where Claude Code and Codex make one of their own. On Ubuntu, that takes
   `sysctl kernel.apparmor_restrict_unprivileged_userns=0`, and the profile
@@ -266,6 +295,11 @@ when the project has a newer one and its last task is over.
   need one skip there (see the tests above), so they do not fail a local gate; CI runs them.
   Any other test that needs a Unix socket fails there, and the agent has to leave it to CI.
   The same goes for tests that need files of another user, with every runtime.
+- The git of the system comes before one that a project names in its `mise.toml`, in a task of
+  Claude Code or Codex.
+- The tools of a project come before those of the system in the `PATH` of the program itself, and
+  an agent can add to them. Git is safe from that. In the trial of 2026-12-16, neither program ran
+  another one that was put there, such as a `bwrap` or a `bash`.
 - The program itself can read its sign-in, so a flaw in its own file tools would show it. That
   its commands cannot read it rests on a sandbox that Anthropic does not call a security
   boundary (ADR-0019).
@@ -274,7 +308,8 @@ when the project has a newer one and its last task is over.
 
 - Rationale: [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md),
   [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md),
-  [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md)
+  [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md),
+  [ADR-0029](../adr/0029-run-git-where-the-sign-in-is-not.md)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json),
   [project.schema.json](../../schema/project.schema.json), [schema/README.md](../../schema/README.md)
 - Beside it: [Runner and sidecar](runner-sidecar.md), [Deliveries](deliveries.md), [Hub core](hub-core.md), [Deployment](deployment.md)

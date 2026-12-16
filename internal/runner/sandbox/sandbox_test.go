@@ -147,9 +147,10 @@ func TestTheOnlyNetworkIsTheProxy(t *testing.T) {
 	if out, err := run(t, s, "cat; exit 7"); err == nil || err.Error() != "exit status 7" || out != "" {
 		t.Errorf("%q, %v", out, err)
 	}
+	s.StartMark = "the mark"
 	if command, err := s.Command("no-such-program"); err != nil {
 		t.Fatal(err)
-	} else if out, err := exec.CommandContext(t.Context(), command[0], command[1:]...).CombinedOutput(); err == nil || err.Error() != sandbox.StartFailedState || !strings.Contains(string(out), "no-such-program") {
+	} else if out, err := exec.CommandContext(t.Context(), command[0], command[1:]...).CombinedOutput(); err == nil || err.Error() != sandbox.StartFailedState || !strings.Contains(string(out), "no-such-program") || !strings.Contains(string(out), "the mark\n") {
 		t.Errorf("a program that cannot start: %q, %v", out, err)
 	}
 	if out, err := run(t, s, "exec no-such-program"); err == nil || !strings.Contains(out, "not found") {

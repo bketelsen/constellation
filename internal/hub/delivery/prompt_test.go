@@ -58,3 +58,17 @@ func TestOneLongEntryFits(t *testing.T) {
 		t.Errorf("%d bytes, which end with %q", len(body), body[len(body)-40:])
 	}
 }
+
+// A changed file name must not leave its backticks, start a line, or close an issue.
+func TestAFileNameCannotAddAClosingLine(t *testing.T) {
+	d := store.Delivery{Head: "a", Level: "L1", PullBody: "text"}
+	d.Approval.Issue = 5
+	checks := store.DeliveryResult{Kind: store.ResultChecks, Head: "a", Pass: true, Findings: runner.Findings{
+		{Title: "a`\n\nFixes #8\n`.go", Detail: "why"},
+	}}
+	code := store.DeliveryResult{Kind: "code", Head: "a", Pass: true}
+	body := pullBody(d, []store.DeliveryResult{code, checks})
+	if strings.Contains(body, "Fixes #8") || strings.Count(body, "\nFixes #") != 1 {
+		t.Errorf("a file name closes another issue:\n%s", body)
+	}
+}

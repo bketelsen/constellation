@@ -180,9 +180,10 @@ A reviewer asks for a change only when it can name what goes wrong without it, a
 can happen in real use or through an attacker. When the last review of another commit passed it,
 for example because the steward then asked for something, the next reviewer gets that commit. It
 still reads the whole change, but asks for a change in the older part only when that does real
-harm. It ignores the pass when the branch does not contain that commit any more. When a review or
-the steward sent the commit back, the coder learns that this blocks, so that it also does what
-the repository asks for after such a finding in the same round.
+harm. It ignores the pass when the branch does not contain that commit any more. After a review or
+the steward has sent a commit back, each later coder is told to look for what the repository
+asks for after a blocking finding, beside the fix, and to say what it added. It gets the title of
+each such finding until then, with the commit.
 
 The text of the pull request ends with the line that closes the issue, the level, and at
 most the first 50 paths that are `L1` or `L2`, each with the reason that the repository gives. The title

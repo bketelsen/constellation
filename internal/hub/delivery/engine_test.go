@@ -631,10 +631,7 @@ func TestAReviewerKnowsWhatHasPassed(t *testing.T) {
 	ok := false     // and whether it passed
 	told := 0
 	for i, a := range w.asked {
-		const title, blocks = "# What has passed a review before", "they block"
-		if before := i > 0 && (w.asked[i-1].Kind == review || w.asked[i-1].Kind == accept); strings.Contains(a.prompt, blocks) != (a.Kind == code && before) {
-			t.Errorf("step %d (%s) says what blocks: %t", i+1, a.Kind, !before)
-		}
+		const title = "# What has passed a review before"
 		if want := a.Kind == review && ok; strings.Contains(a.prompt, title) != want || want && !strings.Contains(a.prompt, "`git diff "+last+" HEAD`") {
 			t.Errorf("step %d (%s) after a review of %s, passed %t: %s", i+1, a.Kind, last, ok, a.prompt)
 		} else if want {
@@ -646,6 +643,50 @@ func TestAReviewerKnowsWhatHasPassed(t *testing.T) {
 	}
 	if told != 1 {
 		t.Errorf("%d reviewers know of a commit that passed", told)
+	}
+}
+
+// A repository can ask for more than the fix after a blocking finding. The coder hears it until
+// the end, also when a later round is only about a gate, and not before a review.
+func TestACoderKnowsThatAReviewBlocked(t *testing.T) {
+	w := newWorld(t)
+	w.limits.Rounds = 4
+	w.boot()
+	w.wrong["0000000000000000000000000000000000000001"] = runner.Findings{{Title: "the title is wrong"}}
+	w.wrong["0000000000000000000000000000000000000003"] = runner.Findings{{Title: "a gate fails"}}
+	first := true
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		if s.Kind == review && first {
+			first = false
+			return finds(s, "an error is dropped")
+		}
+		return w.good(n, s)
+	}
+	w.run(w.admit(), ready)
+	w.wantKinds(code, code, review, code, code, review)
+	for i, want := range []bool{false, false, false, true, true, false} {
+		if got := strings.Contains(w.asked[i].prompt, "# What the repository asks for after a blocking finding") && strings.Contains(w.asked[i].prompt, "- review, at 0000000000000000000000000000000000000002: an error is dropped\n"); got != want {
+			t.Errorf("step %d: %t, want %t", i+1, got, want)
+		}
+	}
+
+	// Only the steward sends this one back.
+	w, id := hard(t)
+	w.run(id, ready)
+	if p := w.asked[7].prompt; w.asked[7].Kind != code || !strings.Contains(p, "- accept, at 0000000000000000000000000000000000000003: half of the issue is missing\n") {
+		t.Errorf("after the steward's check, the coder reads %s", p)
+	}
+
+	// The owner sends back what the reviewer has passed.
+	w = newWorld(t)
+	id = w.admit()
+	w.run(id, ready)
+	_, err := w.engine.Retry(ctx, id, "Less.")
+	w.ok(err)
+	w.run(id, ready)
+	w.wantKinds(code, review, code, review)
+	if strings.Contains(w.asked[2].prompt, "after a blocking finding") {
+		t.Error("no review has blocked")
 	}
 }
 

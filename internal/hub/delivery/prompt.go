@@ -72,10 +72,15 @@ func prompt(d store.Delivery, kind runner.StepKind, results []store.DeliveryResu
 		}
 		if len(d.Findings) > 0 {
 			b.WriteString("\n# Settle each of these\n\nWhen one is wrong, or when it comes from the place where a command runs and not from the change, make no new\ncommit for it and say why in your text. The owner then reads that.\n")
-			if kind == runner.StepKindCode && blocked(d, results) {
-				b.WriteString("\nThe repository's instructions can ask for more when a review finds something that blocks, such as a test or a\nrecord of it. A review has found some of these, and they block, so do that in the same round.\n")
-			}
 			write(&b, d.Findings)
+		}
+		if before := blocked(results); len(before) > 0 {
+			b.WriteString("\n# What the repository asks for after a blocking finding\n\nReviews of this branch have found something that blocks. Look in the repository's instructions for what they ask\nfor then beside the fix, such as a test or a file that records the finding. Search them for \"review\" and \"block\".\nAdd what this branch still lacks, also for findings that are fixed already. Your text says what you added, or that\nthe instructions ask for nothing more. What the reviews found until now:\n\n")
+			for _, r := range before {
+				for _, f := range r.Findings {
+					fmt.Fprintf(&b, "- %s, at %s: %s\n", r.Kind, r.Head, f.Title)
+				}
+			}
 		}
 	}
 	if failed != "" {
@@ -113,14 +118,14 @@ func strictPaths(d store.Delivery, results []store.DeliveryResult) runner.Findin
 	return nil
 }
 
-// blocked says whether a review or the steward's check sent the commit back.
-func blocked(d store.Delivery, results []store.DeliveryResult) bool {
-	for _, kind := range []runner.StepKind{runner.StepKindReview, runner.StepKindAccept} {
-		if r := said(results, d.Head, string(kind)); r != nil && !r.Pass {
-			return true
+// blocked returns the reviews and the steward's checks that have sent a commit back.
+func blocked(results []store.DeliveryResult) (out []store.DeliveryResult) {
+	for _, r := range results {
+		if !r.Pass && (r.Kind == string(runner.StepKindReview) || r.Kind == string(runner.StepKindAccept)) {
+			out = append(out, r)
 		}
 	}
-	return false
+	return out
 }
 
 // passed returns the commit of the last review of another commit, when that one passed, or "".

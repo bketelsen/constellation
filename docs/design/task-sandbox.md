@@ -92,7 +92,7 @@ A plan or a review has no steps 5 and 6. What its agent commits ends with the sa
 | It was cancelled while it pushed | `cancelled`, with the commit |
 | The branch has moved, or the history was rewritten | `failed`, and nothing is pushed |
 | No new commit, in a first round, or with a new file that git hides | `failed`, with what is not committed |
-| No new commit and no such file, in a later round | `done`, with the old commit: the Hub asks the owner |
+| No new commit and no such file, in a later round | `done`, with the old commit: the Hub asks the owner, or checks the commit when it has not done so yet |
 | The agent asks the owner something | `done` with `blocked`, and nothing is pushed |
 
 A commit beside `failed` or `cancelled` is only a hint. The Hub goes on from it when GitHub

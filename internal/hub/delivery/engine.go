@@ -64,8 +64,9 @@ type Config struct {
 	Logger *slog.Logger
 	// Owner is the login on GitHub of the one person whose approval counts.
 	Owner string
-	// Check says which risk level a diff has, L1 to L4, and what is wrong with it.
-	Check func(context.Context, store.Delivery, Diff) (level string, findings runner.Findings, err error)
+	// Check says which risk level a change has and what is wrong with it. asked has the
+	// titles of what it found for this delivery before.
+	Check func(d store.Delivery, diff Diff, asked []string) Checked
 	// Models has the models for each kind of step, the preferred one first. The
 	// next one is used when a task ends without a usable result.
 	Models map[runner.StepKind][]Model
@@ -245,6 +246,8 @@ type move struct {
 	models  []Model
 	results []store.DeliveryResult
 	givesUp bool
+	// failed is why the task before this one gave no usable result.
+	failed string
 }
 
 // advance moves one delivery until it has to wait, and returns until when.
@@ -347,6 +350,11 @@ func (e *Engine) save(ctx context.Context, m *move) (store.Delivery, error) {
 		if err := e.choose(ctx, m); err != nil {
 			return m.Delivery, err
 		}
+		results, err := e.Store.DeliveryResults(ctx, m.ID)
+		if err != nil {
+			return m.Delivery, err
+		}
+		m.task.Task.Prompt = prompt(m.Delivery, m.task.Step.Kind, append(results, m.results...), m.failed)
 	}
 	d, err := e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Task: m.task, Results: m.results, GivesUp: m.givesUp})
 	if errors.Is(err, store.ErrSpecTooLarge) {

@@ -254,7 +254,18 @@
         "title": { "type": "string", "minLength": 1, "maxLength": 256, "description": "code: the pull request's title." },
         "body": { "type": "string", "description": "code: the pull request's text." },
         "verdict": { "enum": ["pass", "changes"], "description": "review, accept." },
-        "findings": { "$ref": "#/$defs/Findings" }
+        "findings": { "$ref": "#/$defs/Findings" },
+        "gates": { "type": "array", "items": { "$ref": "#/$defs/GateResult" }, "description": "code: what each gate of the project said about head, in the project's order. The runner ran them, not the agent." }
+      }
+    },
+    "GateResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "passed"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "As in the project." },
+        "passed": { "type": "boolean" },
+        "output": { "type": "string", "description": "When it did not pass: how it ended, and the end of what it printed." }
       }
     },
     "Findings": {

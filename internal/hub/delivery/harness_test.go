@@ -48,8 +48,9 @@ type world struct {
 	limits delivery.Limits
 
 	// level and wrong are what the check says about a commit.
-	level string
-	wrong map[string]runner.Findings
+	level  string
+	wrong  map[string]runner.Findings
+	strict runner.Findings // what makes each change risky
 	// checks is called at the start of each check.
 	checks func(context.Context, store.Delivery)
 	// agents answers a task; nil means that no runner takes it yet.
@@ -113,11 +114,11 @@ func (w *world) boot() {
 func (w *world) config() delivery.Config {
 	return delivery.Config{Store: w.db, GitHub: w.gh, Clock: cmp.Or(w.ticks, clock.Clock(w.clock)), Owner: owner, Models: w.models, Limits: w.limits,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Wake: w.point,
-		Check: func(ctx context.Context, d store.Delivery, diff delivery.Diff) (string, runner.Findings, error) {
+		Check: func(d store.Delivery, diff delivery.Diff, _ []string) delivery.Checked {
 			if w.checks != nil {
 				w.checks(ctx, d)
 			}
-			return w.level, w.wrong[diff.Commits[0].SHA], nil
+			return delivery.Checked{Level: w.level, Strict: w.strict, Findings: w.wrong[diff.Commits[0].SHA]}
 		}}
 }
 

@@ -63,6 +63,11 @@
       "why": "auth: who may start work, and which results make a change ready for the owner"
     },
     {
+      "glob": "internal/hub/checks/**",
+      "level": "L2",
+      "why": "governance: the risk level of a change, which decides how strictly it is checked"
+    },
+    {
       "glob": "internal/hub/auth/**",
       "level": "L1",
       "why": "auth: the tokens of clients and runners"

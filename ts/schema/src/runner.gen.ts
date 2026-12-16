@@ -534,6 +534,10 @@ export interface StepResult {
    */
   verdict?: "pass" | "changes";
   findings?: Findings;
+  /**
+   * code: what each gate of the project said about head, in the project's order. The runner ran them, not the agent.
+   */
+  gates?: GateResult[];
 }
 /**
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
@@ -544,6 +548,21 @@ export interface Finding {
   detail: string;
   path?: string;
   line?: number;
+}
+/**
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "GateResult".
+ */
+export interface GateResult {
+  /**
+   * As in the project.
+   */
+  name: string;
+  passed: boolean;
+  /**
+   * When it did not pass: how it ended, and the end of what it printed.
+   */
+  output?: string;
 }
 /**
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
@@ -620,6 +639,10 @@ export interface StepResult1 {
    */
   verdict?: "pass" | "changes";
   findings?: Findings;
+  /**
+   * code: what each gate of the project said about head, in the project's order. The runner ran them, not the agent.
+   */
+  gates?: GateResult[];
 }
 /**
  * Runner -> Hub, POST /v1/runner/git-access with the runner's token (ADR-0020): access to the repository of a leased step. Not a message of the WebSocket.

@@ -125,6 +125,9 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 	if commit == "" || commit == src.start {
 		if badAnswer == nil && step.Head != nil {
 			// The Hub asks the owner, with what the coder says about it.
+			if said.Gates, err = e.gates(ctx, task, src, cache, string(*step.Head)); err != nil {
+				return result, err
+			}
 			said.Head, result.Step = step.Head, said
 			return result, nil
 		}
@@ -137,10 +140,15 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 	if maybe {
 		result.Step = &runner.StepResult{Kind: step.Kind, Head: new(runner.Commit(commit))}
 	}
-	if err = errors.Join(err, badAnswer); err == nil {
-		said.Head, result.Step = new(runner.Commit(commit)), said
+	if err = errors.Join(err, badAnswer); err != nil {
+		return result, err
 	}
-	return result, err
+	// After the push, so that the work is safe whatever happens now.
+	if said.Gates, err = e.gates(ctx, task, src, cache, commit); err != nil {
+		return result, err
+	}
+	said.Head, result.Step = new(runner.Commit(commit)), said
+	return result, nil
 }
 
 // keyHosts are the hosts of the model providers that pi can use with a key. Others need
@@ -153,12 +161,7 @@ var keyHosts = map[string]string{
 // session runs the agent in the sandbox, with the network that the project and its model
 // have.
 func (e *Executor) session(ctx context.Context, task hubclient.Task, box sandbox.Sandbox, dir string, emit func(events.Body) error) (string, error) {
-	hosts := slices.Clone(e.cfg.Sandbox.Hosts)
-	if own := task.Spec.Project.Sandbox; own != nil {
-		for _, host := range own.Hosts {
-			hosts = append(hosts, string(host))
-		}
-	}
+	hosts, prompt := e.hosts(task), task.Spec.Prompt
 	model, step := task.Spec.Model, task.Spec.Step
 	program, vendor := e.cfg.Sandbox.vendor(model.Kind)
 	needs, keys := program.Hosts(), map[string]string(nil)
@@ -178,6 +181,9 @@ func (e *Executor) session(ctx context.Context, task hubclient.Task, box sandbox
 		}
 	}
 
+	if step != nil && step.Kind == runner.StepKindCode {
+		prompt += gatesNote(task.Spec.Project.Gates)
+	}
 	box.Proxy, box.Source = filepath.Join(dir, "net"), ""
 	proxy, err := sandbox.Listen(box.Proxy, slices.Concat(hosts, needs), e.cfg.Logger.With("task", task.ID))
 	if err != nil {
@@ -191,13 +197,12 @@ func (e *Executor) session(ctx context.Context, task hubclient.Task, box sandbox
 			schema = answerSchema(step.Kind)
 		}
 		answer, err = program.Run(ctx, vendors.Task{Box: box, Dir: dir, Hosts: hosts, ID: task.ID, AgentID: task.Spec.AgentID, Model: *model.ID,
-			Prompt: task.Spec.Prompt, Schema: schema, Emit: emit, Stderr: e.cfg.Stderr, Clock: e.cfg.Clock})
+			Prompt: prompt, Schema: schema, Emit: emit, Stderr: e.cfg.Stderr, Clock: e.cfg.Clock})
 	} else {
 		command, commandErr := box.Command(e.cfg.Sidecar...)
 		if commandErr != nil {
 			return "", commandErr
 		}
-		prompt := task.Spec.Prompt
 		if step != nil {
 			prompt += answerFormat(step.Kind)
 		}

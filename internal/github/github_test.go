@@ -307,10 +307,41 @@ func TestDiff(t *testing.T) {
 		}
 		return answer{200, nil, obj{"total_commits": total, "commits": commits, "files": listed}}
 	}
+	list := "GET /repos/acme/web/contents/.github/risk-paths.json"
 	d, err := app.Diff(ctx, repo, "release/1", sha)
-	if err != nil || len(d.Commits) != 101 || d.Commits[100].SHA != sha || !slices.Equal(d.Files, []delivery.File{{Path: "new.go", Additions: 2, Removed: 1}, {Path: "old.go"}}) {
+	if err != nil || d.RiskPaths != nil || len(d.Commits) != 101 || d.Commits[100].SHA != sha || !slices.Equal(d.Files, []delivery.File{{Path: "new.go", Additions: 2, Removed: 1}, {Path: "old.go"}}) {
 		t.Errorf("%d commits, files %v, %v", len(d.Commits), d.Files, err)
 	}
+	for name, tc := range map[string]struct {
+		file obj
+		want string
+	}{
+		"a file":     {obj{"type": "file", "encoding": "base64", "content": "eyJh\nIjox\nfQ==\n"}, `{"a":1}`},
+		"empty":      {obj{"type": "file", "encoding": "base64", "content": ""}, ""},
+		"a link":     {obj{"type": "symlink", "target": "x"}, "error"},
+		"over 1 MB":  {obj{"type": "file", "encoding": "none", "content": ""}, "error"},
+		"not base64": {obj{"type": "file", "encoding": "base64", "content": "?"}, "error"},
+	} {
+		s.answers[list] = func(url map[string][]string, _ map[string]any) answer {
+			if url["ref"][0] != base { // the list of the change itself would make it less strict
+				return answer{500, nil, nil}
+			}
+			return answer{200, nil, tc.file}
+		}
+		d, err := app.Diff(ctx, repo, "release/1", sha)
+		if tc.want == "error" {
+			if err == nil {
+				t.Errorf("%s passes as the list %q", name, d.RiskPaths)
+			}
+		} else if err != nil || d.RiskPaths == nil || string(d.RiskPaths) != tc.want {
+			t.Errorf("%s: %q, %v", name, d.RiskPaths, err)
+		}
+	}
+	s.answers[list] = answer{500, nil, nil}
+	if _, err := app.Diff(ctx, repo, "release/1", sha); err == nil {
+		t.Error("a list that cannot be read passes as none")
+	}
+	delete(s.answers, list)
 	last = "another"
 	if _, err := app.Diff(ctx, repo, "release/1", sha); err == nil {
 		t.Error("a list without the commit itself passes as the whole change")
@@ -356,6 +387,9 @@ func TestLabelled(t *testing.T) {
 		issue(14, nil, nil, set("n", 10, person("ann")), event("ReopenedEvent", 11, person("ann"))),
 		issue(15, nil, nil, event("TransferredEvent", 9, person("bob")), event("ReopenedEvent", 9, person("bob")), set("o", 10, person("ann"))),
 	}
+	for n, labels := range map[int]obj{1: names("bug", "Level:L2", "level:l1", "level:L4"), 2: names("risk:high", "level:L3"), 3: names("level:L4"), 4: names("level:L5", "L1")} {
+		all[n-1]["labels"] = labels
+	}
 	s.graph = func(_ string, vars obj) any {
 		page := all[:5]
 		if vars["after"] != nil {
@@ -368,9 +402,9 @@ func TestLabelled(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []delivery.Issue{
-		{Number: 1, Key: "github:b", By: "ann"},
-		{Number: 2, Key: "github:c", By: "ann"},
-		{Number: 3, Key: "github:d", By: "ann", ChangedBy: "bob"},
+		{Number: 1, Key: "github:b", By: "ann", Level: "L1"},
+		{Number: 2, Key: "github:c", By: "ann", Level: "L2"},
+		{Number: 3, Key: "github:d", By: "ann", ChangedBy: "bob", Level: "L4"},
 		{Number: 4, Key: "github:e", By: "ann", ChangedBy: "ann"}, // it can hide an edit by somebody else
 		{Number: 5, Key: "github:f", By: "ann", ChangedBy: "ann"},
 		{Number: 6, Key: "github:g", By: "ann[bot]"},

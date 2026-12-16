@@ -115,9 +115,11 @@ runner with the most free slots gets the task.
      it ask for. The Hub does not measure what a task uses.
      A task from before the registry reserves what its stored spec says, and nothing
      for a value that is missing or not a whole number from 1.
-  6. **What no runner does yet.** A project with `hooks`, `gates`, `secrets` or
+  6. **What no runner does yet.** A project with `hooks`, `secrets` or
      `tools.mcp` waits in the queue, with a reason that names the field. It does
-     not run without them.
+     not run without them. The same holds for a gate with `use`, `when: tool.after`
+     or `maxAttempts`. Other gates run after a
+     [coding step](task-sandbox.md#the-projects-gates).
 
   When no runner fits, the reason is from the one that came furthest, such as
   `no runner with labels tool:podman`.

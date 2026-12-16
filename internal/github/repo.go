@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -314,6 +315,9 @@ func (a *App) Diff(ctx context.Context, repo, base, commit string) (d delivery.D
 			return delivery.Diff{}, err
 		}
 		if page == 1 { // the other pages have only commits
+			if d.RiskPaths, err = a.file(ctx, repo, from, delivery.RiskPathsFile); err != nil {
+				return delivery.Diff{}, err
+			}
 			if len(answer.Files) >= maxFiles {
 				return delivery.Diff{}, fmt.Errorf("the change has %d files or more, and GitHub lists no more than that", maxFiles)
 			}
@@ -339,6 +343,29 @@ func (a *App) Diff(ctx context.Context, repo, base, commit string) (d delivery.D
 	}
 }
 
+// file returns a file of a commit, or nil when there is none.
+func (a *App) file(ctx context.Context, repo, commit, path string) ([]byte, error) {
+	var answer struct {
+		Type     string `json:"type"`
+		Encoding string `json:"encoding"`
+		Content  string `json:"content"`
+	}
+	err := a.call(ctx, repo, "GET", fmt.Sprintf("/repos/%s/contents/%s?ref=%s", repo, path, commit), nil, &answer)
+	if isStatus(err, http.StatusNotFound) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if answer.Type != "file" || answer.Encoding != "base64" {
+		return nil, fmt.Errorf("%s of %s is no file that can be read", path, commit) // a link, or more than 1 MB
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(answer.Content, "\n", ""))
+	if raw == nil {
+		raw = []byte{} // an empty file is not the same as none
+	}
+	return raw, err
+}
+
 // Labelled returns the open issues that have a label now.
 func (a *App) Labelled(ctx context.Context, repo, name string) (issues []delivery.Issue, err error) {
 	var after *string
@@ -359,7 +386,7 @@ func (a *App) Labelled(ctx context.Context, repo, name string) (issues []deliver
 			} `json:"repository"`
 		}
 		if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,name:$name,followRenames:false){
-			issues(labels:[$label],states:OPEN,first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{number title body lastEditedAt editor`+who+`
+			issues(labels:[$label],states:OPEN,first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{number title body lastEditedAt editor`+who+` labels(first:100){nodes{name}}
 			timelineItems(itemTypes:[LABELED_EVENT,RENAMED_TITLE_EVENT,TRANSFERRED_EVENT,REOPENED_EVENT],last:100){nodes{__typename
 				...on LabeledEvent{id createdAt label{name} actor`+who+`}
 				...on RenamedTitleEvent{createdAt actor`+who+`}
@@ -383,11 +410,14 @@ func (a *App) Labelled(ctx context.Context, repo, name string) (issues []deliver
 }
 
 type issue struct {
-	Number        int        `json:"number"`
-	Title         string     `json:"title"`
-	Body          string     `json:"body"`
-	LastEditedAt  *time.Time `json:"lastEditedAt"`
-	Editor        *actor     `json:"editor"`
+	Number       int        `json:"number"`
+	Title        string     `json:"title"`
+	Body         string     `json:"body"`
+	LastEditedAt *time.Time `json:"lastEditedAt"`
+	Editor       *actor     `json:"editor"`
+	Labels       struct {
+		Nodes []label `json:"nodes"`
+	} `json:"labels"`
 	TimelineItems struct {
 		Nodes []struct {
 			Type      string    `json:"__typename"`
@@ -407,6 +437,13 @@ func (i issue) seen(o Owner, name string) (delivery.Issue, bool) {
 		if e.Type == "LabeledEvent" && e.Label.is(name) {
 			out.Key, out.By, set = "github:"+e.ID, o.name(e.Actor), e.CreatedAt
 			break
+		}
+	}
+	for _, l := range i.Labels.Nodes {
+		for name, level := range map[string]string{"level:L1": "L1", "level:L2": "L2", "risk:high": "L2", "level:L3": "L3", "level:L4": "L4"} {
+			if l.is(name) && (out.Level == "" || level < out.Level) {
+				out.Level = level
+			}
 		}
 	}
 	if out.Key == "" {

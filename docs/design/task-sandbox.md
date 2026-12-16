@@ -80,7 +80,29 @@ like name a port there, which a small program connects to a socket of the runner
    the branch to learn whether it arrived. It gives up after three refusals. While GitHub does not
    answer, it goes on for about half an hour, because the commit is nowhere else.
 
-A plan or a review has no steps 5 and 6. What its agent commits ends with the sandbox.
+7. **Gates.** See below.
+
+A plan or a review has no steps 5 to 7. What its agent commits ends with the sandbox.
+
+### The project's gates
+
+When the commit of a coding step is on the branch, the runner runs each command in the
+project's `gates`, one after the other, with
+[`gates.go`](../../internal/runner/executor/gates.go):
+
+- Each one gets a sandbox of its own, with a new checkout of that commit. So a file that the
+  coder did not commit does not help, and no gate sees what another one left.
+- It has the project's tools and its network, and no sign-in of an agent program.
+- It passes with the exit status 0. It fails with another one, and after its `timeout`, 30 min
+  by default. The result then has the last 8000 bytes that it printed, and the hosts that the
+  proxy refused.
+- When the sandbox or the checkout itself does not work, the step is `failed`, with the commit:
+  that says nothing about the change.
+
+The Hub decides [what a failed gate means](deliveries.md#checks-of-a-change). A task that is no
+step of a delivery has no commit that anybody keeps, so no gate runs for it. The catalog
+(`use`), `when: tool.after` and `maxAttempts` are not built: the Hub gives a project that has
+one of them to no runner.
 
 ### What a coding step reports
 
@@ -92,7 +114,8 @@ A plan or a review has no steps 5 and 6. What its agent commits ends with the sa
 | It was cancelled while it pushed | `cancelled`, with the commit |
 | The branch has moved, or the history was rewritten | `failed`, and nothing is pushed |
 | No new commit, in a first round, or with a new file that git hides | `failed`, with what is not committed |
-| No new commit and no such file, in a later round | `done`, with the old commit: the Hub asks the owner, or checks the commit when it has not done so yet |
+| No new commit and no such file, in a later round | `done`, with the old commit: the Hub asks the owner, or checks the commit when it has not done so yet, or when only the text has changed |
+| A gate did not run to its end, because the sandbox or the runner failed | `failed`, with the commit |
 | The agent asks the owner something | `done` with `blocked`, and nothing is pushed |
 
 A commit beside `failed` or `cancelled` is only a hint. The Hub goes on from it when GitHub
@@ -205,7 +228,8 @@ when the project has a newer one and its last task is over.
   to `storage.googleapis.com`, where anyone can own storage. A task that adds a dependency
   fails there, unless the owner adds the host to the project.
 - **Time.** `-task-time` is the most that a task may take, from its fetch to the agent's
-  answer, 2 hours by default. Reading the commits and pushing them has limits of its own.
+  answer, 2 hours by default. Reading the commits, pushing them and each gate have limits of
+  their own.
 - **Update the runners first.** One from before this design stops when it gets a project with
   a `sandbox` block. The Hub gives such a project only to a runner with the label `sandbox`.
 - **A failed preparation** fails the task, with the end of what it printed. The next task tries

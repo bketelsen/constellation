@@ -59,7 +59,16 @@ func TestMatchProject(t *testing.T) {
 		"more CPUs than free":         {sandbox, resources(new(4), nil), "no runner with free resources cpus: 4"},
 		"more memory than free":       {sandbox, resources(new(1), new(1025)), "no runner with free resources cpus: 1, memoryMiB: 1025"},
 		"hooks":                       {sandbox, func(p *project.ProjectSpec) { p.Hooks = []project.Hook{{}} }, "the project uses hooks, which no runner supports yet"},
-		"gates":                       {sandbox, func(p *project.ProjectSpec) { p.Gates = []project.Gate{{}} }, "the project uses gates, which no runner supports yet"},
+		"gates": {sandbox, func(p *project.ProjectSpec) {
+			p.Gates = []project.Gate{{Name: new("verify"), Run: new("make verify"), When: project.GateWhenDone}}
+		}, ""},
+		"a gate of a catalog": {sandbox, func(p *project.ProjectSpec) { p.Gates = []project.Gate{{Use: new("go-test")}} }, "the project uses gates with use, when: tool.after or maxAttempts, which no runner supports yet"},
+		"a gate after a tool": {sandbox, func(p *project.ProjectSpec) {
+			p.Gates = []project.Gate{{Name: new("a"), Run: new("b"), When: project.GateWhenToolAfter}}
+		}, "the project uses gates with use, when: tool.after or maxAttempts, which no runner supports yet"},
+		"a gate with attempts": {sandbox, func(p *project.ProjectSpec) {
+			p.Gates = []project.Gate{{Name: new("a"), Run: new("b"), MaxAttempts: new(2)}}
+		}, "the project uses gates with use, when: tool.after or maxAttempts, which no runner supports yet"},
 		"secrets":                     {sandbox, func(p *project.ProjectSpec) { p.Secrets = []project.SecretName{"x"} }, "the project uses secrets, which no runner supports yet"},
 		"mcp":                         {sandbox, func(p *project.ProjectSpec) { p.Tools = &project.Tools{Mcp: []string{"x"}} }, "the project uses tools.mcp, which no runner supports yet"},
 		"a step of a delivery":        {sandbox, nil, ""},

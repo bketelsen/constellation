@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/github"
+	"github.com/bketelsen/constellation/internal/hub/checks"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -50,17 +50,11 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 			models[runner.StepKind(kind)] = append(models[runner.StepKind(kind)], model)
 		}
 	}
-	engine, err := delivery.New(delivery.Config{Store: db, GitHub: app, Clock: clock.Real{}, Logger: logger, Owner: s.Owner.Login, Check: noCheck, Models: models, Wake: wake})
+	engine, err := delivery.New(delivery.Config{Store: db, GitHub: app, Clock: clock.Real{}, Logger: logger, Owner: s.Owner.Login, Check: checks.Change, Models: models, Wake: wake})
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &deliveries{app, engine, &delivery.Intake{Engine: engine, Issues: app, Label: s.Label}}, nil
-}
-
-// noCheck stops each delivery before its pull request: the checks of a diff are not built
-// yet, and nothing may pass without them.
-func noCheck(context.Context, store.Delivery, delivery.Diff) (string, runner.Findings, error) {
-	return "", nil, errors.New("this Hub cannot check a change yet")
 }
 
 func (d *deliveries) run(ctx context.Context, wg *sync.WaitGroup) {

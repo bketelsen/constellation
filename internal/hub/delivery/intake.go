@@ -31,6 +31,9 @@ type Issue struct {
 	Key, By string
 	// ChangedBy is who changed the issue since then, also when it was By.
 	ChangedBy string
+	// Level is the risk level that its labels name, if any: such a change gets a plan first.
+	// It does not matter who set them, because the level of the real change counts later.
+	Level string
 }
 
 // Intake starts a delivery for each issue that the owner labels.
@@ -130,6 +133,6 @@ func (i *Intake) take(ctx context.Context, project, repo, name string, issue Iss
 		return i.Issues.Refuse(ctx, repo, issue.Number, i.Label,
 			fmt.Sprintf("Constellation did not start: %s changed this issue after it got the label `%s`. Read it again, and set the label again if you still approve it.", issue.ChangedBy, i.Label))
 	}
-	_, _, err = i.Engine.Admit(ctx, store.Approval{Key: issue.Key, By: issue.By, Project: project, Repo: repo, Issue: issue.Number, Title: issue.Title, Body: issue.Body})
+	_, _, err = i.Engine.Admit(ctx, store.Approval{Key: issue.Key, By: issue.By, Project: project, Repo: repo, Issue: issue.Number, Title: issue.Title, Body: issue.Body, Level: issue.Level})
 	return err
 }

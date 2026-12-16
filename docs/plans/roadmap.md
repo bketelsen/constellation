@@ -129,9 +129,12 @@ A chat with one chief of staff, in the web app. The design, with the steps, is i
 [Chief](../design/chief.md), and follows
 [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md).
 
-**State on 2026-12-16:** step 1, "ask and answer", is built and off by default. It has run only with
-programs that play the model. [The first real run](../design/chief.md#the-first-real-run) and the time to the
-first words are open. Everything below that needs tools, cards or notes is planned.
+**State on 2026-12-16:** step 1, "ask and answer", is built and off by default.
+[The first real run](../design/chief.md#the-first-real-run) had ten questions with Sonnet, of about 3,800
+tokens each, and a median of 1.1 s to the first words. The facts of the deliveries were right, and three
+things in the words were wrong: names of fields, the last delivery where nobody had asked for it, and the
+claim that GitHub has an issue that does not exist. The rules were changed for them, and then all
+ten answers about made-up deliveries were right. Everything below that needs tools, cards or notes is planned.
 
 - The chief reads deliveries and projects through tools of the Hub, and cites the record it
   answers from. Proposals come with Phase 6.

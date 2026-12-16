@@ -1,6 +1,7 @@
 # Plugin host
 
-Living document. Rationale: [ADR-0017](../adr/0017-run-approved-plugins-as-unsandboxed-child-processes.md).
+Living document. Rationale: [ADR-0017](../adr/0017-run-approved-plugins-as-unsandboxed-child-processes.md),
+[ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md) (old transcripts).
 Contracts: [plugin.schema.json](../../schema/plugin.schema.json) and
 [schema/README.md](../../schema/README.md).
 
@@ -127,6 +128,8 @@ at most 16 events for a subscriber and hands over the next one when the plugin t
 the last. The others stay in the database, so a slow plugin is behind and nothing
 else waits for it. A plugin that started again goes on after the last event that
 was written to it. An event that was on its way at the crash does not come again.
+When the Hub removes [old transcripts](hub-core.md#old-transcripts), which is off without a flag, a plugin that is behind by
+at least a week can miss the events of them. The Hub does not tell it.
 
 ### Calls to the Hub
 
@@ -169,7 +172,7 @@ an event, the Hub's log or a terminal.
 
 ## References
 
-- Rationale: [ADR-0017](../adr/0017-run-approved-plugins-as-unsandboxed-child-processes.md)
+- Rationale: [ADR-0017](../adr/0017-run-approved-plugins-as-unsandboxed-child-processes.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - Contracts: [plugin.schema.json](../../schema/plugin.schema.json), [events.schema.json](../../schema/events.schema.json), [schema/README.md](../../schema/README.md)
 - Around it: [Hub core](hub-core.md)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)

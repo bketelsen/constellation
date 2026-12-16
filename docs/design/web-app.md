@@ -7,7 +7,7 @@ Living document. Rationale:
 Contracts: [api.schema.json](../../schema/api.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
-**Built so far:** steps 1 to 3, and of step 4 all but the order: the [address](hub-core.md#the-address-on-the-tailnet), the
+**Built so far:** steps 1 to 4: the [address](hub-core.md#the-address-on-the-tailnet), the
 [pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) and the page of a
 [delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it, and the
 [open issues](hub-core.md#issues-in-the-api), where the owner starts one. Each step of
@@ -93,7 +93,7 @@ text of the issue, and the owner starts exactly that:
   asked something is a retry with a note. The page says that it starts a full set of rounds.
 - **Cancel** asks once more, and says that the pull request stays open.
 - **Order:** each open delivery has a place, which is stored, and a new one goes to the end.
-  When several tasks of deliveries could start, the one whose delivery comes first does. Tasks
+  The card of each one that moves, but the first, has "Do this first". When several tasks of deliveries could start, the one whose delivery comes first does. Tasks
   that are not part of a delivery keep their place by age. The scheduler and the snapshot use
   the same rule ([ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)).
   The limits stay as they are, and a running task is never stopped for another.
@@ -180,7 +180,7 @@ Each is a pull request or a few, and leaves something that works.
 2. **The app, read-only** (built), on the tailnet address and on loopback. Pairing, home with the
    first, second and fourth group, and the bar for a lost connection.
 3. **A delivery's page** (built), with the transcript, time and tokens.
-4. **Actions:** retry with a note, cancel, start an issue (built), change the order.
+4. **Actions:** retry with a note, cancel, start an issue, change the order. Built.
 5. **Other pull requests** on the home page.
 6. **On the phone:** installing, and notifications.
 7. **Merge rules,** switched off, with an ADR of their own first.

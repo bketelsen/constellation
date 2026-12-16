@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "testing",
+  "correction": "A fake of a GraphQL service returns only the fields that the query names. With fixed answers, a field that the query has lost stays unnoticed.",
+  "evidence": "bketelsen/constellation#143, cross-review rounds 1 and 3",
+  "promoted_to": "internal/github/merge_test.go"
+}

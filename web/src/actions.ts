@@ -62,7 +62,12 @@ export interface Action {
   text: string;
   /** The turn in which it was done. */
   turn?: number;
+  /** The page has an answer from after it. */
+  seen?: boolean;
 }
+
+/** Whether what the page shows can be from before the action. Also after the page has given up, until it has asked anew. */
+export const unsure = (a: Action | undefined): boolean => a !== undefined && a.state !== "refused" && !a.seen;
 
 /** A request whose outcome is not known. It is the same each time that it is sent. */
 interface Open {
@@ -154,7 +159,11 @@ export class Actions {
 
   /** The page has the answer to a request of this turn, so it shows what was done before. */
   answered(turn: number): void {
-    for (const [key, a] of this.#all) if (a.state === "done" && turn > a.turn!) this.#all.delete(key);
+    for (const [key, a] of this.#all) {
+      if (a.turn === undefined || turn <= a.turn) continue;
+      if (a.state === "done") this.#all.delete(key);
+      else this.#all.set(key, { ...a, seen: true });
+    }
   }
 
   #keep(): void {

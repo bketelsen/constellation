@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A commit that was about to be ready once is the owner's for good. That cannot be read from the state, the reason or the last result of CI, because a stop, a retry or a new commit changes them: any result of CI that passed, stored before the label, shows it.",
+  "evidence": "bketelsen/constellation#143, cross-review rounds 1 to 3",
+  "promoted_to": "internal/hub/delivery/merge_test.go"
+}

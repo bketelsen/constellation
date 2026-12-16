@@ -38,7 +38,13 @@ export function Card({ d, now, whole, children }: { d: DeliverySummary; now: Now
       </p>
       {whole ? <h1 tabIndex={-1}>{title}</h1> : <h3 id={`title-${d.id}`}><a href={`#delivery/${d.id}`}>{title}</a></h3>}
       {state === "ready" && pull !== undefined
-        ? <p><Link to={`${github}/pull/${pull}`} button>Open pull request {pull}</Link></p>
+        ? (
+          <>
+            <p><Link to={`${github}/pull/${pull}`} button>Open pull request {pull}</Link></p>
+            {/* More than the button says: why a merge rule has left it to the owner. */}
+            {reason && reason !== `a decision on pull request ${pull}` && <p class="text">Next: {clean(reason)}</p>}
+          </>
+        )
         : reason && <p class="text">{state === "needs_owner" ? "" : "Next: "}{clean(reason)}</p>}
       {d.notes !== undefined && !whole && <p class="quiet">{notes} to read before you merge</p>}
       {d.task && (

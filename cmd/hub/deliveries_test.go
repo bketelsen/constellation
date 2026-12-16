@@ -24,7 +24,9 @@ func TestDeliveryCommands(t *testing.T) {
 		"findings":[{"title":"Hole","detail":"It\nleaks","path":"a.go","line":3}],"at":"2026-12-15T12:00:00Z"}],
 		"tasks":[{"id":"` + taskID + `","state":"done","model":"claude/opus","step":"code","round":1,"createdAt":"2026-12-15T10:00:00Z","startedAt":"2026-12-15T10:01:00Z","endedAt":"2026-12-15T10:05:12Z","tokens":{"input":1,"output":2,"cacheRead":3,"cacheWrite":4,"total":10},"tokensComplete":true},
 		{"id":"` + endedID + `","state":"running","model":"","step":"review","round":2,"createdAt":"2026-12-15T11:00:00Z","startedAt":"2026-12-15T11:01:00Z","tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0},"tokensComplete":false},
-		{"id":"` + openID + `","state":"queued","model":"codex/x","step":"accept","round":2,"createdAt":"2026-12-15T11:30:00Z","tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0},"tokensComplete":false}]}`
+		{"id":"` + openID + `","state":"queued","model":"codex/x","step":"accept","round":2,"createdAt":"2026-12-15T11:30:00Z","tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0},"tokensComplete":false}],
+		"merges":[{"head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","at":"2026-12-15T12:00:00Z","rule":{"upTo":"L3","browser":"phone","at":"2026-12-15T09:00:00Z"},"refused":"the change is L2"},
+		{"head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","at":"2026-12-15T12:00:00Z","askedAt":"2026-12-15T12:01:00Z","rule":{"upTo":"L4","browser":"phone","at":"2026-12-15T09:00:00Z"},"refused":"GitHub\nrefuses"}]}`
 	for name, tc := range map[string]struct {
 		args     []string
 		stdin    string
@@ -69,6 +71,12 @@ Notes:
 - Small
   | a
   | b
+
+Merging by rule:
+- bbbbbbbbbbbb: not merged by the Hub. It is the owner's: the change is L2
+  the rule: up to L3, turned on 2026-12-15 09:00 UTC in the browser phone
+- aaaaaaaaaaaa: the Hub asked GitHub to merge it, 2026-12-15 12:01 UTC. It is the owner's: GitHub refuses
+  the rule: up to L4, turned on 2026-12-15 09:00 UTC in the browser phone
 
 Tasks:
   code  round 1  done  claude/opus  4m12s  10 tokens
@@ -121,6 +129,23 @@ Evidence:
 	} {
 		if code, stdout, stderr := hub(t, srv.URL, "", append([]string{"delivery"}, tc.args...)...); code != tc.code || stdout != "" {
 			t.Errorf("%q: exit code %d, %q, %q", tc.args, code, stdout, stderr)
+		}
+	}
+}
+
+// A commit that a rule took up is about to be merged only while the delivery waits for that.
+func TestWhatARuleDoes(t *testing.T) {
+	for state, want := range map[string]string{"verifying": "the Hub is about to merge it", "needs_owner": "not merged by the Hub", "coding": "not merged by the Hub"} {
+		const head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"at":"2026-12-15T13:00:00Z","app":"","summary":{"id":"`+openID+`"`+about+`"status":{"state":"`+state+`","waitsFor":"event","round":1,"head":"`+head+`"}},
+				"approvedBy":"ann","body":"","base":"main","branch":"b","findings":[],"notes":[],"results":[],"tasks":[],
+				"merges":[{"head":"`+head+`","at":"2026-12-15T12:00:00Z","rule":{"upTo":"L3","browser":"phone","at":"2026-12-15T09:00:00Z"}}]}`)
+		}))
+		code, stdout, stderr := hub(t, srv.URL, "", "delivery", "show", openID)
+		srv.Close()
+		if code != 0 || !strings.Contains(stdout, "- aaaaaaaaaaaa: "+want+"\n") {
+			t.Errorf("%s: exit code %d, %s\n%s\nwant %q", state, code, stderr, stdout, want)
 		}
 	}
 }

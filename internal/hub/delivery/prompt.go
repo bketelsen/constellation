@@ -192,13 +192,14 @@ func pullBody(d store.Delivery, results []store.DeliveryResult) string {
 	return b.String()
 }
 
-// closing matches a word that closes an issue at the merge, with what it closes.
-var closing = regexp.MustCompile(`(?i)\b(clos(?:e[sd]?)|fix(?:e[sd])?|resolv(?:e[sd]?))([\s:]+(?:#|https?://|[\w.-]+/[\w.-]+#))`)
+// Closing matches a word that closes an issue at the merge, with what it closes: the word, all after it, the
+// repository of a link, another repository, and the number. It takes more for a space than GitHub may.
+var Closing = regexp.MustCompile(`(?i)((?:\b|_)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?))((?:#|[\s\v\x{85}\p{Z}:*_(<\[]+(?:https?://(?:www\.)?github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/|([\w.-]+/[\w.-]+)?#|GH-))([0-9]+))\b`)
 
 // defused breaks the words of a text that would close an issue, so that a reason of the
 // risk list cannot close one that the delivery is not for.
 func defused(s string) string {
-	return closing.ReplaceAllString(s, "$1\u200b$2")
+	return Closing.ReplaceAllString(s, "$1\u200b$2")
 }
 
 // inlineCode makes a file name safe between backticks: it cannot end the code, start a line

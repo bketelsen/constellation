@@ -261,6 +261,62 @@ func TestASecondProjectOfARepositoryWaits(t *testing.T) {
 	}
 }
 
+// A merge rule stays when its project goes. Who comes next has to pass the owner, who sees the rule.
+func TestAProjectComesToAMergeRule(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	rule := func(upTo string) {
+		t.Helper()
+		if err := s.SetMergeRule(ctx, store.MergeRule{Repo: "acme/web", Base: "main", UpTo: upTo, Browser: "phone"}, store.Change{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	applies := func(spec project.ProjectSpec) {
+		t.Helper()
+		if _, created, err := s.ApplyProject(ctx, spec, "agent", ""); err != nil || !created {
+			t.Errorf("%s at %s %s: %t, %v", spec.Project, spec.Repo, spec.Branch, created, err)
+		}
+	}
+	why := func(p api.ProjectProposal) (fields string) {
+		for _, w := range p.Weakens {
+			fields += w.Field + " "
+			if strings.Contains(w.Why, "a merge rule holds there: the Hub merges into main up to L3") {
+				fields += "with the rule "
+			}
+		}
+		return fields
+	}
+	web := project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git"}
+	applies(web)
+	rule("L3")
+	web.Repo = "https://github.com/acme/new.git"
+	away := asks(t, s, web, "laptop")
+	if err := decide(s, away, true); err != nil || why(away) != "repo " {
+		t.Fatalf("%q, %v", why(away), err)
+	}
+	if r, err := s.MergeRule(ctx, "acme/new", "main"); err != nil || r != nil {
+		t.Errorf("the rule has gone along: %v, %v", r, err)
+	}
+
+	loose := project.ProjectSpec{Project: "loose", Owner: "acme", Repo: "git@github.com:Acme/Web"}
+	if got := why(asks(t, s, loose, "agent")); got != "branch with the rule " {
+		t.Errorf("a new project: %q", got)
+	}
+	loose.Branch = "next" // where no rule is
+	applies(loose)
+	loose.Branch = "main"
+	if got := why(asks(t, s, loose, "agent")); got != "branch branch with the rule " {
+		t.Errorf("another branch: %q", got)
+	}
+	web.Repo = "https://github.com/acme/web.git"
+	if got := why(asks(t, s, web, "laptop")); got != "repo branch with the rule " {
+		t.Errorf("back again: %q", got)
+	}
+	rule("")
+	if got := why(asks(t, s, web, "laptop")); got != "repo " {
+		t.Errorf("without the rule: %q", got)
+	}
+}
+
 // All of a large change is there to read, while its event is cut.
 func TestNothingIsCutFromWhatIsShown(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "hub.db"))

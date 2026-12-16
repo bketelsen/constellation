@@ -46,7 +46,7 @@ func (h *Hub) serveDelivery(w http.ResponseWriter, r *http.Request, token store.
 	}
 	d, results := whole.Delivery, whole.Results
 	answer := api.Delivery{At: whole.At, App: h.app.Version(), Summary: whole.Summary, ApprovedBy: d.Approval.By, Body: d.Approval.Body, Base: d.Base, Branch: delivery.Branch(d),
-		Plan: optional(d.Plan), PullTitle: optional(d.PullTitle), PullBody: optional(d.PullBody), Findings: listed(d.Findings), Notes: listed(store.Notes(d.Head, results)), Results: []api.DeliveryResult{}, Tasks: whole.Tasks}
+		Plan: optional(d.Plan), PullTitle: optional(d.PullTitle), PullBody: optional(d.PullBody), Findings: listed(d.Findings), Notes: listed(store.Notes(d.Head, results)), Results: []api.DeliveryResult{}, Tasks: whole.Tasks, Merges: mergesOf(whole.Tries)}
 	for _, r := range results {
 		out := api.DeliveryResult{Kind: api.DeliveryResultKind(r.Kind), Passed: r.Pass, Findings: listed(r.Findings), Model: optional(r.Model), At: r.At}
 		if r.Head != "" {
@@ -72,7 +72,11 @@ func (h *Hub) serveRetry(w http.ResponseWriter, r *http.Request, token store.Tok
 	}
 	h.changeDelivery(w, r, token, "retry", retry.ChangeID, func(ctx context.Context, changeID string) (string, error) {
 		id := r.PathValue("delivery")
-		_, err := h.Deliveries.Retry(ctx, id, strings.TrimSpace(retry.Note), changeID)
+		ask := h.Deliveries.Retry
+		if token.Kind != auth.Browser {
+			ask = h.Deliveries.RetryByClient
+		}
+		_, err := ask(ctx, id, strings.TrimSpace(retry.Note), changeID)
 		return id, err
 	})
 }

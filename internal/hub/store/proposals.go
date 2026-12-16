@@ -97,18 +97,32 @@ func proposals(ctx context.Context, db querier, where string, args ...any) (all 
 		case err != nil: // it must not hide the others, and it cannot be approved
 			p.Weakens = []api.Weakening{{Field: "spec", Why: "this Hub cannot read it: " + err.Error()}}
 		case len(p.Weakens) == 0:
-			p.Weakens = []api.Weakening{{Field: "repo", Why: "another project had this repository when this was asked for"}}
+			p.Weakens = []api.Weakening{{Field: "repo", Why: "another project had this repository, or a merge rule held there, when this was asked for"}}
 		}
 	}
 	return all, nil
 }
 
-// weakenings is weaken.Weakens, and for a new project also whether another one has its repository.
+// weakenings is weaken.Weakens, also with the merge rule that holds where a project goes, and for a new
+// project with whether another one has its repository.
 // The gates and the rules that the owner has given that one would not count for the new one.
 func weakenings(ctx context.Context, db querier, before *project.ProjectSpec, spec project.ProjectSpec) ([]api.Weakening, error) {
 	found, err := weaken.Weakens(before, spec)
-	if err != nil || before != nil {
-		return found, err
+	if err != nil {
+		return nil, err
+	}
+	if before == nil || before.Repo != spec.Repo || before.Branch != spec.Branch {
+		// A rule stays when its last project goes, and then holds for who comes next (ADR-0025).
+		rule, err := mergeRule(ctx, db, repourl.GitHub(spec.Repo), spec.Branch)
+		if err != nil {
+			return nil, err
+		}
+		if rule != nil {
+			found = append(found, api.Weakening{Field: "branch", Why: fmt.Sprintf("a merge rule holds there: the Hub merges into %s up to %s without asking you", spec.Branch, rule.UpTo)})
+		}
+	}
+	if before != nil {
+		return found, nil
 	}
 	// Also one that this Hub cannot read, when what is stored still names its repository.
 	rows, err := db.QueryContext(ctx, `SELECT p.id, CASE WHEN json_valid(v.spec) THEN v.spec ->> '$.repo' END

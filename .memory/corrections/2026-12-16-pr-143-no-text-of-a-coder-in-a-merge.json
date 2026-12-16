@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub deliveries",
+  "correction": "The message of a commit on the base branch is read by programs: [skip ci] keeps CI from running, and a closing word closes an issue. The Hub writes it itself, with nothing from the coder but the title, and refuses a title in which a command can stand instead of cleaning it.",
+  "evidence": "bketelsen/constellation#143, independent review of head e8cb56eaac212a4706c22abc2d58d5a62694c9e7",
+  "promoted_to": "internal/hub/delivery/merge_test.go"
+}

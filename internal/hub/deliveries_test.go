@@ -34,6 +34,12 @@ func (e *engine) Retry(_ context.Context, id, note, changeID string) (store.Deli
 	return store.Delivery{}, e.err
 }
 
+func (e *engine) RetryByClient(_ context.Context, id, note, changeID string) (store.Delivery, error) {
+	e.ids = append(e.ids, changeID)
+	e.asked = append(e.asked, "retry by client "+id+" "+note)
+	return store.Delivery{}, e.err
+}
+
 func (e *engine) Cancel(ctx context.Context, id, changeID string) (store.Delivery, error) {
 	e.ids = append(e.ids, changeID)
 	e.asked = append(e.asked, "cancel "+id)
@@ -98,7 +104,7 @@ func TestDeliveries(t *testing.T) {
 	get("POST", path+"/retry", `{}`, &now)
 	get("POST", path+"/cancel", "", &now)
 	get("POST", path+"/first", "", &now)
-	if got, want := strings.Join(e.asked, "; "), "retry "+d.ID+" Do it.; retry "+d.ID+" ; cancel "+d.ID+"; first "+d.ID; got != want || string(now.ID) != d.ID {
+	if got, want := strings.Join(e.asked, "; "), "retry by client "+d.ID+" Do it.; retry by client "+d.ID+" ; cancel "+d.ID+"; first "+d.ID; got != want || string(now.ID) != d.ID {
 		t.Errorf("asked for %q, want %q", got, want)
 	}
 

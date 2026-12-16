@@ -208,6 +208,25 @@ func printDelivery(out io.Writer, d api.Delivery) error {
 	if len(d.Notes) > 0 {
 		fmt.Fprintf(&text, "\nNotes:\n%s", findings(d.Notes))
 	}
+	if len(d.Merges) > 0 {
+		text.WriteString("\nMerging by rule:\n")
+	}
+	for _, m := range d.Merges {
+		said := "not merged by the Hub"
+		if s := d.Summary.Status; s.State == events.DeliveryStateStateVerifying && s.Head != nil && *s.Head == string(m.Head) {
+			said = "the Hub is about to merge it"
+		}
+		if m.AskedAt != nil {
+			said = "the Hub asked GitHub to merge it, " + stamp(*m.AskedAt)
+		}
+		if m.Refused != nil {
+			if m.AskedAt == nil {
+				said = "not merged by the Hub"
+			}
+			said += ". It is the owner's: " + line(*m.Refused)
+		}
+		fmt.Fprintf(&text, "- %.12s: %s\n  the rule: up to %s, turned on %s in the browser %s\n", m.Head, said, m.Rule.UpTo, stamp(m.Rule.At), line(m.Rule.Browser))
+	}
 	if len(d.Tasks) > 0 {
 		text.WriteString("\nTasks:\n")
 		for _, t := range d.Tasks {

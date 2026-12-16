@@ -163,9 +163,19 @@
       "why": "auth: the guarded endpoints that show, start, retry and cancel deliveries, and what a paired browser gets"
     },
     {
+      "glob": "internal/hub/{merges.go,store/merges.go,store/merges.sql,delivery/merge.go}",
+      "level": "L1",
+      "why": "auth: who may let the Hub merge, and what it merges without the owner"
+    },
+    {
       "glob": "internal/hub/notify/**",
       "level": "L2",
       "why": "contract: what each channel for notifications gets, and the texts that leave the Hub"
+    },
+    {
+      "glob": "internal/hub/store/deliveries.go",
+      "level": "L1",
+      "why": "auth: what the owner approved, and what keeps a delivery from being merged by a rule: the note of a client token and what was said about each commit"
     },
     {
       "glob": "internal/hub/push/**",

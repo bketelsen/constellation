@@ -4,30 +4,30 @@ Living document. Rationale:
 [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md) (its own address),
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (sign-in and state),
 [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md) (notifications),
+[ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md) (merge rules),
 [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md) (changes of projects),
 [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md) (deliveries),
 [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md) (old transcripts).
 Contracts: [api.schema.json](../../schema/api.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
-**Built so far:** steps 1 to 6: the [address](hub-core.md#the-address-on-the-tailnet), the
+**Built so far:** all steps: the [address](hub-core.md#the-address-on-the-tailnet), the
 [pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) with all other open pull requests, the page of a
 [delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it, and the
-[open issues](hub-core.md#issues-in-the-api), where the owner starts one, and [notifications](#notifications). Beside the steps, the owner
-[approves changes of projects](#what-the-owner-sees). Each step of
-[the plan](#steps) updates this document.
+[open issues](hub-core.md#issues-in-the-api), where the owner starts one, [notifications](#notifications) and the [merge rules](#merge-rules). Beside the steps, the owner
+[approves changes of projects](#what-the-owner-sees).
 
 ## Overview
 
 One page, on a phone and on a desktop, says what needs the owner, what is moving and who has the
 next step. It shows what the Hub has stored, and it can start, retry and cancel, and approve a change of a project. The owner merges
-on GitHub.
+on GitHub, or lets the Hub do it by a [rule](#merge-rules).
 
 ```
 phone, desktop ──HTTPS on the tailnet──► Hub (one program)
                                           ├─ the app's files, built into it
                                           ├─ GET  what is stored
-                                          ├─ POST start, retry, cancel, order, approve
+                                          ├─ POST start, retry, cancel, order, approve, merge rules
                                           └─ the event stream: "ask again"
 ```
 
@@ -45,7 +45,7 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
 | Recent | The last 10 that have ended | newest first |
 
 - A card has the repository, the issue, the title, and one sentence about the state. A ready
-  one links straight to the pull request. A stopped one shows the reason in full, because the
+  one links straight to the pull request, and says why the Hub has not merged it when a rule would have. A stopped one shows the reason in full, because the
   reason is what the owner has to decide on.
 - **Another pull request** has one line: its title, which links to GitHub, who opened it and when,
   whether it needs a review, and its checks. A draft needs none. The page shows 10 and has a
@@ -75,7 +75,7 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
 done, what did it cost.
 
 1. The state, the reason, and the actions that are possible now.
-2. The open findings, and the notes of the reviews that passed.
+2. The open findings, the notes of the reviews that passed, and what a merge rule did.
 3. The steps as a line of rounds: plan, code, checks, review, CI, the steward's check. Each
    has its result, model, time and tokens, and opens to its findings and its transcript. A
    task that failed or was tried again has a line too.
@@ -131,6 +131,22 @@ repository, its title and its text, and the owner starts exactly that:
   that are not part of a delivery keep their place by age. The scheduler and the snapshot use
   the same rule ([ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md)).
   The limits stay as they are, and a running task is never stopped for another.
+
+### Merge rules
+
+([ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md))
+
+The home page links to a page of their own, `/#rules`. It has each branch that a project at GitHub delivers to, and
+says what the Hub merges there by itself: nothing, until the owner turns a rule on.
+
+- The owner chooses `L4`, or `L3 and L4`. The page then says what that means, and asks once more. `L1` and `L2` are not offered.
+- While the page has no fresh answer, or does not know what came of a request, it does not say that the Hub merges nothing.
+- A rule that is on says since when, and which browser turned it on. One click turns it off, without another question. When the page
+  shows it as off, the Hub merges nothing by it any more, except what GitHub was asked for and has not answered. Another page that is open shows a change at its next question, within 30
+  seconds, and cannot turn a rule on before that.
+- A rule whose branch no project has any more is still there, so that it can be turned off. A project that comes to that branch
+  needs [an approval](hub-core.md#changes-that-need-an-approval), which names the rule.
+- The page of a delivery has a part about each commit that a rule took up.
 
 **On a phone and without a mouse:**
 
@@ -250,7 +266,7 @@ Each is a pull request or a few, and leaves something that works.
 4. **Actions:** retry with a note, cancel, start an issue, change the order. Built.
 5. **Other pull requests** on the home page (built).
 6. **On the phone** (built): installing, and notifications.
-7. **Merge rules,** switched off, with an ADR of their own first.
+7. **Merge rules** (built), switched off until the owner turns one on.
 
 ## Operational notes
 
@@ -262,7 +278,7 @@ Each is a pull request or a few, and leaves something that works.
 
 ## References
 
-- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md)
+- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Planned beside it: [Chief](chief.md), the chat of Phase 5
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

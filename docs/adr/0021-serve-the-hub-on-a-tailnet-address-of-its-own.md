@@ -64,5 +64,5 @@
 
 ## References
 
-- Shapes: [Web app](../design/web-app.md), [Hub core](../design/hub-core.md), [Roadmap](../plans/roadmap.md)
+- Shapes: [Web app](../design/web-app.md), [Hub core](../design/hub-core.md), [Deployment](../design/deployment.md), [Roadmap](../plans/roadmap.md)
 - Builds on: [ADR-0008](0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0010](0010-serve-a-state-snapshot-beside-the-event-stream.md)

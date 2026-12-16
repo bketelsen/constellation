@@ -33,6 +33,11 @@
       "why": "governance: the advisory changelog-fragment checker and release renderer"
     },
     {
+      "glob": "deploy/**",
+      "level": "L1",
+      "why": "secrets: runs as root on the owner's machines, places the folders of keys and tokens, and sets the firewall of the runners"
+    },
+    {
       "glob": "addons/**",
       "level": "L2",
       "why": "governance: add-on installers, checkers and workflows"

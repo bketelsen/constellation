@@ -328,7 +328,7 @@ func (h *Hub) serveChiefProgress(w http.ResponseWriter, r *http.Request, token s
 	if !readBody(w, r, wire.Runner, chiefBody, &p) {
 		return
 	}
-	goOn, err := h.Store.SayChief(r.Context(), token.ID, r.PathValue("run"), p.Text)
+	goOn, err := h.Store.SayChief(r.Context(), token.ID, r.PathValue("run"), p.Text, p.Read)
 	if err != nil {
 		h.failed(w, token, "chief", err)
 		return
@@ -428,7 +428,7 @@ func (h *Hub) serveChiefDone(w http.ResponseWriter, r *http.Request, token store
 	if !readBody(w, r, wire.Runner, chiefBody, &done) {
 		return
 	}
-	end := store.ChiefEnd{Text: done.Text, Usage: done.Usage}
+	end := store.ChiefEnd{Text: done.Text, Usage: done.Usage, Read: done.Read}
 	switch {
 	case done.Status == runner.ChiefDoneStatusFailed:
 		end.Reason = "The program failed."

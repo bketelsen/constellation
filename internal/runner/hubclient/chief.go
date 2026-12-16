@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -154,10 +155,11 @@ func (c Chief) post(ctx context.Context, path string, body, v any) (got bool, er
 	return false, &refusedError{resp.StatusCode, text}
 }
 
-// said is the text so far, from the program to the requests.
+// said is the text so far, from the program to the requests, and the calls of tools whose result it has got.
 type said struct {
 	mu   sync.Mutex
 	text string
+	read []int
 	news chan struct{} // has an element when there is new text
 }
 
@@ -171,10 +173,16 @@ func (s *said) say(text string) {
 	}
 }
 
-func (s *said) now() string {
+func (s *said) got(call int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.text
+	s.read = append(s.read, call)
+}
+
+func (s *said) now() (text string, read []int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.text, slices.Clone(s.read)
 }
 
 // run answers one question. When this runner ends, it says nothing to the Hub: the next runner, which
@@ -189,20 +197,16 @@ func (c Chief) run(ctx context.Context, turn runner.ChiefTurn) {
 	var failure error
 	var calls atomic.Int64
 	ended := make(chan struct{})
-	program, stop := context.WithCancelCause(work)
-	defer stop(nil)
 	go func() {
 		defer close(ended)
-		answer, failure = c.Answer(program, turn, text.say, func(ctx context.Context, name string, args map[string]any) (string, bool) {
-			text, failed, err := c.call(ctx, turn, int(calls.Add(1)), name, args)
-			if err != nil {
-				stop(err)
+		answer, failure = c.Answer(work, turn, text.say, func(ctx context.Context, name string, args map[string]any) (string, bool) {
+			id := int(calls.Add(1))
+			result := c.call(ctx, turn, id, name, args)
+			if !result.Failed { // before the program gets it and writes about it
+				text.got(id)
 			}
-			return text, failed
+			return result.Text, result.Failed
 		})
-		if err := context.Cause(program); errors.Is(err, errNoTool) {
-			failure = err
-		}
 	}()
 	over := c.follow(work, turn, text, ended, log)
 	cancel()
@@ -211,12 +215,13 @@ func (c Chief) run(ctx context.Context, turn runner.ChiefTurn) {
 		return
 	}
 
-	done := runner.ChiefDone{Status: runner.ChiefDoneStatusDone, Text: clipText(answer.Text, maxChiefText), Usage: answer.Usage}
+	soFar, read := text.now()
+	done := runner.ChiefDone{Status: runner.ChiefDoneStatusDone, Text: clipText(answer.Text, maxChiefText), Usage: answer.Usage, Read: read}
 	if failure != nil {
 		// Not the error: what a program says about its end can have words of the answer, and a log is
 		// kept and read in other ways than the conversation. The page has the whole reason.
 		log.Warn("the chief did not answer, and the page has the reason", "limit", !answer.LimitedUntil.IsZero())
-		done.Status, done.Text, done.Reason = runner.ChiefDoneStatusFailed, text.now(), new(clipText(failure.Error(), maxChiefReason))
+		done.Status, done.Text, done.Reason = runner.ChiefDoneStatusFailed, soFar, new(clipText(failure.Error(), maxChiefReason))
 		if !answer.LimitedUntil.IsZero() {
 			done.LimitedForMs = new(int(max(1, answer.LimitedUntil.Sub(c.Clock.Now()).Milliseconds())))
 		}
@@ -236,13 +241,9 @@ func (c Chief) run(ctx context.Context, turn runner.ChiefTurn) {
 	}
 }
 
-// errNoTool ends a run. The Hub may have answered a call, and the answer was lost: then it believes that the model
-// has read records that it never got.
-var errNoTool = errors.New("a tool got no answer from the Hub")
-
 // call passes the call of a tool on to the Hub. One whose answer was lost is sent again with its id, for example
 // when the Hub starts again.
-func (c Chief) call(ctx context.Context, turn runner.ChiefTurn, id int, name string, args map[string]any) (text string, failed bool, err error) {
+func (c Chief) call(ctx context.Context, turn runner.ChiefTurn, id int, name string, args map[string]any) runner.ChiefToolResult {
 	if args == nil {
 		args = map[string]any{} // the contract has no null
 	}
@@ -261,11 +262,11 @@ func (c Chief) call(ctx context.Context, turn runner.ChiefTurn, id int, name str
 		_, err := c.post(try, "/"+string(turn.Run)+"/tool", body, &result)
 		switch {
 		case err == nil:
-			return result.Text, result.Failed, nil
+			return result
 		case errors.As(err, new(*refusedError)), ctx.Err() != nil:
-			return "this run is over", true, nil
+			return runner.ChiefToolResult{Text: "this run is over", Failed: true}
 		case try.Err() != nil:
-			return "", true, errNoTool
+			return runner.ChiefToolResult{Text: "the Hub gives no answer", Failed: true}
 		}
 		c.pause(try, minBackoff)
 	}
@@ -278,7 +279,8 @@ func (c Chief) follow(ctx context.Context, turn runner.ChiefTurn, text *said, en
 	for {
 		sent := c.Clock.Now()
 		var answer runner.ChiefGoOn
-		_, err := c.post(ctx, "/"+string(turn.Run)+"/progress", runner.ChiefProgress{Text: text.now()}, &answer)
+		soFar, read := text.now()
+		_, err := c.post(ctx, "/"+string(turn.Run)+"/progress", runner.ChiefProgress{Text: soFar, Read: read}, &answer)
 		switch {
 		case ctx.Err() != nil:
 			return true

@@ -18,6 +18,10 @@ type ChiefDone struct {
 	// with failed.
 	LimitedForMs *int `json:"limitedForMs,omitzero"`
 
+	// The calls of tools whose result the program has got, all of them each time. The
+	// answer can name what these had, and nothing of another call.
+	Read []int `json:"read,omitzero"`
+
 	// Why it failed.
 	Reason *string `json:"reason,omitzero"`
 
@@ -87,6 +91,9 @@ func (j *ChiefDone) UnmarshalJSON(value []byte) error {
 	if plain.LimitedForMs != nil && 1 > *plain.LimitedForMs {
 		return fmt.Errorf("field %s: must be >= %v", "limitedForMs", 1)
 	}
+	if len(plain.Read) > 1000 {
+		return fmt.Errorf("field %s length: must be <= %d", "read", 1000)
+	}
 	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) > 2000 {
 		return fmt.Errorf("field %s length: must be <= %d", "reason", 2000)
 	}
@@ -151,6 +158,10 @@ func (j *ChiefNext) UnmarshalJSON(value []byte) error {
 // Runner -> Hub, POST /v1/runner/chief/{run}/progress, once a second while the
 // text grows and every 5 seconds otherwise.
 type ChiefProgress struct {
+	// The calls of tools whose result the program has got, all of them each time. The
+	// answer can name what these had, and nothing of another call.
+	Read []int `json:"read,omitzero"`
+
 	// All of the answer so far.
 	Text string `json:"text"`
 }
@@ -168,6 +179,9 @@ func (j *ChiefProgress) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if len(plain.Read) > 1000 {
+		return fmt.Errorf("field %s length: must be <= %d", "read", 1000)
 	}
 	if utf8.RuneCountInString(string(plain.Text)) > 16000 {
 		return fmt.Errorf("field %s length: must be <= %d", "text", 16000)
@@ -196,8 +210,7 @@ type ChiefToolCall struct {
 	Args ChiefToolCallArgs `json:"args"`
 
 	// The number of this call in its run. The same one again means that the runner
-	// got no answer: it counts once, and only what the last answer had can be named
-	// by the chief.
+	// got no answer: it counts once.
 	ID int `json:"id"`
 
 	// Name corresponds to the JSON schema field "name".

@@ -59,7 +59,7 @@ func (c chiefs) take(id, runner string) store.ChiefTurn {
 
 func (c chiefs) say(runner, run, text string) bool {
 	c.Helper()
-	goOn, err := c.SayChief(ctx, runner, run, text)
+	goOn, err := c.SayChief(ctx, runner, run, text, nil)
 	if err != nil {
 		c.Fatal(err)
 	}

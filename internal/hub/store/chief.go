@@ -201,7 +201,7 @@ func (s *Store) TakeChief(ctx context.Context, id, runnerID, model string, refs 
 }
 
 // ChiefCall notes that a run uses a tool. try is 0 when the run has had its most calls. The same id again is the
-// same call, whose answer the runner did not get: it does not count again, and what it was given is taken back.
+// same call, whose answer the runner did not get: it does not count again.
 // goOn is as in SayChief.
 func (s *Store) ChiefCall(ctx context.Context, runnerID, runID string, id, most int) (try int, goOn bool, err error) {
 	err = s.chief(ctx, func(tx *tx, _ int64) error {
@@ -223,7 +223,8 @@ func (s *Store) ChiefCall(ctx context.Context, runnerID, runID string, id, most 
 	return try, goOn, err
 }
 
-// GiveChief adds the references of what a call returns. It returns false when the run is over, or when the runner has
+// GiveChief notes the references of what a call returns. They count when the runner says that it has got them, in
+// SayChief or EndChief. It returns false when the run is over, or when the runner has
 // sent the call again: then nobody gets this answer.
 func (s *Store) GiveChief(ctx context.Context, runnerID, runID string, id, try int, refs []string) (ok bool, err error) {
 	err = s.chief(ctx, func(tx *tx, _ int64) error {
@@ -273,14 +274,16 @@ func validToken(ctx context.Context, tx *tx, id string) (valid bool, err error) 
 }
 
 // SayChief stores what a run has written so far, and says whether the run goes on. It does
-// not when the runner's token was revoked.
-func (s *Store) SayChief(ctx context.Context, runnerID, runID, text string) (goOn bool, err error) {
+// not when the runner's token was revoked. read are the calls of tools whose results it has got.
+func (s *Store) SayChief(ctx context.Context, runnerID, runID, text string, read []int) (goOn bool, err error) {
 	err = s.chief(ctx, func(tx *tx, now int64) error {
-		if valid, err := validToken(ctx, tx, runnerID); err != nil || !valid {
+		t, found, err := chiefRun(ctx, tx, runnerID, runID)
+		if err != nil || !found {
 			return err
 		}
-		goOn, err = update(ctx, tx, `UPDATE chief_turns SET answer = ?1, until = ?2, first_at = CASE WHEN first_at = 0 AND ?1 <> '' THEN ?3 ELSE first_at END
-			WHERE state = 'running' AND runner_id = ?4 AND run_id = ?5`, text, now+ChiefPatience.Milliseconds(), now, runnerID, runID)
+		t.Refs.Got = read
+		goOn, err = update(ctx, tx, `UPDATE chief_turns SET answer = ?1, until = ?2, first_at = CASE WHEN first_at = 0 AND ?1 <> '' THEN ?3 ELSE first_at END, refs = ?5
+			WHERE id = ?4`, text, now+ChiefPatience.Milliseconds(), now, t.ID, t.Refs.format())
 		return err
 	})
 	return goOn, err
@@ -294,6 +297,8 @@ type ChiefEnd struct {
 	// Limited is for how long the plan is used up, 0 when it is not.
 	Limited time.Duration
 	Usage   events.Usage
+	// Read are the calls of tools whose results the program has got.
+	Read []int
 }
 
 // EndChief ends a turn with the result of its run. It returns false when the run was over before,
@@ -301,17 +306,11 @@ type ChiefEnd struct {
 // At a limit no task of Claude Code starts for a while either.
 func (s *Store) EndChief(ctx context.Context, runnerID, runID string, e ChiefEnd) (t ChiefTurn, ok bool, err error) {
 	err = s.chief(ctx, func(tx *tx, now int64) error {
-		if valid, err := validToken(ctx, tx, runnerID); err != nil || !valid {
+		run, found, err := chiefRun(ctx, tx, runnerID, runID)
+		if err != nil || !found {
 			return err
 		}
-		var id string
-		err := tx.QueryRowContext(ctx, "SELECT id FROM chief_turns WHERE state = 'running' AND runner_id = ? AND run_id = ?", runnerID, runID).Scan(&id)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
+		run.Refs.Got = e.Read
 		state, reason, retry := api.ChiefTurnStateDone, e.Reason, int64(0)
 		if reason != "" || e.Limited > 0 {
 			state = api.ChiefTurnStateFailed
@@ -323,12 +322,12 @@ func (s *Store) EndChief(ctx context.Context, runnerID, runID string, e ChiefEnd
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE chief_turns SET state = ?1, reason = ?2, retry_at = ?3, answer = ?4, ended_at = ?5, first_at = CASE WHEN first_at = 0 AND ?4 <> '' THEN ?5 ELSE first_at END,
-			input = ?6, output = ?7, cache_read = ?8, cache_write = ?9 WHERE id = ?10`,
-			string(state), reason, retry, e.Text, now, e.Usage.Input, e.Usage.Output, e.Usage.CacheRead, e.Usage.CacheWrite, id); err != nil {
+			input = ?6, output = ?7, cache_read = ?8, cache_write = ?9, refs = ?11 WHERE id = ?10`,
+			string(state), reason, retry, e.Text, now, e.Usage.Input, e.Usage.Output, e.Usage.CacheRead, e.Usage.CacheWrite, run.ID, run.Refs.format()); err != nil {
 			return err
 		}
 		ok = true
-		t, err = chiefTurn(ctx, tx, id)
+		t, err = chiefTurn(ctx, tx, run.ID)
 		return err
 	})
 	return t, ok, err

@@ -2,7 +2,6 @@ package store
 
 import (
 	"encoding/json"
-	"maps"
 	"slices"
 )
 
@@ -39,18 +38,20 @@ type ChiefRefs struct {
 	NeedsYou []string `json:"needsYou,omitempty"`
 	// Calls are those of the tools, by the number of the call.
 	Calls map[int]ChiefGiven `json:"calls,omitempty"`
+	// Got are the calls whose result has reached the program.
+	Got []int `json:"got,omitempty"`
 }
 
-// ChiefGiven is what a call of a tool has returned. Try counts how often the runner has sent it.
+// ChiefGiven is what the last answer of a call of a tool had. Try counts how often the runner has sent it.
 type ChiefGiven struct {
 	Try  int      `json:"try"`
 	Refs []string `json:"refs,omitempty"`
 }
 
-// Read returns all references that the run has got.
+// Read returns all references that have reached the program. What was only sent can be lost.
 func (r ChiefRefs) Read() []string {
 	all := slices.Clone(r.All)
-	for _, id := range slices.Sorted(maps.Keys(r.Calls)) {
+	for _, id := range r.Got {
 		all = append(all, r.Calls[id].Refs...)
 	}
 	return all

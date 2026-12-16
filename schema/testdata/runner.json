@@ -8,6 +8,7 @@
     {"name": "call of a tool of the chief", "def": "ChiefToolCall", "value": {"id": 1, "name": "issue", "args": {"project": "web", "number": 7}}},
     {"name": "result of a tool of the chief", "def": "ChiefToolResult", "value": {"text": "there is no such tool", "failed": true}},
     {"name": "progress of the chief", "def": "ChiefProgress", "value": {"text": ""}},
+    {"name": "progress of the chief after two calls", "def": "ChiefProgress", "value": {"text": "", "read": [1, 2]}},
     {"name": "end of a run of the chief", "def": "ChiefGoOn", "value": {"goOn": false}},
     {"name": "answer of the chief", "def": "ChiefDone", "value": {"status": "done", "text": "Nothing.", "usage": {"input": 1, "output": 2, "cacheRead": 3, "cacheWrite": 4, "totalTokens": 10, "cost": 0.1}}},
     {"name": "limit of the chief", "def": "ChiefDone", "value": {"status": "failed", "text": "", "reason": "used up", "limitedForMs": 1000, "usage": {"input": 1, "output": 2, "cacheRead": 3, "cacheWrite": 4, "totalTokens": 10, "cost": 0.1}}},

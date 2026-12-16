@@ -32,7 +32,8 @@ type asked struct {
 	*fixture
 	cookie *http.Cookie
 	runner string // its token
-	calls  atomic.Int64
+	calls  int
+	got    []int // the calls whose result the runner has got
 }
 
 func withChief(c *hub.Config) { withBrowsers(c); c.Chief = "sonnet" }
@@ -92,9 +93,14 @@ func (a *asked) next() (t runner.ChiefTurn) {
 	return t
 }
 
+func (a *asked) read() string {
+	raw, _ := json.Marshal(append([]int{}, a.got...))
+	return string(raw)
+}
+
 func (a *asked) say(run, text string) (goOn bool) {
 	a.t.Helper()
-	status, answer := a.request(http.MethodPost, "/v1/runner/chief/"+run+"/progress", a.runner, `{"text":"`+text+`"}`)
+	status, answer := a.request(http.MethodPost, "/v1/runner/chief/"+run+"/progress", a.runner, `{"text":"`+text+`","read":`+a.read()+`}`)
 	var g runner.ChiefGoOn
 	if status != http.StatusOK {
 		a.t.Fatalf("status %d: %s", status, answer)
@@ -105,7 +111,7 @@ func (a *asked) say(run, text string) (goOn bool) {
 
 func (a *asked) done(run, body string) int {
 	a.t.Helper()
-	status, _ := a.request(http.MethodPost, "/v1/runner/chief/"+run+"/done", a.runner, `{`+body+`,`+usage+`}`)
+	status, _ := a.request(http.MethodPost, "/v1/runner/chief/"+run+"/done", a.runner, `{`+body+`,"read":`+a.read()+`,`+usage+`}`)
 	return status
 }
 

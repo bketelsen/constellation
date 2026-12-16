@@ -739,7 +739,7 @@ export interface ChiefTool {
  */
 export interface ChiefToolCall {
   /**
-   * The number of this call in its run. The same one again means that the runner got no answer: it counts once, and only what the last answer had can be named by the chief.
+   * The number of this call in its run. The same one again means that the runner got no answer: it counts once.
    */
   id: number;
   name: string;
@@ -774,6 +774,12 @@ export interface ChiefProgress {
    * All of the answer so far.
    */
   text: string;
+  /**
+   * The calls of tools whose result the program has got, all of them each time. The answer can name what these had, and nothing of another call.
+   *
+   * @maxItems 1000
+   */
+  read?: number[];
 }
 /**
  * Hub -> runner, the answer of POST /v1/runner/chief/{run}/progress.
@@ -808,4 +814,10 @@ export interface ChiefDone {
    * The plan has reached its limit, for this long as far as the runner knows. Only with failed.
    */
   limitedForMs?: number;
+  /**
+   * The calls of tools whose result the program has got, all of them each time. The answer can name what these had, and nothing of another call.
+   *
+   * @maxItems 1000
+   */
+  read?: number[];
 }

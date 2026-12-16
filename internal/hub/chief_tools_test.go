@@ -32,7 +32,11 @@ func (a *asked) nextWithTools() (t runner.ChiefTurn) {
 // call uses a tool. The status is not 200 when the run is over.
 func (a *asked) call(run events.Ulid, name, args string) (r runner.ChiefToolResult, status int) {
 	a.t.Helper()
-	return a.callAs(run, int(a.calls.Add(1)), name, args)
+	a.calls++
+	if r, status = a.callAs(run, a.calls, name, args); status == http.StatusOK && !r.Failed {
+		a.got = append(a.got, a.calls)
+	}
+	return r, status
 }
 
 func (a *asked) callAs(run events.Ulid, id int, name, args string) (r runner.ChiefToolResult, status int) {
@@ -210,8 +214,8 @@ func TestReferencesOfATool(t *testing.T) {
 	}
 }
 
-// The runner sends a call again when its answer was lost. What the lost one had, the model has not read, so it counts
-// only when the last answer has it too. The call counts once.
+// The runner sends a call again when its answer was lost. What an answer had counts only when the runner says that it
+// has got it, also at the end of a run that failed. The call counts once.
 func TestALostAnswerOfATool(t *testing.T) {
 	a, _, run, github := startReading(t)
 	id, says := 1000, func(want string) {
@@ -222,7 +226,7 @@ func TestALostAnswerOfATool(t *testing.T) {
 		}
 	}
 	a.callAs(run, id, "issues", `{}`)
-	says("See [[issue/web/8]].")
+	says("See issue/web/8 (not in the records).")
 	github.err = errors.New("down")
 	if r, _ := a.callAs(run, id, "issues", `{}`); !r.Failed {
 		t.Errorf("%+v", r)
@@ -235,9 +239,16 @@ func TestALostAnswerOfATool(t *testing.T) {
 	if r, _ := a.callAs(run, id, "issues", `{}`); r.Failed {
 		t.Errorf("the same call is one more: %+v", r)
 	}
+	says("See issue/web/8 (not in the records).")
+	a.got = append(a.got, id)
 	says("See [[issue/web/8]].")
 	if r, _ := a.call(run, "pulls", `{}`); !r.Failed {
 		t.Error("there are too many calls")
+	}
+	a.got = nil
+	a.done(string(run), `"status":"failed","reason":"lost","text":"See [[issue/web/8]]."`)
+	if c := a.chief().Turns[0]; c.State != "failed" || c.Text != "See issue/web/8 (not in the records)." {
+		t.Errorf("%+v", c)
 	}
 }
 

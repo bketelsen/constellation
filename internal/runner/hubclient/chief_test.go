@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -66,7 +67,10 @@ func (h *chiefHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err := wire.Runner.Decode(raw, &call); err != nil {
 			h.t.Error(err)
 		}
-		if h.hangs {
+		h.mu.Lock()
+		hangs := h.hangs
+		h.mu.Unlock()
+		if hangs {
 			<-r.Context().Done()
 		}
 	}
@@ -308,32 +312,33 @@ func TestCallsOfTools(t *testing.T) {
 	}
 }
 
-// When the Hub does not answer a call for 20 s, it may have an answer that the model never read. So the run ends, also
-// when the request hangs, and each try had the same id.
+// When the Hub does not answer a call for 20 s, also when the request hangs, the program hears that. The Hub may have
+// an answer that was lost, so the runner says which calls have one that the program got.
 func TestACallWithoutAnAnswer(t *testing.T) {
 	for name, hangs := range map[string]bool{"errors": false, "hangs": true} {
 		t.Run(name, func(t *testing.T) {
 			h := newChiefHub(t)
-			h.hangs = hangs
-			h.answer = func(path string, _ int) (int, string) {
-				if path != "tool" {
-					return http.StatusOK, `{"goOn":true}`
+			h.answer = func(path string, n int) (int, string) {
+				if path == "tool" && n > 1 {
+					return http.StatusServiceUnavailable, "the Hub ends"
 				}
-				return http.StatusServiceUnavailable, "the Hub ends"
+				return http.StatusOK, `{"goOn":true}`
 			}
-			h.serve(func(ctx context.Context, _ runner.ChiefTurn, say func(string), call mcp.Call) (hubclient.ChiefAnswer, error) {
-				say("So far")
-				call(ctx, "issue", nil)
-				<-ctx.Done()
-				return hubclient.ChiefAnswer{Text: "[[issue/web/7]]"}, ctx.Err()
+			h.serve(func(ctx context.Context, _ runner.ChiefTurn, _ func(string), call mcp.Call) (hubclient.ChiefAnswer, error) {
+				first, _ := call(ctx, "issue", nil)
+				h.mu.Lock()
+				h.hangs = hangs
+				h.mu.Unlock()
+				second, _ := call(ctx, "pulls", nil)
+				return hubclient.ChiefAnswer{Text: first + ", then " + second}, nil
 			})
-			if d := <-h.ended; d.Status != "failed" || d.Reason == nil || *d.Reason != "a tool got no answer from the Hub" {
+			if d := <-h.ended; d.Text != "issue has it, then the Hub gives no answer" || !slices.Equal(d.Read, []int{1}) {
 				t.Errorf("%+v", d)
 			}
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			if len(h.ids) != 1 {
-				t.Errorf("the tries have %d ids", len(h.ids))
+			if len(h.ids) != 2 {
+				t.Errorf("two calls have %d ids", len(h.ids))
 			}
 		})
 	}

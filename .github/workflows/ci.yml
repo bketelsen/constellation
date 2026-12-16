@@ -19,7 +19,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # It takes 6 to 10 minutes, depending on the machine (#154). The limit is for a job that hangs.
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:

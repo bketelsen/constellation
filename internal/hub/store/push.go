@@ -76,10 +76,28 @@ func (s *Store) PushEndpoints(ctx context.Context, browserID string) (endpoints 
 	return endpoints, rows.Err()
 }
 
-// Notified says that a browser knows what waits for the owner up to a place in the log.
-func (s *Store) Notified(ctx context.Context, p PushSubscription, pos int64) error {
+// PushSubscriptions returns where the browsers that have a session get their notifications.
+func (s *Store) PushSubscriptions(ctx context.Context) (all []PushSubscription, err error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT p.browser_id, b.name, p.endpoint, p.public_key, p.auth, p.pos
+		FROM push_subscriptions p JOIN browsers b ON b.id = p.browser_id WHERE b.revoked_at IS NULL ORDER BY b.name, p.endpoint`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
+	for rows.Next() {
+		var p PushSubscription
+		if err := rows.Scan(&p.BrowserID, &p.Name, &p.Endpoint, &p.PublicKey, &p.Auth, &p.Pos); err != nil {
+			return nil, err
+		}
+		all = append(all, p)
+	}
+	return all, rows.Err()
+}
+
+// PushTold says that a browser knows what waits for the owner up to a place in the log.
+func (s *Store) PushTold(ctx context.Context, browserID, endpoint string, pos int64) error {
 	return s.tx(ctx, func(tx *tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE push_subscriptions SET pos = max(pos, ?) WHERE endpoint = ?", pos, p.Endpoint)
+		_, err := tx.ExecContext(ctx, "UPDATE push_subscriptions SET pos = max(pos, ?) WHERE browser_id = ? AND endpoint = ?", pos, browserID, endpoint)
 		return err
 	})
 }
@@ -91,52 +109,30 @@ type ForOwner struct {
 	Since int64
 }
 
-// Notices is all that the notifications need, from one moment.
-type Notices struct {
-	Pos           int64 // the end of the log
-	Waiting       []ForOwner
-	Subscriptions []PushSubscription // of browsers with a session
-}
-
-// Notices reads what waits for the owner, and which browsers want to know.
-func (s *Store) Notices(ctx context.Context) (n Notices, err error) {
+// WaitingForOwner returns the deliveries that wait for the owner, and the end of the log, both from
+// one moment.
+func (s *Store) WaitingForOwner(ctx context.Context) (waiting []ForOwner, pos int64, err error) {
 	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return n, err
+		return nil, 0, err
 	}
 	defer tx.Rollback() //nolint:errcheck // a read has nothing to undo
-	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(pos), 0) FROM events").Scan(&n.Pos); err != nil {
-		return n, err
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(pos), 0) FROM events").Scan(&pos); err != nil {
+		return nil, 0, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT p.browser_id, b.name, p.endpoint, p.public_key, p.auth, p.pos
-		FROM push_subscriptions p JOIN browsers b ON b.id = p.browser_id WHERE b.revoked_at IS NULL ORDER BY b.name, p.endpoint`)
+	all, err := summaries(ctx, tx, "WHERE d.waits_for = 'owner' ORDER BY d.place, d.ord")
 	if err != nil {
-		return n, err
+		return nil, 0, err
 	}
-	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
-	for rows.Next() {
-		var p PushSubscription
-		if err := rows.Scan(&p.BrowserID, &p.Name, &p.Endpoint, &p.PublicKey, &p.Auth, &p.Pos); err != nil {
-			return n, err
-		}
-		n.Subscriptions = append(n.Subscriptions, p)
-	}
-	if err := rows.Err(); err != nil || len(n.Subscriptions) == 0 {
-		return n, err
-	}
-	waiting, err := summaries(ctx, tx, "WHERE d.waits_for = 'owner' ORDER BY d.place, d.ord")
-	if err != nil {
-		return n, err
-	}
-	for _, d := range waiting {
+	for _, d := range all {
 		w := ForOwner{DeliverySummary: d}
 		// A delivery that waits can have more events in the same state, such as for its label.
 		if err := tx.QueryRowContext(ctx, `SELECT coalesce(min(pos), 0) FROM events WHERE stream = ?1 AND seq > (
 			SELECT coalesce(max(seq), 0) FROM events WHERE stream = ?1 AND type = 'delivery.state' AND data ->> '$.state' <> ?2)`,
 			DeliveryStream(string(d.ID)), string(d.Status.State)).Scan(&w.Since); err != nil {
-			return n, err
+			return nil, 0, err
 		}
-		n.Waiting = append(n.Waiting, w)
+		waiting = append(waiting, w)
 	}
-	return n, nil
+	return waiting, pos, nil
 }

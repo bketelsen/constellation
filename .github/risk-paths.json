@@ -138,6 +138,11 @@
       "why": "auth: the guarded endpoints that show, start, retry and cancel deliveries, and what a paired browser gets"
     },
     {
+      "glob": "internal/hub/notify/**",
+      "level": "L2",
+      "why": "contract: what each channel for notifications gets, and the texts that leave the Hub"
+    },
+    {
       "glob": "internal/hub/push/**",
       "level": "L1",
       "why": "secrets and credentials: the Hub's key for push services, what they learn, and which hosts the Hub sends to"
@@ -146,6 +151,11 @@
       "glob": "internal/hub/{push.go,store/push.go,store/push.sql}",
       "level": "L1",
       "why": "auth: which browser gets notifications, and the stored key and addresses"
+    },
+    {
+      "glob": "internal/hub/{prune.go,store/removals.go,store/removals.sql}",
+      "level": "L1",
+      "why": "destructive operations: deletes old transcripts for good, and decides which are old"
     },
     {
       "glob": "internal/hub/webapp/**",

@@ -62,7 +62,9 @@ function StepLine({ step: s, at, now }: { step: Step; at: string; now: Now }) {
           <>
             {t?.reason && <p class="text">{clean(t.reason)}</p>}
             <Findings list={findings} />
-            {t?.lastEvent && <TaskTranscript task={t} />}
+            {t?.transcriptRemoved
+              ? <p class="quiet">The Hub has removed the transcript, because this work ended long ago.</p>
+              : t?.lastEvent && <TaskTranscript task={t} />}
           </>
         )}
       </Fold>

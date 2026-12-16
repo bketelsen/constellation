@@ -2,7 +2,6 @@ package push
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -12,13 +11,10 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"log/slog"
 	"math/big"
 	"net/http"
 	"path/filepath"
@@ -28,10 +24,10 @@ import (
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/auth"
+	"github.com/bketelsen/constellation/internal/hub/notify"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
-	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/wire"
 )
 
@@ -153,9 +149,8 @@ func (b browser) read(t *testing.T, body []byte) (m api.PushMessage) {
 type world struct {
 	*testing.T
 	db     *store.Store
-	path   string
 	clock  *clock.Fake
-	n      *Notifier
+	n      *Channel
 	status int
 	down   error
 	got    []*http.Request
@@ -182,21 +177,18 @@ func (w *world) ok(err error) {
 func newWorld(t *testing.T) *world {
 	w := &world{T: t, clock: clock.NewFake(time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)), status: http.StatusCreated}
 	var err error
-	w.path = filepath.Join(t.TempDir(), "hub.db")
-	w.db, err = store.Open(ctx, w.path, w.clock)
+	w.db, err = store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), w.clock)
 	w.ok(err)
 	t.Cleanup(func() { w.ok(w.db.Close()) })
-	_, _, err = w.db.ApplyProject(ctx, project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git"}, "test", "")
-	w.ok(err)
 	w.start()
 	return w
 }
 
-// start makes a new Notifier, as a Hub that starts again does.
+// start makes a new Channel, as a Hub that starts again does.
 func (w *world) start() {
 	w.Helper()
 	var err error
-	w.n, err = New(ctx, w.db, w.clock, slog.New(slog.DiscardHandler), w)
+	w.n, err = New(ctx, w.db, w.clock, w)
 	w.ok(err)
 }
 
@@ -209,119 +201,6 @@ func (w *world) paired(name string) browser {
 	b := newBrowser(w.T, name)
 	b.BrowserID = strings.Split(session, "_")[2]
 	return b
-}
-
-func (w *world) admit(issue int) store.Delivery {
-	w.Helper()
-	d, _, err := w.db.Admit(ctx, store.Approval{Key: fmt.Sprint(issue), By: "me", Project: "web", Repo: "acme/web", Issue: issue, Title: fmt.Sprintf("Number <%d>", issue)}, w.clock.Now().Add(time.Hour))
-	w.ok(err)
-	return d
-}
-
-func (w *world) to(d *store.Delivery, state events.DeliveryStateState, reason string) {
-	w.Helper()
-	d.State, d.Reason, d.Pull, d.Head = state, cmp.Or(reason, "ready"), 9, strings.Repeat("a", 40)
-	d.WaitsFor, d.Until, d.Resume = events.DeliveryStateWaitsForOwner, time.Time{}, events.DeliveryStateStateCoding
-	if state == events.DeliveryStateStateChecking {
-		d.WaitsFor, d.Until, d.Resume = events.DeliveryStateWaitsForEvent, w.clock.Now().Add(time.Hour), ""
-	}
-	saved, err := w.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: *d})
-	w.ok(err)
-	*d = saved
-}
-
-// pass does one pass and returns what came to the browser.
-func (w *world) pass(b browser) (all []string, next time.Duration) {
-	w.Helper()
-	w.got, w.bodies = nil, nil
-	at := w.n.pass(ctx)
-	if w.status/100 == 2 {
-		for _, body := range w.bodies {
-			m := b.read(w.T, body)
-			all = append(all, fmt.Sprintf("%s | %s | %s | %d", m.Title, m.Body, m.Tag, m.Count))
-		}
-	}
-	if !at.IsZero() {
-		next = at.Sub(w.clock.Now())
-	}
-	return all, next
-}
-
-const (
-	ready    = events.DeliveryStateStateReady
-	stopped  = events.DeliveryStateStateNeedsOwner
-	checking = events.DeliveryStateStateChecking
-)
-
-func TestTheOwnerIsToldOnce(t *testing.T) {
-	w := newWorld(t)
-	old := w.admit(1)
-	w.to(&old, stopped, "before")
-	phone := w.paired("phone")
-	w.ok(w.n.Subscribe(ctx, phone.PushSubscription))
-	if m := phone.read(t, w.bodies[0]); m.Title != "Notifications are on" || m.Tag != "on" {
-		t.Errorf("at the start: %+v", m)
-	}
-	expect := func(wantNext time.Duration, want ...string) {
-		t.Helper()
-		if got, next := w.pass(phone); strings.Join(got, "\n") != strings.Join(want, "\n") || next != wantNext {
-			t.Errorf("got %q and %s, want %q and %s", got, next, want, wantNext)
-		}
-	}
-	expect(0) // the owner knows the old one
-
-	a := w.admit(2)
-	expect(0)
-	w.to(&a, ready, "")
-	expect(0, "Ready: Number <2> | acme/web#2 | "+a.ID+" | 2")
-	a.Labelled = !a.Labelled
-	w.to(&a, ready, "") // only its label
-	expect(0)
-
-	// What comes within a minute is one, and says what is true at its time.
-	b, c, d := w.admit(3), w.admit(4), w.admit(5)
-	w.to(&b, stopped, "why\nso")
-	w.clock.Advance(20 * time.Second)
-	expect(40 * time.Second)
-	w.to(&c, ready, "")
-	w.to(&d, ready, "")
-	w.to(&c, checking, "again")
-	w.clock.Advance(40 * time.Second)
-	expect(0, "2 deliveries need you | Stopped: Number <3>\nReady: Number <5> | several | 4")
-
-	// A Hub that starts again tells nothing twice.
-	w.start()
-	expect(0)
-	w.to(&c, stopped, "why\nso")
-	expect(0, "Stopped: Number <4> | acme/web#4\nwhy so | "+c.ID+" | 5")
-	w.clock.Advance(time.Hour)
-	w.to(&b, checking, "again")
-	w.to(&b, stopped, "once more")
-	expect(0, "Stopped: Number <3> | acme/web#3\nonce more | "+b.ID+" | 5")
-}
-
-func TestAServiceThatDoesNotAnswer(t *testing.T) {
-	w := newWorld(t)
-	phone := w.paired("phone")
-	w.ok(w.n.Subscribe(ctx, phone.PushSubscription))
-	a, b := w.admit(1), w.admit(2)
-	w.to(&a, ready, "")
-	w.to(&b, ready, "")
-	for i, want := range []time.Duration{1, 2, 4, 8, 16, 32, 60, 60} {
-		w.down, w.status = errors.New("no way"), http.StatusCreated
-		if i%2 == 1 {
-			w.down, w.status = nil, http.StatusInternalServerError
-		}
-		if _, next := w.pass(phone); next != want*time.Minute {
-			t.Errorf("try %d: the next one in %s", i, next)
-		}
-		w.clock.Advance(want * time.Minute)
-	}
-	w.down, w.status = nil, http.StatusCreated
-	w.to(&a, checking, "again") // it does not wait any more
-	if got, _ := w.pass(phone); len(got) != 1 || !strings.HasPrefix(got[0], "Ready: Number <2>") {
-		t.Errorf("at last: %q", got)
-	}
 }
 
 func TestWhoGetsNoMore(t *testing.T) {
@@ -347,132 +226,45 @@ func TestWhoGetsNoMore(t *testing.T) {
 	w.ok(w.n.Subscribe(ctx, laptop.PushSubscription))
 
 	w.ok(w.db.Revoke(ctx, auth.Browser, "laptop"))
-	if err := w.n.Subscribe(ctx, laptop.PushSubscription); !errors.Is(err, store.ErrNoToken) {
+	if err := w.n.Subscribe(ctx, laptop.PushSubscription); !errors.Is(err, store.ErrNoToken) || !errors.Is(err, ErrNotStored) {
 		t.Errorf("a browser without a session: %v", err)
 	}
-	a := w.admit(1)
-	w.to(&a, ready, "")
+	if all, err := w.n.Targets(ctx); err != nil || len(all) != 1 || all[0] != (notify.Target{ID: target(phone.PushSubscription), Name: "phone"}) {
+		t.Errorf("targets %+v, %v", all, err)
+	}
+	asked := len(w.got)
+	if err := w.n.Send(ctx, target(laptop.PushSubscription), notify.Message{Title: "x"}); !errors.Is(err, notify.ErrGone) || len(w.got) != asked {
+		t.Errorf("the session has ended: %v", err)
+	}
+	w.ok(w.n.Send(ctx, target(phone.PushSubscription), notify.Message{Title: "a", Body: "b", Page: "#delivery/c", Tag: "d", Count: 5}))
+	if m := phone.read(t, w.bodies[asked]); m != (api.PushMessage{Title: "a", Body: "b", To: "#delivery/c", Tag: "d", Count: 5}) || w.got[asked].URL.String() != phone.Endpoint {
+		t.Errorf("%+v to %s", m, w.got[asked].URL)
+	}
 	w.status = http.StatusGone
-	if _, next := w.pass(phone); next != 0 || len(w.got) != 1 || w.got[0].URL.String() != phone.Endpoint {
-		t.Errorf("%d requests, the next one in %s", len(w.got), next)
-	}
-	if on, err := w.db.PushEndpoints(ctx, phone.BrowserID); len(on) != 0 || err != nil {
-		t.Errorf("%q is still stored, %v", on, err)
+	if err := w.n.Send(ctx, target(phone.PushSubscription), notify.Message{Title: "x"}); !errors.Is(err, notify.ErrGone) {
+		t.Errorf("the browser has ended it: %v", err)
 	}
 
-	// The same browser by another name gets each one once.
+	// What it knows stays, and never gets less, also when the same browser gets another name.
 	w.status = http.StatusCreated
+	w.ok(w.n.Told(ctx, target(phone.PushSubscription), 7))
+	w.ok(w.n.Told(ctx, target(phone.PushSubscription), 5))
+	before := target(phone.PushSubscription)
+	phone.BrowserID = w.paired("new phone").BrowserID
 	w.ok(w.n.Subscribe(ctx, phone.PushSubscription))
-	again := w.paired("new phone")
-	phone.BrowserID = again.BrowserID
-	w.ok(w.n.Subscribe(ctx, phone.PushSubscription))
-	w.to(&a, checking, "again")
-	w.to(&a, ready, "")
-	if got, _ := w.pass(phone); len(got) != 1 {
-		t.Errorf("got %q", got)
+	// An answer that was on its way for the old pairing changes nothing at the new one.
+	w.ok(w.n.Told(ctx, before, 9))
+	w.ok(w.n.Forget(ctx, before))
+	if err := w.n.Send(ctx, before, notify.Message{Title: "x"}); !errors.Is(err, notify.ErrGone) {
+		t.Errorf("a message for the old pairing: %v", err)
 	}
-}
-
-// What happens while a push service takes its time.
-func TestWhileAServiceAnswers(t *testing.T) {
-	w := newWorld(t)
-	a, b := w.paired("a"), w.paired("b")
-	w.ok(w.n.Subscribe(ctx, a.PushSubscription))
-	w.ok(w.n.Subscribe(ctx, b.PushSubscription))
-	d := w.admit(1)
-	w.to(&d, ready, "")
-	var asked []string
-	during := func() {}
-	w.n.client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		asked = append(asked, r.URL.Path)
-		during()
-		return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody, Request: r}, nil
-	})
-	// The delivery goes on, so the second browser gets nothing.
-	during = func() { w.to(&d, checking, "again") }
-	w.n.pass(ctx)
-	if got := strings.Join(asked, " "); got != "/a" {
-		t.Errorf("asked %q", got)
+	if all, err := w.n.Targets(ctx); err != nil || len(all) != 1 || all[0] != (notify.Target{ID: target(phone.PushSubscription), Name: "new phone", Pos: 7}) {
+		t.Errorf("targets %+v, %v", all, err)
 	}
-	// The first one turns them on once more, and that loses nothing.
-	w.clock.Advance(time.Hour)
-	w.to(&d, ready, "")
-	during = func() {}
-	w.ok(w.n.Subscribe(ctx, a.PushSubscription))
-	asked = nil
-	w.n.pass(ctx)
-	if got := strings.Join(asked, " "); got != "/a /b" {
-		t.Errorf("asked %q", got)
-	}
-
-	// The Hub cannot store that it has sent one. It sends it once all the same.
-	w.clock.Advance(time.Hour)
-	w.to(&d, checking, "again")
-	w.to(&d, ready, "")
-	raw, err := sql.Open("sqlite", w.path)
-	w.ok(err)
-	defer raw.Close() //nolint:errcheck // the test ends
-	run := func(query string) {
-		_, err := raw.ExecContext(ctx, query)
-		w.ok(err)
-	}
-	run("CREATE TRIGGER no BEFORE UPDATE ON push_subscriptions BEGIN SELECT RAISE(ABORT, 'no'); END")
-	asked = nil
-	for range 3 {
-		if next := w.n.pass(ctx); next.IsZero() {
-			t.Error("it is not tried again")
-		}
-		w.clock.Advance(time.Hour)
-	}
-	run("DROP TRIGGER no")
-	if next := w.n.pass(ctx); !next.IsZero() || strings.Join(asked, " ") != "/a /b" {
-		t.Errorf("asked %q, and the next is at %s", asked, next)
-	}
-	w.start()
-	w.n.client.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
-		t.Error("the place was not stored")
-		return nil, errors.New("no")
-	})
-	w.n.pass(ctx)
-}
-
-// A read that fails does not make the Hub forget what it has sent.
-func TestAReadThatFails(t *testing.T) {
-	w := newWorld(t)
-	for _, name := range []string{"a", "b", "c"} {
-		w.ok(w.n.Subscribe(ctx, w.paired(name).PushSubscription))
-	}
-	raw, err := sql.Open("sqlite", w.path)
-	w.ok(err)
-	defer raw.Close() //nolint:errcheck // the test ends
-	run := func(query string) {
-		_, err := raw.ExecContext(ctx, query)
-		w.ok(err)
-	}
-	run("CREATE TRIGGER no BEFORE UPDATE ON push_subscriptions WHEN old.endpoint LIKE '%/c' BEGIN SELECT RAISE(ABORT, 'no'); END")
-	var asked []string
-	first := true
-	w.n.client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		asked = append(asked, r.URL.Path)
-		status := http.StatusCreated
-		if r.URL.Path == "/a" && first {
-			first, status = false, http.StatusInternalServerError
-		} else if r.URL.Path == "/a" {
-			run("ALTER TABLE push_subscriptions RENAME TO away")
-		}
-		return &http.Response{StatusCode: status, Body: http.NoBody, Request: r}, nil
-	})
-	d := w.admit(1)
-	w.to(&d, ready, "")
-	w.n.pass(ctx) // a is refused, and that c has got it cannot be stored
-	w.clock.Advance(time.Hour)
-	w.n.pass(ctx) // after a, nothing can be read
-	run("ALTER TABLE away RENAME TO push_subscriptions")
-	run("DROP TRIGGER no")
-	w.clock.Advance(time.Hour)
-	w.n.pass(ctx)
-	if got := strings.Join(asked, " "); got != "/a /b /c /a" {
-		t.Errorf("asked %q", got)
+	w.ok(w.n.Forget(ctx, target(phone.PushSubscription)))
+	w.ok(w.n.Forget(ctx, target(phone.PushSubscription)))
+	if all, err := w.n.Targets(ctx); err != nil || len(all) != 0 {
+		t.Errorf("targets %+v, %v", all, err)
 	}
 }
 
@@ -481,10 +273,8 @@ func TestWhatTheServiceSees(t *testing.T) {
 	w := newWorld(t)
 	phone := w.paired("phone")
 	w.ok(w.n.Subscribe(ctx, phone.PushSubscription))
-	a := w.admit(1)
-	w.to(&a, ready, "")
 	first := len(w.bodies[0])
-	w.n.pass(ctx)
+	w.ok(w.n.Send(ctx, target(phone.PushSubscription), notify.Message{Title: "Ready: Number 1"}))
 	r := w.got[1]
 	if len(w.bodies[1]) != first || first > 4096 || bytes.Contains(w.bodies[1], []byte("Number")) {
 		t.Errorf("messages of %d and %d bytes", first, len(w.bodies[1]))
@@ -540,57 +330,12 @@ func TestLongTexts(t *testing.T) {
 	w.ok(w.n.Subscribe(ctx, phone.PushSubscription))
 	one := store.ForOwner{}
 	one.ID, one.Repo, one.Title = "01M9Z5WDFDYFVJEA317RDF5AG3", strings.Repeat("r", 140), strings.Repeat(`"\<`, 100)
-	one.Status.State, one.Status.Reason = stopped, new(strings.Repeat(`"\`, 1000))
+	one.Status.State, one.Status.Reason = events.DeliveryStateStateNeedsOwner, new(strings.Repeat(`"\`, 1000))
 	for _, count := range []int{1, 4, 9} {
 		var all []store.ForOwner
 		for range count {
 			all = append(all, one)
 		}
-		w.ok(w.n.send(ctx, phone.PushSubscription, message(all, count)))
+		w.ok(w.n.Send(ctx, target(phone.PushSubscription), notify.Text(all, count)))
 	}
 }
-
-func TestRun(t *testing.T) {
-	w := newWorld(t)
-	phone := w.paired("phone")
-	w.ok(w.n.Subscribe(ctx, phone.PushSubscription))
-	told := make(chan struct{}, 10)
-	w.n.client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		told <- struct{}{}
-		return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody, Request: r}, nil
-	})
-	run, stop := context.WithCancel(ctx)
-	ended := make(chan struct{})
-	go func() { defer close(ended); w.n.Run(run) }()
-	a, b := w.admit(1), w.admit(2)
-	wait := func() {
-		t.Helper()
-		select {
-		case <-told:
-		case <-time.After(10 * time.Second):
-			t.Fatal("nothing is sent")
-		}
-	}
-	w.to(&a, ready, "")
-	wait()
-	// The minute begins when the first one is stored.
-	for end := time.Now().Add(10 * time.Second); ; {
-		all, err := w.db.Notices(ctx)
-		w.ok(err)
-		if len(all.Waiting) == 1 && all.Subscriptions[0].Pos >= all.Waiting[0].Since {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("the place is not stored")
-		}
-	}
-	w.to(&b, ready, "")
-	w.clock.Advance(gather)
-	wait()
-	stop()
-	<-ended
-}
-
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

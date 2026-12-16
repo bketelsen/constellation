@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -35,16 +36,17 @@ type logBuffer struct {
 	mu    sync.Mutex
 	text  strings.Builder
 	wait  chan string   // gets the address
+	line  string        // the message with the address, "listening" if not set
 	ready chan struct{} // if set, gets a value for each plugin that is ready
 }
 
-var listening = regexp.MustCompile(`msg=listening address=(\S+)`)
+var listening = regexp.MustCompile(`msg="?([a-z ]+)"? address=(\S+)`)
 
 func (b *logBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if m := listening.FindSubmatch(p); m != nil {
-		b.wait <- string(m[1])
+	if m := listening.FindSubmatch(p); m != nil && string(m[1]) == cmp.Or(b.line, "listening") {
+		b.wait <- string(m[2])
 	}
 	if b.ready != nil && bytes.Contains(p, []byte(`msg="plugin ready"`)) {
 		b.ready <- struct{}{}

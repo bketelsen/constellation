@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,12 +26,14 @@ import (
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/internal/hub/tailnet"
 	"github.com/bketelsen/constellation/internal/pluginhost"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 )
 
 const usage = `usage:
-  hubd serve [-db FILE] [-listen ADDR] [-limits FILE] [-heartbeat TIME] [-deliveries FILE]
+  hubd serve [-db FILE] [-listen ADDR] [-tailnet NAME [-tailnet-key FILE]] [-limits FILE]
+      [-heartbeat TIME] [-deliveries FILE]
   hubd token client [-db FILE] NAME
   hubd token runner [-db FILE] -isolation sandbox|host [-owners A,B] [-projects A,B] [-slots N] NAME
   hubd token revoke [-db FILE] client|runner NAME
@@ -69,8 +73,27 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		limits := flags.String("limits", "", "JSON `file` with the slot limits")
 		heartbeat := flags.Duration("heartbeat", 5*time.Second, "`time` between a runner's heartbeats; a lease ends three of them after the last one")
 		deliveries := flags.String("deliveries", "", "JSON `file` with the GitHub App, the owner and the models for deliveries; without it, labels on GitHub start nothing")
-		return open(ctx, flags, args[1:], path, 0, func(db *store.Store) error {
-			return serve(ctx, db, *listen, *limits, *deliveries, *heartbeat, stderr)
+		var node tailnet.Config
+		flags.StringVar(&node.Name, "tailnet", "", "`name` of the Hub's own node on the tailnet, such as constellation; its private key is in the folder tailnet beside the database")
+		key := flags.String("tailnet-key", "", "`file` with an auth key of the tailnet, with a tag; needed only until the node has joined")
+		return open(ctx, flags, args[1:], path, 0, func(db *store.Store) (err error) {
+			if node.Name == "" && *key != "" {
+				return errors.New("-tailnet-key is only for -tailnet")
+			}
+			if node.Name != "" && !tailnet.Local(*listen) {
+				return fmt.Errorf("with -tailnet, -listen takes only an address of this machine such as 127.0.0.1:8484, not %s", *listen)
+			}
+			if *key != "" {
+				if node.Key, err = secret(*key); err != nil {
+					return err
+				}
+			}
+			file, err := filepath.EvalSymlinks(*path) // the node stays the same, whatever name the database is opened by
+			if err != nil {
+				return err
+			}
+			node.Dir = filepath.Join(filepath.Dir(file), "tailnet")
+			return serve(ctx, db, *listen, node, *limits, *deliveries, *heartbeat, stderr)
 		})
 	case "token client":
 		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error {
@@ -126,11 +149,27 @@ func open(ctx context.Context, flags *flag.FlagSet, args []string, path *string,
 	return errors.Join(f(db), db.Close())
 }
 
+// secret reads a file that only this user may read.
+func secret(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return "", fmt.Errorf("other accounts can read %s: run chmod 600 on it", path)
+	}
+	raw, err := os.ReadFile(path)
+	if err == nil && len(bytes.TrimSpace(raw)) == 0 {
+		err = fmt.Errorf("%s is empty", path)
+	}
+	return string(bytes.TrimSpace(raw)), err
+}
+
 func list(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
-func serve(ctx context.Context, db *store.Store, listen, limitsFile, deliveriesFile string, heartbeat time.Duration, stderr io.Writer) error {
+func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Config, limitsFile, deliveriesFile string, heartbeat time.Duration, stderr io.Writer) error {
 	limits := hub.Limits{Global: 4, Owner: 2, Project: 1}
 	if limitsFile != "" {
 		raw, err := os.ReadFile(limitsFile)
@@ -162,6 +201,18 @@ func serve(ctx context.Context, db *store.Store, listen, limitsFile, deliveriesF
 	if err != nil {
 		return err
 	}
+	var own *tailnet.Node
+	if node.Name != "" {
+		node.Logger = logger
+		if own, err = tailnet.Start(node); err != nil {
+			return err
+		}
+		defer func() {
+			if err := own.Close(); err != nil {
+				logger.Warn("the end of the node on the tailnet", "error", err)
+			}
+		}()
+	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
@@ -182,6 +233,14 @@ func serve(ctx context.Context, db *store.Store, listen, limitsFile, deliveriesF
 		served <- srv.Serve(ln)
 	}()
 	logger.Info("listening", "address", ln.Addr().String())
+	if own != nil {
+		// Work goes on without the tailnet, so this does not end the Hub.
+		plugins.Go(func() {
+			if err := own.Serve(ctx, srv); err != nil && ctx.Err() == nil {
+				logger.Error("the Hub cannot be reached on the tailnet until its next start", "error", err)
+			}
+		})
+	}
 	plugins.Go(func() { host.Run(ctx) })
 	if work != nil {
 		work.run(ctx, &plugins)

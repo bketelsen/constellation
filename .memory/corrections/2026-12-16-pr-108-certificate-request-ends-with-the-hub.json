@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "Work that a library does for a request gets the context of that request. Tailscale's GetCertificate takes none and goes on for a minute, so the Hub asks with CertPair and the context of the TLS handshake, which ends with the Hub.",
+  "evidence": "bketelsen/constellation#108, second cross-vendor review, of d5596ec",
+  "promoted_to": "internal/hub/tailnet/tailnet_test.go"
+}

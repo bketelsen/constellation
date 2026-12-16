@@ -46,4 +46,5 @@ incus exec "$vm" -- sh /root/deploy/setup.sh "$host" "$hub" </dev/null
 
 # What the checks of a project need and only Debian has: a task cannot install packages. Not in setup.sh,
 # because the updater does not install a release that changes that file.
-incus exec "$vm" -- env DEBIAN_FRONTEND=noninteractive apt-get install -qq --yes --no-install-recommends erofs-utils </dev/null >/dev/null
+incus exec "$vm" -- env DEBIAN_FRONTEND=noninteractive apt-get install -qq --yes --no-install-recommends \
+  erofs-utils fonts-dejavu-core libpangocairo-1.0-0 </dev/null >/dev/null

@@ -183,7 +183,7 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
 | Request | Answer |
 | --- | --- |
 | `GET /v1/deliveries` | 200 with a `DeliveryList`: what waits for the owner, then the other open ones, each oldest first, then the last 50 that have ended |
-| `GET /v1/deliveries/{delivery}` | 200 with a `Delivery`: also the text of the issue, the plan, the open findings and all evidence. 404: there is none |
+| `GET /v1/deliveries/{delivery}` | 200 with a `Delivery`: also the text of the issue, the plan, the open findings, the notes of the passing reviews and all evidence. 404: there is none |
 | `POST /v1/deliveries/{delivery}/retry` with a `RetryDelivery` | 200 with the `DeliverySummary` after it. 404: there is none, or the Hub was started without `-deliveries`. 409: it does not wait for the owner, it is ready and the request has no note, or it has ended. 502: the Hub could not do it, for example because GitHub did not answer |
 | `POST /v1/deliveries/{delivery}/cancel` without a body | 200 with the `DeliverySummary` after it. 404: as for a retry. 409: it has already ended. 502: as for a retry |
 

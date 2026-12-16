@@ -41,7 +41,7 @@ func (h *Hub) serveDelivery(w http.ResponseWriter, r *http.Request, token store.
 		return &s
 	}
 	answer := api.Delivery{Summary: summary, ApprovedBy: d.Approval.By, Body: d.Approval.Body, Base: d.Base, Branch: delivery.Branch(d),
-		Plan: optional(d.Plan), PullTitle: optional(d.PullTitle), PullBody: optional(d.PullBody), Findings: listed(d.Findings), Results: []api.DeliveryResult{}}
+		Plan: optional(d.Plan), PullTitle: optional(d.PullTitle), PullBody: optional(d.PullBody), Findings: listed(d.Findings), Notes: listed(store.Notes(d.Head, results)), Results: []api.DeliveryResult{}}
 	for _, r := range results {
 		out := api.DeliveryResult{Kind: api.DeliveryResultKind(r.Kind), Passed: r.Pass, Findings: listed(r.Findings), Model: optional(r.Model), At: r.At}
 		if r.Head != "" {

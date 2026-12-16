@@ -185,6 +185,9 @@ func printDelivery(out io.Writer, d api.Delivery) error {
 	if len(d.Findings) > 0 {
 		fmt.Fprintf(&text, "\nOpen findings:\n%s", findings(d.Findings))
 	}
+	if len(d.Notes) > 0 {
+		fmt.Fprintf(&text, "\nNotes:\n%s", findings(d.Notes))
+	}
 	if len(d.Results) > 0 {
 		text.WriteString("\nEvidence:\n")
 	}

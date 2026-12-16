@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -221,5 +222,59 @@ func TestPage(t *testing.T) {
 	}
 	if resp, _ := f.browse("GET", "/other", client); resp.StatusCode != 404 {
 		t.Errorf("another path: status %d", resp.StatusCode)
+	}
+}
+
+// TestNotesOfAPassedCommit shows the notes of the reviews and the steward at the current commit
+// in the delivery and counts them for the page, and leaves out the notes about an older one.
+func TestNotesOfAPassedCommit(t *testing.T) {
+	older, head := strings.Repeat("b", 40), strings.Repeat("a", 40)
+	note := func(title string) runner.Findings { return runner.Findings{{Title: title, Detail: "small"}} }
+	for name, tc := range map[string]struct {
+		results []store.DeliveryResult
+		want    []string
+	}{
+		"none": {results: []store.DeliveryResult{{Kind: "review", Head: head, Pass: true}}},
+		"review and steward": {results: []store.DeliveryResult{
+			{Kind: "review", Head: older, Pass: true, Findings: note("Old")},
+			{Kind: "review", Head: head, Pass: true, Findings: note("From review")},
+			{Kind: "accept", Head: head, Pass: true, Findings: note("From steward")},
+			{Kind: "checks", Head: head, Pass: true, Findings: note("Gate")},
+			{Kind: "review", Head: head, Pass: false, Findings: note("Change")}}, want: []string{"From review", "From steward"}},
+		"only an older commit": {results: []store.DeliveryResult{{Kind: "review", Head: older, Pass: true, Findings: note("Old")}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Each case has its own Hub, since the evidence stays.
+			e := &engine{}
+			f := start(t, hub.Limits{}, func(c *hub.Config) { c.Deliveries = e })
+			client := f.client("phone")
+			d := f.admit(name, "why")
+			d.State, d.WaitsFor, d.Reason = events.DeliveryStateStateReady, events.DeliveryStateWaitsForOwner, "ready"
+			_, err := f.db.SaveDelivery(context.Background(), store.DeliveryChange{Delivery: d, Results: tc.results})
+			f.ok(err)
+			status, answer := f.request("GET", "/v1/deliveries/"+d.ID, client, "")
+			if status != http.StatusOK {
+				t.Fatalf("status %d: %s", status, answer)
+			}
+			var whole api.Delivery
+			f.ok(wire.API.Decode([]byte(answer), &whole))
+			var got []string
+			for _, n := range whole.Notes {
+				got = append(got, n.Title)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("notes %v, want %v", got, tc.want)
+			}
+			if (len(tc.want) == 0) != (whole.Summary.Notes == nil) || len(tc.want) > 0 && *whole.Summary.Notes != len(tc.want) {
+				t.Errorf("summary notes %v, want %d", whole.Summary.Notes, len(tc.want))
+			}
+			_, page := f.browse("GET", "/", client)
+			if has := strings.Contains(page, "see <code>hub delivery show"); has != (len(tc.want) > 0) {
+				t.Errorf("the page says it: %v, want %v", has, len(tc.want) > 0)
+			}
+			if len(tc.want) == 2 && !strings.Contains(page, "2 notes, see") {
+				t.Errorf("the page does not count: %s", page)
+			}
+		})
 	}
 }

@@ -334,6 +334,21 @@ func (s *Store) DeliveriesToMove(ctx context.Context) (ids []string, err error) 
 	return ids, rows.Err()
 }
 
+// Notes are the findings that the reviews and the steward's checks named while they passed
+// the commit head. What they said about an older commit stays in the evidence.
+func Notes(head string, results []DeliveryResult) runner.Findings {
+	var notes runner.Findings
+	if head == "" {
+		return notes
+	}
+	for _, r := range results {
+		if r.Pass && r.Head == head && (r.Kind == string(runner.StepKindReview) || r.Kind == string(runner.StepKindAccept)) {
+			notes = append(notes, r.Findings...)
+		}
+	}
+	return notes
+}
+
 // DeliveryResults returns the evidence of a delivery, oldest first.
 func (s *Store) DeliveryResults(ctx context.Context, id string) ([]DeliveryResult, error) {
 	return deliveryResults(ctx, s.read, id)

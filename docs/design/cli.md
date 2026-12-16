@@ -57,7 +57,7 @@ loopback address and not through a proxy, and no redirect is followed.
 | `hub task cancel TASK` | Cancels a task that is queued or running and prints its state after that. A queued task is `cancelled` at once; a running one shows `running, cancelling` until its runner has stopped. A task that has ended or does not exist is an error (exit 1). A task that is a step of a delivery is refused with the advice to use `hub delivery cancel`, because the delivery would start it again |
 | `hub tail TASK` | Prints the task from its first event until it ends |
 | `hub delivery list` | Prints the open [deliveries](deliveries.md) and the last 50 that have ended, what needs you first |
-| `hub delivery show DELIVERY` | Prints all about one: its state, the plan, the open findings and what each step and check said |
+| `hub delivery show DELIVERY` | Prints all about one: its state, the plan, the open findings, the notes of a passing review and what each step and check said |
 | `hub delivery retry DELIVERY` | Lets one go on that waits for you. `-note NOTE` tells the coder what to do, or the steward when there is no plan yet. Without it, the same step is tried again, such as waiting for CI |
 | `hub delivery cancel DELIVERY` | Ends one and its task. The pull request stays open |
 

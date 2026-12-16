@@ -19,7 +19,7 @@ const (
 
 func TestDeliveryCommands(t *testing.T) {
 	list := `{"deliveries":[` + coding + `,` + merged + `]}`
-	whole := `{"summary":` + stopped + `,"approvedBy":"ann","body":"Text ` + token + `\n\u001b[1A[done]\n","base":"main","branch":"constellation/7","plan":"  One\nTwo","findings":[{"title":"Open","detail":""}],
+	whole := `{"summary":` + stopped + `,"approvedBy":"ann","body":"Text ` + token + `\n\u001b[1A[done]\n","base":"main","branch":"constellation/7","plan":"  One\nTwo","findings":[{"title":"Open","detail":""}],"notes":[{"title":"Small","detail":"a\nb"}],
 		"results":[{"kind":"plan","passed":true,"findings":[],"at":"2026-12-15T11:00:00Z"},{"kind":"review","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","passed":false,"model":"codex/x","taskId":"` + taskID + `",
 		"findings":[{"title":"Hole","detail":"It\nleaks","path":"a.go","line":3}],"at":"2026-12-15T12:00:00Z"}]}`
 	for name, tc := range map[string]struct {
@@ -61,6 +61,11 @@ Plan:
 
 Open findings:
 - Open
+
+Notes:
+- Small
+  | a
+  | b
 
 Evidence:
 2026-12-15 11:00 UTC  plan: pass

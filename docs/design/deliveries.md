@@ -256,6 +256,15 @@ that come after a limit share the time limit that the first one had, also when t
 to look for a commit at GitHub in between, so the owner hears of a step that waits too long. A queued task of somebody else for the same provider waits too, and
 the pause stays after a restart of the Hub.
 
+### Notes of a passing review
+
+A reviewer or the steward can pass a commit and still name small things. `hub delivery show`
+prints them in a part `Notes:` after the open findings, in the form of open findings. The part
+has the findings of the reviews and of the steward's check that passed the current commit of the
+delivery. Notes about an older commit stay in the evidence, and without any note the part is
+missing. The API has them as `Delivery.notes`, and the count as `DeliverySummary.notes` for a
+delivery that is `ready`. The Hub does not write them to GitHub, and they change no verdict.
+
 ### The status page
 
 The Hub shows all open deliveries and the last 10 that have ended on one page, at the path `/`.
@@ -265,6 +274,8 @@ The [web app](web-app.md) of Phase 4 replaces it.
 - **Each delivery** has its issue, its pull request, the level, and its next step or the reason
   why it stopped. While it waits for a task, the page also says with which model, and why a task
   is still in the queue, such as `the limit of claude is reached, next try at …`.
+- **Notes:** a delivery that is `ready` says how many notes it has, such as
+  `2 notes, see hub delivery show`. Without any, the page says nothing.
 - **Sign-in:** the browser asks for a name and a password. Any name will do, and the password is
   a client token from `hubd token client NAME`. The browser keeps it, so give each device a token
   of its own and revoke it when the device is lost.
@@ -366,8 +377,8 @@ each step. Each ends the same, with one pull request.
 
 ### What can go wrong
 
-- **Follow one delivery:** `hub delivery show` prints its state, its plan, its open findings and
-  all evidence. Its `delivery.state` events are in the stream `delivery/<id>`, with the state,
+- **Follow one delivery:** `hub delivery show` prints its state, its plan, its open findings, its notes
+  (below) and all evidence. Its `delivery.state` events are in the stream `delivery/<id>`, with the state,
   what it waits for and until when, the reason, the round, the level, the commit and the pull
   request. The last one is its end: when the label goes later, there is no event.
 - **GitHub is down:** each delivery tries again every 30 s, and needs the owner after the

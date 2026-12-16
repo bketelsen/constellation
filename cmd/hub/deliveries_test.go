@@ -21,7 +21,10 @@ func TestDeliveryCommands(t *testing.T) {
 	list := `{"deliveries":[` + coding + `,` + merged + `]}`
 	whole := `{"summary":` + stopped + `,"approvedBy":"ann","body":"Text ` + token + `\n\u001b[1A[done]\n","base":"main","branch":"constellation/7","plan":"  One\nTwo","findings":[{"title":"Open","detail":""}],"notes":[{"title":"Small","detail":"a\nb"}],
 		"results":[{"kind":"plan","passed":true,"findings":[],"at":"2026-12-15T11:00:00Z"},{"kind":"review","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","passed":false,"model":"codex/x","taskId":"` + taskID + `",
-		"findings":[{"title":"Hole","detail":"It\nleaks","path":"a.go","line":3}],"at":"2026-12-15T12:00:00Z"}]}`
+		"findings":[{"title":"Hole","detail":"It\nleaks","path":"a.go","line":3}],"at":"2026-12-15T12:00:00Z"}],
+		"tasks":[{"id":"` + taskID + `","state":"done","model":"claude/opus","step":"code","round":1,"createdAt":"2026-12-15T10:00:00Z","startedAt":"2026-12-15T10:01:00Z","endedAt":"2026-12-15T10:05:12Z","tokens":{"input":1,"output":2,"cacheRead":3,"cacheWrite":4,"total":10},"tokensComplete":true},
+		{"id":"` + endedID + `","state":"running","model":"","step":"review","round":2,"createdAt":"2026-12-15T11:00:00Z","startedAt":"2026-12-15T11:01:00Z","tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0},"tokensComplete":false},
+		{"id":"` + openID + `","state":"queued","model":"codex/x","step":"accept","round":2,"createdAt":"2026-12-15T11:30:00Z","tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0},"tokensComplete":false}]}`
 	for name, tc := range map[string]struct {
 		args     []string
 		stdin    string
@@ -66,6 +69,11 @@ Notes:
 - Small
   | a
   | b
+
+Tasks:
+  code  round 1  done  claude/opus  4m12s  10 tokens
+  review  round 2  running  no model  since 2026-12-15 11:01 UTC  at least 0 tokens
+  accept  round 2  queued  codex/x  not started  at least 0 tokens
 
 Evidence:
 2026-12-15 11:00 UTC  plan: pass

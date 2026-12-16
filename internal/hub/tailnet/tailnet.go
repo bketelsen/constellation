@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"tailscale.com/client/local"
@@ -30,6 +31,8 @@ type Config struct {
 	// Key is an auth key of the tailnet. Only a node that has no place there yet needs it.
 	Key    string
 	Logger *slog.Logger
+	// Joined is called with the node's full name when it is on the tailnet. It can be nil.
+	Joined func(name string)
 }
 
 // Node is the Hub's own node.
@@ -43,6 +46,29 @@ type Node struct {
 	// certificate is Tailscale's for the name of the node, with its key; a test has its own.
 	certificate func(ctx context.Context, name string) (cert, key []byte, err error)
 	missing     sync.Once
+	joined      func(name string)
+	name        atomic.Pointer[string]
+}
+
+// Name is the node's full name on the tailnet, empty until it is there.
+func (n *Node) Name() string {
+	if name := n.name.Load(); name != nil {
+		return *name
+	}
+	return ""
+}
+
+// User is the user of the tailnet whose device a connection comes from. A device with a tag
+// belongs to no user.
+func (n *Node) User(ctx context.Context, remoteAddr string) (string, error) {
+	who, err := n.client.WhoIs(ctx, remoteAddr)
+	if err != nil {
+		return "", err
+	}
+	if who.Node == nil || who.Node.IsTagged() || who.UserProfile == nil || who.UserProfile.LoginName == "" {
+		return "", errors.New("the device belongs to no user")
+	}
+	return who.UserProfile.LoginName, nil
 }
 
 // Start starts the node and does not wait until it has joined the tailnet.
@@ -54,7 +80,7 @@ func Start(cfg Config) (*Node, error) {
 	if err := os.Chmod(cfg.Dir, 0o700); err != nil { //nolint:gosec // a directory needs the x
 		return nil, err
 	}
-	n := &Node{log: cfg.Logger, limit: 2 * time.Second}
+	n := &Node{log: cfg.Logger, joined: cfg.Joined, limit: 2 * time.Second}
 	n.srv = &tsnet.Server{Hostname: cfg.Name, Dir: cfg.Dir, AuthKey: cfg.Key,
 		Logf:     func(format string, args ...any) { n.log.Debug("tailnet", "message", fmt.Sprintf(format, args...)) },
 		UserLogf: n.say}
@@ -103,6 +129,10 @@ func (n *Node) Serve(ctx context.Context, srv *http.Server) error {
 	ln, err := n.srv.Listen("tcp", ":443")
 	if err != nil {
 		return fmt.Errorf("tailnet: %w", err)
+	}
+	n.name.Store(&names[0])
+	if n.joined != nil {
+		n.joined(names[0])
 	}
 	n.log.Info("listening on the tailnet", "address", "https://"+names[0])
 	if err := srv.Serve(tls.NewListener(ln, n.tls(names[0]))); !errors.Is(err, http.ErrServerClosed) {

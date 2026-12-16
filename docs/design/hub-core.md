@@ -316,7 +316,7 @@ repository of a delivery, for a step that it holds the lease of
 
 ### Tokens
 
-`Authorization: Bearer`, never in the URL. Only the
+`Authorization: Bearer`, never in the URL. A paired [browser](#browsers) has a cookie instead. Only the
 [status page](deliveries.md#the-status-page) takes a client token as the password of a browser
 (`Authorization: Basic`), and nothing else does. A token is for clients or for one
 runner, and each endpoint takes one kind: 401 for a missing, wrong or revoked
@@ -332,6 +332,32 @@ plaintext URL for any other host is refused before connecting
 connection bypasses any HTTP proxy while keeping the default transport's dial
 timeout and idle connection limits. Neither follows a redirect. The runner, also
 with the caller's own `HTTPClient`, logs it and tries the same URL again later.
+
+### Browsers
+
+A browser of the owner has a session instead of a token
+([ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)). Nothing uses it yet: the
+pages of the [web app](web-app.md) come next.
+
+- **Pairing.** `hubd browser NAME` prints a link with a code, and in a terminal its QR code. The
+  code works once and for 10 minutes. `POST /v1/session` with a `NewSession` trades it for a
+  session, which comes as a cookie, and answers with a `Session`. Pairing a name again ends the
+  session that it had. The Hub keeps only hashes, in tables of their own.
+- **What a session opens:** `GET /v1/events`, `GET /v1/deliveries` and `GET /v1/deliveries/{delivery}`.
+  All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
+  that header is never taken for one of a browser.
+- **The door.** Before the Hub looks at a code or a session, the request must have come in one of
+  two ways. Any other gets 403 with the reason:
+
+  | Way | `Host` | Cookie | Also |
+  | --- | --- | --- | --- |
+  | loopback, without TLS | the address of `-listen` with its port, and `localhost` for `127.0.0.1` and `[::1]` | `constellation` | |
+  | the Hub's node on the tailnet | the node's full name | `__Host-constellation`, only with TLS | the device belongs to a user in `owner.tailnet` of the [settings](deliveries.md#settings) |
+
+  The headers `Origin` and `Sec-Fetch-Site` must not name another page, and a `POST` must have
+  the `Origin` of the Hub itself.
+- **The end of a session:** `hubd token revoke browser NAME`, or after 400 days, when the browser
+  drops the cookie. An open event stream ends as for a token.
 
 ## Operational notes
 
@@ -379,6 +405,8 @@ an address of this machine.
 - **Without a place on the tailnet,** while the node waits for an approval, or when the tailnet
   gives out no certificates, the log says what to do. The Hub goes on with its work and serves loopback only. It does not log
   Tailscale's link to sign in, because whoever opens it first owns the node.
+- **Browsers** on the tailnet need `owner.tailnet` in the [settings](deliveries.md#settings), and
+  each one is [paired](#browsers) first.
 - **A node without a tag** belongs to a user, and its key expires. The log warns about that.
 - **No logs go to Tailscale.** A test compares the Hub's node with one that sends them.
 - The first request after a start can take some seconds, while Tailscale gets the certificate.

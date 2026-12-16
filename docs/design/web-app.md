@@ -7,7 +7,8 @@ Living document. Rationale:
 Contracts: [api.schema.json](../../schema/api.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
-**Only step 1 is built:** the [address](hub-core.md#the-address-on-the-tailnet). The
+**Built so far:** the [address](hub-core.md#the-address-on-the-tailnet) of step 1, and from step 2
+the [pairing](hub-core.md#browsers), without a page that uses it. The
 [status page](deliveries.md#the-status-page) is what the Hub shows today. Each step of
 [the plan](#steps) updates this document.
 
@@ -122,9 +123,11 @@ shows answers, and events only tell it to ask.
 
 ### Sign-in
 
-`hubd browser NAME` prints a link and, in a terminal, the same link as a QR code. The link opens
+`hubd browser NAME` prints a link and, in a terminal, the same link as a QR code. The link is for
+the tailnet address when the Hub has one, and for loopback with `-local`. It opens
 the page, which trades the code for a session. `hubd token revoke browser NAME` ends it, as for
-a client or a runner. The rest is in
+a client or a runner. How the Hub checks a browser is in [Browsers](hub-core.md#browsers), and the
+rest is in
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md).
 
 ### Notifications

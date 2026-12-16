@@ -20,6 +20,7 @@ type deliveries struct {
 	app    *github.App
 	engine *delivery.Engine
 	intake *delivery.Intake
+	users  []string // the owner's on the tailnet
 }
 
 // newDeliveries reads the settings. api is the address of GitHub's API, "" for github.com.
@@ -62,7 +63,7 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return &deliveries{app, engine, &delivery.Intake{Engine: engine, Issues: app, Label: s.Label}}, nil
+	return &deliveries{app, engine, &delivery.Intake{Engine: engine, Issues: app, Label: s.Label}, s.Owner.Tailnet}, nil
 }
 
 func (d *deliveries) run(ctx context.Context, wg *sync.WaitGroup) {

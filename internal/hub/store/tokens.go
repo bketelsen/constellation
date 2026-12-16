@@ -43,10 +43,11 @@ func (s *Store) AddToken(ctx context.Context, t Token, trust *Trust) error {
 	})
 }
 
-// Token returns a token by id.
+// Token returns a token by id, also the session of a browser.
 func (s *Store) Token(ctx context.Context, id string) (Token, error) {
 	t := Token{ID: id}
-	err := s.read.QueryRowContext(ctx, "SELECT kind, name, hash, revoked_at IS NOT NULL FROM tokens WHERE id = ?", id).Scan(&t.Kind, &t.Name, &t.Hash, &t.Revoked)
+	err := s.read.QueryRowContext(ctx, `SELECT kind, name, hash, revoked_at IS NOT NULL FROM tokens WHERE id = ?1
+		UNION ALL SELECT 'browser', name, hash, revoked_at IS NOT NULL FROM browsers WHERE id = ?1`, id).Scan(&t.Kind, &t.Name, &t.Hash, &t.Revoked)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNoToken
 	}
@@ -56,7 +57,11 @@ func (s *Store) Token(ctx context.Context, id string) (Token, error) {
 // Revoke ends the token of that kind and name. The name is then free again.
 func (s *Store) Revoke(ctx context.Context, kind, name string) error {
 	return s.tx(ctx, func(tx *tx) error {
-		ok, err := update(ctx, tx, "UPDATE tokens SET revoked_at = ? WHERE kind = ? AND name = ? AND revoked_at IS NULL", s.clock.Now().UnixMilli(), kind, name)
+		query := "UPDATE tokens SET revoked_at = ?1 WHERE kind = ?2 AND name = ?3 AND revoked_at IS NULL"
+		if kind == KindBrowser {
+			query = "UPDATE browsers SET revoked_at = ?1 WHERE ?2 = 'browser' AND name = ?3 AND revoked_at IS NULL"
+		}
+		ok, err := update(ctx, tx, query, s.clock.Now().UnixMilli(), kind, name)
 		if err == nil && !ok {
 			err = fmt.Errorf("%w: %s %q", ErrNoToken, kind, name)
 		}

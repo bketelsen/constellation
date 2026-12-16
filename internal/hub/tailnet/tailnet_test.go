@@ -119,8 +119,15 @@ func TestTheHubHasAnAddressOfItsOwn(t *testing.T) {
 	certificate, private, roots := selfSigned(t)
 	n.certificate = func(context.Context, string) (cert, key []byte, err error) { return certificate, private, nil }
 	srv := &http.Server{ReadHeaderTimeout: time.Minute, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, r.Host+" "+r.Proto)
+		user, err := n.User(r.Context(), r.RemoteAddr)
+		if err != nil {
+			user = err.Error()
+		}
+		_, _ = io.WriteString(w, r.Host+" "+r.Proto+" "+user)
 	})}
+	if got := n.Name(); got != "" {
+		t.Errorf("the name %q before the node is there", got)
+	}
 	ended := make(chan error, 1)
 	go func() { ended <- n.Serve(ctx, srv) }()
 	l.wait(t, ctx, "https://"+name)
@@ -150,8 +157,19 @@ func TestTheHubHasAnAddressOfItsOwn(t *testing.T) {
 		body, err := io.ReadAll(resp.Body)
 		return string(body), err
 	}
-	if got, err := ask(name, "h2", "http/1.1"); err != nil || got != name+" HTTP/1.1" {
-		t.Errorf("%q, %v", got, err)
+	status, err := phone.Up(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := status.User[status.Self.UserID].LoginName
+	if got, err := ask(name, "h2", "http/1.1"); err != nil || owner == "" || got != name+" HTTP/1.1 "+owner {
+		t.Errorf("%q, %v, want the user %q", got, err, owner)
+	}
+	if got := n.Name(); got != name {
+		t.Errorf("the name is %q", got)
+	}
+	if user, err := n.User(ctx, "100.64.9.9:1234"); err == nil {
+		t.Errorf("an address that nobody has belongs to %q", user)
 	}
 	if got, err := ask("other.example.ts.net"); err == nil {
 		t.Errorf("another name is served: %q", got)

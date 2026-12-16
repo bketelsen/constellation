@@ -53,6 +53,8 @@ type Config struct {
 	GitAccess func(ctx context.Context, repo string, push bool) (runner.GitAccess, error)
 	// Deliveries moves the deliveries, nil and settable like GitAccess.
 	Deliveries Deliveries
+	// Browsers says in which ways a browser may come, settable like GitAccess.
+	Browsers Browsers
 }
 
 // Deliveries is what a client can ask of the engine, see delivery.Engine.
@@ -112,15 +114,16 @@ func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+runnerproto.Path, h.guard(auth.Runner, h.serveRunner))
 	mux.HandleFunc("POST "+runnerproto.GitAccessPath, h.guard(auth.Runner, h.serveGitAccess))
-	mux.HandleFunc("GET /v1/events", h.guard(auth.Client, h.serveEvents))
+	mux.HandleFunc("POST /v1/session", h.servePair)
+	mux.HandleFunc("GET /v1/events", h.guardReader(h.serveEvents))
 	mux.HandleFunc("GET /v1/snapshot", h.guard(auth.Client, h.serveSnapshot))
 	mux.HandleFunc("POST /v1/tasks", h.guard(auth.Client, h.serveNewTask))
 	mux.HandleFunc("GET /v1/tasks", h.guard(auth.Client, h.serveTasks))
 	mux.HandleFunc("POST /v1/tasks/{task}/cancel", h.guard(auth.Client, h.serveCancelTask))
 	mux.HandleFunc("POST /v1/projects", h.guard(auth.Client, h.serveApplyProject))
 	mux.HandleFunc("GET /v1/projects/{project}", h.guard(auth.Client, h.serveProject))
-	mux.HandleFunc("GET /v1/deliveries", h.guard(auth.Client, h.serveDeliveries))
-	mux.HandleFunc("GET /v1/deliveries/{delivery}", h.guard(auth.Client, h.serveDelivery))
+	mux.HandleFunc("GET /v1/deliveries", h.guardReader(h.serveDeliveries))
+	mux.HandleFunc("GET /v1/deliveries/{delivery}", h.guardReader(h.serveDelivery))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/retry", h.guard(auth.Client, h.serveRetry))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/cancel", h.guard(auth.Client, h.serveCancel))
 	mux.HandleFunc("GET /v1/drain", h.guard(auth.Client, h.serveDrain))

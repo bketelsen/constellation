@@ -36,7 +36,8 @@ const usage = `usage:
       [-heartbeat TIME] [-deliveries FILE]
   hubd token client [-db FILE] NAME
   hubd token runner [-db FILE] -isolation sandbox|host [-owners A,B] [-projects A,B] [-slots N] NAME
-  hubd token revoke [-db FILE] client|runner NAME
+  hubd token revoke [-db FILE] client|runner|browser NAME
+  hubd browser [-db FILE] [-local] NAME
   hubd plugin approve [-db FILE] [-manifest DIGEST] DIR
   hubd plugin list [-db FILE]
   hubd plugin remove [-db FILE] ID
@@ -44,6 +45,10 @@ const usage = `usage:
 A runner's trust (isolation, owners, projects and slot limit) is stored on the
 Hub at registration. A runner's labels, such as sandbox or isolation:sandbox,
 are hints for matching and are not trust.
+
+hubd browser prints a link that pairs a browser with the Hub, once and within 10
+minutes. It is for the web app, whose pages are not there yet. The session that a browser of this name had before ends.
+With -local, the link is for a browser on the Hub's machine.
 
 hubd plugin approve shows what the plugin.yaml in DIR asks for. Only with the
 digest that it prints does it store the approval. Plugin commands count from the
@@ -61,8 +66,8 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	command := strings.Join(args[:min(len(args), 2)], " ")
-	if len(args) > 0 && args[0] == "serve" {
-		command = "serve"
+	if len(args) > 0 && (args[0] == "serve" || args[0] == "browser") {
+		command = args[0]
 	}
 	flags := flag.NewFlagSet("hubd "+command, flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -116,6 +121,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			}
 			return err
 		})
+	case "browser":
+		onLoopback := flags.Bool("local", false, "a link for a browser on the Hub's machine, also when the Hub is on the tailnet")
+		return open(ctx, flags, args[1:], path, 1, func(db *store.Store) error { return pairBrowser(ctx, db, flags.Arg(0), *onLoopback, stdout) })
 	case "token revoke":
 		return open(ctx, flags, args[2:], path, 2, func(db *store.Store) error { return db.Revoke(ctx, flags.Arg(0), flags.Arg(1)) })
 	case "plugin approve":
@@ -190,7 +198,7 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 		if work, err = newDeliveries(db, deliveriesFile, "", h.Wake, logger); err != nil {
 			return err
 		}
-		h.GitAccess, h.Deliveries = work.app.Access, work.engine
+		h.GitAccess, h.Deliveries, h.Browsers.Users = work.app.Access, work.engine, work.users
 	}
 	// Only now: hub.New makes sure that no other Hub runs the same plugins.
 	registry, err := extension.New(ctx, db, logger)
@@ -201,9 +209,30 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 	if err != nil {
 		return err
 	}
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return err
+	}
+	defer ln.Close() //nolint:errcheck // the server closes it, unless this ends before
+	var local, onTailnet string
+	if h.Browsers.Local = localHosts(ln.Addr()); len(h.Browsers.Local) > 0 {
+		local = "http://" + h.Browsers.Local[0]
+	}
 	var own *tailnet.Node
 	if node.Name != "" {
 		node.Logger = logger
+		// Until the node is there, what it was called the last time is the best to know.
+		if _, onTailnet, err = db.Addresses(ctx); err != nil {
+			return err
+		}
+		node.Joined = func(name string) {
+			if err := db.SetAddresses(ctx, local, "https://"+name); err != nil {
+				logger.Error("the address for browsers is not stored", "error", err)
+			}
+		}
+		if len(h.Browsers.Users) == 0 {
+			logger.Warn("no browser can come in over the tailnet: owner.tailnet in the file of -deliveries names no user")
+		}
 		if own, err = tailnet.Start(node); err != nil {
 			return err
 		}
@@ -213,8 +242,10 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 			}
 		}()
 	}
-	ln, err := net.Listen("tcp", listen)
-	if err != nil {
+	if own != nil {
+		h.Browsers.Tailnet = own
+	}
+	if err := db.SetAddresses(ctx, local, onTailnet); err != nil {
 		return err
 	}
 	ctx, stop := context.WithCancel(ctx)

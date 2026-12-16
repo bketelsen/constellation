@@ -442,6 +442,37 @@ func (j *Drain) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Browser -> Hub, POST /v1/session: trade the code of hubd browser for a session.
+// The session itself comes as a cookie.
+type NewSession struct {
+	// From the link, after #pair=. It works once.
+	Code string `json:"code"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *NewSession) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["code"]; raw != nil && !ok {
+		return fmt.Errorf("field code in NewSession: required")
+	}
+	type Plain NewSession
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Code)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "code", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Code)) > 200 {
+		return fmt.Errorf("field %s length: must be <= %d", "code", 200)
+	}
+	*j = NewSession(plain)
+	return nil
+}
+
 // Client -> Hub, POST /v1/tasks: queue a task. It names the project; the Hub takes
 // the spec from its registry and pins it at the first lease.
 type NewTask struct {
@@ -577,6 +608,33 @@ func (j *RetryDelivery) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be <= %d", "note", 10000)
 	}
 	*j = RetryDelivery(plain)
+	return nil
+}
+
+// Hub -> browser, the answer of POST /v1/session.
+type Session struct {
+	// The name of the browser, for hubd token revoke browser.
+	Name string `json:"name"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Session) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["name"]; raw != nil && !ok {
+		return fmt.Errorf("field name in Session: required")
+	}
+	type Plain Session
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Name)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "name", 1)
+	}
+	*j = Session(plain)
 	return nil
 }
 

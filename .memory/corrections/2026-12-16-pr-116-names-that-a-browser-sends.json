@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A list of allowed hosts or origins has them in the form that a browser sends: without the default port, and only with addresses that the Hub listens on. With port 80, or with another address of loopback, the Hub refused its own link.",
+  "evidence": "bketelsen/constellation#116, cross-vendor review",
+  "promoted_to": "cmd/hubd/browser_test.go"
+}

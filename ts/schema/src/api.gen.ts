@@ -441,7 +441,7 @@ export interface RepoPulls {
    */
   more: boolean;
   /**
-   * Why the last try to read them failed. The pull requests are those of the last answer then.
+   * Why these are not from the last try: it failed, or GitHub has not answered for the first time yet. The pull requests are those of the last answer, if there was one.
    */
   error?: string;
 }

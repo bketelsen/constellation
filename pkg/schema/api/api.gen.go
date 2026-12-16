@@ -1380,8 +1380,9 @@ type RepoPulls struct {
 	// When GitHub was asked for these. Left out when it has not answered yet.
 	At *time.Time `json:"at,omitzero"`
 
-	// Why the last try to read them failed. The pull requests are those of the last
-	// answer then.
+	// Why these are not from the last try: it failed, or GitHub has not answered for
+	// the first time yet. The pull requests are those of the last answer, if there
+	// was one.
 	Error *string `json:"error,omitzero"`
 
 	// GitHub has more open pull requests than the Hub reads.

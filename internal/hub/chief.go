@@ -212,8 +212,9 @@ func (h *Hub) serveChiefNext(w http.ResponseWriter, r *http.Request, token store
 	defer end(nil)
 	until := h.Clock.Now().Add(chiefPoll)
 	for {
-		news, wake := h.chief.next(), until
-		h.chief.saw(token.ID, h.Clock.Now())
+		// The time is from before the look: one that passes during it leads to another look, not to an end.
+		news, now, wake := h.chief.next(), h.Clock.Now(), until
+		h.chief.saw(token.ID, now)
 		turns, err := h.Store.ChiefTurns(ctx, chiefShown)
 		if err != nil && ctx.Err() == nil {
 			h.failed(w, token, "chief", err)
@@ -243,7 +244,7 @@ func (h *Hub) serveChiefNext(w http.ResponseWriter, r *http.Request, token store
 				wake = turns[0].Until // the runner that has it may be lost then
 			}
 		}
-		if !h.Clock.Now().Before(until) {
+		if !now.Before(until) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}

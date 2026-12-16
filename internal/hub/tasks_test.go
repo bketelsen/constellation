@@ -105,6 +105,7 @@ func TestListAndCancelTasks(t *testing.T) {
 	running := f.create(spec("acme", "web"))
 	waiting := f.create(spec("acme", "web"))
 	lease := m.accept(running).LeaseID
+	f.untilState(waiting, events.TaskStateQueued, "global slot full") // its reason comes after the lease of the other one
 
 	type summary struct {
 		ID, State, Project, Reason string

@@ -72,6 +72,55 @@ func TestWhatGitRunsCannotReadTheSignIn(t *testing.T) {
 	}
 }
 
+// What git leaves behind ends with it, also when it has left the group and the session of git.
+func TestGitLeavesNothingBehind(t *testing.T) {
+	s, _ := withSignIn(t)
+	out, err := run(t, s, gitRepo+`
+		printf '#!/bin/sh\ntail -f /dev/null\n' > /tmp/left; chmod +x /tmp/left
+		printf '#!/bin/sh\nsetsid /tmp/left > /dev/null 2>&1 < /dev/null &\nuntil grep -qsx left /proc/[0-9]*/comm; do :; done; echo it runs\n' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+		git commit -q --allow-empty -m two
+		while grep -qsx left /proc/[0-9]*/comm; do :; done
+		echo it is gone`)
+	if want := "it runs\nit is gone\n"; err != nil || out != want {
+		t.Errorf("%q, %v, want %q", out, err, want)
+	}
+}
+
+// Git gets none of the files that the agent program has open.
+func TestGitGetsNoOpenFile(t *testing.T) {
+	s, _ := withSignIn(t)
+	out, err := run(t, s, gitRepo+`
+		git config alias.look '!cat <&9'
+		exec 9< /run/constellation/signin/auth.json
+		git look 2> /dev/null || echo "closed"; cat <&9`)
+	if want := "closed\nmade-up"; err != nil || out != want {
+		t.Errorf("%q, %v, want %q", out, err, want)
+	}
+}
+
+// A signal that asks git to end reaches it, so that it can take its locks away.
+func TestGitEndsInOrder(t *testing.T) {
+	for _, to := range []string{"TERM $!", "HUP $!", "INT $!", "TERM -- -$!"} { // git, or its whole group
+		signal, _, _ := strings.Cut(to, " ")
+		t.Run(to, func(t *testing.T) {
+			t.Parallel()
+			s, _ := withSignIn(t)
+			// The hook runs while git holds the lock of the index.
+			out, err := run(t, s, gitRepo+`set -m
+				printf '#!/bin/sh\necho > /tmp/ready\nexec tail -f /dev/null\n' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+				mkfifo /tmp/ready; echo two >> f
+				git commit -q -a -m two & read -r < /tmp/ready
+				ls .git/index.lock; exec 2> /dev/null
+				kill -`+to+`
+				wait $! || kill -l $?
+				ls .git/index.lock || echo unlocked`)
+			if want := ".git/index.lock\n" + signal + "\nunlocked\n"; err != nil || out != want {
+				t.Errorf("%q, %v, want %q", out, err, want)
+			}
+		})
+	}
+}
+
 // Git works as ever, for the program itself and for a command in its own sandbox, where the
 // sign-in is closed.
 func TestGitWorksBesideASignIn(t *testing.T) {

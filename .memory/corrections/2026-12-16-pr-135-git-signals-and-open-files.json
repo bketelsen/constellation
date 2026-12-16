@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "runner",
+  "correction": "A program that stands in for another one in a sandbox hands on the signals that ask it to end, and no file that its caller has open. An ADR names each thing that is different in such a sandbox, the network too, and does not say that all else is as before.",
+  "evidence": "bketelsen/constellation#135, cross-review of head d16c599",
+  "promoted_to": "internal/runner/sandbox/git_test.go"
+}

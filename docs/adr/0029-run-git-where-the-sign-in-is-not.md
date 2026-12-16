@@ -27,8 +27,11 @@
   and as `git` in a read-only directory that is the first in `PATH`, before the tools that the
   agent can change.
 - **It runs the real git in one more bubblewrap sandbox,** in which the folder of the sign-in is
-  empty and the processes of the agent program are not there. All else is as before, and the
-  agent's settings work.
+  empty and the processes of the agent program are not there. There is no network in it but the
+  socket of the runner's proxy. All other files are at their place and as writable as before, and
+  the agent's settings work.
+- **Git gets none of the files that the agent program has open.** SIGTERM, SIGHUP and SIGINT reach
+  it, so that it can take its locks away. What it leaves behind ends with it.
 - **Where the sign-in is closed already,** as for the commands of the agent, it becomes the real
   git at once. Only an empty folder, a missing one, or one that it may not open counts as closed.
 - **The runner checks it at its start** with the real sign-in: a command that git starts must not

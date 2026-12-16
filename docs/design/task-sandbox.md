@@ -58,7 +58,8 @@ sandbox with a sign-in, the runner's own program is at `/usr/bin/git` and, as `g
 - When the folder of the sign-in has something in it, it starts the real git in one more
   bubblewrap sandbox: everything is at its place and as writable as before, but that folder is
   empty, and no process of the agent program is in sight. There is no network in it but the
-  socket of the proxy.
+  socket of the proxy. Git gets no file that the agent program has open, and a signal that asks
+  it to end. What it leaves behind ends with it.
 - When the folder is empty or closed, as for the commands of the agent, it becomes the real git.
 
 So **what git runs for the agent program can still come from the checkout or the home, but it

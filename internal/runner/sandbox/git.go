@@ -1,13 +1,18 @@
 package sandbox
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 )
 
@@ -42,18 +47,87 @@ func init() {
 	if isSub {
 		args = append([]string{sub}, args...)
 	}
-	fmt.Fprintln(os.Stderr, "git without the sign-in:", becomeGit(args))
+	var err error
+	if signInClosed() {
+		err = syscall.Exec(realGit, append([]string{realGit}, args...), os.Environ())
+	} else {
+		var code int
+		if code, err = boxedGit(args); err == nil {
+			os.Exit(code)
+		}
+	}
+	fmt.Fprintln(os.Stderr, "git without the sign-in:", err)
 	os.Exit(128) // as git does for an error of its own
 }
 
-// becomeGit replaces this process with the real git.
-func becomeGit(args []string) error {
-	command := []string{realGit}
-	if !signInClosed() {
-		// No process of the agent program is in it either, whose memory and files git could reach.
-		command = []string{realBwrap, "--dev-bind", "/", "/", "--tmpfs", SignIn, "--unshare-all", "--proc", "/proc", "--die-with-parent", "--", realGit}
+// boxedGit runs the real git where the sign-in is not, and returns its exit status. No process
+// of the agent program is in there either, whose memory and files git could reach, and what git
+// leaves behind ends with it.
+func boxedGit(args []string) (int, error) {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT)
+	// A file that the agent program has open is not for git.
+	files, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		return 0, err
 	}
-	return syscall.Exec(command[0], append(command, args...), os.Environ())
+	for _, file := range files {
+		if fd, err := strconv.Atoi(file.Name()); err == nil && fd > 2 {
+			syscall.CloseOnExec(fd)
+		}
+	}
+	info, theirs, err := os.Pipe()
+	if err != nil {
+		return 0, err
+	}
+	cmd := exec.Command(realBwrap, append([]string{"--dev-bind", "/", "/", "--tmpfs", SignIn, "--unshare-all", "--proc", "/proc", "--die-with-parent", "--info-fd", "3", "--", realGit}, args...)...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.ExtraFiles = os.Stdin, os.Stdout, os.Stderr, []*os.File{theirs}
+	// In a group of its own, a signal for the whole group comes here first, and so to git before
+	// the sandbox around it is gone.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	_ = theirs.Close()
+	var sent atomic.Int32
+	go func() {
+		var box struct {
+			Pid int `json:"child-pid"`
+		}
+		_ = json.NewDecoder(info).Decode(&box)
+		for got := range signals {
+			// Git takes its locks away when it gets a signal. When it does not run yet, nothing
+			// is lost with the sandbox.
+			sent.Store(int32(got.(syscall.Signal)))
+			if !tellChildren(box.Pid, got.(syscall.Signal)) {
+				_ = cmd.Process.Kill()
+			}
+		}
+	}()
+	err = cmd.Wait()
+	if _, ended := errors.AsType[*exec.ExitError](err); err != nil && !ended {
+		return 0, err
+	}
+	code := cmd.ProcessState.ExitCode()
+	if got := syscall.Signal(sent.Load()); got != 0 && (code == -1 || code == 128+int(got)) {
+		// It ended by this signal, and so does this process.
+		signal.Reset(got)
+		_ = syscall.Kill(os.Getpid(), got)
+		code = 128 + int(got)
+	}
+	return code, nil
+}
+
+// tellChildren sends a signal to the children of a process, and says whether it has some.
+func tellChildren(pid int, got syscall.Signal) bool {
+	list, err := os.ReadFile(fmt.Sprintf("/proc/%d/task/%[1]d/children", pid))
+	told := false
+	for _, field := range strings.Fields(string(list)) {
+		if child, err := strconv.Atoi(field); err == nil {
+			told = syscall.Kill(child, got) == nil || told
+		}
+	}
+	return err == nil && told
 }
 
 // signInClosed says that there is nothing to keep from git, as in the sandbox of the agent

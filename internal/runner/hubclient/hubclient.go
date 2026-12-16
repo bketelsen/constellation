@@ -99,6 +99,9 @@ type Config struct {
 	// MaxBufferedBytes caps the unacknowledged events kept for one lease.
 	// 0 uses 16 MiB. An event that would pass the cap fails with ErrBufferFull.
 	MaxBufferedBytes int
+	// Connected, when it is not nil, hears when the Hub has accepted the runner and when that
+	// connection has ended.
+	Connected func(bool)
 }
 
 const (
@@ -310,6 +313,10 @@ func (c *Client) connect(ctx context.Context) (welcomed bool, err error) {
 	}
 	defer ws.CloseNow() //nolint:errcheck // it only matters when the next dial fails
 	c.cfg.Logger.Info("connected to the Hub", "slots", welcome.Config.Slots)
+	if c.cfg.Connected != nil {
+		c.cfg.Connected(true)
+		defer c.cfg.Connected(false)
+	}
 
 	c.mu.Lock()
 	c.beat, c.heard = time.Duration(welcome.Config.HeartbeatMs)*time.Millisecond, hello

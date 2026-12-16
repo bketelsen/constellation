@@ -22,13 +22,18 @@ The program is [`cmd/updater`](../../cmd/updater/main.go), and its work is in
 [`internal/updater`](../../internal/updater/updater.go). Each start does this:
 
 1. **Is there one?** It reads the installed version from `/usr/local/lib/constellation/VERSION`, and
-   asks GitHub for the newest release. Programs that are no release are left alone.
+   asks GitHub for the newest release. When there is no version, because the programs are no release, it
+   installs nothing and its unit fails. A release that you installed by hand is updated like any other.
 2. **Where does it come from?** It downloads the archive into its own folder, and checks the sum
-   and the attestation. Only then does it unpack it.
+   and the attestation. Only then does it unpack it. What this check says, and what it does not, is
+   [below](#what-the-attestation-says).
 3. **Drain.** It starts a [drain](hub-core.md#draining-the-hub) with the reason
    `updater NAME: update to VERSION`, where NAME ends with a part of the id of its token, which the Hub's page and `hub drain show` have, and waits
    until no task runs.
-   - When tasks still run after `-wait`, it gives up until the next time. It stops no task.
+   - When tasks still run after `-wait`, it gives up until the next time.
+   - It stops the service only after it has seen that the Hub drains for it and no task runs. When somebody
+     ends the drain in the moment after that look, a task that starts then is stopped with the service, and
+     goes back to the queue when its lease ends.
    - It waits for the drain of another updater to end. A drain of somebody else, or its own one that
      somebody ends by hand, makes it give up until the next time.
    - The Hub keeps one drain and no owner of it. So one that starts in the moment in which the updater starts
@@ -38,10 +43,19 @@ The program is [`cmd/updater`](../../cmd/updater/main.go), and its work is in
    Hub's machine the database.
 5. **Install.** It puts the files in place, the service's program after the others and then
    `VERSION`, and starts the service.
-6. **Is it well?** The service has to run and the Hub has to answer for 45 seconds without a break. What
-   is still or again wrong after 5 minutes ends the try. On a runner's machine, at least as many runners as before have to be connected.
+6. **Is it well?** The service has to run for 45 seconds without a break. On the Hub's machine, the Hub has
+   to answer. On a runner's machine, this machine's runner has to be connected to the Hub, if it was before: the
+   runner tells systemd, and `systemctl status constellation-runner` shows it. Other machines do not
+   count. What is still or again wrong after 5 minutes ends the try.
 7. **If not,** the old files and the copy of the database come back, and the old version starts. The
    version is noted in `refused`, and is not tried again on this machine.
+   - The database as the new version left it is kept beside the old one, as `hub.db.of-VERSION-TIME`, with its
+     changes in a second file that ends with `-wal`. The log names it, and nothing deletes it.
+   - This happens only while the drain of the update is on. A Hub that does not answer is taken to drain
+     until the time of the drain is over. After that the Hub may have new work, which the copy does not
+     have. So the updater [leaves the decision to you](#when-you-have-to-decide).
+   - A runner has no database. Its updater drains the Hub again, waits until no task runs, looks once more,
+     and only then goes back.
 8. The drain ends last.
 
 A release that changes a file with `hand` behind it in the list, such as the setup of the VM or its
@@ -60,15 +74,35 @@ the machine. It then goes by the state:
 | `save` | the service may be stopped | starts the old version |
 | `install`, with the old program | some files are new, and the new program never ran | puts the old files back, not the database |
 | `return`, with the old program | the old version may have done new work | the same |
-| both, with the new program | the new version may have run, and may have new work | puts its files in place again, and looks whether it is well |
+| both, with the program of the release | the new version may have run, and may have new work | puts its files in place again, and looks whether it is well; if not, see 7 |
+| both, with any other program | somebody has installed another version by hand | forgets the update, leaves that version as it is, and begins from the start |
 | `return`, without the program | the database is half back | puts the copy and the old files back |
 
 On the way back, the service's program goes away first and comes back last. So the service cannot start
 with a database that is half back. If the machine loses its power in these moments, the service
 starts only when the updater has run again.
 
-After a kill, the updater stops the service only to go back from a version that is not well: the machine
-may have been off for longer than the drain, and its service may have work.
+After a kill, the updater stops the service only to go back from a version that is not well, and only as 7
+says: the machine may have been off for longer than the drain, and its service may have work.
+
+Two updaters on one machine exclude each other with the file `lock`. `install.sh` and `setup.sh` take
+it too, so they change nothing while the updater works, and they remove the `state.json` of an update that was cut off.
+
+### What the attestation says
+
+It says that the file `release.yml` of this repository built the archive, at this tag, on a runner of GitHub. It does not say
+what that file had in it. **A tag runs the workflow of its own commit.** So who can push a tag `v*` can put a
+changed `release.yml` into that commit, without the job `allowed` and without `environment: release`, and
+the updater takes what it builds. Runners get tokens of the App that can push tags and change workflows.
+
+| Setting on GitHub | What it stops | What it does not stop |
+| --- | --- | --- |
+| A ruleset for the tags `v*`: active, restricts creation, update and deletion, and only the role "Repository admin" may pass it | a tag from a token of the App, so also from a task, and from everybody else who can push | somebody or something with the owner's sign-in, such as an agent on the owner's machine |
+| The environment `release` with the owner as its reviewer | a run of the unchanged workflow, until the owner approves it, such as after a tag by mistake | a changed workflow, which leaves the environment out |
+
+So the ruleset is the only barrier. `make bump` refuses to make a tag while it is not there
+([`scripts/check-tag-rules.mjs`](../../scripts/check-tag-rules.mjs)). That protects nothing by itself: without the
+ruleset, others can still push tags. Do not turn an updater on before the ruleset is there.
 
 A signal to stop ends the wait. From the stop of the service on, it changes nothing, and what
 fails after it is not held against the new version.
@@ -92,19 +126,56 @@ kills the updater after it.
 - **Once a day** the timer starts it, at 04:00, and 2 minutes after the machine starts.
 - **The flags** are in `UPDATER_ARGS` in that file: `-role`, `-name` for the reason of the drain, `-wait`
   (3 hours), and `-age`, how old a release has to be. It is 36 hours for a Hub, so that the runners come first.
-- **What it did** is in `journalctl -u constellation-updater`. Something wrong, such as a release that is
-  not attested, also makes the unit fail. The Hub's page shows the drain, and not that an update
-  gave up.
-- **A version in `refused`** is tried again when you remove the file
-  `/var/lib/constellation-updater/refused`.
 - **The folder `old`** there has the files and the database from before the last update. The
   next update replaces them. What the Hub did since then is not in it.
 - **"Well" is not everything.** The updater asks the Hub at its own machine. It does not see that the Hub has no
   address on the tailnet, or that a delivery goes wrong.
-- **An update that is cut off while the machine is off** goes on when it is on again. If the new version
-  then turns out not to work, the database is from before the update.
 - **What the Hub takes in while the new version is tried,** such as a new task, a token or a browser's link, is
-  lost when the old one comes back. So run no `hubd` command while the Hub drains for an update. No task starts in that time, and an issue that got its label then is found again.
+  not in the database that comes back, and only in the one that is kept. So run no `hubd` command while the Hub drains for an update. No task starts in that time, and an issue that got its label then is found again.
+- **The databases that are kept** as `hub.db.of-VERSION-TIME` in `/var/lib/constellation` are yours to delete, each with its
+  `-wal`.
+
+### What you see
+
+Nobody is told. The Hub's page shows the drain with its reason, and nothing else of an update. Look at
+`systemctl status constellation-updater` and `journalctl -u constellation-updater` on each machine.
+
+| What happened | The unit | What the log says | What to do |
+| --- | --- | --- | --- |
+| nothing new, or updated | ends well | `nothing to do`, `updated` | nothing |
+| tasks ran for too long, the Hub drained for somebody else, or somebody ended the drain | ends well | `the update waits for the next time` | nothing; when it is so every day, raise `-wait`. Until it gives up, no new task starts |
+| the release did not work, and the old version is back | fails once | `release … does not work here, and … is back`, with the reason | look at the log of the service from that time |
+| the same release on the days after | ends well | a warning: `this release did not work here and is not tried again` | wait for the next release, or remove the file `/var/lib/constellation-updater/refused` to try it again |
+| the release is not attested, GitHub or the Hub does not answer, or the disk is full | fails | `release … is not installed`, with the reason | the next start tries it again |
+| the release changes a file with `hand` | fails each day | `it has to be installed by hand` | run `create.sh`. Until then this runner stays on its version, and the Hub goes on to the next one |
+| the programs are no release | fails each day | `the programs on this machine are no release` | install a release by hand, or turn the timer off |
+| you installed another version after an update that was cut off | goes on | a warning: `somebody has installed another version since then` | nothing |
+| the new Hub does not work, and the drain is over | fails each day | `you decide whether … comes back` | see below |
+| the old version does not work either | fails | `the old version … does not work either` | the service is stopped or not well; look at its log |
+
+### When you have to decide
+
+The Hub of the new version is in place and is not well, and the time of the drain is over, such as
+after the machine was off in the middle of an update. The updater has changed nothing since then and installs nothing new. Each start looks
+again, and the update ends by itself when the Hub is well.
+
+- **To keep the new version,** remove the cause that the log names, such as a token that is not valid, and start
+  `constellation-updater` again.
+- **To go back,** you give up what the Hub has done since the update. As root, with the folder of the old release:
+
+  ```
+  systemctl stop constellation-hub
+  cd /var/lib/constellation
+  mkdir newer && mv hub.db* newer/
+  cp -p /var/lib/constellation-updater/old/0-hub.db hub.db
+  [ ! -e /var/lib/constellation-updater/old/1-hub.db-wal ] || cp -p /var/lib/constellation-updater/old/1-hub.db-wal hub.db-wal
+  OLD_RELEASE/deploy/hub/install.sh OLD_RELEASE
+  echo "NEW_VERSION by hand" >/var/lib/constellation-updater/refused
+  systemctl start constellation-hub
+  ```
+
+  `install.sh` makes the updater forget the update. The line in `refused`, with a version such as `v0.2.0`, keeps it from
+  installing the same release again.
 
 ## References
 

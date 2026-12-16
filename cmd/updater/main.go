@@ -27,7 +27,10 @@ const (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:])
+	token, err := takeToken()
+	if err == nil {
+		err = run(ctx, token, os.Args[1:])
+	}
 	stop()
 	if err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, "updater:", err)
@@ -35,7 +38,13 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, args []string) error {
+// takeToken removes the token from the environment, which every program that this one starts gets.
+func takeToken() (string, error) {
+	token := os.Getenv(tokenVariable)
+	return token, os.Unsetenv(tokenVariable)
+}
+
+func run(ctx context.Context, token string, args []string) error {
 	host, err := os.Hostname()
 	if err != nil {
 		return err
@@ -61,7 +70,7 @@ func run(ctx context.Context, args []string) error {
 	if !given && u.Role == updater.HubRole {
 		u.Age = 36 * time.Hour
 	}
-	hub, err := updater.NewHubAPI(os.Getenv(hubVariable), os.Getenv(tokenVariable), nil)
+	hub, err := updater.NewHubAPI(os.Getenv(hubVariable), token, nil)
 	if err != nil {
 		return fmt.Errorf("%s and %s: %w", hubVariable, tokenVariable, err)
 	}

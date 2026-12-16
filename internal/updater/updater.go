@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/systemd"
 )
 
 const (
@@ -49,7 +50,6 @@ func (r Role) unit() string { return "constellation-" + string(r) + ".service" }
 
 // Hub is the part of the Hub's API that the updater uses.
 type Hub interface {
-	Runners(context.Context) (int, error)
 	Drain(context.Context) (Drain, error)
 	StartDrain(ctx context.Context, reason string, length time.Duration) error
 	EndDrain(context.Context) error
@@ -59,7 +59,8 @@ type Hub interface {
 type Services interface {
 	Stop(ctx context.Context, unit string) error
 	Start(ctx context.Context, unit string) error
-	Active(ctx context.Context, unit string) (bool, error)
+	// Status says whether the unit runs, and what its program has told systemd.
+	Status(ctx context.Context, unit string) (active bool, text string, err error)
 	Reload(context.Context) error
 }
 
@@ -100,10 +101,14 @@ type state struct {
 	Phase    string  `json:"phase"`
 	From, To string  // versions
 	Files    []Saved `json:",omitempty"`
-	// Runners is how many were connected before the service stopped.
-	Runners int
+	// Until is when the drain of the update ends by itself.
+	Until time.Time
+	// Connected says that this machine's runner had its connection before the service stopped.
+	Connected bool
 	// Why the new version does not work.
 	Why string `json:",omitempty"`
+	// Aside is the other name of the database that the new version left behind.
+	Aside string `json:",omitempty"`
 }
 
 var (
@@ -148,53 +153,57 @@ func (u *Updater) recover(ctx context.Context, s state) (done bool, err error) {
 	case saving:
 		return true, u.goOn(steps, s)
 	case installing, returning:
-		old, err := u.hasOldProgram(s)
-		if err != nil {
-			return true, err
+		if len(s.Files) == 0 {
+			return true, fmt.Errorf("%s names no files", stateFile)
 		}
-		if gone, err := u.Disk.missing(s.Files[0].Target); err != nil {
-			return true, err
-		} else if gone { // Nothing can have run since goBack began.
-			return true, u.goBack(steps, s)
-		}
-		if !old {
-			// It may do well by now, and have new work: what failed may have been the machine.
-			if err := u.place(steps); err != nil {
-				return true, err
-			}
-			return true, u.start(ctx, s)
-		}
-		// The database is as the old program left it: the new one never ran, or the copy came
-		// back before the program.
-		if s.Phase == installing {
-			return true, u.undo(steps, s)
-		}
-		if err := u.Disk.putBack(programs(s.Files)); err != nil {
-			return true, err
-		}
-		return true, u.refuse(steps, s)
+		return u.recoverFiles(ctx, s)
 	}
 	return true, fmt.Errorf("%s has the phase %q, which this version does not know", stateFile, s.Phase)
 }
 
-// programs is all of files but the database.
-func programs(files []Saved) []Saved {
-	return slices.DeleteFunc(slices.Clone(files), func(f Saved) bool { return strings.HasPrefix(f.Target, database) })
-}
-
-// hasOldProgram says whether the service's program is what it was before the update. It is the
-// last file to change but for VERSION, and the last one that comes back.
-func (u *Updater) hasOldProgram(s state) (bool, error) {
-	if len(s.Files) == 0 {
-		return false, fmt.Errorf("%s names no files", stateFile)
+// recoverFiles goes by the service's program, which says what can have run. It is the last file to
+// change but for VERSION, and on the way back the first that goes and the last that comes.
+func (u *Updater) recoverFiles(ctx context.Context, s state) (done bool, err error) {
+	steps := context.WithoutCancel(ctx)
+	program := s.Files[0].Target
+	gone, err := u.Disk.missing(program)
+	if err != nil {
+		return true, err
 	}
-	return u.Disk.same(s.Files[0].Copy, s.Files[0].Target)
+	old, err := u.Disk.same(s.Files[0].Copy, program)
+	if err != nil {
+		return true, err
+	}
+	release, err := u.Disk.same(filepath.Join(staging, filepath.Base(program)), program)
+	if err != nil {
+		return true, err
+	}
+	switch {
+	case gone && s.Phase == returning: // nothing can have run since goBack began
+		return true, u.goBack(steps, s)
+	case old && s.Phase == installing: // the new version never ran
+		return true, u.undo(steps, s)
+	case old: // the copy of the database came back before the program
+		if err := u.Disk.putBack(s.Files); err != nil {
+			return true, err
+		}
+		return true, u.refuse(steps, s)
+	case release:
+		// It may do well by now, and have new work: what failed may have been the machine.
+		if err := u.place(steps); err != nil {
+			return true, err
+		}
+		return true, u.start(ctx, s)
+	}
+	u.Log.Warn("somebody has installed another version since then, so the updater forgets its update and leaves that version as it is",
+		"program", program, "copies", copies, "database of the release", s.Aside)
+	return false, u.Disk.remove(stateFile)
 }
 
 // undo puts the old files back when the new program never ran, so the database is as the old
 // one left it. The service may run.
 func (u *Updater) undo(ctx context.Context, s state) error {
-	if err := u.Disk.putBack(programs(s.Files)); err != nil {
+	if err := u.Disk.putBack(s.Files); err != nil {
 		return err
 	}
 	return u.goOn(ctx, s)
@@ -233,13 +242,16 @@ func (u *Updater) update(ctx context.Context) error {
 		return errors.Join(fmt.Errorf("release %s is not installed: %w", release.Version, err), u.Disk.removeAll(staging))
 	}
 	s := state{From: installed, To: release.Version}
-	err = u.forHand()
-	ready := false
-	if err == nil {
-		ready, err = u.drain(ctx, &s)
-	}
-	if !ready {
+	if err := u.forHand(); err != nil {
 		return errors.Join(err, u.Disk.removeAll(staging))
+	}
+	s.Phase = draining
+	if err := u.Disk.writeJSON(stateFile, s); err != nil {
+		return errors.Join(err, u.Disk.removeAll(staging))
+	}
+	ready, err := u.drain(ctx, &s)
+	if !ready {
+		return errors.Join(err, u.Disk.remove(stateFile), u.Disk.removeAll(staging))
 	}
 	return u.replace(ctx, s)
 }
@@ -286,12 +298,8 @@ func (u *Updater) prefix() string { return drainOwner + u.Name + ": update to " 
 const drainOwner = "updater "
 
 // drain waits until no task runs and the Hub gives out none. ready is false when that is not
-// so within the time, or when somebody else drains the Hub. Then nothing has changed.
+// so within the time, or when somebody else drains the Hub.
 func (u *Updater) drain(ctx context.Context, s *state) (ready bool, err error) {
-	s.Phase = draining
-	if err := u.Disk.writeJSON(stateFile, s); err != nil {
-		return false, err
-	}
 	end := u.Clock.Now().Add(u.Wait)
 	mine := false // the Hub drained for this update at the last look
 	for {
@@ -308,9 +316,10 @@ func (u *Updater) drain(ctx context.Context, s *state) (ready bool, err error) {
 			u.Log.Warn("the Hub does not answer", "error", err)
 		case !d.On && before:
 			u.Log.Info("somebody ended the drain, so the update waits for the next time", "version", s.To)
-			return false, u.Disk.remove(stateFile)
+			return false, nil
 		case !d.On:
 			// Replaces nothing, unless another one starts at this moment. The next look shows whose it is.
+			s.Until = u.Clock.Now().Add(u.Wait + installTime)
 			if err = u.Hub.StartDrain(ctx, u.reason(*s), u.Wait+installTime); err != nil {
 				u.Log.Warn("the Hub takes no drain", "error", err)
 			} else {
@@ -318,18 +327,16 @@ func (u *Updater) drain(ctx context.Context, s *state) (ready bool, err error) {
 				u.Log.Info("the Hub drains", "running", *d.Running, "until", end.UTC())
 			}
 		case mine && *d.Running == 0:
-			if s.Runners, err = u.Hub.Runners(ctx); err == nil {
-				return true, nil
-			}
+			return true, nil
 		case !mine && !strings.HasPrefix(owner, drainOwner):
 			u.Log.Info("the Hub drains for somebody else, so the update waits for the next time", "reason", owner)
-			return false, u.Disk.remove(stateFile)
+			return false, nil
 		}
 		now := u.Clock.Now()
 		if !now.Before(end) || ctx.Err() != nil {
 			u.endDrain(context.WithoutCancel(ctx))
 			u.Log.Warn("tasks still run or the Hub does not answer, so the update waits for the next time", "version", s.To)
-			return false, errors.Join(err, u.Disk.remove(stateFile))
+			return false, err
 		}
 		u.pause(ctx)
 	}
@@ -358,10 +365,15 @@ func (u *Updater) pause(ctx context.Context) {
 func (u *Updater) replace(ctx context.Context, s state) error {
 	steps := context.WithoutCancel(ctx)
 	s.Phase = saving
-	if err := u.Disk.writeJSON(stateFile, s); err != nil {
+	_, text, err := u.Services.Status(steps, u.Role.unit())
+	s.Connected = text == systemd.Connected
+	if err == nil {
+		err = u.Disk.writeJSON(stateFile, s)
+	}
+	if err != nil {
 		return errors.Join(err, u.end(steps))
 	}
-	err := u.save(steps, &s)
+	err = u.save(steps, &s)
 	if err == nil {
 		s.Phase = installing
 		err = u.Disk.writeJSON(stateFile, s)
@@ -415,7 +427,7 @@ func (u *Updater) startOld(ctx context.Context, s state) error {
 	if err := u.Services.Start(ctx, u.Role.unit()); err != nil {
 		return err
 	}
-	if err := u.healthy(ctx, s.Runners); err != nil {
+	if err := u.healthy(ctx, s.Connected); err != nil {
 		return fmt.Errorf("the old version %s does not work either: %w", s.From, err)
 	}
 	return nil
@@ -445,7 +457,7 @@ func (u *Updater) start(ctx context.Context, s state) error {
 	steps := context.WithoutCancel(ctx)
 	// Only the look at it decides: it may run and have work, also when systemd did not answer.
 	started := errors.Join(u.Services.Reload(steps), u.Services.Start(steps, u.Role.unit()))
-	err := u.healthy(ctx, s.Runners)
+	err := u.healthy(ctx, s.Connected)
 	if err == nil {
 		u.Log.Info("updated", "from", s.From, "to", s.To)
 		return u.end(steps)
@@ -456,8 +468,33 @@ func (u *Updater) start(ctx context.Context, s state) error {
 		return fmt.Errorf("interrupted: %w", err)
 	}
 	s.Why = strings.ReplaceAll(err.Error(), "\n", " ")
-	u.Log.Error("the new version does not work, the old one comes back", "version", s.To, "error", err)
-	return u.goBack(steps, s)
+	u.Log.Error("the new version does not work", "version", s.To, "error", err)
+	if u.drains(ctx, s) {
+		u.Log.Warn("the old version comes back", "version", s.From)
+		s.Aside = database + ".of-" + s.To + "-" + u.Clock.Now().UTC().Format("20060102T150405Z")
+		return u.goBack(steps, s)
+	}
+	if u.Role == HubRole {
+		return fmt.Errorf("release %s does not work here: %s. The drain of the update is over, so the Hub may have new work, which the copy of the database does not have. "+
+			"The updater changes nothing more and installs nothing: you decide whether %s comes back, see https://github.com/%s/blob/main/docs/design/updater.md#when-you-have-to-decide",
+			s.To, s.Why, s.From, repository)
+	}
+	// Tasks may run again, also on this machine. After the wait for them, it may do well.
+	if ready, err := u.drain(ctx, &s); !ready {
+		return errors.Join(fmt.Errorf("release %s does not work here: %s. The old version %s comes back when no task runs, and this was not so in time: the next start of the updater tries it again",
+			s.To, s.Why, s.From), err)
+	}
+	return u.start(ctx, s)
+}
+
+// drains says whether the drain of the update is still on, so that no task has run since it began.
+// A Hub that does not answer is taken to drain until its time is over.
+func (u *Updater) drains(ctx context.Context, s state) bool {
+	d, err := u.Hub.Drain(ctx)
+	if err != nil {
+		return u.Clock.Now().Before(s.Until)
+	}
+	return d.On && d.Reason == u.reason(s) && *d.Running == 0
 }
 
 // place replaces the files: the service's program after all others, so that it says whether the
@@ -476,7 +513,8 @@ func (u *Updater) place(ctx context.Context) error {
 	return nil
 }
 
-// goBack puts the copy of the database and the old files back. It can be repeated.
+// goBack puts the copy of the database and the old files back. It can be repeated, with the same
+// s.Aside. Only a drain that is still on allows its begin.
 func (u *Updater) goBack(ctx context.Context, s state) error {
 	s.Phase = returning
 	if err := u.Disk.writeJSON(stateFile, s); err != nil {
@@ -488,6 +526,13 @@ func (u *Updater) goBack(ctx context.Context, s state) error {
 	// Without its program, the service cannot start with a database that is only half back.
 	if err := u.Disk.remove(s.Files[0].Target); err != nil {
 		return err
+	}
+	kept, err := u.Disk.databaseBack(s.Files, s.Aside)
+	if err != nil {
+		return err
+	}
+	if kept {
+		u.Log.Warn("the database as the new version left it is kept under another name", "file", s.Aside)
 	}
 	if err := u.Disk.putBack(s.Files); err != nil {
 		return err
@@ -506,16 +551,16 @@ func (u *Updater) refuse(ctx context.Context, s state) error {
 	return errors.Join(fmt.Errorf("release %s does not work here, and %s is back: %s", s.To, s.From, s.Why), u.end(ctx))
 }
 
-// healthy waits until the service runs, the Hub answers, and as many runners are connected as
-// before, all of it for settleTime. After healthTime, the next thing that is wrong ends it.
-func (u *Updater) healthy(ctx context.Context, runners int) error {
+// healthy waits until the service runs, and the Hub answers or this machine's runner is
+// connected to it, all of it for settleTime. After healthTime, the next thing that is wrong ends it.
+func (u *Updater) healthy(ctx context.Context, connected bool) error {
 	end := u.Clock.Now().Add(healthTime)
 	var since time.Time
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		err := u.look(ctx, runners)
+		err := u.look(ctx, connected)
 		now := u.Clock.Now()
 		switch {
 		case err != nil:
@@ -532,20 +577,19 @@ func (u *Updater) healthy(ctx context.Context, runners int) error {
 	}
 }
 
-func (u *Updater) look(ctx context.Context, runners int) error {
-	active, err := u.Services.Active(ctx, u.Role.unit())
-	if err != nil {
+// look does not ask the Hub about runners: it knows how many are connected, and not which.
+func (u *Updater) look(ctx context.Context, connected bool) error {
+	active, text, err := u.Services.Status(ctx, u.Role.unit())
+	switch {
+	case err != nil:
 		return err
-	}
-	if !active {
+	case !active:
 		return fmt.Errorf("%s does not run", u.Role.unit())
-	}
-	connected, err := u.Hub.Runners(ctx)
-	if err != nil {
+	case u.Role == HubRole:
+		_, err = u.Hub.Drain(ctx)
 		return err
-	}
-	if u.Role == RunnerRole && connected < runners {
-		return fmt.Errorf("%d runners are connected, and %d were before", connected, runners)
+	case connected && text != systemd.Connected:
+		return fmt.Errorf("this machine's runner is not connected to the Hub, and it was before; its status is %q", text)
 	}
 	return nil
 }

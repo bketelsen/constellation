@@ -49,21 +49,6 @@ func (h *HubAPI) Name(machine string) string {
 	return machine + " " + id[max(0, len(id)-6):]
 }
 
-// Runners returns how many runners are connected.
-func (h *HubAPI) Runners(ctx context.Context) (int, error) {
-	var home struct {
-		Runners *int `json:"runners"`
-	}
-	err := h.call(ctx, http.MethodGet, "v1/home", nil, &home)
-	if err == nil && home.Runners == nil {
-		err = errors.New("the Hub does not say how many runners are connected")
-	}
-	if err != nil {
-		return 0, err
-	}
-	return *home.Runners, nil
-}
-
 // Drain tells whether the Hub drains, and how many tasks run.
 func (h *HubAPI) Drain(ctx context.Context) (Drain, error) {
 	var d Drain

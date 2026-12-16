@@ -28,6 +28,7 @@ import (
 	"github.com/bketelsen/constellation/internal/runner/sandbox"
 	"github.com/bketelsen/constellation/internal/runner/session"
 	"github.com/bketelsen/constellation/internal/runner/vendors"
+	"github.com/bketelsen/constellation/internal/systemd"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -137,14 +138,30 @@ func run(ctx context.Context, token string, args []string, stderr io.Writer) err
 		return err
 	}
 	defer tasks.Close()
+	connected := tell(os.Getenv("NOTIFY_SOCKET"), logger)
+	connected(false)
 	client, err := hubclient.New(hubclient.Config{
 		URL: *hub, Token: token, Executor: tasks, Clock: clock.Real{}, Logger: logger,
-		Hello: runner.Hello{RunnerID: events.Ulid(runnerID), Version: version, Slots: *slots, Facts: facts, Labels: allLabels(facts, *labels)},
+		Connected: connected,
+		Hello:     runner.Hello{RunnerID: events.Ulid(runnerID), Version: version, Slots: *slots, Facts: facts, Labels: allLabels(facts, *labels)},
 	})
 	if err != nil {
 		return err
 	}
 	return client.Run(ctx)
+}
+
+// tell returns a function that tells systemd, at its socket, whether the Hub has this runner.
+func tell(socket string, logger *slog.Logger) func(bool) {
+	return func(connected bool) {
+		text := systemd.NotConnected
+		if connected {
+			text = systemd.Connected
+		}
+		if err := systemd.Status(socket, text); err != nil {
+			logger.Warn("systemd does not know the status", "error", err)
+		}
+	}
 }
 
 // boxes checks that this machine can run the sandbox of a task. The sandbox has the files

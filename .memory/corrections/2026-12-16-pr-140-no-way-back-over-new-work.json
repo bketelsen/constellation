@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "updater",
+  "correction": "A drain ends by its time, also while the machine is off. After that the Hub may have new work, so a copy of its database must not come back without the owner. And a database that is replaced is moved aside, never deleted.",
+  "evidence": "bketelsen/constellation#140, independent review of head c97c687",
+  "promoted_to": "internal/updater/updater_test.go"
+}

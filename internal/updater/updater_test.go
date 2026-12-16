@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bketelsen/constellation/internal/clock"
+	"github.com/bketelsen/constellation/internal/systemd"
 )
 
 const (
@@ -52,6 +53,8 @@ type world struct {
 	busyUntil time.Time
 	// events are what the Hub has accepted, which it must never lose.
 	events []string
+	// newRan says that the new Hub has changed the database.
+	newRan bool
 	// For the runner, the Hub is on another machine and keeps its drain there.
 	drainReason string
 	drainUntil  time.Time
@@ -163,6 +166,9 @@ func (w *world) boot() {
 		w.active = false
 		return
 	}
+	if version == newVersion {
+		w.newRan = true
+	}
 	w.active, w.startedAt = !strings.HasSuffix(program, ends), w.now
 	if w.role == HubRole {
 		// The database has a line for each event, and the number of its schema. The changes
@@ -186,8 +192,9 @@ func (w *world) boot() {
 		}
 		base = strings.Replace(base, fmt.Sprintf("schema %d\n", schema), fmt.Sprintf("schema %d\n", mine), 1)
 		w.put(database, base)
-		event := "something of a version that does not work"
-		if program == version+" hubd" {
+		event := tried
+		// While the Hub drains for the update, a version that does not work accepts nothing that counts.
+		if program == version+" hubd" || strings.HasSuffix(program, refuses) && !w.drains() {
 			event = fmt.Sprintf("event %d", len(w.events))
 			w.events = append(w.events, event)
 		}
@@ -197,13 +204,20 @@ func (w *world) boot() {
 
 // What can be wrong with a version, after it has changed the database.
 const (
-	ends  = "ends at once"
-	falls = "falls over again and again"
+	ends    = "ends at once"
+	falls   = "falls over again and again"
+	refuses = "answers 401 to everything"     // the Hub, which works on
+	alone   = "gets no connection to the Hub" // the runner
+
+	// tried is what such a Hub writes while it drains.
+	tried = "something of a version that does not work"
 )
+
+func (w *world) has(broken string) bool { return strings.HasSuffix(w.get(w.list()[0].Target), broken) }
 
 // up says whether the service runs at this moment.
 func (w *world) up() bool {
-	if strings.HasSuffix(w.get(w.list()[0].Target), falls) && w.now.Sub(w.startedAt)%(time.Minute) > 20*time.Second {
+	if w.has(falls) && w.now.Sub(w.startedAt)%(time.Minute) > 20*time.Second {
 		return false
 	}
 	return w.active
@@ -249,7 +263,13 @@ func (s *services) Start(ctx context.Context, unit string) error {
 	return nil
 }
 
-func (s *services) Active(context.Context, string) (bool, error) { return (*world)(s).up(), nil }
+func (s *services) Status(context.Context, string) (active bool, text string, err error) {
+	w := (*world)(s)
+	if w.role == RunnerRole && w.up() && !w.has(alone) {
+		text = systemd.Connected
+	}
+	return w.up(), text, nil
+}
 
 func (s *services) Reload(context.Context) error {
 	return (*world)(s).does("reload")
@@ -261,14 +281,10 @@ func (h *hubFake) up() error {
 	if h.role == HubRole && !(*world)(h).up() {
 		return errors.New("connection refused")
 	}
-	return nil
-}
-
-func (h *hubFake) Runners(context.Context) (int, error) {
-	if h.role == RunnerRole && (*world)(h).up() {
-		return 2, h.up()
+	if h.role == HubRole && (*world)(h).has(refuses) {
+		return errors.New("the Hub answers 401")
 	}
-	return 1, h.up()
+	return nil
 }
 
 func (h *hubFake) Drain(context.Context) (Drain, error) {
@@ -382,6 +398,9 @@ func (w *world) works(version string) {
 			w.t.Errorf("%s is lost", event)
 		}
 	}
+	if w.role == HubRole && version == oldVersion && w.newRan && !strings.Contains(w.aside(), tried+"\n") {
+		w.t.Error("the database of the new version is lost")
+	}
 	for _, name := range []string{stateFile, staging} {
 		if _, err := os.Stat(w.disk.path(name)); !os.IsNotExist(err) {
 			w.t.Errorf("%s is left over: %v", name, err)
@@ -391,6 +410,28 @@ func (w *world) works(version string) {
 		w.t.Logf("what was done:\n%s", strings.Join(w.log, "\n"))
 		w.t.FailNow()
 	}
+}
+
+// aside is what is in the databases that new versions left behind, each with its changes.
+func (w *world) aside() string {
+	w.t.Helper()
+	names, err := filepath.Glob(w.disk.path(database + ".of-*"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	all := ""
+	for _, name := range names {
+		if strings.HasSuffix(name, "-wal") {
+			continue
+		}
+		name, _ = strings.CutPrefix(name, w.disk.Root)
+		base, changes := w.get(name), w.get(name+"-wal")
+		if of, _, _ := strings.Cut(changes, "\n"); changes != "" && of != fmt.Sprintf("after %d bytes", len(base)) {
+			w.t.Errorf("%s has changes of another database", name)
+		}
+		all += base + changes
+	}
+	return all
 }
 
 func TestUpdate(t *testing.T) {
@@ -413,9 +454,11 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
+var brokenAs = map[Role][]string{HubRole: {ends, falls, refuses}, RunnerRole: {ends, falls, alone}}
+
 func TestUpdateOfABrokenVersion(t *testing.T) {
 	for _, role := range []Role{HubRole, RunnerRole} {
-		for _, broken := range []string{ends, falls} {
+		for _, broken := range brokenAs[role] {
 			t.Run(string(role)+" "+broken, func(t *testing.T) {
 				w := newWorld(t, role)
 				w.broken = broken
@@ -446,17 +489,18 @@ var pauses = map[string]func(*world){
 		w.active = false
 		w.now = w.now.Add(10 * time.Hour)
 		w.boot()
-		if w.active && !w.drains() {
+		if !w.drains() && (w.active || w.role == RunnerRole) { // other machines have runners too
 			w.busyUntil = w.now.Add(time.Hour)
 		}
 	},
 }
 
 // Whenever the updater is killed, its next starts leave a machine that works, with the new
-// version or, when that one is broken, with the old one.
+// version or, when that one is broken, with the old one. Only a Hub that may have new work
+// stays with a broken one.
 func TestKilledAtEachStep(t *testing.T) {
 	for _, role := range []Role{HubRole, RunnerRole} {
-		for _, broken := range []string{"", ends} {
+		for _, broken := range []string{"", ends, map[Role]string{HubRole: refuses, RunnerRole: alone}[role]} {
 			for name, pause := range pauses {
 				t.Run(fmt.Sprintf("%s, %s, %s", role, name, broken), func(t *testing.T) {
 					t.Parallel()
@@ -496,12 +540,184 @@ func killedTwice(t *testing.T, role Role, broken string, pause func(*world), ver
 			w.log = append(w.log, "--- killed")
 			pause(w)
 		}
+		var err error
 		for range 3 { // one ends the old update, the next one makes a new one
-			if _, dead := w.run(0); dead {
-				t.Fatal("killed at step 0")
+			if err, _ = w.run(0); err != nil && strings.Contains(err.Error(), "you decide") {
+				break
 			}
 		}
-		w.works(version)
+		if err != nil && strings.Contains(err.Error(), "you decide") {
+			w.waits()
+		} else {
+			w.works(version)
+		}
+	}
+}
+
+// waits fails the test unless the new version is in place with all that the Hub has written, and
+// the updater has not stopped it since the drain was over.
+func (w *world) waits() {
+	w.t.Helper()
+	data := w.get(database) + w.get(database+"-wal")
+	for _, event := range w.events {
+		if !strings.Contains(data, event+"\n") {
+			w.t.Errorf("%s is lost", event)
+		}
+	}
+	last := 0
+	for i, line := range w.log {
+		if strings.Contains(line, "start of the updater") {
+			last = i
+		}
+	}
+	if slices.ContainsFunc(w.log[last:], func(s string) bool { return strings.Contains(s, " stop ") }) {
+		w.t.Error("the service was stopped")
+	}
+	if w.drains() || w.role != HubRole || !strings.HasPrefix(w.get("/usr/local/bin/hubd"), newVersion) || w.get(stateFile) == "" {
+		w.t.Errorf("the updater gives up as %s with %q, drain %v, state %q", w.role, w.get("/usr/local/bin/hubd"), w.drains(), w.get(stateFile))
+	}
+	if w.t.Failed() {
+		w.t.Logf("what was done:\n%s", strings.Join(w.log, "\n"))
+		w.t.FailNow()
+	}
+}
+
+// byHandNow puts a version in place as the owner does, without its install script.
+func (w *world) byHandNow(version string) {
+	for _, f := range w.list() {
+		w.put(f.Target, version+" "+f.Source)
+	}
+	w.put(versionFile, version+"\n")
+	w.active = false
+	w.boot()
+}
+
+// What the owner installs after an update that did not end is not the updater's to replace.
+func TestVersionByHandAfterACutOffUpdate(t *testing.T) {
+	const byHand = "v1.2.0"
+	for name, broken := range map[string]string{"stopped during the check": "", "full disk on the way back": ends} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, HubRole)
+			w.broken = broken
+			back := false
+			w.disk.before = func(what string) error {
+				if err := w.does(what); err != nil {
+					return err
+				}
+				back = back || strings.HasPrefix(what, "remove /usr/local/bin/hubd")
+				if back && strings.HasPrefix(what, "write ") {
+					return errors.New("no space left on device")
+				}
+				return nil
+			}
+			u := w.updater()
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			if broken == "" {
+				w.stop = func() {}
+				u.Clock = stops{(*jumps)(w), func() bool { return strings.HasPrefix(w.get("/usr/local/bin/hubd"), newVersion) }, stop}
+			}
+			if err := u.Run(ctx); err == nil || w.get(stateFile) == "" {
+				t.Fatalf("the update is not cut off: %v", err)
+			}
+			w.disk.before = w.does
+			w.byHandNow(byHand)
+			for range 2 {
+				if err, _ := w.run(0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, f := range w.list() {
+				if got := w.get(f.Target); !strings.HasPrefix(got, byHand) {
+					t.Errorf("%s is %q", f.Target, got)
+				}
+			}
+			data := w.get(database) + w.get(database+"-wal")
+			for _, event := range w.events {
+				if !strings.Contains(data, event+"\n") {
+					t.Errorf("%s is lost", event)
+				}
+			}
+			if !w.active || w.drains() || w.get(stateFile) != "" {
+				t.Errorf("runs %v, drains %v, state %q", w.active, w.drains(), w.get(stateFile))
+			}
+		})
+	}
+}
+
+// stops is a clock that stops the updater in the first wait for which when is true.
+type stops struct {
+	clock.Clock
+	when func() bool
+	stop func()
+}
+
+func (s stops) At(t time.Time) <-chan time.Time {
+	if s.when() {
+		s.stop()
+	}
+	return s.Clock.At(t)
+}
+
+// The machine was off in the middle of the update, and then the Hub worked for a day without
+// answering the updater. Nothing may take its database away.
+func TestNoWayBackAfterTheDrain(t *testing.T) {
+	w := newWorld(t, HubRole)
+	w.broken = refuses
+	kill := 0
+	for kill = 1; !w.newRan; kill++ {
+		w = newWorld(t, HubRole)
+		w.broken = refuses
+		if _, dead := w.run(kill); !dead {
+			t.Fatal("never killed while the new version runs")
+		}
+	}
+	pauses["long off"](w)
+	if len(w.events) < 2 {
+		t.Fatal("the Hub has no new work")
+	}
+	for range 2 {
+		err, _ := w.run(0)
+		if err == nil || !strings.Contains(err.Error(), "you decide") || !strings.Contains(err.Error(), "401") {
+			t.Errorf("the error is %v", err)
+		}
+		w.waits()
+	}
+	// The design document tells the owner to take the old database from here.
+	if old := w.get(filepath.Join(copies, "0-hub.db")) + w.get(filepath.Join(copies, "1-hub.db-wal")); !strings.Contains(old, "event 0\n") {
+		t.Errorf("the copy of the database is %q", old)
+	}
+	// The trouble was not the version's.
+	w.put("/usr/local/bin/hubd", newVersion+" hubd")
+	w.put(filepath.Join(staging, "hubd"), newVersion+" hubd")
+	if err, _ := w.run(0); err != nil {
+		t.Fatal(err)
+	}
+	w.works(newVersion)
+}
+
+// Two updaters on one machine would undo each other's steps.
+func TestOneUpdaterAtATime(t *testing.T) {
+	w := newWorld(t, HubRole)
+	tries := 0
+	w.meanwhile = func(string) {
+		tries++
+		u := w.updater()
+		u.Disk = &Disk{Root: w.disk.Root, noSync: true, before: func(what string) error {
+			t.Errorf("the second updater does %q", what)
+			return errors.New("it must not")
+		}}
+		if err := u.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "another updater runs") {
+			t.Errorf("the second updater says %v", err)
+		}
+	}
+	if err, _ := w.run(0); err != nil || tries < 30 {
+		t.Errorf("%d tries, %v", tries, err)
+	}
+	w.meanwhile = nil
+	w.works(newVersion)
+	if err, _ := w.run(0); err != nil {
+		t.Errorf("the lock stays: %v", err)
 	}
 }
 

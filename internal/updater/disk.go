@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -156,13 +157,28 @@ func (d *Disk) replace(name string, fill func(*os.File) error) error {
 	if err := errors.Join(fill(f), d.sync(f), f.Close()); err != nil {
 		return errors.Join(err, os.Remove(path+".new"))
 	}
-	if err := d.change("rename", name); err != nil {
+	return d.rename(name+".new", name)
+}
+
+func (d *Disk) rename(from, to string) error {
+	if err := d.change("rename", to); err != nil {
 		return err
 	}
-	if err := os.Rename(path+".new", path); err != nil {
+	if err := os.Rename(d.path(from), d.path(to)); err != nil {
 		return err
 	}
-	return d.syncDir(filepath.Dir(path))
+	return d.syncDir(filepath.Dir(d.path(to)))
+}
+
+// link gives a file a second name. It is no error when there is no file, or when it has the name.
+func (d *Disk) link(name, other string) error {
+	if err := d.change("link", other); err != nil {
+		return err
+	}
+	if err := os.Link(d.path(name), d.path(other)); err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return d.syncDir(filepath.Dir(d.path(other)))
 }
 
 func (d *Disk) remove(name string) error {
@@ -289,31 +305,19 @@ func (d *Disk) saveDatabase(dir string) ([]Saved, error) {
 	return nil, errors.New("another program keeps writing to the database")
 }
 
-// putBack makes each file what it was, with the database first and the service's program, which
-// is the first of them, last. It can be repeated.
+// putBack makes each file but the database what it was, and the service's program, which is the
+// first of them, last. It can be repeated.
 func (d *Disk) putBack(files []Saved) error {
-	var order []Saved
-	for _, f := range files {
-		if strings.HasPrefix(f.Target, database) {
-			order = append(order, f)
+	for _, f := range append(slices.Clone(files[1:]), files[0]) {
+		if isDatabase(f) {
+			continue
 		}
-	}
-	// An old database must never stand beside the changes of a newer one.
-	for _, f := range order {
-		if f.Target != database {
-			if err := d.remove(f.Target); err != nil {
-				return err
-			}
-		}
-	}
-	order = append(append(order, programs(files[1:])...), files[0])
-	for _, f := range order {
-		var err error
-		if f.Copy == "" {
+		back, err := d.isBack(f)
+		switch {
+		case err != nil || back: // a full disk must not stop what needs no change
+		case f.Copy == "":
 			err = d.remove(f.Target)
-		} else if same, sameErr := d.same(f.Copy, f.Target); sameErr != nil {
-			err = sameErr
-		} else if !same { // a full disk must not stop what needs no change
+		default:
 			err = d.copy(f.Copy, f.Target, 0)
 		}
 		if err != nil {
@@ -321,4 +325,67 @@ func (d *Disk) putBack(files []Saved) error {
 		}
 	}
 	return nil
+}
+
+func isDatabase(f Saved) bool { return strings.HasPrefix(f.Target, database) }
+
+func (d *Disk) isBack(f Saved) (bool, error) {
+	if f.Copy == "" {
+		return d.missing(f.Target)
+	}
+	return d.same(f.Copy, f.Target)
+}
+
+// databaseBack puts the copy of the database, if files has one, in the place of a newer one. The
+// newer one is never deleted: it keeps its changes and gets the name aside. kept says that it did.
+// It can be repeated with the same name, and needs no space after its first change.
+func (d *Disk) databaseBack(files []Saved, aside string) (kept bool, err error) {
+	files = slices.DeleteFunc(slices.Clone(files), func(f Saved) bool { return !isDatabase(f) })
+	all := true
+	for _, f := range files {
+		back, err := d.isBack(f)
+		if err != nil {
+			return false, err
+		}
+		all = all && back
+	}
+	if all {
+		return false, nil
+	}
+	const ready = ".old" // the end of the name of a copy that has yet to take its place
+	for _, f := range files {
+		if f.Copy != "" {
+			if err := d.copy(f.Copy, f.Target+ready, 0); err != nil {
+				return false, err
+			}
+		}
+	}
+	// The database gets its other name after its changes. When that name is there, the first one
+	// may have the copy already.
+	if first, err := d.missing(aside); err != nil {
+		return false, err
+	} else if first {
+		for _, end := range []string{"-wal", ""} {
+			if err := d.link(database+end, aside+end); err != nil {
+				return false, err
+			}
+		}
+	}
+	// An old database must never stand beside the changes of a newer one.
+	for _, end := range []string{"-wal", "-shm"} {
+		if err := d.remove(database + end); err != nil {
+			return false, err
+		}
+	}
+	for _, f := range files { // the database is the first
+		if f.Copy == "" {
+			err = d.remove(f.Target)
+		} else {
+			err = d.rename(f.Target+ready, f.Target)
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }

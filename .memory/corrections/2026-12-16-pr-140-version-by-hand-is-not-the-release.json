@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "updater",
+  "correction": "After an interrupted update, a program that is not the old one is not therefore the new one: the owner may have installed another by hand. Compare it with the release, and leave it alone when it is neither.",
+  "evidence": "bketelsen/constellation#140, independent review of head c97c687",
+  "promoted_to": "internal/updater/updater_test.go"
+}

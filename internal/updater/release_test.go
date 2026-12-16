@@ -239,9 +239,6 @@ func TestHubAPI(t *testing.T) {
 	if one, two := api.Name("runner"), other.Name("runner"); one == two || len(one) != len("runner")+7 || strings.Contains(one, token) {
 		t.Errorf("the names are %q and %q", one, two)
 	}
-	if n, err := api.Runners(ctx); n != 0 || err != nil {
-		t.Errorf("%d runners, %v", n, err)
-	}
 	if err := api.StartDrain(ctx, "updater here: update to v1.1.0", MaxWait+installTime); err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +255,7 @@ func TestHubAPI(t *testing.T) {
 
 // A newer Hub may say more, and one that says less has not answered the question.
 func TestHubAPIOfAnotherVersion(t *testing.T) {
-	answer := `{"on":false,"running":0,"runners":3,"new":{}}`
+	answer := `{"on":false,"running":0,"new":{}}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, answer) }))
 	defer server.Close()
 	api, err := NewHubAPI(server.URL, "cst_client_01JF8Z5Y0Q4M3V7K2N6P9R1T3W_secret", nil)
@@ -266,14 +263,12 @@ func TestHubAPIOfAnotherVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	n, err := api.Runners(ctx)
-	if _, drainErr := api.Drain(ctx); n != 3 || err != nil || drainErr != nil {
-		t.Errorf("%d, %v, %v", n, err, drainErr)
+	if _, err := api.Drain(ctx); err != nil {
+		t.Error(err)
 	}
 	answer = `{}`
-	_, err = api.Runners(ctx)
-	if _, drainErr := api.Drain(ctx); err == nil || drainErr == nil {
-		t.Error("an answer without the numbers is taken for one")
+	if _, err := api.Drain(ctx); err == nil {
+		t.Error("an answer without the number of tasks is taken for one")
 	}
 }
 

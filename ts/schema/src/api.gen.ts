@@ -354,7 +354,7 @@ export interface RetryDelivery {
    */
   note?: string;
   /**
-   * Made by the page for this change. The same request again changes nothing and is answered as the first one, so a page that lost the answer can ask again. Refused when the Hub does not know it and its time is more than a day from the Hub's. A browser must send one.
+   * Made by the page for this change. Once the change is made, the same request again changes nothing and is answered with where the delivery is now, so a page that lost the answer can ask again. A refused one was not made, and can be asked for again. Refused when the Hub does not know it and its time is more than a day from the Hub's. A browser must send one.
    */
   changeId?: events.Ulid;
 }

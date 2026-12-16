@@ -1,8 +1,10 @@
 package hub
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -76,8 +78,12 @@ func (h *Hub) serveRetry(w http.ResponseWriter, r *http.Request, token store.Tok
 // serveCancel ends a delivery and its task. The body is a CancelDelivery, or nothing.
 func (h *Hub) serveCancel(w http.ResponseWriter, r *http.Request, token store.Token) {
 	var cancel api.CancelDelivery
-	if r.ContentLength != 0 && !readBody(w, r, wire.API, 4<<10, &cancel) {
-		return
+	body := bufio.NewReader(r.Body)
+	if _, err := body.Peek(1); !errors.Is(err, io.EOF) {
+		r.Body = io.NopCloser(body)
+		if !readBody(w, r, wire.API, 4<<10, &cancel) {
+			return
+		}
 	}
 	h.changeDelivery(w, r, token, "cancel", cancel.ChangeID, func(ctx context.Context, id, changeID string) (store.Delivery, error) {
 		return h.Deliveries.Cancel(ctx, id, changeID)

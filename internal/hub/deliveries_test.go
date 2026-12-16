@@ -186,6 +186,18 @@ func TestABrowserChangesADelivery(t *testing.T) {
 	if got := f.fromPage("POST", path+"/retry", `{"note":"Do it.","changeId":"`+id+`"}`, phone).StatusCode; got != 200 {
 		t.Errorf("retry: status %d", got)
 	}
+	unknown := func(r *http.Request) { r.ContentLength = -1 }
+	if got := f.fromPage("POST", path+"/cancel", "", unknown, phone).StatusCode; got != 400 {
+		t.Errorf("a browser's cancel without a body: status %d", got)
+	}
+	asToken := func(r *http.Request) {
+		r.Header.Set("Authorization", "Bearer "+f.client("cli"))
+		r.Header.Del("Origin")
+	}
+	if got := f.fromPage("POST", path+"/cancel", "", unknown, asToken).StatusCode; got != 200 {
+		t.Errorf("a cancel with no body and no length: status %d", got)
+	}
+	e.asked, e.ids = e.asked[:1], e.ids[:1]
 	gone, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	e.done = cancel

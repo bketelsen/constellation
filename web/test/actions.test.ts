@@ -114,7 +114,7 @@ test("one action at a time, with one id, until the page shows it", async () => {
   const before = actions.turn();
   await pass(again);
   await settled();
-  assert.deepEqual([sent.length, new Set(sent).size, actions.get("d")!.state, actions.busy, done()], [2, 1, "done", false, 1]);
+  assert.deepEqual([sent.length, new Set(sent).size, actions.get("d")!.state, done()], [2, 1, "done", 1]);
   assert.deepEqual([actions.note("d"), actions.note("e")], ["", "More."]);
   void actions.ask("d", "/retry", {});
   actions.answered(before); // asked for before it was done, if also at the same time
@@ -122,6 +122,10 @@ test("one action at a time, with one id, until the page shows it", async () => {
   actions.answered(actions.turn());
   assert.equal(actions.get("d"), undefined);
   assert.equal(sent.length, 2);
+  // Nobody has sent this note, and the owner still writes.
+  void actions.ask("e", "/cancel", {});
+  await settled();
+  assert.deepEqual([actions.get("e")!.state, actions.note("e"), actions.busy], ["done", "More.", true]);
 });
 
 test("a page that is loaded again goes on with the same request", async () => {

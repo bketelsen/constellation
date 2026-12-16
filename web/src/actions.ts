@@ -141,9 +141,8 @@ export class Actions {
     else this.#set(key, { state: "sending", text: "Sending." });
     const outcome = await perform((signal) => this.#send(open.path, open.body, signal), this.#env, late, again ? open.began : undefined);
     this.#open.delete(key);
-    if (outcome.status === "done") this.#tab.removeItem(`note ${key}`);
+    if (outcome.status === "done" && "note" in open.body) this.#tab.removeItem(`note ${key}`);
     this.#keep();
-    this.#wrote = -Infinity;
     this.#set(key, { state: outcome.status, text: outcome.status === "done" ? "Done." : outcome.text, turn: this.turn() });
     this.#done();
   }

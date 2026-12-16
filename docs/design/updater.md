@@ -2,7 +2,8 @@
 
 Living document. Rationale:
 [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md).
-There is no release yet, so nothing of this has run on a real machine.
+On 2026-12-16 it installed its first release, `v0.1.1`, on a Hub and two runners, see
+[the first updates](#the-first-updates). The step back after a bad start has only run in tests.
 Contracts: none of its own; the list of files is in `deploy/hub/files` and `deploy/runner/files`.
 
 ## Overview
@@ -125,7 +126,8 @@ kills the updater after it.
   systemctl enable --now constellation-updater.timer
   ```
 
-- **Once a day** the timer starts it, at 04:00, and 2 minutes after the machine starts.
+- **Once a day** the timer starts it, at 04:00, and 2 minutes after the machine starts. The time is the machine's own: the VM of a
+  runner has UTC, whatever its host has.
 - **The flags** are in `UPDATER_ARGS` in that file: `-role`, `-name` for the reason of the drain, `-wait`
   (3 hours), and `-age`, how old a release has to be. It is 36 hours for a Hub, so that the runners come first.
 - **The folder `old`** there has the files and the database from before the last update. The
@@ -257,6 +259,18 @@ again, and the update ends by itself when the Hub is well.
 
   `install.sh` makes the updater forget the update. The line in `refused`, with a version such as `v0.2.0`, keeps it from
   installing the same release again.
+
+### The first updates
+
+On 2026-12-16 a Hub and two runners, each in a VM, had `v0.1.0`, installed by hand, and `v0.1.1` came out.
+The age that a release must have was set to 0 for these runs.
+
+- **The runners** took turns: the second one waited until the drain of the first had ended. Each update
+  took 51 s, and each runner was connected again.
+- **The Hub** waited 8 min 45 s for the one task that ran, a coder in the middle of its work, and then stopped. It
+  listened again less than a second after the stop, and both runners were back within 8 s. No task started until the 45 s of watching were over.
+- **The delivery of that task** went on in the new version with the review, and ended in a pull request that
+  the owner merged.
 
 ## References
 

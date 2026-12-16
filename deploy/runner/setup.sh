@@ -35,8 +35,7 @@ fetch() { # URL SUM FILE
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-# erofs-utils is for the checks of a project: mise does not have it, and a task cannot install packages.
-apt-get install -qq --yes --no-install-recommends bubblewrap ca-certificates curl erofs-utils gcc git jq libc6-dev make nftables \
+apt-get install -qq --yes --no-install-recommends bubblewrap ca-certificates curl gcc git jq libc6-dev make nftables \
   ripgrep socat unattended-upgrades xz-utils >/dev/null
 
 # The runner's user, who cannot sign in, and the folders for its sign-ins.

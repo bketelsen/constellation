@@ -85,6 +85,11 @@ changed paths, including an org floor; at `L1` name each matched path and why
 the change is safe. Keep a doc filename in its real category so an unrelated
 word such as `keys` does not trip the credentials floor.
 
+**Files that stop the updater.** A release that changes a file with `hand` behind it in
+`deploy/hub/files` or `deploy/runner/files` is not installed by the updater: the owner has to install it
+on each machine. Change such a file only when nothing else does the job, and say so in the pull
+request.
+
 **Vendored files.** `scripts/lib/risk-paths.mjs`,
 `scripts/lib/check-readme.mjs` and `scripts/check-corrections.mjs` are copies
 from frostyard/core; never edit them by hand (`make verify` checks their hashes).

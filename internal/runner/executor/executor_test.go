@@ -158,20 +158,20 @@ func TestCancel(t *testing.T) {
 	}
 }
 
-// The model can fail since the task was cancelled, before the turn sees the cancellation.
-func TestBecause(t *testing.T) {
-	failed := errors.New("the model failed")
-	if err := because(t.Context(), failed); err != failed { //nolint:errorlint // it must be the same
-		t.Errorf("without an end: %v", err)
+// What fails since the task was cancelled, such as the model, can do so before the turn sees the
+// cancellation. The reason of the task is the cancellation then too.
+func TestCancelledIsTheReason(t *testing.T) {
+	e := newExecutor(t, t.TempDir())
+	fails := task("file:///none", "main")
+	fails.Spec.Model.Kind = sidecar.ModelKindClaude
+	const why = "claude runs only in a sandbox"
+	if _, err := e.Execute(t.Context(), fails, ignore); err == nil || err.Error() != why {
+		t.Errorf("a task that goes on: %v", err)
 	}
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(hubclient.ErrCancelled)
-	err := because(ctx, failed)
-	if !errors.Is(err, hubclient.ErrCancelled) || !errors.Is(err, failed) || err.Error() != "the task was cancelled; the model failed" {
-		t.Errorf("after the end: %v", err)
-	}
-	if again := because(ctx, err); again != err { //nolint:errorlint // it must be the same
-		t.Errorf("twice: %v", again)
+	if _, err := e.Execute(ctx, fails, ignore); !errors.Is(err, hubclient.ErrCancelled) || err.Error() != "the task was cancelled; "+why {
+		t.Errorf("a cancelled task: %v", err)
 	}
 }
 

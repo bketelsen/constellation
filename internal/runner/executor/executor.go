@@ -141,7 +141,6 @@ func (e *Executor) Execute(ctx context.Context, task hubclient.Task, emit func(e
 	log.Info("task started", "project", task.Spec.Project.Project)
 	result, err := e.run(ctx, task, emit)
 	if err != nil {
-		err = because(ctx, err)
 		log.Warn("task did not finish", "error", err)
 		result = hubclient.Result{Step: result.Step}
 		if limit, ok := errors.AsType[*vendors.LimitError](err); ok {
@@ -153,9 +152,14 @@ func (e *Executor) Execute(ctx context.Context, task hubclient.Task, emit func(e
 	return result, nil
 }
 
-func (e *Executor) run(ctx context.Context, task hubclient.Task, emit func(events.Body) error) (hubclient.Result, error) {
+func (e *Executor) run(ctx context.Context, task hubclient.Task, emit func(events.Body) error) (_ hubclient.Result, err error) {
 	work, cancel := context.WithTimeoutCause(ctx, e.cfg.TaskTime, fmt.Errorf("the task took longer than %s", e.cfg.TaskTime))
 	defer cancel()
+	defer func() {
+		if err != nil {
+			err = because(work, err)
+		}
+	}()
 	if e.cfg.Sandbox != nil {
 		return e.runSandboxed(ctx, work, task, emit)
 	}

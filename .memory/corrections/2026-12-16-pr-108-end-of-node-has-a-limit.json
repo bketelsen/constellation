@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "The end of a library's background work needs a limit of its own. Tailscale's node waits for the renewal of a certificate when it ends, and would keep the Hub from stopping and the next one from starting.",
+  "evidence": "bketelsen/constellation#108, cross-vendor review of db86ab3",
+  "promoted_to": "internal/hub/tailnet/tailnet_test.go"
+}

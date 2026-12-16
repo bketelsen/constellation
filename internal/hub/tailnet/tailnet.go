@@ -14,7 +14,10 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
+	"tailscale.com/client/local"
+	"tailscale.com/ipn"
 	"tailscale.com/logtail"
 	"tailscale.com/tsnet"
 )
@@ -31,8 +34,12 @@ type Config struct {
 
 // Node is the Hub's own node.
 type Node struct {
-	srv *tsnet.Server
-	log *slog.Logger
+	srv    *tsnet.Server
+	client *local.Client
+	log    *slog.Logger
+	// leave ends the node. limit is how long Close waits for it.
+	leave func() error
+	limit time.Duration
 	// certificate is Tailscale's for the name of the node; a test has its own.
 	certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	missing     sync.Once
@@ -47,18 +54,19 @@ func Start(cfg Config) (*Node, error) {
 	if err := os.Chmod(cfg.Dir, 0o700); err != nil { //nolint:gosec // a directory needs the x
 		return nil, err
 	}
-	n := &Node{log: cfg.Logger}
+	n := &Node{log: cfg.Logger, limit: 5 * time.Second}
 	n.srv = &tsnet.Server{Hostname: cfg.Name, Dir: cfg.Dir, AuthKey: cfg.Key,
 		Logf:     func(format string, args ...any) { n.log.Debug("tailnet", "message", fmt.Sprintf(format, args...)) },
 		UserLogf: n.say}
+	n.leave = n.srv.Close
 	if err := n.srv.Start(); err != nil {
 		return nil, fmt.Errorf("tailnet: %w", err)
 	}
-	client, err := n.srv.LocalClient()
-	if err != nil {
+	var err error
+	if n.client, err = n.srv.LocalClient(); err != nil {
 		return nil, errors.Join(fmt.Errorf("tailnet: %w", err), n.Close())
 	}
-	n.certificate = client.GetCertificate
+	n.certificate = n.client.GetCertificate
 	return n, nil
 }
 
@@ -78,7 +86,10 @@ func (n *Node) say(format string, args ...any) {
 // Serve waits until the node is on the tailnet, and then serves there with TLS on port 443
 // until the server shuts down. An error says that the Hub cannot be reached there.
 func (n *Node) Serve(ctx context.Context, srv *http.Server) error {
+	waiting, joined := context.WithCancel(ctx)
+	go n.approval(waiting)
 	status, err := n.srv.Up(ctx)
+	joined()
 	if err != nil {
 		return fmt.Errorf("tailnet: %w", err)
 	}
@@ -100,6 +111,24 @@ func (n *Node) Serve(ctx context.Context, srv *http.Server) error {
 	return nil
 }
 
+// approval logs when the tailnet wants its administrator to approve the node, until ctx ends.
+func (n *Node) approval(ctx context.Context) {
+	watcher, err := n.client.WatchIPNBus(ctx, ipn.NotifyInitialState)
+	if err != nil {
+		return // Up has the same error
+	}
+	defer watcher.Close() //nolint:errcheck // it was only read
+	for {
+		change, err := watcher.Next()
+		if err != nil {
+			return
+		}
+		if change.State != nil && *change.State == ipn.NeedsMachineAuth {
+			n.log.Error("the Hub's node waits for approval: approve it in the list of machines of the tailnet")
+		}
+	}
+}
+
 // tls has the certificate for the node's own name only, and speaks HTTP/1.1 only.
 func (n *Node) tls(name string) *tls.Config {
 	return &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"},
@@ -111,8 +140,21 @@ func (n *Node) tls(name string) *tls.Config {
 		}}
 }
 
-// Close takes the node off the tailnet. It keeps its place there for the next start.
-func (n *Node) Close() error { return n.srv.Close() }
+// Close takes the node off the tailnet. It keeps its place there for the next start. It does
+// not wait for long, because a certificate that cannot be renewed can hold the node up, and the
+// next Hub cannot start before this one has ended.
+func (n *Node) Close() error {
+	left := make(chan error, 1)
+	go func() { left <- n.leave() }()
+	late := time.NewTimer(n.limit)
+	defer late.Stop()
+	select {
+	case err := <-left:
+		return err
+	case <-late.C:
+		return fmt.Errorf("tailnet: the node did not end in %s", n.limit)
+	}
+}
 
 // Local says whether an address to listen on is on this machine only.
 func Local(address string) bool {

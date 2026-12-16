@@ -203,7 +203,11 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 		if own, err = tailnet.Start(node); err != nil {
 			return err
 		}
-		defer func() { _ = own.Close() }()
+		defer func() {
+			if err := own.Close(); err != nil {
+				logger.Warn("the end of the node on the tailnet", "error", err)
+			}
+		}()
 	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {

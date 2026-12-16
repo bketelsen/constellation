@@ -333,8 +333,8 @@ an address of this machine.
 - **The node's private key** is in the folder `tailnet` beside the database, for the Hub's user
   only. Who has it can take the Hub's place on the tailnet. Keep it when the Hub moves, and
   never start two Hubs with it.
-- **Without a place on the tailnet,** or when the tailnet gives out no certificates, the log
-  says what to do. The Hub goes on with its work and serves loopback only. It does not log
+- **Without a place on the tailnet,** while the node waits for an approval, or when the tailnet
+  gives out no certificates, the log says what to do. The Hub goes on with its work and serves loopback only. It does not log
   Tailscale's link to sign in, because whoever opens it first owns the node.
 - **A node without a tag** belongs to a user, and its key expires. The log warns about that.
 - **No logs go to Tailscale.** A test compares the Hub's node with one that sends them.

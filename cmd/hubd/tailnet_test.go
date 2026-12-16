@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"tailscale.com/envknob"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tstest/integration"
@@ -21,6 +22,9 @@ func TestTailnetFlags(t *testing.T) {
 	write := func(name, text string, mode os.FileMode) string {
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil { // whatever the umask is
 			t.Fatal(err)
 		}
 		return path
@@ -46,6 +50,8 @@ func TestTailnetFlags(t *testing.T) {
 func TestServeOnTheTailnet(t *testing.T) {
 	netns.SetEnabled(false)
 	defer netns.SetEnabled(true)
+	// A node would ask the router of this machine for a port.
+	envknob.SetenvForTest(t, "TS_DISABLE_PORTMAPPER", "true")
 	server := &testcontrol.Server{DERPMap: integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1"), Logf: logger.Discard, RequireAuthKey: "tskey-auth-test",
 		DNSConfig: &tailcfg.DNSConfig{Proxied: true, CertDomains: []string{"hub.example.ts.net"}}, MagicDNSDomain: "example.ts.net"}
 	server.HTTPTestServer = httptest.NewUnstartedServer(server)

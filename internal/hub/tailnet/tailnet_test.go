@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"io"
 	"log/slog"
 	"math/big"
@@ -22,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"tailscale.com/envknob"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
@@ -36,6 +38,8 @@ func control(t *testing.T, edit func(*testcontrol.Server)) string {
 	t.Helper()
 	netns.SetEnabled(false)
 	t.Cleanup(func() { netns.SetEnabled(true) })
+	// A node would ask the router of this machine for a port.
+	envknob.SetenvForTest(t, "TS_DISABLE_PORTMAPPER", "true")
 	server := &testcontrol.Server{DERPMap: integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1"), Logf: logger.Discard,
 		DNSConfig: &tailcfg.DNSConfig{Proxied: true, CertDomains: []string{name}}, MagicDNSDomain: "example.ts.net"}
 	if edit != nil {
@@ -130,7 +134,7 @@ func TestTheHubHasAnAddressOfItsOwn(t *testing.T) {
 			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 				return phone.Dial(ctx, network, name+":443")
 			},
-			TLSClientConfig: &tls.Config{RootCAs: roots, NextProtos: protocols}}}
+			TLSClientConfig: &tls.Config{RootCAs: roots, NextProtos: protocols, Time: func() time.Time { return issued }}}}
 		defer client.CloseIdleConnections()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/", nil)
 		if err != nil {
@@ -177,6 +181,34 @@ func TestNoPlaceOnTheTailnet(t *testing.T) {
 	}
 }
 
+// A tailnet can want its administrator to approve each new machine.
+func TestWaitsForApproval(t *testing.T) {
+	control(t, func(s *testcontrol.Server) { s.RequireMachineAuth = true })
+	ctx, cancel := context.WithCancel(limit(t))
+	n, l := start(t, "")
+	ended := make(chan error, 1)
+	go func() { ended <- n.Serve(ctx, &http.Server{ReadHeaderTimeout: time.Minute}) }()
+	l.wait(t, ctx, "approve it in the list of machines")
+	cancel()
+	if err := <-ended; err == nil {
+		t.Error("it serves without the approval")
+	}
+}
+
+// A node that does not end must not keep the Hub from ending.
+func TestCloseDoesNotWaitForEver(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	n := &Node{limit: time.Millisecond, leave: func() error { <-release; return nil }}
+	if err := n.Close(); err == nil || !strings.Contains(err.Error(), "did not end") {
+		t.Errorf("%v", err)
+	}
+	n = &Node{limit: time.Minute, leave: func() error { return io.ErrUnexpectedEOF }}
+	if err := n.Close(); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("%v", err)
+	}
+}
+
 func TestATailnetWithoutCertificates(t *testing.T) {
 	control(t, func(s *testcontrol.Server) { s.DNSConfig, s.MagicDNSDomain = nil, "" })
 	n, _ := start(t, "")
@@ -199,7 +231,7 @@ func TestNoLogsGoToTailscale(t *testing.T) {
 	up := func(kind string) (<-chan string, func()) {
 		proxy, asked := recorder(t)
 		cmd := exec.CommandContext(ctx, program, t.TempDir(), kind)
-		cmd.Env = append(os.Environ(), "HTTPS_PROXY="+proxy, "https_proxy="+proxy, "NO_PROXY=", "no_proxy=")
+		cmd.Env = append(os.Environ(), "HTTPS_PROXY="+proxy, "https_proxy="+proxy, "NO_PROXY=", "no_proxy=", "TS_DISABLE_PORTMAPPER=true", "TS_NO_LOGS_NO_SUPPORT=false")
 		said := &logs{more: make(chan struct{}, 1)}
 		cmd.Stdout, cmd.Stderr = said, said
 		stdin, err := cmd.StdinPipe()
@@ -248,6 +280,9 @@ func recorder(t *testing.T) (url string, asked <-chan string) {
 	return srv.URL, hosts
 }
 
+// issued is the time of the certificate, and of the one who checks it.
+var issued = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+
 func selfSigned(t *testing.T) (*tls.Certificate, *x509.CertPool) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -255,7 +290,7 @@ func selfSigned(t *testing.T) (*tls.Certificate, *x509.CertPool) {
 		t.Fatal(err)
 	}
 	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true}
+		NotBefore: issued, NotAfter: issued.Add(time.Hour), IsCA: true, BasicConstraintsValid: true}
 	raw, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)

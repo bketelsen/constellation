@@ -123,14 +123,14 @@ func pullBody(d store.Delivery, results []store.DeliveryResult) string {
 	if said(results, d.Head, string(runner.StepKindCode)) == nil {
 		b.WriteString("\nNo coder reported this commit, so no gate of the project has run on it.\n")
 	}
-	const most = 50
-	strict := strictPaths(d, results)
+	const most, mostBytes = 50, 10_000 // GitHub has a limit for all of the text
+	strict, start := strictPaths(d, results), b.Len()
 	for i, f := range strict {
 		if i == 0 {
 			b.WriteString("\n")
 		}
-		if i == most {
-			fmt.Fprintf(&b, "- and %d more\n", len(strict)-most)
+		if i == most || b.Len() > start+mostBytes {
+			fmt.Fprintf(&b, "- and %d more\n", len(strict)-i)
 			break
 		}
 		fmt.Fprintf(&b, "- `%s`: %s\n", f.Title, f.Detail)

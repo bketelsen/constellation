@@ -21,7 +21,7 @@ const gateTime = 30 * time.Minute
 // gates runs each gate of the project on a commit, and returns what it said. The agent's
 // session is over: a gate gets a new checkout of the commit, in a sandbox of its own with no
 // sign-in, so nothing counts that the agent did not commit. An error means that nobody
-// knows whether the commit passes.
+// knows whether the commit passes. The results beside it are those of the gates before.
 func (e *Executor) gates(ctx context.Context, task hubclient.Task, src source, cache, commit string) ([]runner.GateResult, error) {
 	list := task.Spec.Project.Gates
 	if len(list) == 0 {
@@ -39,7 +39,7 @@ func (e *Executor) gates(ctx context.Context, task hubclient.Task, src source, c
 		e.cfg.Logger.Info("gate started", "task", task.ID, "gate", *gate.Name)
 		result, err := e.gate(ctx, task, src, cache, gate)
 		if err != nil && (!failed || ctx.Err() != nil || errors.Is(err, session.ErrLeftover)) {
-			return nil, fmt.Errorf("gate %s: %w", *gate.Name, err)
+			return results, fmt.Errorf("gate %s: %w", *gate.Name, err)
 		} else if err != nil {
 			// The commit has failed already, and that must not get lost with this gate.
 			result = runner.GateResult{Name: *gate.Name, Output: new("it could not run: " + err.Error())}

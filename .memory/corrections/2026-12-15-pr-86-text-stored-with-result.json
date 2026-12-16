@@ -2,6 +2,6 @@
   "date": "2026-12-15",
   "scope": "hub deliveries",
   "correction": "Store the title and the text with each result, and do not work out from the order of the results which text a commit had: that order says something else once the branch has gone back twice.",
-  "evidence": "bketelsen/constellation#85, second cross-vendor review by Codex before the pull request opened, finding B1: after A, B, A, B, A the commit A had the text of B.",
+  "evidence": "bketelsen/constellation#86, second cross-vendor review by Codex before the pull request opened, finding B1: after A, B, A, B, A the commit A had the text of B.",
   "promoted_to": "internal/hub/delivery/engine_test.go: TestTheTextGoesBackToo"
 }

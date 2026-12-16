@@ -270,6 +270,74 @@ func TestAGateThatFailsLater(t *testing.T) {
 	}
 }
 
+// A vendor that only writes a new text for a commit does not make the one that wrote the
+// commit its reviewer.
+func TestANewTextKeepsTheAuthorOfTheCommit(t *testing.T) {
+	w := newWorld(t)
+	w.models[code] = []delivery.Model{model("one", "coder")}
+	w.models[review] = []delivery.Model{model("two", "second"), model("one", "first"), model("three", "third")}
+	w.boot()
+	w.gated([]project.Gate{{Name: new("verify"), Run: new("make verify")}}, func(int) []runner.GateResult {
+		return []runner.GateResult{{Name: "verify", Passed: true}}
+	})
+	same := func(passed bool) func(int, runner.Step) *runner.TaskDone {
+		return func(n int, s runner.Step) *runner.TaskDone {
+			if s.Kind == review {
+				return w.good(n, s)
+			}
+			return returns(runner.StepResult{Kind: code, Head: s.Head, Title: new("fix: a new text"), Body: new("y"), Gates: []runner.GateResult{{Name: "verify", Passed: passed, Output: new("red")}}})
+		}
+	}
+	coder := w.agents
+	id := w.admit()
+	first := w.run(id, ready).Head
+	w.agents = same(false)
+	_, err := w.engine.Retry(ctx, id, "Look again.")
+	w.ok(err)
+	w.run(id, needsOwner)
+	w.agents = coder
+	_, err = w.engine.Retry(ctx, id, "And now?")
+	w.ok(err)
+	w.run(id, ready)
+	w.models[code] = []delivery.Model{model("two", "other coder")}
+	w.boot()
+	w.gh.push(w.gh.branches[0], first)
+	w.agents = same(true)
+	for range 3 {
+		w.clock.Advance(time.Minute)
+		w.pass()
+	}
+	w.run(id, ready)
+	if n := len(w.asked); w.asked[n-2].model != "other coder" || w.asked[n-1].model != "third" {
+		t.Errorf("the text is by %s, and %s reviews it", w.asked[n-2].model, w.asked[n-1].model)
+	}
+}
+
+// A gate that failed counts also when the step then ends without a usable result.
+func TestAGateFailsBeforeTheStepDoes(t *testing.T) {
+	w := newWorld(t)
+	w.gated([]project.Gate{{Name: new("verify"), Run: new("a")}, {Name: new("lint"), Run: new("b")}}, func(int) []runner.GateResult {
+		return []runner.GateResult{{Name: "verify", Passed: true}, {Name: "lint", Passed: true}}
+	})
+	id := w.admit()
+	first := w.run(id, ready).Head
+	w.agents = func(_ int, s runner.Step) *runner.TaskDone {
+		return &runner.TaskDone{Status: runner.TaskDoneStatusFailed, Summary: "processes may still run", Artifacts: []string{},
+			Result: &runner.StepResult{Kind: code, Head: s.Head, Gates: []runner.GateResult{{Name: "verify", Output: new("red")}}}}
+	}
+	_, err := w.engine.Retry(ctx, id, "Look again.")
+	w.ok(err)
+	d := w.run(id, needsOwner)
+	results, err := w.db.DeliveryResults(ctx, id)
+	w.ok(err)
+	if last := results[len(results)-1]; last.Kind != "code" || last.Pass || last.Head != first || len(last.Findings) != 1 {
+		t.Errorf("the failure is lost: %+v", last)
+	}
+	if len(d.Trying) != 0 {
+		t.Errorf("%v count as authors and have pushed nothing", d.Trying)
+	}
+}
+
 // What the gates say about an old commit is stored each time, also when they pass.
 func TestAGateThatPassesLater(t *testing.T) {
 	w := newWorld(t)
@@ -290,6 +358,39 @@ func TestAGateThatPassesLater(t *testing.T) {
 		if last := results[len(results)-1]; last.Kind != "code" || last.Pass != passed {
 			t.Errorf("the newest result is %+v, want %t", last, passed)
 		}
+	}
+}
+
+// A commit that was never checked has its text too. The pull request has the text in the form
+// that the reviewer reads.
+func TestTheTextOfACommitWithoutChecks(t *testing.T) {
+	w := newWorld(t)
+	w.agents = func(n int, s runner.Step) *runner.TaskDone {
+		done := w.good(n, s)
+		if s.Kind == code {
+			w.gh.down = n == 1
+			done.Result.Title, done.Result.Body = new(fmt.Sprintf("fix: number %d", n)), new(fmt.Sprintf("    key = %d\n", n))
+		}
+		return done
+	}
+	id := w.admit()
+	first := w.run(id, needsOwner).Head
+	w.gh.down = false
+	_, err := w.engine.Retry(ctx, id, "Once more, please.")
+	w.ok(err)
+	if d := w.run(id, ready); d.Head == first || w.gh.pulls[0].Title != "fix: number 2" {
+		t.Fatalf("%s at %s", w.gh.pulls[0].Title, d.Head)
+	}
+	w.gh.push(w.gh.branches[0], first)
+	for range 3 {
+		w.clock.Advance(time.Minute)
+		w.pass()
+	}
+	w.run(id, ready)
+	w.wantKinds(code, code, review, review)
+	const text = "fix: number 1\n\nkey = 1\n"
+	if p := w.gh.pulls[0]; !strings.HasPrefix(p.Title+"\n\n"+p.Body, text) || !strings.Contains(w.asked[3].prompt, "\n\n"+text) {
+		t.Errorf("the pull request has %q and %q, and the reviewer reads %s", p.Title, p.Body, w.asked[3].prompt)
 	}
 }
 

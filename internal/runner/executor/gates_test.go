@@ -97,7 +97,7 @@ func TestAGateHasALimit(t *testing.T) {
 		}
 	}), nil))
 	result, err = s.e.Execute(ctx, task, ignore)
-	if !errors.Is(err, stopped) || result.Step == nil || s.tip(branch) == before || string(*result.Step.Head) != s.tip(branch) || result.Step.Title != nil || result.Step.Gates != nil {
+	if !errors.Is(err, stopped) || result.Step == nil || s.tip(branch) == before || string(*result.Step.Head) != s.tip(branch) || result.Step.Title != nil || len(result.Step.Gates) != 0 {
 		t.Errorf("%+v, %v", result.Step, err)
 	}
 	s.clean()
@@ -119,7 +119,14 @@ func TestAGateFailsAndAnotherCannotRun(t *testing.T) {
 	// Without a required gate that failed, nobody knows whether the commit passes.
 	task = s.task(runner.StepKindCode, s.tip(branch), sidecartest.Bash(commit), sidecartest.Text(codeAnswer))
 	task.Spec.Project.Gates = []project.Gate{{Name: new("hint"), Run: new("false"), Required: new(false)}, broken}
-	if result, err = s.e.Execute(t.Context(), task, ignore); err == nil || result.Step.Gates != nil || string(*result.Step.Head) != s.tip(branch) {
+	if result, err = s.e.Execute(t.Context(), task, ignore); err == nil || len(result.Step.Gates) != 1 || string(*result.Step.Head) != s.tip(branch) {
+		t.Errorf("%+v, %v", result.Step, err)
+	}
+	// The same without a new commit.
+	head := s.tip(branch)
+	task = s.task(runner.StepKindCode, head, sidecartest.Text(codeAnswer))
+	task.Spec.Project.Gates = []project.Gate{{Name: new("green"), Run: new("true")}, broken}
+	if result, err = s.e.Execute(t.Context(), task, ignore); err == nil || len(result.Step.Gates) != 1 || string(*result.Step.Head) != head || result.Step.Title != nil {
 		t.Errorf("%+v, %v", result.Step, err)
 	}
 	s.clean()

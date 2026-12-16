@@ -154,8 +154,11 @@ func (e *Engine) compare(ctx context.Context, d store.Delivery, k *known, pull *
 	}
 	late := len(d.Trying) > 0
 	d, evidence := unknown(d, results, pull.Head)
-	if r := said(results, d.Head, store.ResultChecks); r != nil && r.Title != "" {
-		d.PullTitle, d.PullBody = r.Title, r.Body // what the newer commits say is not about this one
+	for _, r := range slices.Backward(results) {
+		if r.Head == d.Head && r.Title != "" {
+			d.PullTitle, d.PullBody = r.Title, r.Body // what the newer commits say is not about this one
+			break
+		}
 	}
 	if late && d.State == events.DeliveryStateStateNeedsOwner {
 		// It can come from the coder that was stopped, so it decides nothing for the owner.
@@ -232,7 +235,7 @@ func with(list []string, more ...string) []string {
 // wrote moves a delivery to a commit of a coder. Everybody who may have written
 // something since the last review counts as its author.
 func wrote(d store.Delivery, results []store.DeliveryResult, head string) store.Delivery {
-	if said(results, d.Head, string(runner.StepKindReview)) != nil {
+	if head != d.Head && said(results, d.Head, string(runner.StepKindReview)) != nil {
 		d.Coders = nil
 	}
 	d.Coders, d.Trying, d.Head = with(d.Coders, d.Trying...), nil, head
@@ -259,15 +262,17 @@ func (e *Engine) coded(ctx context.Context, d store.Delivery) (*move, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The pull request and its reviewer get the same form of it.
+	title, body := strings.TrimSpace(*r.Title), strings.TrimSpace(*r.Body)
 	pass, findings := gates(r.project, r.Gates)
 	evidence := store.DeliveryResult{Kind: string(r.Kind), Head: string(*r.Head), Pass: pass, Findings: findings, TaskID: r.task, Model: r.model, Coders: d.Coders}
-	if string(*r.Head) == d.Head && said(results, d.Head, store.ResultChecks) != nil && (!pass || !settled(d, results, r)) {
-		m = needsOwner(d, "the coder made no new commit: "+*r.Body, events.DeliveryStateStateCoding)
+	if string(*r.Head) == d.Head && said(results, d.Head, store.ResultChecks) != nil && (!pass || !settled(d, results, title, body)) {
+		m = needsOwner(d, "the coder made no new commit: "+body, events.DeliveryStateStateCoding)
 		m.results = []store.DeliveryResult{evidence} // what the gates say now counts from now on
 		return m, nil
 	}
 	d = wrote(d, results, string(*r.Head))
-	d.PullTitle, d.PullBody, d.Findings = *r.Title, *r.Body, nil
+	d.PullTitle, d.PullBody, d.Findings = title, body, nil
 	m = e.await(d, events.DeliveryStateStateChecking, e.Limits.GitHub, "the checks of the diff")
 	evidence.Coders = d.Coders
 	m.results = []store.DeliveryResult{evidence}
@@ -277,12 +282,12 @@ func (e *Engine) coded(ctx context.Context, d store.Delivery) (*move, error) {
 // settled says whether a coder has answered the checks without a new commit: with another
 // title or text, or because a gate that failed passes now. Once the checks have passed the
 // commit, only a new one can settle something.
-func settled(d store.Delivery, results []store.DeliveryResult, r *result) bool {
+func settled(d store.Delivery, results []store.DeliveryResult, title, body string) bool {
 	if said(results, d.Head, store.ResultChecks).Pass {
 		return false
 	}
 	gates := said(results, d.Head, string(runner.StepKindCode))
-	return *r.Title != d.PullTitle || *r.Body != d.PullBody || gates != nil && !gates.Pass
+	return title != d.PullTitle || body != d.PullBody || gates != nil && !gates.Pass
 }
 
 // gates returns a finding for each gate that the commit did not pass. When only gates failed
@@ -331,11 +336,11 @@ func (e *Engine) unreported(ctx context.Context, d store.Delivery, task store.Ta
 	named := ""
 	switch {
 	case task.ID == "": // it cannot be read, so nobody knows whether it ran
-	case task.Result != nil && task.Result.Head != nil:
+	case task.Result != nil && task.Result.Head != nil && string(*task.Result.Head) != d.Head:
 		named = string(*task.Result.Head)
 	case task.Attempts == 0 || task.LeaseID != "" && task.Attempts == 1:
 		// It never ran, or the runner itself ended the only attempt, and would have named
-		// a commit. What is on the branch now is not by this coder.
+		// a new commit. What is on the branch now is not by this coder.
 		d.Trying = d.Trying[:len(d.Trying)-1]
 	}
 	return e.found(ctx, d, named)
@@ -544,6 +549,12 @@ func (e *Engine) result(ctx context.Context, d store.Delivery, kind runner.StepK
 			}
 			before.Reason, before.Until = lookingUp, e.Clock.Now().Add(e.Limits.GitHub)
 			return nil, &move{Delivery: before}, nil
+		}
+		// A gate that failed before the step did is no less true.
+		if r := task.Result; r != nil && r.Head != nil && string(*r.Head) == d.Head {
+			if pass, findings := gates(task.Spec.Project, r.Gates); !pass {
+				evidence = append(evidence, store.DeliveryResult{Kind: string(kind), Head: d.Head, Findings: findings, TaskID: task.ID, Coders: d.Coders})
+			}
 		}
 	}
 	var m *move

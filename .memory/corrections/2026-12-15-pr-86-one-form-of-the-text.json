@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-15",
+  "scope": "hub deliveries",
+  "correction": "Bring the text of a pull request into its final form before it is checked, stored and reviewed, and not when it is published.",
+  "evidence": "bketelsen/constellation#86, third cross-vendor review by Codex before the pull request opened, finding B5: the Hub removed the spaces at the start of the text after the review, which can turn code into a heading.",
+  "promoted_to": "internal/hub/delivery/engine_test.go: TestTheTextOfACommitWithoutChecks"
+}

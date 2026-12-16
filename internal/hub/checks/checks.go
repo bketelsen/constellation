@@ -19,8 +19,8 @@ import (
 // maxAdded is how many new lines a change can have before the coder is asked about it.
 const maxAdded = 2000
 
-// GitHub takes a title of 256 characters and a text of 65536, and the Hub adds to the text.
-const maxTitle, maxText = 256, 50_000
+// maxText is how many characters a text can have. GitHub takes 65536, and the Hub adds some.
+const maxText = 50_000
 
 // tooLarge is asked once for each delivery: the coder, or the owner, can have a reason.
 const tooLarge = "The change is very large"
@@ -61,8 +61,8 @@ func Change(d store.Delivery, diff delivery.Diff, asked []string) delivery.Check
 		find("The title is no Conventional Commit", "It is %q. It must look like `fix(api): keep the order of the results`, with one of feat, fix, docs, style, refactor, perf, test, build, ci, chore and revert. "+
 			"This needs no new commit: return the new title.", d.PullTitle)
 	}
-	if title, text := utf8.RuneCountInString(d.PullTitle), utf8.RuneCountInString(d.PullBody); title > maxTitle || text > maxText {
-		find("The title or the text is too long", "They have %d and %d characters, and can have %d and %d. This needs no new commit: return shorter ones.", title, text, maxTitle, maxText)
+	if text := utf8.RuneCountInString(d.PullBody); text > maxText {
+		find("The text is too long", "It has %d characters, and can have %d. This needs no new commit: return a shorter one.", text, maxText)
 	}
 	for _, m := range closing.FindAllStringSubmatch(d.PullTitle+"\n"+d.PullBody, -1) {
 		repo, number := m[1]+m[2], m[3]

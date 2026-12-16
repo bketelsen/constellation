@@ -293,19 +293,19 @@ func supervise(command []string) string {
 		syscall.CloseOnExec(fd)
 	}
 	if err := prctl(prSetChildSubreaper, 1); err != nil {
-		return reportEnded + "become a subreaper: " + err.Error()
+		return reportEnded + notStarted + "become a subreaper: " + err.Error()
 	}
 	// Before the next step, which gives this process's files in /proc to root.
 	if err := forbidCoreDumps(); err != nil {
-		return reportEnded + "forbid core dumps: " + err.Error()
+		return reportEnded + notStarted + "forbid core dumps: " + err.Error()
 	}
 	// The agent's commands must not write the report, through /proc.
 	if err := prctl(prSetDumpable, 0); err != nil {
-		return reportEnded + "hide the supervisor: " + err.Error()
+		return reportEnded + notStarted + "hide the supervisor: " + err.Error()
 	}
 	// No command may lower the sidecar's core limit either.
 	if err := lockProcessLimits(); err != nil {
-		return reportEnded + "lock process limits: " + err.Error()
+		return reportEnded + notStarted + "lock process limits: " + err.Error()
 	}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)

@@ -126,6 +126,7 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 		if badAnswer == nil && step.Head != nil {
 			// The Hub asks the owner, with what the coder says about it.
 			if said.Gates, err = e.gates(ctx, task, src, cache, string(*step.Head)); err != nil {
+				result.Step = &runner.StepResult{Kind: step.Kind, Head: step.Head, Gates: said.Gates}
 				return result, err
 			}
 			said.Head, result.Step = step.Head, said
@@ -145,6 +146,7 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 	}
 	// After the push, so that the work is safe whatever happens now.
 	if said.Gates, err = e.gates(ctx, task, src, cache, commit); err != nil {
+		result.Step = &runner.StepResult{Kind: step.Kind, Head: new(runner.Commit(commit)), Gates: said.Gates}
 		return result, err
 	}
 	said.Head, result.Step = new(runner.Commit(commit)), said

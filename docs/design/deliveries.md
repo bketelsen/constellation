@@ -156,7 +156,8 @@ round, before a pull request opens and before a reviewer spends anything.
 - **The title** must be a Conventional Commit. The messages of the commits are not checked:
   the runner pushes no rewritten history, so a coder could never settle such a finding. With
   a squash merge, the title is what stays.
-- **Their length.** A title can have 256 characters, as at GitHub, and a text 50,000.
+- **The length.** The text can have 50,000 characters, because GitHub has a limit and the Hub adds
+  some lines.
 - **Closing words.** The title and the text may not close another issue than the approved one.
 
 ### What each agent knows
@@ -172,8 +173,8 @@ An agent starts fresh at each step, so its prompt has what the last ones found o
 
 A reviewer asks for a change only when it can name what goes wrong without it.
 
-The text of the pull request ends with the line that closes the issue, the level, and the first
-50 paths that are `L1` or `L2`, each with the reason that the repository gives. The title
+The text of the pull request ends with the line that closes the issue, the level, and at
+most the first 50 paths that are `L1` or `L2`, each with the reason that the repository gives. The title
 and the text belong to a commit: each result is stored with those of its time. When somebody sets
 the branch back to an older commit, the ones that were checked with it come back too. A review
 that passed a commit counts only together with the title and the text that it has read, so after

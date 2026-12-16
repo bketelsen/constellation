@@ -2,6 +2,6 @@
   "date": "2026-12-15",
   "scope": "hub deliveries",
   "correction": "When the branch goes back to an older commit, take back the title and the text that its review has read, too.",
-  "evidence": "bketelsen/constellation#85, cross-vendor review by Codex before the pull request opened, finding 5: the older review counted again beside the newer text, which no reviewer had read for that commit.",
+  "evidence": "bketelsen/constellation#86, cross-vendor review by Codex before the pull request opened, finding 5: the older review counted again beside the newer text, which no reviewer had read for that commit.",
   "promoted_to": "internal/hub/delivery/engine_test.go: TestTheTextGoesBackToo"
 }

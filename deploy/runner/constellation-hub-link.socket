@@ -1,0 +1,13 @@
+# The way of the runner VMs of this host to the Hub, see docs/design/deployment.md.
+# create.sh fills in the address of the bridge.
+[Unit]
+Description=Way to the Constellation Hub for the runner VMs
+
+[Socket]
+# Not 443, which the host may need for something else.
+ListenStream=@HOST@:7717
+# The bridge can come up later.
+FreeBind=yes
+
+[Install]
+WantedBy=sockets.target

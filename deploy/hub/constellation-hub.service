@@ -1,0 +1,44 @@
+# The Hub on its machine, see docs/design/deployment.md. install.sh puts it in place.
+[Unit]
+Description=Constellation Hub
+Documentation=https://github.com/bketelsen/constellation/blob/main/docs/design/deployment.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=constellation
+Group=constellation
+StateDirectory=constellation
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/constellation
+UMask=0077
+# HUB_ARGS is what differs between machines, such as -tailnet.
+EnvironmentFile=/etc/constellation/hub.env
+ExecStart=/usr/local/bin/hubd serve -db /var/lib/constellation/hub.db -listen 127.0.0.1:7717 -deliveries /etc/constellation/deliveries.json -heartbeat 1m $HUB_ARGS
+# The Hub ends its plugins itself.
+KillMode=mixed
+Restart=on-failure
+RestartSec=10
+
+CapabilityBoundingSet=
+LockPersonality=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

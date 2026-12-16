@@ -23,7 +23,7 @@ The `schema/README.md` file lists each contract and the rules the schemas enforc
 
 ## Deploy
 
-Nothing deploys yet: there is no release, package or runbook. For development, `hubd serve` runs the Hub and `runner` connects a machine to it, and `hub` starts a task; see [Hub core](docs/design/hub-core.md), [Runner and sidecar](docs/design/runner-sidecar.md) and [Command-line client](docs/design/cli.md).
+There is no release and no package yet. The scripts in `deploy/` put the Hub on a machine and each runner in a VM; [Deployment](docs/design/deployment.md) has the steps. For development, `hubd serve` runs the Hub and `runner` connects a machine to it, and `hub` starts a task; see [Hub core](docs/design/hub-core.md), [Runner and sidecar](docs/design/runner-sidecar.md) and [Command-line client](docs/design/cli.md).
 
 ## Develop
 

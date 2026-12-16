@@ -112,6 +112,8 @@ the steps, is in [Web app](../design/web-app.md), and follows
   unless the owner turns on automatic merges.
 - Sign-in, installation on a phone, and notifications for what needs the owner.
 - The merge rules for a repository, a plan and a risk level. They start switched off.
+- The Hub as a service on a machine that stays on, with each runner in a VM
+  ([Deployment](../design/deployment.md)).
 - **Done when:** for one week the owner starts from this page and not from GitHub or
   another tool, and an end-to-end test shows that a lost connection leaves no wrong or
   missing state on it.

@@ -195,6 +195,7 @@ when the project has a newer one and its last task is over.
 
 ## Operational notes
 
+- **A VM with all of this** comes from the scripts in [Deployment](deployment.md).
 - **The machine** needs bubblewrap 0.11 or newer, git (tested with 2.47), and `mise` in `/usr` for
   projects that use it. The kernel must allow user namespaces without root, also
   inside a sandbox, where Claude Code and Codex make one of their own. On Ubuntu, that takes
@@ -272,8 +273,9 @@ when the project has a newer one and its last task is over.
 ## References
 
 - Rationale: [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md),
-  [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md)
+  [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md),
+  [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json),
   [project.schema.json](../../schema/project.schema.json), [schema/README.md](../../schema/README.md)
-- Beside it: [Runner and sidecar](runner-sidecar.md), [Deliveries](deliveries.md), [Hub core](hub-core.md)
+- Beside it: [Runner and sidecar](runner-sidecar.md), [Deliveries](deliveries.md), [Hub core](hub-core.md), [Deployment](deployment.md)
 - Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

@@ -1,6 +1,6 @@
 # 0027 — Release by the owner's tag, and update machines from attested archives
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 
 ## Context
@@ -17,6 +17,7 @@
   binds this repository from its first release: versions come from `svu` over Conventional
   Commits, `make bump` is the only way to a tag, and each repository has a rolling `dev`
   prerelease.
+- The owner, who also owns core, accepted on 2026-12-16 that this repository has no `dev` prerelease.
 - The Hub is on one machine and each runner in a VM of its own
   ([ADR-0023](0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md)). An older Hub refuses a
   database whose schema a newer one has changed.
@@ -91,7 +92,7 @@
   would be better, and does not exist yet.
 - A runner's machine cannot tell whether its release also suits a Hub that is two releases behind.
 - `make bump` and no `dev` release follow core ADR-0012 in its first part and not in its second.
-  Core has to allow the difference, or this repository has to publish `dev`.
+  The owner has accepted this exception. Core's own documents do not name it yet.
 - The name of the repository and of its owner are part of the checks. After a move to an organization
   nothing is released or installed until a new ADR and a release by hand.
 

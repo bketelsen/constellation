@@ -1,4 +1,4 @@
-# The release (ADR-0027, which is Proposed). `make bump` makes the tag that starts it. A tag
+# The release (ADR-0027). `make bump` makes the tag that starts it. A tag
 # runs the workflow of its own commit, so nothing in this file keeps anybody else from a
 # release: only the ruleset for the tags v* does. The job `allowed` and the environment
 # `release` stop mistakes. A merge releases nothing. Actions are pinned by commit

@@ -103,6 +103,7 @@ func TestRevokingATokenEndsItsConnections(t *testing.T) {
 	task := f.create(spec("acme", "web"))
 	lease := m.accept(task).LeaseID
 	stream := f.listen(f.client("laptop"), "", "stream=none")
+	stream.expectComment(": connected")
 	f.ok(f.db.Revoke(ctx, auth.Runner, "a"))
 	f.ok(f.db.Revoke(ctx, auth.Client, "laptop"))
 

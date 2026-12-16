@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,9 @@ const (
 // TaskStreams returns the streams of a task: the runner's events, and the
 // task.state events of the Hub.
 func TaskStreams(taskID string) []string { return []string{taskStream + taskID, stateStream + taskID} }
+
+// kindExpr is the key of the events_kind index: the first name of a stream, with its "/".
+const kindExpr = "substr(stream, 1, instr(stream, '/'))"
 
 // Entry is an event with its place in the whole log.
 type Entry struct {
@@ -82,14 +86,42 @@ func insert(ctx context.Context, tx *tx, ev *events.Event) error {
 // the named streams or, with none, from all. Positions are committed in order,
 // so a reader that continues from the last one it saw misses nothing.
 func (s *Store) EventsAfter(ctx context.Context, pos int64, streams []string, limit int) ([]Entry, error) {
+	where, args := afterWhere(pos, streams)
+	return s.entries(ctx, where, args, limit)
+}
+
+// afterWhere is the condition of EventsAfter: the filter is part of the query,
+// so the database skips the other streams and not the Hub.
+func afterWhere(pos int64, streams []string) (string, []any) {
 	where, args := "pos > ?", []any{pos}
-	if len(streams) > 0 {
-		where += " AND stream IN (?" + repeat(len(streams)-1) + ")"
-		for _, stream := range streams {
-			args = append(args, stream)
+	var names, ranges []string
+	for _, stream := range streams {
+		if kind, ok := strings.CutSuffix(stream, "/*"); ok && kind != "" && !strings.ContainsAny(kind, "*/") {
+			// Every stream that starts with "kind/". LIKE would give % and _ a
+			// meaning, so this is an equality on the kinds index. The Hub
+			// refuses a "/" inside KIND (checkStream).
+			ranges = append(ranges, kindExpr+" = ?")
+			args = append(args, kind+"/")
+			continue
+		}
+		names = append(names, stream)
+	}
+	if len(names) > 0 {
+		ranges = append(ranges, "stream IN (?"+repeat(len(names)-1)+")")
+		for _, n := range names {
+			args = append(args, n)
 		}
 	}
-	return s.entries(ctx, where, args, limit)
+	if len(ranges) > 0 {
+		where += " AND (" + strings.Join(ranges, " OR ") + ")"
+	}
+	return where, args
+}
+
+// LastPos returns the place of the newest event, 0 for an empty log.
+func (s *Store) LastPos(ctx context.Context) (pos int64, err error) {
+	err = s.read.QueryRowContext(ctx, "SELECT coalesce(max(pos), 0) FROM events").Scan(&pos)
+	return pos, err
 }
 
 // repeat returns n more placeholders.
@@ -126,3 +158,9 @@ func (s *Store) Position(ctx context.Context, id string) (pos int64, ok bool, er
 	}
 	return pos, err == nil, err
 }
+
+//go:embed names.sql
+var namesSQL string
+
+//go:embed kinds.sql
+var kindsSQL string

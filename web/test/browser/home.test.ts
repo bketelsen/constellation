@@ -501,6 +501,33 @@ test("notifications", async () => {
   await same();
 });
 
+test("an issue stays in the repository where the owner read it", async () => {
+  await page.unroute("**/start"); // no answer gets lost here
+  await tell({ project: { name: "api", repo: "acme/api" } });
+  await tell({ issue: { number: 22, title: "Eighth", body: "Please." } });
+  await page.evaluate(() => void (location.hash = "issue/api/22"));
+  const where = (repo: string) => page.getByRole("link", { name: `${repo}#22` });
+  const start = page.getByRole("button", { name: "Start this" });
+  await where("acme/api").waitFor({ timeout: 5_000 });
+  await tell({ project: { name: "api", repo: "acme/other" } });
+  await start.click();
+  await shows("nothing started");
+  await shows("The project has another repository since you opened this issue: acme/other.");
+  assert.deepEqual([await where("acme/api").count(), await where("acme/other").count(), await start.isDisabled()], [1, 0, true]);
+  await page.getByRole("button", { name: "Show the new text" }).click();
+  await where("acme/other").waitFor({ timeout: 5_000 });
+  assert.equal(await start.isDisabled(), false);
+});
+
+test("a project that the Hub cannot read hides no other", async () => {
+  await tell({ project: { name: "old", repo: "acme/old", broken: true } });
+  await page.evaluate(() => void (location.hash = "issues"));
+  const old = page.locator("section", { hasText: "The Hub cannot read this project" });
+  await old.getByRole("heading", { name: "old" }).waitFor({ timeout: 5_000 });
+  assert.equal(await old.locator("li").count(), 0);
+  assert.equal(await page.getByRole("link", { name: "Eighth" }).count(), 2);
+});
+
 test("a session that was ended shows nothing", async () => {
   await tell({ revoke: true });
   await page.clock.runFor(31_000);

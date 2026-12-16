@@ -41,7 +41,10 @@ func (h *Hub) serveIssues(w http.ResponseWriter, r *http.Request, token store.To
 	}
 	list := api.IssueList{At: home.At, App: h.app.Version(), Projects: []api.ProjectIssues{}}
 	for _, p := range all {
-		out := api.ProjectIssues{Project: project.Name(p.Project), Repo: p.Repo, Issues: []api.IssueLine{}, More: p.More}
+		out := api.ProjectIssues{Project: project.Name(p.Project), Issues: []api.IssueLine{}, More: p.More}
+		if p.Repo != "" {
+			out.Repo = &p.Repo
+		}
 		if p.Err != nil {
 			h.Logger.Warn("the issues of a project cannot be read", "project", p.Project, "error", p.Err)
 			out.Error = new(p.Err.Error())
@@ -86,7 +89,7 @@ func (h *Hub) serveIssue(w http.ResponseWriter, r *http.Request, token store.Tok
 		return
 	}
 	out := api.Issue{At: home.At, App: h.app.Version(), Project: project.Name(name), Repo: repo, Number: i.Number, Title: i.Title, Body: i.Body,
-		By: i.By, CreatedAt: i.CreatedAt, Digest: api.IssueDigest(i.Digest()), Delivery: openOf(home.Deliveries, repo, i.Number)}
+		By: i.By, CreatedAt: i.CreatedAt, Digest: api.IssueDigest(i.Digest(repo)), Delivery: openOf(home.Deliveries, repo, i.Number)}
 	if i.Level != "" {
 		out.Level = new(api.IssueLevel(i.Level))
 	}

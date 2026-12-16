@@ -3,6 +3,7 @@ package delivery
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
@@ -54,6 +55,8 @@ type OpenPulls interface {
 // RepoPulls are the open pull requests of one repository.
 type RepoPulls struct {
 	Repo string
+	// Project is set only for a project that cannot be read and does not say its repository.
+	Project string
 	// At is when GitHub was asked for them, zero when it has never answered.
 	At    time.Time
 	Pulls []OpenPull
@@ -61,6 +64,10 @@ type RepoPulls struct {
 	// Err is why the last try failed. The pull requests are those of the last answer then.
 	Err error
 }
+
+// errNotYet is the reason for a repository that GitHub has not answered for yet, while it has for
+// another one.
+var errNotYet = errors.New("GitHub has not answered yet")
 
 // PullWatch knows the open pull requests of all projects' repositories. The home page shows them,
 // and must not wait for GitHub: so it gets what was read last, and its request leads to a new read.
@@ -83,7 +90,7 @@ func NewPullWatch(db *store.Store, gh OpenPulls, c clock.Clock, logger *slog.Log
 	return &PullWatch{Store: db, GitHub: gh, Clock: c, Logger: logger, wanted: make(chan struct{}, 1)}
 }
 
-// Latest returns what was read last, nil before the first read, and asks for a new read.
+// Latest returns what was read last, nil before the first answer, and asks for a new read.
 func (w *PullWatch) Latest() []RepoPulls {
 	select {
 	case w.wanted <- struct{}{}:
@@ -91,7 +98,7 @@ func (w *PullWatch) Latest() []RepoPulls {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.last // a read makes a new list, and changes none
+	return w.last // an answer makes a new list, and changes none
 }
 
 // Run reads until ctx ends.
@@ -119,59 +126,76 @@ func (w *PullWatch) Run(ctx context.Context) {
 // read reads once, and returns when it began to ask GitHub.
 func (w *PullWatch) read(ctx context.Context) (began time.Time) {
 	began = w.Clock.Now()
-	projects, unreadable := w.Store.Projects(ctx) // the others are there when one cannot be read
+	projects, err := w.Store.Projects(ctx)
 	if ctx.Err() != nil {
 		return began
 	}
-	if unreadable != nil {
-		w.Logger.Error("the projects cannot be read", "error", unreadable)
+	if err != nil {
+		w.Logger.Error("the projects cannot be read", "error", err)
 	}
 	w.mu.Lock()
 	before := w.last
 	w.mu.Unlock()
 	all := []RepoPulls{}
-	for _, p := range projects {
-		repo := repourl.GitHub(p.Spec.Repo)
+	// add gives a repository a place in the list, with what is known of it.
+	add := func(repo string, err error) {
 		same := func(r RepoPulls) bool { return r.Repo == repo }
 		if repo == "" || slices.ContainsFunc(all, same) {
-			continue
+			return
 		}
-		known := RepoPulls{Repo: repo}
+		known := RepoPulls{Repo: repo, Err: errNotYet}
 		if i := slices.IndexFunc(before, same); i >= 0 {
 			known = before[i]
 		}
+		known.Err = cmp.Or(err, known.Err)
 		all = append(all, known)
 	}
+	for _, p := range projects {
+		add(repourl.GitHub(p.Spec.Repo), nil)
+	}
 	readable := len(all)
-	if unreadable != nil {
+	var unreadable store.UnreadableProjects
+	if err != nil && !errors.As(err, &unreadable) { // nobody knows which projects there are
 		for _, r := range before {
-			if !slices.ContainsFunc(all, func(o RepoPulls) bool { return o.Repo == r.Repo }) {
-				r.Err = unreadable // its project can be the one
-				all = append(all, r)
-			}
+			r.Err = err
+			all = append(all, r)
+		}
+	}
+	for _, u := range unreadable {
+		if u.Repo != "" {
+			add(repourl.GitHub(u.Repo), u.Err)
+		} else {
+			all = append(all, RepoPulls{Project: u.Project, Err: u.Err})
 		}
 	}
 	began = w.Clock.Now() // before the question, so that nothing newer counts as older
 	limited, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
-	for i := range readable {
-		r := &all[i]
+	for i, r := range all[:readable] {
 		wg.Go(func() {
 			pulls, more, err := w.GitHub.OpenPulls(limited, r.Repo)
 			switch {
 			case err == nil:
-				*r = RepoPulls{Repo: r.Repo, At: began, Pulls: pulls, More: more}
-			case ctx.Err() == nil:
-				if r.Err == nil { // once, and not at each try
+				r = RepoPulls{Repo: r.Repo, At: began, Pulls: pulls, More: more}
+			case ctx.Err() != nil:
+				return // the Hub stops
+			default:
+				if r.Err == nil || errors.Is(r.Err, errNotYet) { // once, and not at each try
 					w.Logger.Warn("the pull requests of a repository cannot be read", "repo", r.Repo, "error", err)
 				}
 				r.Err = err
 			}
+			// At once, because the others can take long.
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			all[i] = r
+			w.last = slices.Clone(all)
 		})
 	}
 	wg.Wait()
-	if ctx.Err() == nil && (unreadable == nil || len(all) > 0) {
+	// Nobody was asked. An empty list is right too, but not when nobody knows the projects.
+	if readable == 0 && ctx.Err() == nil && (err == nil || len(unreadable) > 0 || len(all) > 0) {
 		w.mu.Lock()
 		w.last = all
 		w.mu.Unlock()

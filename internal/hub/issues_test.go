@@ -23,7 +23,7 @@ type desk struct {
 
 func (d *desk) Issues(context.Context) ([]delivery.ProjectIssues, error) {
 	return []delivery.ProjectIssues{{Project: "web", Repo: "Acme/Web", Issues: []delivery.OpenIssue{{Number: 7, Title: "Title"}, {Number: 8, Title: "New"}}},
-		{Project: "api", Repo: "acme/api", Err: errors.New("GitHub is down")}}, d.err
+		{Project: "api", Repo: "acme/api", Err: errors.New("GitHub is down")}, {Project: "old", Err: errors.New("no spec")}}, d.err
 }
 
 func (d *desk) Issue(_ context.Context, _ string, number int) (string, delivery.OpenIssue, error) {
@@ -49,15 +49,16 @@ func TestABrowserStartsAnIssue(t *testing.T) {
 		return resp.StatusCode
 	}
 	var list api.IssueList
-	if got := get("/v1/issues", &list); got != 200 || len(list.Projects) != 2 {
+	if got := get("/v1/issues", &list); got != 200 || len(list.Projects) != 3 {
 		t.Fatalf("status %d, %+v", got, list)
 	}
-	if p := list.Projects[0]; p.Issues[0].Delivery == nil || string(p.Issues[0].Delivery.ID) != d.ID || p.Issues[1].Delivery != nil || p.Error != nil || *list.Projects[1].Error != "GitHub is down" {
+	if p := list.Projects[0]; p.Issues[0].Delivery == nil || string(p.Issues[0].Delivery.ID) != d.ID || p.Issues[1].Delivery != nil || p.Error != nil || *p.Repo != "Acme/Web" || *list.Projects[1].Error != "GitHub is down" ||
+		list.Projects[2].Repo != nil || *list.Projects[2].Error != "no spec" {
 		t.Errorf("%+v", list)
 	}
 	var issue api.Issue
 	if got := get("/v1/issues/web/7", &issue); got != 200 || issue.Body != "Text" || issue.By != "bob" || *issue.Level != "L2" || string(issue.Delivery.ID) != d.ID ||
-		string(issue.Digest) != (delivery.OpenIssue{Title: "Title", Body: "Text"}).Digest() {
+		string(issue.Digest) != (delivery.OpenIssue{Title: "Title", Body: "Text"}).Digest("acme/web") {
 		t.Errorf("status %d, %+v", got, issue)
 	}
 

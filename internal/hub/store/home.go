@@ -14,10 +14,12 @@ type Home struct {
 	Deliveries []api.DeliverySummary // in the order of DeliverySummaries
 	Drain      Drain
 	Draining   bool
-	Running    int // the tasks that hold a lease
+	Running    int                   // the tasks that hold a lease
+	Proposals  []api.ProjectProposal // as WaitingProposals
 }
 
-// Home reads the open deliveries, up to ended of those that have ended, and whether the Hub drains.
+// Home reads the open deliveries, up to ended of those that have ended, whether the Hub drains, and
+// the changes of projects that wait for the owner.
 func (s *Store) Home(ctx context.Context, ended int) (h Home, err error) {
 	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -30,6 +32,9 @@ func (s *Store) Home(ctx context.Context, ended int) (h Home, err error) {
 		return h, err
 	}
 	if h.Drain, h.Draining, err = drain(ctx, tx, h.At); err != nil {
+		return h, err
+	}
+	if h.Proposals, err = waitingProposals(ctx, tx); err != nil {
 		return h, err
 	}
 	h.Running, err = running(ctx, tx)

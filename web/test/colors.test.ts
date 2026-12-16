@@ -17,7 +17,8 @@ function light(hex: string): number {
 test("the colors have enough contrast", () => {
   const colors = new Map([...css.matchAll(/--(\w+): light-dark\((#\w+), (#\w+)\)/g)].map(([, name, ...both]) => [name!, both.map(light)]));
   for (const text of ["text", "quiet", "link", "owner", "good"]) {
-    for (const back of ["back", "card"]) { // a button has the color of a text behind it, and "back" as its text
+    const changes = ["text", "quiet"].includes(text) ? ["added", "removed"] : []; // in a difference
+    for (const back of ["back", "card", ...changes]) { // a button has the color of a text behind it, and "back" as its text
       for (const mode of [0, 1]) {
         const [a, b] = [colors.get(text)![mode]!, colors.get(back)![mode]!];
         const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);

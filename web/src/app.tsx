@@ -1,11 +1,12 @@
 import { type ComponentChild, render } from "preact";
-import type { Chief, Delivery, Home, Issue, IssueList } from "@constellation/schema/api";
+import type { Chief, Delivery, Home, Issue, IssueList, ProjectProposalPage } from "@constellation/schema/api";
 import { Actions } from "./actions.ts";
 import { ChiefPage } from "./chief.tsx";
 import { DeliveryPage } from "./delivery.tsx";
 import { Frame } from "./frame.tsx";
 import { HomePage } from "./home.tsx";
 import { IssuePage, IssuesPage } from "./issues.tsx";
+import { ProposalPage, proposal, proposalIn } from "./proposals.tsx";
 import { type Answer, type Env, type Shown, View } from "./view.ts";
 import { Signals, change, chief, delivery, home, issue, issues, pair } from "./hub.ts";
 import { badge, opened } from "./push.tsx";
@@ -69,6 +70,7 @@ function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<A
 function open(): void {
   const id = deliveryIn(location.hash);
   const one = issueIn(location.hash);
+  const change = proposalIn(location.hash);
   signalled = !one && location.hash !== "#issues" && location.hash !== "#chief";
   if (id) {
     show<Delivery>(
@@ -79,6 +81,16 @@ function open(): void {
         </Frame>
       ),
       ({ summary }) => `#${summary.issue} ${clean(summary.title)}`,
+    );
+  } else if (change) {
+    show<ProjectProposalPage>(
+      (signal) => proposal(change, signal),
+      (shown) => (
+        <Frame key={change} shown={shown} notice={notice} back={{ to: "#", text: "All deliveries" }} missing="This change does not wait any more: its client has replaced it or taken it back">
+          {(value, now) => <ProposalPage value={value} now={now} actions={actions} />}
+        </Frame>
+      ),
+      (value) => `A change of ${value.proposal.project}`,
     );
   } else if (one) {
     show<Issue>(
@@ -112,8 +124,9 @@ function open(): void {
       home,
       (shown) => <Frame key="home" shown={shown} notice={notice}>{(value, now) => <HomePage value={value} now={now} actions={actions} />}</Frame>,
       (value) => {
-        const needs = groups(value).needsYou.length;
-        badge(needs);
+        const waiting = groups(value).needsYou.length;
+        badge(waiting); // as a notification sets it, which counts deliveries only
+        const needs = waiting + (value.proposals?.length ?? 0);
         return needs > 0 ? `(${needs}) Constellation` : "Constellation";
       },
     );

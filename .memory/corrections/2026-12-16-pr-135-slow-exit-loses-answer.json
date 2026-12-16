@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "runner",
+  "correction": "A sidecar that is only slow to exit after its last answer, as on a busy machine, is killed, and the task keeps its result. Closing a session is not a reason to throw away a complete answer; a task that was stopped in that moment stays stopped.",
+  "evidence": "bketelsen/constellation#135, CI of head d16c599 and cross-review of the same head, issue 142",
+  "promoted_to": "internal/runner/session/peer_test.go"
+}

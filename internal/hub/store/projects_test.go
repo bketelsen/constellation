@@ -29,7 +29,7 @@ func TestProjectVersionsAreAppendOnly(t *testing.T) {
 		t.Fatal(created, err)
 	}
 	spec.Branch = "next"
-	second, created, err := s.ApplyProject(ctx, spec, "phone", "")
+	second, created, err := save(s, spec, "phone", "")
 	if err != nil || !created || second.Version != 2 {
 		t.Fatal(second, created, err)
 	}
@@ -113,7 +113,7 @@ func TestProjectCannotGrowATaskPastAnOffer(t *testing.T) {
 	}
 	spec := taskSpec.Project
 	spec.Repo = strings.Repeat("x", store.MaxProjectBytes-200)
-	if _, _, err := s.ApplyProject(ctx, spec, "laptop", ""); err != nil {
+	if _, _, err := save(s, spec, "laptop", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.Task(ctx, task.ID); err != nil || got.Spec.ProjectVersion != 2 {

@@ -229,7 +229,7 @@ func TestAnswers(t *testing.T) {
 		if v, err := c.Project(t.Context(), "a/../b", 2); err == nil {
 			t.Errorf("a project %v from %.20q", v, answer)
 		}
-		if v, _, err := c.ApplyProject(t.Context(), []byte("{}"), ""); err == nil {
+		if v, _, _, err := c.ApplyProject(t.Context(), []byte("{}"), ""); err == nil {
 			t.Errorf("a version %v from %.20q", v, answer)
 		}
 	}

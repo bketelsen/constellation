@@ -502,7 +502,7 @@ func TestGlobalLimit(t *testing.T) {
 	s.runner(s.register("box"), s.address, t.TempDir())
 	first := s.start("one", remote, sidecartest.Bash("cat "+release), sidecartest.Text("first"))
 	first.until("tool.started")
-	second := s.start("two", remote, sidecartest.Text("second"))
+	second := s.start("two", sidecartest.Remote(t, "main"), sidecartest.Text("second"))
 	if got := second.until("task.state queued (global slot full)"); strings.Contains(strings.Join(got, "\n"), "running") {
 		t.Errorf("the second task ran: %q", got)
 	}

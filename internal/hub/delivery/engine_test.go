@@ -142,8 +142,7 @@ func (w *world) gated(gates []project.Gate, ended func(n int) []runner.GateResul
 	p, err := w.db.Project(ctx, "web", 0)
 	w.ok(err)
 	p.Spec.Gates = gates
-	_, _, err = w.db.ApplyProject(ctx, p.Spec, "test", "test")
-	w.ok(err)
+	w.save(p.Spec)
 	n := 0
 	w.agents = func(i int, s runner.Step) *runner.TaskDone {
 		done := w.good(i, s)
@@ -1773,12 +1772,10 @@ func TestTheRepositoryStays(t *testing.T) {
 	}
 	branch := p.Spec
 	branch.Branch = "next"
-	_, _, err = w.db.ApplyProject(ctx, branch, "test", "test")
-	w.ok(err)
+	w.save(branch)
 	_, err = w.engine.Cancel(ctx, id, "")
 	w.ok(err)
-	_, _, err = w.db.ApplyProject(ctx, moved, "test", "test")
-	w.ok(err)
+	w.save(moved)
 }
 
 // A finished review counts while GitHub is down, also after its limit, and the other
@@ -1994,8 +1991,7 @@ func TestTheBaseStays(t *testing.T) {
 	p, err := w.db.Project(ctx, "web", 0)
 	w.ok(err)
 	p.Spec.Branch = "next"
-	_, _, err = w.db.ApplyProject(ctx, p.Spec, "test", "test")
-	w.ok(err)
+	w.save(p.Spec)
 	w.run(id, ready) // the fake GitHub has only trunk
 	if w.asked[0].Base != "trunk" {
 		t.Errorf("the coder starts from %s", w.asked[0].Base)

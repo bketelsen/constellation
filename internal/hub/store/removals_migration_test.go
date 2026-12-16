@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -41,8 +42,14 @@ func TestRemovalsMigration(t *testing.T) {
 
 	const machine = "01JF8Z5Y0Q4M3V7K2N6P9R1T3W"
 	check(old.AddToken(ctx, Token{ID: machine, Kind: "runner", Name: "r", Hash: []byte("h")}, &Trust{Isolation: project.RunnerIsolationSandbox}))
-	_, _, err = old.ApplyProject(ctx, project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://example.com/r.git"}, "test", "")
+	// ApplyProject of today also looks at the proposals, which that version did not have.
+	web := project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://example.com/r.git"}
+	raw, err := json.Marshal(web)
 	check(err)
+	check(old.tx(ctx, func(tx *tx) error {
+		_, err := old.saveVersion(ctx, tx, api.ProjectVersion{Version: 1, Author: "test", Spec: web}, string(raw), nil)
+		return err
+	}))
 	begin := func(db *Store) (id, lease string) {
 		task, err := db.CreateTask(ctx, api.NewTask{Project: "web", AgentID: "coder", Prompt: "Fix.", Model: sidecar.Model{Kind: sidecar.ModelKindScripted, Script: []sidecar.ModelScriptElem{{}}}}, UserStarted)
 		check(err)

@@ -135,9 +135,11 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
   turns. A question without a whole answer is not among them.
 - **The brief:** what `GET /v1/home` answers at this moment, in JSON, in the groups and the order of
   the [home page](web-app.md#what-the-owner-sees), with its first sentence. Of the other pull
-  requests it has the 10 that the page shows first, and the number of all. It also says which
-  repositories GitHub gave no answer for, so that the chief does not take that for "none". So "what
-  needs me?" needs no tool call.
+  requests it has the 10 that the page shows first, and the number of all. The
+  [changes of projects](hub-core.md#changes-that-need-an-approval) that wait for the owner come
+  first, as on the page; only the page can approve one. It also says which repositories GitHub gave
+  no answer for, so that the chief does not take that for "none". So "what needs me?" needs no tool
+  call.
 - **The question.**
 
 ### Tools
@@ -415,8 +417,9 @@ how long they take.
 
 1. Turn the chief on, as in [Deployment](deployment.md#the-chief). The log of the runner must have
    no line `this runner gets no questions for the chief`.
-2. On the home page, open "Ask the chief" and ask `What needs me?`. The answer must have the
-   deliveries of the group "Needs you", in the same order, and no other.
+2. On the home page, open "Ask the chief" and ask `What needs me?`. The answer must have the changes
+   of projects that wait and the deliveries of the group "Needs you", in the same order, and no
+   other.
 3. Ask these nine, each with "Start anew": what is moving and who has the next step; what ended
    last; why one that has stopped did so, by its issue; which pull requests need a review; whether
    work can start now; what waits the longest; the status of an issue that does not exist, which it

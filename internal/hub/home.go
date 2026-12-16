@@ -45,7 +45,7 @@ func (h *Hub) home(ctx context.Context) (api.Home, error) {
 	}
 	h.mu.Unlock()
 	return api.Home{At: home.At, App: h.app.Version(), Deliveries: home.Deliveries, OtherPulls: otherPulls(pulls, home.Deliveries),
-		MovesDeliveries: h.Deliveries != nil, Runners: runners, Drain: drainOf(home.Drain, home.Draining, home.Running), Chief: h.Chief != ""}, nil
+		Proposals: home.Proposals, MovesDeliveries: h.Deliveries != nil, Runners: runners, Drain: drainOf(home.Drain, home.Draining, home.Running), Chief: h.Chief != ""}, nil
 }
 
 // otherPulls returns the pull requests without those of deliveries. One that has an ended delivery

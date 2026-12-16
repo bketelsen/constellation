@@ -27,7 +27,7 @@ func TestTheSameAsThePage(t *testing.T) {
 		Home                     json.RawMessage
 		Sentence                 string
 		NeedsYou, Moving, Recent []int
-		Others                   []string
+		Changes, Others          []string
 		Standstill               int
 	}
 	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) == 0 {
@@ -45,12 +45,19 @@ func TestTheSameAsThePage(t *testing.T) {
 			}
 			return all
 		}
+		changes := []string{}
+		for _, p := range got.ProjectChanges {
+			changes = append(changes, string(p.Project))
+			if len(p.Weakens) == 0 {
+				t.Errorf("%s: the reason of the change is missing", tc.Name)
+			}
+		}
 		pulls := []string{}
 		for _, p := range got.OtherPulls {
 			pulls = append(pulls, fmt.Sprintf("%s#%d", p.Repo, p.Number))
 		}
 		if got.Summary != tc.Sentence || !slices.Equal(issues(got.NeedsYou), tc.NeedsYou) || !slices.Equal(issues(got.Moving), tc.Moving) || !slices.Equal(issues(got.Recent), tc.Recent) ||
-			!slices.Equal(pulls, tc.Others) || got.OtherPullsInAll != len(tc.Others) || len(got.Standstill) != tc.Standstill || got.Drain.On != home.Drain.On || !got.At.Equal(home.At) {
+			!slices.Equal(changes, tc.Changes) || !slices.Equal(pulls, tc.Others) || got.OtherPullsInAll != len(tc.Others) || len(got.Standstill) != tc.Standstill || got.Drain.On != home.Drain.On || !got.At.Equal(home.At) {
 			t.Errorf("%s: %+v", tc.Name, got)
 		}
 	}
@@ -59,6 +66,7 @@ func TestTheSameAsThePage(t *testing.T) {
 type records struct {
 	At                       time.Time
 	Summary                  string
+	ProjectChanges           []api.ProjectProposal
 	NeedsYou, Moving, Recent []api.DeliverySummary
 	OtherPulls               []struct {
 		Repo   string

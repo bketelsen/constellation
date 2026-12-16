@@ -21,7 +21,7 @@ export interface ProjectVersion {
    */
   version: number;
   /**
-   * Name of the client token that saved the version. The Hub sets it.
+   * Name of the client token that saved the version, or that proposed it when the owner had to approve it. The Hub sets it.
    */
   author: string;
   /**
@@ -32,7 +32,7 @@ export interface ProjectVersion {
   spec: project.ProjectSpec;
 }
 /**
- * Client -> Hub, POST /v1/projects: save a project's spec. The first save creates the project. A spec equal to the current version saves nothing.
+ * Client -> Hub, POST /v1/projects: save a project's spec. The first save creates the project. A spec equal to the current version saves nothing. One that weakens the project becomes a ProjectProposal, which is then the answer.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "ApplyProject".
@@ -43,6 +43,90 @@ export interface ApplyProject {
    * Why the project changes, kept with the version.
    */
   reason?: string;
+}
+/**
+ * A change that weakens a project, as it waits for the owner's approval. The answer of POST /v1/projects with status 202, and in Home. It never changes: the same client's next save for this project replaces it by another one.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ProjectProposal".
+ */
+export interface ProjectProposal {
+  id: events.Ulid;
+  project: project.Name;
+  /**
+   * The version that it changes, 0 for a new project. It can be approved only while this is the current one.
+   */
+  baseVersion: number;
+  /**
+   * Name of the client token that asked for it.
+   */
+  author: string;
+  /**
+   * As in ProjectVersion.
+   */
+  reason: string;
+  createdAt: string;
+  /**
+   * Why it needs an approval.
+   */
+  weakens: Weakening[];
+}
+/**
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Weakening".
+ */
+export interface Weakening {
+  /**
+   * Of the project's spec, such as sandbox.hosts.
+   */
+  field: string;
+  /**
+   * What the change allows that was not allowed before.
+   */
+  why: string;
+}
+/**
+ * Hub -> browser or client, the answer of GET /v1/project-proposals/{proposal}, and of its approval or rejection.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ProjectProposalPage".
+ */
+export interface ProjectProposalPage {
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
+  proposal: ProjectProposal;
+  /**
+   * All that changes: the unified diff of the spec as YAML, never cut.
+   */
+  diff: string;
+  /**
+   * outdated: the project has got another version since, so nobody can approve it any more.
+   */
+  state: "open" | "outdated" | "approved" | "rejected";
+  /**
+   * Name of the browser, or the Hub's machine. Only when it was approved or rejected.
+   */
+  decidedBy?: string;
+  decidedAt?: string;
+  /**
+   * The version that it became. Only when it was approved.
+   */
+  version?: number;
+}
+/**
+ * Browser -> Hub, POST /v1/project-proposals/{proposal}/approve and /reject: the owner's decision on exactly this proposal.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "DecideProjectProposal".
+ */
+export interface DecideProjectProposal {
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
 }
 /**
  * Client -> Hub, POST /v1/tasks: queue a task. It names the project; the Hub takes the spec from its registry and pins it at the first lease.
@@ -418,6 +502,10 @@ export interface Home {
    * The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out while the Hub waits for the first answer of GitHub, and when the Hub was started without -deliveries.
    */
   otherPulls?: RepoPulls[];
+  /**
+   * The changes of projects that wait for the owner's approval, oldest first. Left out when there is none.
+   */
+  proposals?: ProjectProposal[];
 }
 /**
  * This interface was referenced by `ProjectVersion`'s JSON-Schema

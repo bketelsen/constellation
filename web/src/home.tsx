@@ -2,6 +2,7 @@ import type { DeliverySummary, Home } from "@constellation/schema/api";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Actions } from "./actions.ts";
 import { Notifications } from "./push.tsx";
+import { Proposals } from "./proposals.tsx";
 import { Card, Link, type Now, Time } from "./card.tsx";
 import { clean, groups, others, pullState, sentence, standstill } from "./words.ts";
 
@@ -9,13 +10,14 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
   const all = groups(home);
   return (
     <main>
-      <p class="summary" role="status">{sentence(all)}</p>
+      <p class="summary" role="status">{sentence(all, home.proposals?.length)}</p>
       {home.drain.on && (
         <p class="notice">
           The Hub drains and starts no task until {home.drain.until && <Time at={home.drain.until} now={now} />}: {clean(home.drain.reason ?? "")}. Still running: {home.drain.running}.
         </p>
       )}
       {standstill(home).map((reason) => <p class="notice" key={reason}>{reason}</p>)}
+      <Proposals list={home.proposals ?? []} now={now} />
       <Group title="Needs you" list={all.needsYou} now={now} />
       {(home.movesDeliveries || home.chief) && (
         <p>

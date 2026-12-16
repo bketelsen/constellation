@@ -20,6 +20,9 @@ func changes(t *testing.T, s *store.Store, id string) (out []events.ProjectChang
 	}
 	for i, e := range entries {
 		var c events.ProjectChanged
+		if e.Event.Type == events.EventTypeProjectProposed {
+			continue
+		}
 		if e.Event.Type != events.EventTypeProjectChanged || e.Event.Seq != i+1 {
 			t.Fatalf("event %d is %+v", i, e.Event)
 		}
@@ -53,7 +56,7 @@ func TestApplyProjectWritesAnEvent(t *testing.T) {
 	}
 
 	spec.Branch = "next"
-	if _, _, err := s.ApplyProject(ctx, spec, "phone", ""); err != nil {
+	if _, _, err := save(s, spec, "phone", ""); err != nil {
 		t.Fatal(err)
 	}
 	got = changes(t, s, "web")
@@ -92,7 +95,7 @@ func TestLongDiffIsCut(t *testing.T) {
 	}
 	prepare := strings.Repeat("x", 10000)
 	spec.Sandbox = &project.Sandbox{Prepare: &prepare, Hosts: hosts}
-	if _, _, err := s.ApplyProject(ctx, spec, "laptop", "big"); err != nil {
+	if _, _, err := save(s, spec, "laptop", "big"); err != nil {
 		t.Fatal(err)
 	}
 	got := changes(t, s, "web")

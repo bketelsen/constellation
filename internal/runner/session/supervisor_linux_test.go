@@ -314,14 +314,17 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 		attackSupervisors(t)
 		return
 	}
-	const sessions = 100
+	// On a busy machine the command is late for many sessions, so their number depends on it.
+	const enough = 50
 	dir := checkout(t)
 	marker := "constellation-attack-" + rand.Text()
 	attack, _ := start(t, Config{Dir: dir, Env: []string{"TZ=" + marker}, Model: scripted(
 		calls(bash("TEST_ATTACK=1 "+os.Args[0]+" -test.run='^"+t.Name()+"$' 2>&1")), reflect)})
 	result := make(chan string, 1)
+	var ended atomic.Bool
 	go func() {
 		answer, err := attack.Prompt("go")
+		ended.Store(true)
 		result <- fmt.Sprint(answer, err)
 	}()
 	for end := time.Now().Add(time.Minute); !exists(t, filepath.Join(dir, "ready")); time.Sleep(time.Millisecond) {
@@ -336,21 +339,35 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 	var failed atomic.Int32
 	var running sync.WaitGroup
 	free := make(chan struct{}, 4) // sessions at a time
-	for range sessions {
+	sessions := 0
+	// CI runs this three times in a job of 10 minutes.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	for ; ctx.Err() == nil && !ended.Load(); sessions++ {
+		info, err := os.Stat(filepath.Join(dir, "in-time"))
+		if err != nil {
+			t.Error(err)
+			break
+		}
+		if info.Size() >= enough {
+			break
+		}
 		free <- struct{}{}
 		running.Go(func() {
 			defer func() { <-free }()
-			s, err := Start(t.Context(), cfg)
+			s, err := Start(ctx, cfg)
 			if err == nil {
 				_, err = s.Prompt("go")
 				err = errors.Join(err, s.Close())
 			}
-			if err != nil && failed.Add(1) == 1 {
+			if err != nil && ctx.Err() == nil && failed.Add(1) == 1 {
 				t.Errorf("the first session that failed: %v", err)
+				cancel()
 			}
 		})
 	}
 	running.Wait()
+	late := errors.Is(ctx.Err(), context.DeadlineExceeded)
 	if err := os.WriteFile(filepath.Join(dir, "stop"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -365,8 +382,10 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 	if taken > 0 || sockets > 0 || protocol > 0 {
 		t.Error("the command got keys, sockets or protocol files of other sessions")
 	}
-	if inTime < sessions/2 {
-		t.Error("the command was too late for most supervisors, so this proves nothing")
+	if inTime < enough {
+		t.Errorf("the command was in time for fewer than %d supervisors, so this proves nothing", enough)
+	} else if late {
+		t.Error("a session did not end")
 	}
 }
 
@@ -374,7 +393,13 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 // the file stop exists. An attempt is in time when the supervisor was still
 // open: the kernel then gives the file, or says that it is of a kind that it
 // cannot open (ENXIO). Once the supervisor has hidden itself, it says EACCES.
+// The file in-time has as many bytes as attempts were in time.
 func attackSupervisors(t *testing.T) {
+	progress, err := os.Create("in-time")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = progress.Close() }()
 	inTime, taken, sockets, protocol := 0, 0, openSockets(t), 0
 	done := map[string]bool{}
 	for first := true; !exists(t, "stop"); first = false {
@@ -414,6 +439,10 @@ func attackSupervisors(t *testing.T) {
 					protocol++
 					_ = opened.Close()
 				}
+			}
+			// Only now, so that this makes none of the attempts late.
+			if err := progress.Truncate(int64(inTime)); err != nil {
+				t.Fatal(err)
 			}
 		}
 		if first {

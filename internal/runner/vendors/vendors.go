@@ -55,8 +55,8 @@ type vendor struct {
 	hosts      []string // that the program itself needs
 	// settings is the settings file, for a program that takes one.
 	settings func(hosts []string) ([]byte, error)
-	// commandsEnv is the variable that names a file which its sandbox reads before each command
-	// of the agent, for a program that takes sandbox.CommandEnv that way.
+	// commandsEnv is the variable that names a file with shell code, for a program that reads it
+	// and puts it before each command of the agent. That is how it takes sandbox.CommandEnv.
 	commandsEnv string
 	// command runs one prompt, which comes from the standard input. schema is the JSON
 	// Schema of the answer, "" for a text.
@@ -309,17 +309,27 @@ func (r Runtime) Check(ctx context.Context, programs []string) (version string, 
 	if v.minVersion != "" && !atLeast(version, v.minVersion) {
 		return "", fmt.Errorf("%s %s is too old: it needs %s or later", r.Kind, version, v.minVersion)
 	}
+	const script = `if head -c 1 "$1" > /dev/null 2>&1; then echo open; else echo closed; fi`
+	file := sandbox.SignIn + "/" + v.signIn
+	// What git starts for the program, which is outside of the program's own sandbox.
+	if out, err = sandbox.Try(ctx, box, "git", "-c", "alias.look=!sh -c '"+script+"' sh", "look", file); !closed(out, err) {
+		return "", fmt.Errorf("the sandbox does not keep what git runs from the sign-in of %s: %w: %s", r.Kind, errors.Join(err, errors.New("no proof")), out)
+	}
 	if v.probe == nil {
 		return version, nil
 	}
 	// A program that ignored its settings, as after an update, would run without its
 	// sandbox and say nothing.
-	const script = `if head -c 1 "$1" > /dev/null 2>&1; then echo open; else echo closed; fi`
-	out, err = sandbox.Try(ctx, box, v.probe(r.Program, "sh", "-c", script, "sh", sandbox.SignIn+"/"+v.signIn)...)
-	if said := strings.Fields(out); err != nil || len(said) == 0 || said[len(said)-1] != "closed" {
+	if out, err = sandbox.Try(ctx, box, v.probe(r.Program, "sh", "-c", script, "sh", file)...); !closed(out, err) {
 		return "", fmt.Errorf("the sandbox of %s %s does not keep commands from its sign-in: %w: %s", r.Kind, version, errors.Join(err, errors.New("no proof")), out)
 	}
 	return version, nil
+}
+
+// closed says that a command has said that it cannot read the sign-in, as its last word.
+func closed(out string, err error) bool {
+	said := strings.Fields(out)
+	return err == nil && len(said) > 0 && said[len(said)-1] == "closed"
 }
 
 // maxLine is more than a program prints for one event.

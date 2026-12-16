@@ -8,7 +8,8 @@ Living document. Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-thro
 [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md),
 [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md),
 [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md),
-[ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md).
+[ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md),
+[ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md).
 Contracts: [schema/README.md](../../schema/README.md).
 
 ## Overview
@@ -168,17 +169,19 @@ client token: a runner's token gets 403 and no token gets 401.
 The registry has each version of each project spec
 ([ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md)).
 The bodies are types of [`api.schema.json`](../../schema/api.schema.json), and the
-answers a `ProjectVersion`: the spec, its version, author, reason and time.
+answers a `ProjectVersion`: the spec, its version, author, reason and time, or the
+`ProjectProposal` of a change that waits.
 
 | Request | Answer |
 | --- | --- |
-| `POST /v1/projects` with an `ApplyProject` | 201: saved as a new version. 200: the current version already says the same, and nothing was written. 400: the spec breaks the schema, whose error is in the answer, or its `repo` is not allowed. 409: the project has another owner, or the spec another `repo` while the project has an open [delivery](deliveries.md). 413: over 64 KiB |
+| `POST /v1/projects` with an `ApplyProject` | 201: saved as a new version. 200: the current version already says the same, and no version was written. 202 with a `ProjectProposal`: it weakens the project, so it [waits for the owner](#changes-that-need-an-approval), and the project is as it was. 400: the spec breaks the schema, whose error is in the answer, or its `repo` is not allowed. 409: the project has another owner, or the spec another `repo` while the project has an open [delivery](deliveries.md), unless the same change waits already. 413: over 64 KiB |
 | `GET /v1/projects/{project}` | 200: the current version, or the one of `?version=N`. 404: there is none |
 
 - Specs are compared with their defaults filled in, so a spelled-out default or
   another order of the fields is no change. Another order of a list is one, and
   so is an empty list that was left out before. A new `reason` alone is none.
-- The author is the name of the client token. The client cannot set it.
+- The author is the name of the client token that saved or proposed the version. The client cannot
+  set it.
 - A `repo` must be an `https`, `ssh`, `user@host:path` or `file` URL without a
   password, a query or a fragment, and an `https` one without a user. The runner
   makes the same check before it clones
@@ -200,6 +203,46 @@ answers a `ProjectVersion`: the spec, its version, author, reason and time.
   line `\ diff cut here: N of M bytes are shown`. Versions that exist already get
   no event, and a runner may not write the type.
 
+### Changes that need an approval
+
+A change that gives a project more than it has waits until the owner approves it
+([ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md) has the fields and why).
+[`internal/hub/weaken`](../../internal/hub/weaken/weaken.go) compares the two versions, field by
+field. A field without a rule there needs an approval for each change. A new project also waits when
+another one has its repository, whatever it says. Two addresses are the same for this when their host and path are, as
+`https://github.com/acme/web` and `git@github.com:Acme/web.git`.
+
+| Request | Who | Answer |
+| --- | --- | --- |
+| `GET /v1/project-proposals/{proposal}` | a paired browser or a client token | 200 with a `ProjectProposalPage`: the proposal, why it needs an approval, the whole difference and its state. 404: there is none, or its client has replaced it |
+| `POST /v1/project-proposals/{proposal}/approve` with a `DecideProjectProposal` | a paired browser | 200 with the `ProjectProposalPage`: it is the next version now. 403: a client token. 409: it was decided already, its client has replaced it, the project has got another version since, the project has an open delivery and this changes its repository, or the id of the change is refused |
+| `POST /v1/project-proposals/{proposal}/reject` with the same | a paired browser | 200 with the `ProjectProposalPage`: the project stays as it is. 403 and 409 as above, but an open delivery does not matter |
+
+- A proposal never changes, and the database refuses to. It can be approved only while its
+  `baseVersion` is the project's current version, 0 for a new project. Else its state is
+  `outdated`, and the client has to ask again.
+- Each character of a difference that is not ASCII is shown as its number, such as `\u200d`, so two
+  names that look the same do not pass for one.
+- The [web app](web-app.md#what-the-owner-sees) and `hubd project proposals` keep the signs of a difference in a
+  column that no text can reach, also where a line is broken. They count a tab and more than 16 spaces
+  in a row, such as `«40 spaces»`. `hubd` breaks the lines itself, so that they fit 80 columns: what goes on has
+  the same sign once more and a `»`.
+- Each client has at most one that waits for a project. The next one that it asks for
+  replaces it. A save that needs no approval makes it outdated, and the spec as it is takes it back. The same spec again is answered with the
+  proposal that waits.
+- [`GET /v1/home`](#the-home-page) has those that wait, oldest first.
+- The `changeId` has the rules of a [change of a delivery](#deliveries-in-the-api), so a page that
+  lost the answer can ask again. But a decision that is not stored when the connection ends is not made. The Hub looks at the session once more in the transaction of the
+  decision.
+- A new proposal writes one `project.proposed` event to the stream `project/<id>`, of the kind
+  `weaken`, with a diff that is cut as that of a version. An approval writes the
+  `project.changed` of its version. A rejection has no event.
+- **On the Hub's machine,** `hubd project proposals` prints each one that waits with all that it changes,
+  and `hubd project approve ID` or `hubd project reject ID` decides. They work on the database, so
+  they need no paired browser and no running Hub. A running Hub sees a new version at its next scheduler
+  pass, within a lease time while a runner is connected. Its event streams send the event with the
+  next one that the Hub writes itself.
+
 ### New tasks
 
 `POST /v1/tasks` queues a task. The body is a `NewTask` of
@@ -212,8 +255,9 @@ is 201 with a `TaskCreated`, the task's id. The events of the task are in the st
 - 400: the body is not a `NewTask`. 401 and 403: see [Tokens](#tokens). 404: the
   registry does not have the project. 413: the task does not fit into the message
   that offers it to a runner, with room for the largest spec.
-- Each client token can change each project and start a task for it, with each
-  repository. So a client token is worth as much as access to the runners.
+- Each client token can start a task for each project, make a project with any repository that no other project has, and
+  change one as long as that does not [weaken it](#changes-that-need-an-approval). So a client token
+  is worth as much as access to the runners, within what the owner allows the projects.
 
 ### Listing and cancelling tasks
 
@@ -354,8 +398,9 @@ that says who can read its messages on the way, and joins the list of channels i
 
 `GET /v1/home` answers a paired browser or a client token with a `Home`: the open deliveries in
 the order of `GET /v1/deliveries`, the last 10 that have ended, the [drain](#draining-the-hub),
-whether the Hub moves deliveries, whether it has [a chief](#the-chief), how many runners are connected,
-and the version of the app's files. The first three are from one moment of the database, whose time is in the answer.
+whether the Hub moves deliveries, whether it has [a chief](#the-chief), how many runners are connected, the version of the app's
+files, and in `proposals` the [changes of projects that wait for an
+approval](#changes-that-need-an-approval), which is left out when there is none. The deliveries, the drain and the proposals are from one moment of the database, whose time is in the answer.
 
 `otherPulls` has the open pull requests that belong to no open delivery, for the repository of each
 project at GitHub, at most the newest 100 of each:
@@ -547,7 +592,8 @@ A browser of the owner has a session instead of a token
   session that it had. The Hub keeps only hashes, in tables of their own.
 - **What a session opens:** `GET /v1/home`, `GET /v1/events`, `GET /v1/deliveries`,
   `GET /v1/deliveries/{delivery}`, a retry, a cancel and the order of a delivery, and
-  [issues](#issues-in-the-api), and [its notifications](#notifications). What changes a delivery needs a `changeId` and a body of the type
+  [issues](#issues-in-the-api), [its notifications](#notifications), and [changes of projects that need
+  an approval](#changes-that-need-an-approval). What changes a delivery or decides on such a change needs a `changeId` and a body of the type
   `application/json`, as each `POST` and `DELETE` does. All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
   that header is never taken for one of a browser.
 - **The door.** Before the Hub looks at a code or a session, the request must have come in one of
@@ -587,7 +633,7 @@ A browser of the owner has a session instead of a token
   holds an exclusive lock on `hub.db.lock` and refuses to start while another
   `hubd serve` has it; the path is made absolute and symlinks are resolved
   before deriving the lock file, so a symlink and its target share one lock.
-  Token commands do not take the lock and still work while it runs. Copy the
+  Token and project commands do not take the lock and still work while it runs. Copy the
   database with SQLite's backup, or stop the Hub first.
 - A runner whose messages break the contract, or that sends an event type
   it may not write, is disconnected. The Hub's log has the reason, and the hub

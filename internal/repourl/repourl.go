@@ -5,6 +5,7 @@ package repourl
 import (
 	"errors"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -37,18 +38,39 @@ func hasToken(s string) bool {
 // GitHub returns owner/name of a clone URL at github.com, in lower case because
 // GitHub does not tell case apart, or "" for every other URL.
 func GitHub(repo string) string {
-	var host, path string
-	if scpLike.MatchString(repo) {
-		_, rest, _ := strings.Cut(repo, "@")
-		host, path, _ = strings.Cut(rest, ":")
-	} else if u, err := url.Parse(repo); err == nil && (u.Scheme == "https" || u.Scheme == "ssh") {
-		host, path = u.Hostname(), u.Path
-	}
+	host, path := parts(repo)
 	path = strings.ToLower(strings.TrimSuffix(strings.Trim(path, "/"), ".git"))
 	if owner, name, ok := strings.Cut(path, "/"); !strings.EqualFold(host, "github.com") || !ok || owner == "" || name == "" || strings.Contains(name, "/") {
 		return ""
 	}
 	return path
+}
+
+// Same says whether two clone URLs may be of one repository. It looks at neither the protocol, the
+// user, the port nor the case, so it says yes rather than no when a server tells these apart.
+func Same(a, b string) bool { return place(a) == place(b) }
+
+func place(repo string) string {
+	host, p := parts(repo)
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "www.github.com" || host == "ssh.github.com" {
+		host = "github.com"
+	}
+	return host + strings.TrimSuffix(strings.ToLower(path.Clean("/"+p)), ".git")
+}
+
+// parts returns the host and the path of a clone URL that Check allows. A file has no host.
+func parts(repo string) (host, path string) {
+	if scpLike.MatchString(repo) {
+		_, rest, _ := strings.Cut(repo, "@")
+		host, path, _ = strings.Cut(rest, ":")
+	} else if u, err := url.Parse(repo); err == nil {
+		path = u.Path
+		if u.Scheme == "https" || u.Scheme == "ssh" {
+			host = u.Hostname()
+		}
+	}
+	return host, path
 }
 
 // Check allows only clone URLs that cannot run a command on the runner, and that

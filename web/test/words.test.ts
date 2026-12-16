@@ -38,7 +38,9 @@ test("other pull requests: those that need a review come first, each oldest firs
   assert.equal(pullState(pull(1, 10, { review: "changes", checks: "failed" })), "changes requested, checks failed");
 });
 
-test("the first sentence", () => {
+test("the first sentence, also with changes of projects that wait", () => {
+  assert.equal(sentence(groups(home([])), 1), "1 needs you, nothing is moving");
+  assert.equal(sentence(groups(home([delivery("a", "owner")])), 1), "2 need you, nothing is moving");
   const say = (...w: DeliverySummary["status"]["waitsFor"][]) => sentence(groups(home(w.map((x, i) => delivery(`${i}`, x)))));
   assert.equal(say(), "Nothing needs you, nothing is moving");
   assert.equal(say("owner", "task"), "1 needs you, 1 is moving");
@@ -65,14 +67,14 @@ test("the page says why work stands still", () => {
 
 // The Hub's brief for the chief is held against the same cases, so the chief says what the page shows.
 test("the page and the chief have the same groups and order", () => {
-  type Case = { name: string; home: Home; sentence: string; needsYou: number[]; moving: number[]; recent: number[]; others: string[]; standstill: number };
+  type Case = { name: string; home: Home; changes: string[]; sentence: string; needsYou: number[]; moving: number[]; recent: number[]; others: string[]; standstill: number };
   const cases = JSON.parse(readFileSync(new URL("../../internal/hub/chief/testdata/home.json", import.meta.url), "utf8")) as Case[];
   assert.ok(cases.length > 0);
   for (const { name, home, ...want } of cases) {
     const all = groups(home);
     const issues = (list: DeliverySummary[]) => list.map((d) => d.issue);
     assert.deepEqual(
-      { sentence: sentence(all), needsYou: issues(all.needsYou), moving: issues(all.moving), recent: issues(all.recent), others: others(home).map((p) => `${p.repo}#${p.number}`), standstill: standstill(home).length },
+      { changes: (home.proposals ?? []).map((p) => p.project), sentence: sentence(all, home.proposals?.length), needsYou: issues(all.needsYou), moving: issues(all.moving), recent: issues(all.recent), others: others(home).map((p) => `${p.repo}#${p.number}`), standstill: standstill(home).length },
       want, name);
   }
 });

@@ -1,6 +1,7 @@
 # Deliveries
 
-Living document. Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md).
+Living document. Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md)
+and, for changes of a project, [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md).
 Contracts: [runner.schema.json](../../schema/runner.schema.json) (`Step` and
 `StepResult`), [events.schema.json](../../schema/events.schema.json) (`delivery.state`),
 [api.schema.json](../../schema/api.schema.json) (`Delivery` and what belongs to it)
@@ -128,7 +129,8 @@ The other ways to `needs_owner`:
   and the database refuses an update of them. Agents get these, not the issue as it
   reads later.
 - **The repository stays.** The issue must be in the repository of its project, and that
-  project cannot get another repository while it has an open delivery.
+  project cannot get another repository while it has an open delivery. Another repository or branch, and a
+  gate that goes or changes, but for a hint that becomes required, [need the owner's approval](hub-core.md#changes-that-need-an-approval) at any time.
 - **Retry** works for `ready` and `needs_owner`. It gives a full set of rounds and goes
   on where the delivery stopped. A note from the owner goes to the coder as a finding, or
   to the steward when there is no plan yet. A `ready` delivery needs a note.

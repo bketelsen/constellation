@@ -2,7 +2,7 @@
   {
     "name": "nothing at all",
     "home": { "at": "2026-12-16T12:00:00Z", "app": "", "deliveries": [], "movesDeliveries": true, "runners": 1, "chief": true, "drain": { "on": false, "running": 0 } },
-    "sentence": "Nothing needs you, nothing is moving", "needsYou": [], "moving": [], "recent": [], "others": [], "standstill": 0
+    "changes": [], "sentence": "Nothing needs you, nothing is moving", "needsYou": [], "moving": [], "recent": [], "others": [], "standstill": 0
   },
   {
     "name": "one of each, and no runner",
@@ -14,7 +14,7 @@
         { "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3C", "project": "web", "repo": "acme/web", "issue": 3, "title": "Merged", "createdAt": "2026-12-16T10:00:00Z", "updatedAt": "2026-12-16T10:00:00Z", "status": { "state": "merged", "waitsFor": "nothing", "round": 1 } }
       ]
     },
-    "sentence": "1 needs you, 1 is moving", "needsYou": [2], "moving": [1], "recent": [3], "others": [], "standstill": 2
+    "changes": [], "sentence": "1 needs you, 1 is moving", "needsYou": [2], "moving": [1], "recent": [3], "others": [], "standstill": 2
   },
   {
     "name": "the longest wait comes first, and the Hub's order stays for the others",
@@ -28,7 +28,7 @@
         { "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3E", "project": "web", "repo": "acme/web", "issue": 5, "title": "At the same time as the first", "createdAt": "2026-12-16T11:00:00Z", "updatedAt": "2026-12-16T11:00:00Z", "status": { "state": "ready", "waitsFor": "owner", "round": 1 } }
       ]
     },
-    "sentence": "3 need you, 2 are moving", "needsYou": [3, 1, 5], "moving": [2, 4], "recent": [], "others": [], "standstill": 0
+    "changes": [], "sentence": "3 need you, 2 are moving", "needsYou": [3, 1, 5], "moving": [2, 4], "recent": [], "others": [], "standstill": 0
   },
   {
     "name": "other pull requests",
@@ -46,6 +46,20 @@
         { "repo": "acme/off", "pulls": [], "more": false, "error": "down" }
       ]
     },
-    "sentence": "Nothing needs you, nothing is moving", "needsYou": [], "moving": [], "recent": [], "others": ["acme/api#4", "acme/web#1", "acme/web#2", "acme/web#3"], "standstill": 0
+    "changes": [], "sentence": "Nothing needs you, nothing is moving", "needsYou": [], "moving": [], "recent": [], "others": ["acme/api#4", "acme/web#1", "acme/web#2", "acme/web#3"], "standstill": 0
+  },
+  {
+    "name": "changes of projects wait for the owner too",
+    "home": {
+      "at": "2026-12-16T12:00:00Z", "app": "", "movesDeliveries": true, "runners": 1, "chief": true, "drain": { "on": false, "running": 0 },
+      "proposals": [
+        { "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3D", "project": "web", "baseVersion": 2, "author": "agent", "reason": "", "createdAt": "2026-12-16T09:00:00Z", "weakens": [{ "field": "sandbox.hosts", "why": "its tasks can reach a.example" }] },
+        { "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3E", "project": "api", "baseVersion": 0, "author": "agent", "reason": "new", "createdAt": "2026-12-16T10:00:00Z", "weakens": [{ "field": "runner.isolation", "why": "its tasks run without a sandbox" }] }
+      ],
+      "deliveries": [
+        { "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3B", "project": "web", "repo": "acme/web", "issue": 2, "title": "Ready", "createdAt": "2026-12-16T10:00:00Z", "updatedAt": "2026-12-16T10:00:00Z", "status": { "state": "ready", "waitsFor": "owner", "round": 1 } }
+      ]
+    },
+    "changes": ["web", "api"], "sentence": "3 need you, nothing is moving", "needsYou": [2], "moving": [], "recent": [], "others": [], "standstill": 0
   }
 ]

@@ -4,6 +4,7 @@ Living document. Rationale:
 [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md) (its own address),
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (sign-in and state),
 [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md) (notifications),
+[ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md) (changes of projects),
 [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md) (deliveries),
 [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md) (old transcripts).
 Contracts: [api.schema.json](../../schema/api.schema.json),
@@ -12,20 +13,22 @@ Contracts: [api.schema.json](../../schema/api.schema.json),
 **Built so far:** steps 1 to 6: the [address](hub-core.md#the-address-on-the-tailnet), the
 [pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) with all other open pull requests, the page of a
 [delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it, and the
-[open issues](hub-core.md#issues-in-the-api), where the owner starts one, and [notifications](#notifications). Beside them is the first step of
-[the chief](chief.md), which is off by default. Each step of [the plan](#steps) updates this document.
+[open issues](hub-core.md#issues-in-the-api), where the owner starts one, and [notifications](#notifications). Beside the steps, the owner
+[approves changes of projects](#what-the-owner-sees), and there is the first step of [the chief](chief.md), which is
+off by default. Each step of
+[the plan](#steps) updates this document.
 
 ## Overview
 
 One page, on a phone and on a desktop, says what needs the owner, what is moving and who has the
-next step. It shows what the Hub has stored, and it can start, retry and cancel. The owner merges
+next step. It shows what the Hub has stored, and it can start, retry and cancel, and approve a change of a project. The owner merges
 on GitHub.
 
 ```
 phone, desktop ──HTTPS on the tailnet──► Hub (one program)
                                           ├─ the app's files, built into it
                                           ├─ GET  what is stored
-                                          ├─ POST start, retry, cancel, order
+                                          ├─ POST start, retry, cancel, order, approve
                                           └─ the event stream: "ask again"
 ```
 
@@ -55,8 +58,12 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
   - The Hub reads them [in the background](hub-core.md#the-home-page), so the group has a time
     of its own. One that was merged a moment ago can still be there for a minute or two.
   - They do not count as work that needs the owner, in the sentence at the top or in the title.
-- The first thing on the page is a sentence: `2 need you, 1 is moving`. The same number is in
-  the title of the page and on the app's icon.
+- **Changes of projects** that [need an approval](hub-core.md#changes-that-need-an-approval) come before these
+  groups, oldest first, and only when there are some. Each says which project it is, what it allows
+  more, and who asked.
+- The first thing on the page is a sentence: `2 need you, 1 is moving`. It counts these changes too. The
+  same number is in the title of the page. The number on the app's icon counts deliveries only, as
+  [a notification](#notifications) sets it.
 - **When the app is not connected,** a bar says since when, and each time on the page is the
   time of what it shows. Actions are off. The bar is over the lower end of the screen, so it
   moves nothing under a finger when it comes or goes.
@@ -87,6 +94,14 @@ done, what did it cost.
 
 Its address is `/#delivery/<id>`, so the Hub serves the same file for it, and the way back is
 that of the browser.
+
+**The page of a change of a project,** at `/#proposal/<id>`, has the reason in the words of the client and
+marked as these, what the change allows more, and all that changes, line by line. A line that is added or
+removed has its color as a whole and its sign in a column of its own, with a word for screen readers. Where the screen
+breaks it, the rest is deeper than its beginning. The owner approves exactly that or rejects it. When
+the client asks for something else meanwhile, or the project gets another version, the page says so
+and has no buttons any more, and the Hub refuses a click that came before. There is no notification for these
+changes.
 
 **A transcript** is the events of one task: what the agent wrote, and its tool calls, folded. It
 follows the end while the task runs, until the owner scrolls up. It says where an agent starts,
@@ -253,7 +268,7 @@ Each is a pull request or a few, and leaves something that works.
 
 ## References
 
-- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
+- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Chief](chief.md), the chat of Phase 5
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

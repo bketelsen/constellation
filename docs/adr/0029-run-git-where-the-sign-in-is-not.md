@@ -48,8 +48,8 @@
 - Each call of git takes some milliseconds more.
 - It covers git alone. Another program that an agent program would start by itself, and that takes
   commands from files, needs the same.
-- `/usr/bin/git` has to be there on a runner's machine, and a project cannot bring another git for
-  Claude Code and Codex.
+- `/usr/bin/git` has to be there on a runner's machine. Claude Code and Codex themselves get this
+  git, and only the agent's commands get one that a project brings.
 
 ## Alternatives considered
 
@@ -59,7 +59,7 @@
   a new version of git can have more.
 - **`GIT_CONFIG_*` and `GIT_DIR` in the environment of the program:** they reach the agent's
   commands and the tests of a project too, and do not reach a repository in the checkout.
-- **No git for the program:** the agent's commands get theirs from the same `PATH`, and the
+- **No git for the program:** the agent's commands get theirs from the same `/usr`, and the
   programs expect one.
 
 ## References

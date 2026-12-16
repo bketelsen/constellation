@@ -17,8 +17,8 @@ import (
 )
 
 // An agent program runs git itself, outside the sandbox that it has for the commands of its
-// agent, and git runs what the settings of a checkout or of the home say. The agent writes
-// those, under any name and in any repository. So in a sandbox with a sign-in this program
+// agent, and git runs what the settings of a repository say. The agent writes those, under any
+// name and in any repository. So in a sandbox with a sign-in this program
 // is git: it runs the real one where the sign-in is not (ADR-0029).
 const (
 	systemGit = "/usr/bin/git"
@@ -99,7 +99,12 @@ func boxedGit(args []string) (int, error) {
 			// Git takes its locks away when it gets a signal. When it does not run yet, nothing
 			// is lost with the sandbox.
 			sent.Store(int32(got.(syscall.Signal)))
-			if !tellChildren(box.Pid, got.(syscall.Signal)) {
+			if tellChildren(box.Pid, got.(syscall.Signal)) {
+				continue
+			}
+			// The end of its first process takes everything in the sandbox with it, before bwrap
+			// returns. After the end of bwrap itself, git could go on for a moment.
+			if box.Pid == 0 || syscall.Kill(box.Pid, syscall.SIGKILL) != nil {
 				_ = cmd.Process.Kill()
 			}
 		}
@@ -109,8 +114,8 @@ func boxedGit(args []string) (int, error) {
 		return 0, err
 	}
 	code := cmd.ProcessState.ExitCode()
-	if got := syscall.Signal(sent.Load()); got != 0 && (code == -1 || code == 128+int(got)) {
-		// It ended by this signal, and so does this process.
+	if got := syscall.Signal(sent.Load()); got != 0 && (code == -1 || code > 128) {
+		// It ended by a signal, and so does this process.
 		signal.Reset(got)
 		_ = syscall.Kill(os.Getpid(), got)
 		code = 128 + int(got)

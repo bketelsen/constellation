@@ -55,8 +55,8 @@ type vendor struct {
 	hosts      []string // that the program itself needs
 	// settings is the settings file, for a program that takes one.
 	settings func(hosts []string) ([]byte, error)
-	// commandsEnv is the variable that names a file which its sandbox reads before each command
-	// of the agent, for a program that takes sandbox.CommandEnv that way.
+	// commandsEnv is the variable that names a file with shell code, for a program that reads it
+	// and puts it before each command of the agent. That is how it takes sandbox.CommandEnv.
 	commandsEnv string
 	// command runs one prompt, which comes from the standard input. schema is the JSON
 	// Schema of the answer, "" for a text.

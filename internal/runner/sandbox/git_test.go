@@ -121,6 +121,21 @@ func TestGitEndsInOrder(t *testing.T) {
 	}
 }
 
+// However early the signal comes, git is gone when its stand-in is.
+func TestNoGitOutlivesItsStandIn(t *testing.T) {
+	s, _ := withSignIn(t)
+	out, err := run(t, s, gitRepo+`mkfifo /tmp/open; exec 8<> /tmp/open 2> /dev/null
+		for i in $(seq 200); do
+			git cat-file --batch <&8 & child=$!
+			for j in $(seq $((i * 10))); do :; done
+			kill -TERM $child; wait $child || true
+			for name in /proc/[0-9]*/comm; do read -r comm 2> /dev/null < $name || continue; if [ "$comm" = git ]; then echo "git is there after try $i"; fi; done
+		done 2> /dev/null`)
+	if err != nil || out != "" {
+		t.Errorf("%q, %v", out, err)
+	}
+}
+
 // Git works as ever, for the program itself and for a command in its own sandbox, where the
 // sign-in is closed.
 func TestGitWorksBesideASignIn(t *testing.T) {

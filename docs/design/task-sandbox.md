@@ -63,7 +63,7 @@ sandbox with a sign-in, the runner's own program is at `/usr/bin/git` and, as `g
   it to end. What it leaves behind ends with it.
 - When the folder is empty or closed, as for the commands of the agent, it becomes the real git.
 
-So **what git runs for the agent program can still come from the checkout or the home, but it
+So **what git runs for the agent program can still come from the checkout, but it
 cannot read the sign-in**, whatever the setting is called and in whichever repository it is. An
 agent can commit, branch, rebase, merge and stash, and a project can set up hooks and settings of
 its own, as without all this.
@@ -184,6 +184,8 @@ programs.
   the agent can write to. The commands of the agent get `/home/agent` and the project's tools,
   through `CLAUDE_ENV_FILE` with Claude Code and `shell_environment_policy` with Codex. If a
   program ignored that, its commands would lack their tools, and the sign-in would stay closed.
+  `~` means `/home/agent` only in a command: the file tools of Claude Code take it for the empty
+  home, so a text from the runner tells the agent to write the path.
   A trial on 2026-12-16 with Claude Code 2.1.346, Codex 0.171.0, a made-up sign-in and a made-up
   model showed that neither program runs a startup file of a shell or a tool that the agent wrote,
   and that the commands work as before.
@@ -309,6 +311,9 @@ when the project has a newer one and its last task is over.
 - A home and a `PATH` without files of the agent do not help against a program that takes commands
   from another place that the agent can write, such as the checkout or `/tmp`. What an agent
   program starts there by itself has to be looked at again with each new version.
+- Codex prepares its own sandbox with the environment of the commands, and a check in Codex keeps
+  it from using a program of the agent for that. So the trial with a tool that the agent wrote has
+  to be repeated with each new version of Codex.
 - The program itself can read its sign-in, so a flaw in its own file tools would show it. That
   its commands cannot read it rests on a sandbox that Anthropic does not call a security
   boundary (ADR-0019).

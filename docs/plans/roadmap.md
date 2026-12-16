@@ -5,7 +5,8 @@ The order in which Constellation is built, to reach the
 something that the owner can run and judge.
 
 **What is built:** Phase 1, as its design docs describe. Phase 2 was trials and left no
-code. Everything in a later phase is planned. A choice there that has no ADR is tentative,
+code. All steps of Phase 3 are built, and its trial on real issues is running. Everything in
+a later phase is planned. A choice there that has no ADR is tentative,
 and the phase that builds it writes the ADR first.
 
 ## Phase 1 — Hub, one runner, one agent
@@ -84,8 +85,10 @@ The design is in [Deliveries](../design/deliveries.md). The steps can overlap.
 
 ## Phase 4 — What needs me
 
-The web app, for a phone and a desktop browser. It starts with a design doc for the UI and
-replaces the status page.
+The web app, for a phone and a desktop browser. It replaces the status page. The design, with
+the steps, is in [Web app](../design/web-app.md), and follows
+[ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md) and
+[ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md).
 
 - **Needs me, moving, stuck, recent:** across all repositories. It also shows open pull
   requests that Constellation did not make, so that one page is enough.
@@ -147,21 +150,21 @@ work or leak a secret.
 
 ## Open questions
 
-- **Which repository is the pilot?** The owner decides before Phase 3 ends. A small,
-  active Go repository with fast CI fits best.
-- **Which model has which role?** The owner decides in Phase 3. The recommendation is
-  Claude Code for coding and Codex for review, or the other way around when one plan runs
-  low, and pi for small changes.
-- **Own address or behind lodge?** Core's
-  [ADR-0085](https://github.com/frostyard/core/blob/main/docs/adr/0085-build-new-first-party-apps-on-hearth-with-lodge-as-their-hub.md)
-  builds new first-party apps on hearth, with lodge as their hub. Constellation is a tool
-  of the owner with contracts of its own. The recommendation is a tailnet address of its
-  own, recorded as an exception. Decided before Phase 4.
 - **How are webhooks received?** Reading at intervals is enough to start. Decided in
   Phase 4, if the delay bothers the owner.
+
+Decided by the owner on 2026-12-15:
+
+- **The pilot** is this repository.
+- **Roles and models:** Claude Code codes, plans and checks, and Codex reviews. The Hub's
+  [settings](../design/deliveries.md#settings) can have a default model for coding and one for
+  review for each provider. Each model that runs is named there, and no vendor default is ever
+  used.
+- **The web app has an address of its own,** see
+  [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md).
 
 ## References
 
 - Vision: [Product vision](../design/vision.md)
-- Implements: [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md), [Deliveries](../design/deliveries.md), [Task sandbox](../design/task-sandbox.md)
-- Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md)
+- Implements: [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md), [Deliveries](../design/deliveries.md), [Task sandbox](../design/task-sandbox.md), [Web app](../design/web-app.md)
+- Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)

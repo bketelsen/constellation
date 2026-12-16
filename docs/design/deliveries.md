@@ -259,7 +259,7 @@ the pause stays after a restart of the Hub.
 ### The status page
 
 The Hub shows all open deliveries and the last 10 that have ended on one page, at the path `/`.
-[Phase 4](../plans/roadmap.md#phase-4--what-needs-me) replaces it.
+The [web app](web-app.md) of Phase 4 replaces it.
 
 - **Order:** what needs the owner, what is in progress, what has ended.
 - **Each delivery** has its issue, its pull request, the level, and its next step or the reason
@@ -383,7 +383,7 @@ each step. Each ends the same, with one pull request.
 
 ## References
 
-- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md)
+- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (a start in the web app, not built yet)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json), [api.schema.json](../../schema/api.schema.json), [schema/README.md](../../schema/README.md)
 - Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Command-line client](cli.md)
 - Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

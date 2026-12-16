@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "runner",
+  "correction": "CLAUDE_CODE_SUBAGENT_MODEL alone is only a default that a model named by a sub-agent or its definition overrides, so Claude Code is also started with CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1.",
+  "evidence": "bketelsen/constellation#96, owner comment on the sub-agent model",
+  "promoted_to": "internal/runner/vendors/vendors_test.go"
+}

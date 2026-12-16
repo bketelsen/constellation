@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "runner",
+  "correction": "Codex is started with its multi-agent feature off (--disable multi_agent), so it cannot start a child that runs a model outside the Hub settings.",
+  "evidence": "bketelsen/constellation#96, review of the Codex sub-agent finding",
+  "promoted_to": "internal/runner/vendors/vendors_test.go"
+}

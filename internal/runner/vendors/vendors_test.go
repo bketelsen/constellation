@@ -332,7 +332,7 @@ func TestSettings(t *testing.T) {
 	}
 
 	command := strings.Join(codex.command("codex", "gpt", "{}"), " ")
-	for _, want := range []string{"--model gpt ", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--disable apps", "--disable plugins", `web_search="disabled"`, `default_permissions="runner"`,
+	for _, want := range []string{"--model gpt ", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--disable apps", "--disable plugins", "--disable multi_agent", `web_search="disabled"`, `default_permissions="runner"`,
 		`"/run/constellation/signin"="deny"`, "--output-schema /run/constellation/config/answer.schema.json -"} {
 		if !strings.Contains(command, want) {
 			t.Errorf("no %q in %s", want, command)
@@ -402,5 +402,26 @@ func TestReadKeys(t *testing.T) {
 	write(`{}`, 0o644)
 	if _, err := ReadKeys(path); err == nil || !strings.Contains(err.Error(), "other users") {
 		t.Errorf("an open file: %v", err)
+	}
+}
+
+// A sub-agent of Claude Code uses the model of the task, never a default of the program.
+func TestSubagentModel(t *testing.T) {
+	if got := claude.perModel("opus"); !slices.Equal(got, []string{"CLAUDE_CODE_SUBAGENT_MODEL=opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1"}) {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAtLeast(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"2.1.257", "2.1.257", true}, {"2.1.256", "2.1.257", false}, {"2.2.0", "2.1.257", true}, {"1.9.999", "2.1.257", false}, {"10.0.0", "2.1.257", true}} {
+		if got := atLeast(c.a, c.b); got != c.want {
+			t.Errorf("atLeast(%s, %s) = %v", c.a, c.b, got)
+		}
+	}
+	if claude.minVersion != "2.1.257" {
+		t.Error("Claude Code before 2.1.257 cannot force the model of its sub-agents")
 	}
 }

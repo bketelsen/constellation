@@ -38,11 +38,19 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 	}
 	models := map[runner.StepKind][]delivery.Model{}
 	kinds := []runner.StepKind{runner.StepKindPlan, runner.StepKindCode, runner.StepKindReview, runner.StepKindAccept}
-	for kind, list := range s.Models {
+	for kind := range s.Models {
 		if !slices.Contains(kinds, runner.StepKind(kind)) {
 			return nil, fmt.Errorf("%s: there is no step %q", path, kind)
 		}
-		for _, m := range list {
+	}
+	// In a fixed order, so that the same settings always give the same error.
+	for _, k := range kinds {
+		kind := string(k)
+		for _, m := range s.Models[kind] {
+			m, err := m.withDefault(runner.StepKind(kind), s.Providers)
+			if err != nil {
+				return nil, fmt.Errorf("%s: models for %s: %w", path, kind, err)
+			}
 			model, err := m.model()
 			if err != nil {
 				return nil, fmt.Errorf("%s: models for %s: %w", path, kind, err)

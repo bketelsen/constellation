@@ -320,11 +320,16 @@ each step. Each ends the same, with one pull request.
   "owner": { "login": "ann", "id": 1234567 },
   "label": "ready-for-agent",
   "app": { "id": 1234567, "key": "app.private-key.pem" },
+  "providers": {
+    "claude":   { "code": "sonnet", "review": "opus" },
+    "codex":    { "code": "…", "review": "…" },
+    "deepseek": { "vendor": "deepseek", "code": "…", "review": "…" }
+  },
   "models": {
-    "plan":   [{ "runtime": "claude", "id": "opus" }],
-    "code":   [{ "runtime": "claude", "id": "opus" }, { "vendor": "deepseek", "provider": "deepseek", "id": "…" }],
-    "review": [{ "runtime": "codex", "id": "…" }, { "runtime": "claude", "id": "opus" }],
-    "accept": [{ "runtime": "claude", "id": "opus" }]
+    "plan":   [{ "runtime": "claude" }],
+    "code":   [{ "runtime": "claude" }, { "provider": "deepseek" }],
+    "review": [{ "runtime": "codex" }, { "runtime": "claude", "id": "opus" }],
+    "accept": [{ "runtime": "codex" }]
   }
 }
 ```
@@ -332,10 +337,24 @@ each step. Each ends the same, with one pull request.
 - `owner` is the one person whose label counts. `gh api user --jq .id` prints the id.
 - `label` can be left out. A relative `key` counts from the folder of the file. The Hub
   refuses a key that other accounts of the machine can read.
-- `models` has a list for each kind of step, the preferred one first. `runtime` is `claude` or
-  `codex`, whose vendors are known: `anthropic` and `openai`. Without it the model is one of
-  pi: `provider` is the name that pi has for it, and `vendor` says who made the model, also
-  when somebody else runs it. Write each vendor in one way. A list cannot have a model twice.
+- `providers` says once for each provider which model codes (`code`) and which one reviews
+  (`review`). `claude` and `codex` are the programs, whose vendors are known; any other name is
+  a provider of pi, and needs a `vendor`. The plan takes the `code` model of its provider, and
+  the steward's check (`accept`) the `review` model. A provider can leave out a default, and
+  then it has none.
+- `models` has a list for each kind of step, the preferred one first. An entry without an `id`
+  is the default of its provider for that kind of step (`{ "runtime": "claude" }`, or
+  `{ "provider": "deepseek" }` for pi); an entry with an `id` names its model, whatever the
+  default is. The Hub refuses to start when an entry has no `id` and its provider has no default
+  for the step. No vendor default is ever used, also not for the sub-agents of a program.
+  Claude Code runs with `CLAUDE_CODE_SUBAGENT_MODEL` set to the model of the task and with
+  `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, so that every sub-agent uses it, also when it names a
+  model itself or its agent definition does. Codex runs with its multi-agent feature off
+  (`--disable multi_agent`).
+- `runtime` is `claude` or `codex`, whose vendors are known: `anthropic` and `openai`. Without
+  it the model is one of pi: `provider` is the name that pi has for it, and `vendor` says who
+  made the model, also when somebody else runs it. Write each vendor in one way. A list cannot
+  have a model twice.
 - **The App** needs these permissions for repositories: read and write for contents, issues,
   pull requests and workflows, and read for actions, checks and commit statuses. It needs no
   webhook. It must be installed on each repository.
@@ -357,12 +376,6 @@ each step. Each ends the same, with one pull request.
 - **The owner removes the label while the Hub is down**, in the moment between the label
   and the store of `ready`: the Hub sets it once more. It cannot tell this from a label
   that was never set.
-
-### Not built yet
-
-- A default model for coding and one for reviews for each provider
-  ([bketelsen/constellation#84](https://github.com/bketelsen/constellation/issues/84)). Until
-  then each entry in `models` names its model, and the Hub does not start without one.
 
 ## References
 

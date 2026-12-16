@@ -26,12 +26,28 @@ type deliverySettings struct {
 		// settings.
 		Key string `json:"key"`
 	} `json:"app"`
+	// Providers says for each provider which model codes and which one reviews. "claude" and
+	// "codex" are the programs of the vendors; any other name is a provider of pi.
+	Providers map[string]providerSettings `json:"providers"`
 	// Models has the models for each kind of step, the preferred one first.
 	Models map[string][]modelSettings `json:"models"`
 }
 
+// providerSettings has the default models of one provider. A provider without one for a kind
+// of step has none: no vendor default takes its place.
+type providerSettings struct {
+	// Vendor says who made the models of a provider of pi. It must be left out for claude
+	// and codex, whose vendors are known.
+	Vendor string `json:"vendor"`
+	// Code is the model for code, and for the plan. Review is the model for reviews, and for
+	// the steward's check of the result.
+	Code   string `json:"code"`
+	Review string `json:"review"`
+}
+
 // modelSettings is a model of Claude Code or Codex, with its runtime and id, or one of pi,
-// with its vendor, provider and id.
+// with its vendor, provider and id. Without an id it is the default of its provider (the
+// runtime, or else the provider) for the kind of step that lists it.
 type modelSettings struct {
 	Runtime  string `json:"runtime"`
 	Vendor   string `json:"vendor"`
@@ -52,6 +68,9 @@ func readDeliverySettings(path string) (s deliverySettings, err error) {
 	}
 	if s.Owner.Login == "" || s.Owner.ID == 0 || s.App.ID == 0 || s.App.Key == "" {
 		return s, fmt.Errorf("%s: %w", path, errors.New("owner.login, owner.id, app.id and app.key are required"))
+	}
+	if err := checkProviders(s.Providers); err != nil {
+		return s, fmt.Errorf("%s: %w", path, err)
 	}
 	s.Label = cmp.Or(s.Label, "ready-for-agent")
 	if !filepath.IsAbs(s.App.Key) {

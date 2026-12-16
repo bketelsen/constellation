@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "The version that an open page compares with the Hub's answer (webapp App.Version) must change with the hubd version too, not only with the app files. Otherwise a tab stays on the old page after a hubd update and its footer shows the old hubd version.",
+  "evidence": "bketelsen/constellation#163, review of head b500082a2800394ff008608239b7795abfeb9819",
+  "promoted_to": "internal/hub/webapp/webapp_test.go"
+}

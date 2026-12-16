@@ -21,6 +21,7 @@ export function Frame<T extends { at: string }>({ shown, notice, back, missing, 
       <div role="status">{notice && <p class="notice">{notice}</p>}</div>
       {shown.refused ? <Refused {...shown.refused} missing={missing} Heading={back ? "h1" : "h2"} /> : <Connection shown={shown} />}
       {shown.value && children(shown.value, shown.fresh ? shown.value.at : undefined)}
+      <Footer />
     </>
   );
 }
@@ -43,4 +44,10 @@ function Refused({ code, text, missing, Heading }: { code: number; text: string;
         : <p>{text}</p>}
     </main>
   );
+}
+
+/** The page has the version of the hubd that serves it, so that the owner can tell which one runs. */
+function Footer() {
+  const version = document.querySelector<HTMLMetaElement>("meta[name=hubd-version]")?.content;
+  return version ? <footer class="quiet">hubd {version}</footer> : null;
 }

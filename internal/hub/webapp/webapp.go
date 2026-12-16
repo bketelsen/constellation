@@ -8,6 +8,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"fmt"
+	"html"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -44,16 +45,16 @@ type App struct {
 	version string
 }
 
-// New reads the files that the program has.
-func New() App {
+// New reads the files that the program has. The page says that hubd, the program that serves it, has the version hubd.
+func New(hubd string) App {
 	sub, err := fs.Sub(dist, "dist")
 	if err != nil {
 		panic(err) // the directory is in the program
 	}
-	return read(sub)
+	return read(sub, hubd)
 }
 
-func read(from fs.FS) App {
+func read(from fs.FS, hubd string) App {
 	app := App{files: map[string]file{}}
 	all := sha256.New()
 	for _, name := range slices.Sorted(maps.Keys(types)) {
@@ -65,14 +66,19 @@ func read(from fs.FS) App {
 		all.Write(sum[:])
 		app.files[name] = file{body, `"` + hex.EncodeToString(sum[:8]) + `"`}
 	}
+	// An open page compares this with what the Hub says, so another hubd makes it reload, and its footer is right.
+	all.Write([]byte("\x00" + hubd))
 	app.version = hex.EncodeToString(all.Sum(nil)[:8])
 	// The page says which version it is, so that it notices when the Hub has another one.
 	page := bytes.Replace(app.files["index.html"].body, []byte(`content="VERSION"`), []byte(`content="`+app.version+`"`), 1)
-	app.files["index.html"] = file{page, `"` + app.version + `"`}
+	page = bytes.Replace(page, []byte(`content="HUBD"`), []byte(`content="`+html.EscapeString(hubd)+`"`), 1)
+	// Another hubd has another version, so another page, even with the same files.
+	tag := sha256.Sum256([]byte(app.version))
+	app.files["index.html"] = file{page, `"` + hex.EncodeToString(tag[:8]) + `"`}
 	return app
 }
 
-// Version changes with the files. It is empty without them.
+// Version changes with the files and with the hubd that serves them. It is empty without them.
 func (a App) Version() string { return a.version }
 
 // ServeHTTP serves the page at / and its other files below /app/.

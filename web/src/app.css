@@ -83,3 +83,4 @@ mark { background: none; color: var(--quiet); border: 1px dashed var(--quiet); b
   .tool summary { padding: .75rem 0; }
   .choice { display: inline-block; padding: .7rem 0; }
 }
+footer { margin: 2rem 0 0; }

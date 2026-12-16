@@ -10,9 +10,9 @@ import (
 )
 
 func TestServe(t *testing.T) {
-	files := fstest.MapFS{"index.html": {Data: []byte(`<!DOCTYPE html><meta name="version" content="VERSION">`)}, "app.js": {Data: []byte("1")}, "app.css": {Data: []byte("a{}")}, "icon.svg": {Data: []byte("<svg/>")},
+	files := fstest.MapFS{"index.html": {Data: []byte(`<!DOCTYPE html><meta name="version" content="VERSION"><meta name="hubd-version" content="HUBD">`)}, "app.js": {Data: []byte("1")}, "app.css": {Data: []byte("a{}")}, "icon.svg": {Data: []byte("<svg/>")},
 		"icon.png": {Data: []byte("png")}, "sw.js": {Data: []byte("3")}, "manifest.webmanifest": {Data: []byte("{}")}}
-	app := read(files)
+	app := read(files, "1.2.3")
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", app)
 	mux.Handle("GET /app/{file}", app)
@@ -45,20 +45,32 @@ func TestServe(t *testing.T) {
 	if body, err := io.ReadAll(page.Body); err != nil || !strings.Contains(string(body), `content="`+app.Version()+`"`) {
 		t.Errorf("the page: %s, %v", body, err)
 	}
+	if body, _ := io.ReadAll(ask("/", "").Body); !strings.Contains(string(body), `<meta name="hubd-version" content="1.2.3">`) {
+		t.Errorf("the page has no version of hubd: %s", body)
+	}
+	if read(files, "1.2.4").files["index.html"].tag == page.Header.Get("ETag") {
+		t.Error("the page of another hubd has the same tag")
+	}
+	if read(files, "1.2.4").Version() == app.Version() {
+		t.Error("an open page would not reload for another hubd, and would show its old version")
+	}
+	if got := string(read(files, `"><x`).files["index.html"].body); strings.Contains(got, "<x") {
+		t.Errorf("the version is not escaped: %s", got)
+	}
 	newer := files["app.js"]
 	files["app.js"] = &fstest.MapFile{Data: []byte("2")}
-	if read(files).files["index.html"].tag == page.Header.Get("ETag") {
+	if read(files, "1.2.3").files["index.html"].tag == page.Header.Get("ETag") {
 		t.Error("the page of another version has the same tag")
 	}
 	files["app.js"] = newer
 
 	// The version is that of all files, and a program without one of them has no app.
 	files["app.css"] = &fstest.MapFile{Data: []byte("b{}")}
-	if newer := read(files); newer.Version() == app.Version() || newer.Version() == "" {
+	if newer := read(files, "1.2.3"); newer.Version() == app.Version() || newer.Version() == "" {
 		t.Errorf("the version %q after %q", newer.Version(), app.Version())
 	}
 	delete(files, "app.js")
-	if app = read(files); app.Version() != "" {
+	if app = read(files, "1.2.3"); app.Version() != "" {
 		t.Errorf("a version without all files: %q", app.Version())
 	}
 	w := httptest.NewRecorder()

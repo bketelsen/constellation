@@ -245,6 +245,9 @@ func (s *Store) taskSummaries(ctx context.Context, withStep bool, where string, 
 		if err := rows.Scan(&id, &project, &t.State, &reason, &t.Cancelling, &created, &step); err != nil {
 			return nil, nil, err
 		}
+		// The column stays set when a task ends, because the leases use it; the API says
+		// that a task that has ended is not being cancelled.
+		t.Cancelling = t.Cancelling && t.State != events.TaskStateDone && t.State != events.TaskStateFailed && t.State != events.TaskStateCancelled
 		t.ID, t.Project, t.CreatedAt = events.Ulid(id), pproject.Name(project), time.UnixMilli(created).UTC()
 		if reason != "" {
 			t.Reason = &reason

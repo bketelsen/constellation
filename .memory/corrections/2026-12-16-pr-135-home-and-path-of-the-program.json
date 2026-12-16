@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "runner",
+  "correction": "What an agent program starts by itself is outside of its own sandbox and can read its sign-in, and git is only one of these programs. Its HOME and PATH must have no folder that the agent can write to; the agent's commands get theirs separately.",
+  "evidence": "bketelsen/constellation#135, cross-review of head d16c599",
+  "promoted_to": "internal/runner/vendors/vendors_test.go"
+}

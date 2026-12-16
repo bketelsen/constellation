@@ -38,6 +38,7 @@ type Runtime struct {
 // Files in sandbox.Config.
 const (
 	settingsFile = "settings.json"
+	commandsFile = "commands.env"
 	schemaFile   = "answer.schema.json"
 )
 
@@ -54,6 +55,9 @@ type vendor struct {
 	hosts      []string // that the program itself needs
 	// settings is the settings file, for a program that takes one.
 	settings func(hosts []string) ([]byte, error)
+	// commandsEnv is the variable that names a file which its sandbox reads before each command
+	// of the agent, for a program that takes sandbox.CommandEnv that way.
+	commandsEnv string
 	// command runs one prompt, which comes from the standard input. schema is the JSON
 	// Schema of the answer, "" for a text.
 	command func(program, model, schema string) []string
@@ -140,6 +144,12 @@ func (r Runtime) Run(ctx context.Context, task Task) (string, error) {
 			return "", err
 		}
 	}
+	if v.commandsEnv != "" {
+		text := "export '" + strings.Join(sandbox.CommandEnv, "' '") + "'\n"
+		if err := os.WriteFile(filepath.Join(config, commandsFile), []byte(text), 0o600); err != nil {
+			return "", err
+		}
+	}
 	if task.Schema != "" {
 		if err := os.WriteFile(filepath.Join(config, schemaFile), []byte(task.Schema), 0o600); err != nil {
 			return "", err
@@ -211,7 +221,11 @@ func exclude(checkout string, names []string) error {
 }
 
 func (v vendor) environment() []string {
-	return append([]string{v.home + "=" + sandbox.SignIn}, v.env...)
+	env := append([]string{v.home + "=" + sandbox.SignIn}, v.env...)
+	if v.commandsEnv != "" {
+		env = append(env, v.commandsEnv+"="+sandbox.Config+"/"+commandsFile)
+	}
+	return env
 }
 
 var versionNumber = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)

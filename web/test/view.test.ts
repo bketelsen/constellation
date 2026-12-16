@@ -130,6 +130,7 @@ test("a page that comes back to the front is not fresh until it has asked", asyn
   await clock.pass(10 * every);
   view.signal();
   assert.equal(asked.length, 1, "it asks while nobody looks");
+  assert.equal(shown().fresh, false, "it gets old behind another tab too");
   view.open();
   assert.deepEqual([shown().value, shown().fresh], ["a", false]);
   await last().answer(ok("b"));

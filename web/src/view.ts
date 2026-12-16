@@ -58,12 +58,12 @@ export class View<T> {
     this.ask();
   }
 
-  /** The page is not in front: ask nothing. */
+  /** The page is not in front: ask nothing. What it shows still gets old. */
   close(): void {
     this.#front = false;
     this.#again = false;
     this.#running?.abort();
-    for (const timer of [this.#gathering, this.#next, this.#aging]) this.#env.clearTimer(timer);
+    for (const timer of [this.#gathering, this.#next]) this.#env.clearTimer(timer);
     this.#gathering = undefined;
   }
 
@@ -119,7 +119,7 @@ export class View<T> {
       // A negative age means that the clock was set back, so nobody knows.
       const fresh = age >= 0 && age < freshFor;
       this.#shown = { ...this.#shown, fresh };
-      if (fresh && this.#front) this.#aging = this.#env.setTimer(() => this.#age(), freshFor - age);
+      if (fresh) this.#aging = this.#env.setTimer(() => this.#age(), freshFor - age);
     }
     this.#show(this.#shown);
   }

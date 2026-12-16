@@ -24,11 +24,12 @@ func (s *Store) Home(ctx context.Context, ended int) (h Home, err error) {
 		return h, err
 	}
 	defer tx.Rollback() //nolint:errcheck // a read has nothing to undo
+	// One time for all of it. A change that is stored after the first read is not in the answer.
 	h.At = s.clock.Now().UTC()
 	if h.Deliveries, err = openAndEnded(ctx, tx, ended); err != nil {
 		return h, err
 	}
-	if h.Drain, h.Draining, err = s.drain(ctx, tx); err != nil {
+	if h.Drain, h.Draining, err = drain(ctx, tx, h.At); err != nil {
 		return h, err
 	}
 	h.Running, err = running(ctx, tx)

@@ -370,7 +370,7 @@ A browser of the owner has a session instead of a token
   code works once and for 10 minutes. `POST /v1/session` with a `NewSession` trades it for a
   session, which comes as a cookie, and answers with a `Session`. Pairing a name again ends the
   session that it had. The Hub keeps only hashes, in tables of their own.
-- **What a session opens:** `GET /v1/events`, `GET /v1/deliveries` and `GET /v1/deliveries/{delivery}`.
+- **What a session opens:** `GET /v1/home`, `GET /v1/events`, `GET /v1/deliveries` and `GET /v1/deliveries/{delivery}`.
   All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
   that header is never taken for one of a browser.
 - **The door.** Before the Hub looks at a code or a session, the request must have come in one of

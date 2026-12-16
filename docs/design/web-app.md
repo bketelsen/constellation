@@ -103,8 +103,7 @@ shows answers, and events only tell it to ask.
   seconds in any case. So a signal that is
   lost, or a change that has none, such as a runner that is gone, shows at the next request.
 - **Signals** are the events of the streams `delivery/…`, `task-state/…` and `project/…`, also
-  of ones that are new. The event stream needs a filter for that, since today's takes only
-  whole names. The page opens the stream before its first `GET`, so nothing falls between the
+  of ones that are new, from the end of the log on. The page opens the stream before its first `GET`, so nothing falls between the
   two. Signals within one second become one request.
 - **One request at a time for each view.** It ends after 10 seconds without an answer. A
   signal, or the interval, that comes while a request runs leads to one more after it. An

@@ -58,7 +58,7 @@ KEYS_TEST := go test -count=1 -v -run '^Test(Commands|Start)' ./internal/runner/
 test-keys: sidecar
 	sudo rm -rf $(KEYS_DIR)
 	sudo install -d -m 0755 $(KEYS_DIR)
-	sudo cp -r package.json node_modules schema sidecar ts $(KEYS_DIR)
+	sudo cp -r package.json node_modules schema sidecar ts web $(KEYS_DIR)
 	sudo chmod -R u=rwX,go=rX $(KEYS_DIR)
 	sudo install -m 0711 "$$(node -p process.execPath)" $(KEYS_DIR)/node
 	sudo install -m 0711 sidecar/dist/constellation-sidecar $(KEYS_DIR)

@@ -116,7 +116,7 @@ func (s *Store) Board(ctx context.Context) (b Board, err error) {
 		b.Usage.Paused, err = s.pauses(ctx, t)
 	}
 	if err == nil {
-		b.Drain, b.Draining, err = s.drain(ctx, t)
+		b.Drain, b.Draining, err = drain(ctx, t, s.clock.Now())
 	}
 	return b, err
 }

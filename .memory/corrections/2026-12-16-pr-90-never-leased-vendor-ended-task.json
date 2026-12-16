@@ -2,6 +2,6 @@
   "date": "2026-12-16",
   "scope": "hub deliveries",
   "correction": "A task that ends without ever being leased never ran: drop its vendor from Trying whether or not the task has ended, because a cancelled or failed queued task is not cleaned up while GitHub is down.",
-  "evidence": "Issue 83 (the number in the file name is the issue, because the pull request number was not known when this was written), review of the fix: a never-leased vendor stayed in Trying when the queued task had already ended.",
+  "evidence": "bketelsen/constellation#90, cross-vendor review by Codex of head f3cc0c5: a never-leased vendor stayed in Trying when the queued task had already ended.",
   "promoted_to": "internal/hub/delivery/engine_test.go: TestACancelledQueuedTaskIsNoAuthor"
 }

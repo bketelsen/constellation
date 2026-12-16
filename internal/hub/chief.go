@@ -309,10 +309,10 @@ func (h *Hub) saidBefore(ctx context.Context, turns []store.ChiefTurn) (all []ch
 			all = append([]chief.Message{{By: "owner", At: t.At, Text: t.Question}, {By: "chief", At: t.Ended, Text: answer}}, all...)
 		}
 	}
-	deliveries, _, err := h.Store.Named(ctx, named)
+	deliveries, changes, err := h.Store.Named(ctx, named)
 	for i := range all {
 		if all[i].By == "chief" {
-			all[i].Text = chief.Names(all[i].Text, deliveries)
+			all[i].Text = chief.Names(all[i].Text, deliveries, changes)
 		}
 	}
 	return all, err

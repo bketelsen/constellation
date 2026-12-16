@@ -622,8 +622,21 @@ test("an answer has the cards of the home page, with the state of now", async ()
   assert.deepEqual(now, before.slice(1).filter((c) => !c.startsWith("Waits for a merge")));
   await answered("What can you do?", "I only answer.");
   await newest().getByText("This answer names no record of the Hub.").waitFor({ timeout: 5_000 });
+
+  // After a step back, an older Hub has checked no reference. This page stays open while the owner writes, and then makes nothing of one.
+  await page.route("**/v1/chief", async (route) => {
+    const response = await route.fetch();
+    const { deliveries: _, proposals: __, ...old } = await response.json();
+    old.turns[0].text = "[[pull/acme/evil/1]]\n[[delivery/01JF8Z5Y0Q4M3V7K2N6P9R1T3A]]";
+    await route.fulfill({ response, json: old });
+  });
   await toHome();
   assert.deepEqual(await cards(home), now);
+  await toChief();
+  await newest().getByText("[[pull/acme/evil/1]]").waitFor({ timeout: 5_000 });
+  assert.equal(await newest().getByRole("link").count(), 0);
+  await page.unroute("**/v1/chief");
+  await toHome();
   await same();
 });
 

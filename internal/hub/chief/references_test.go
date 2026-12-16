@@ -22,6 +22,7 @@ func TestWrite(t *testing.T) {
 		{"what needs the owner", "Two things.\n[[needs-you]]\nThat is all.", "Two things.\n[[proposal/P]]\n[[delivery/A]]\nThat is all."},
 		{"the same as a point", "  - [[ needs-you ]] ", "[[proposal/P]]\n[[delivery/A]]"},
 		{"the same in a sentence", "Look at [[needs-you]].", "Look at [[proposal/P]], [[delivery/A]]."},
+		{"the same twice", "[[needs-you]]\n[[needs-you]]", "[[proposal/P]]\n[[delivery/A]]\nwhat needs you"},
 		{"other brackets", "if [[ -f x ]]; a[[1]], [[", "if [[ -f x ]]; a[[1]], [["},
 	} {
 		if got := all.Write(tc.in, true); got != tc.want {
@@ -96,8 +97,10 @@ func TestTheBriefHasTheReferences(t *testing.T) {
 // An older answer has names and no reference, so the chief cannot take one from there.
 func TestNames(t *testing.T) {
 	deliveries := []api.DeliverySummary{{ID: "A", Repo: "acme/web", Issue: 12, Title: `Fix "it"`}}
-	text := "[[delivery/A]]\n[[delivery/B]], [[proposal/P]], [[pull/acme/web/7]]"
-	if got, want := Names(text, deliveries), "acme/web#12 \"Fix \\\"it\\\"\"\na delivery, a change of a project, pull request acme/web#7"; got != want {
+	changes := []api.ProjectProposal{{ID: "P", Project: "web"}, {ID: "Q", Project: "web"}}
+	text := "[[delivery/A]]\n[[delivery/B]], [[proposal/Q]], [[proposal/R]], [[pull/acme/web/7]]"
+	want := "acme/web#12 \"Fix \\\"it\\\"\"\na delivery, the change of web with the id Q, a change of a project that does not wait any more, pull request acme/web#7"
+	if got := Names(text, deliveries, changes); got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
 	if got := Deliveries(text); !reflect.DeepEqual(got, []string{"A", "B"}) {

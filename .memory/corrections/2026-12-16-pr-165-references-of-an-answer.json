@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub, web",
+  "correction": "Two programs that put the same list in order need the same precision and a shared case for it. A check that the Hub makes is not there for a page that talks to an older Hub. A name that replaces a reference must still tell two records apart. What a model writes must not multiply when it is written out.",
+  "evidence": "bketelsen/constellation#165, review of the first commit: nanoseconds in Go against milliseconds on the page, links from an unchecked answer, one phrase for every change of a project, work that grows with repeated references, and web-app.md promised a card for each record",
+  "promoted_to": "internal/hub/chief/testdata/home.json, internal/hub/chief/references_test.go and web/test/browser/home.test.ts"
+}

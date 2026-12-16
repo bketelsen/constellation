@@ -59,7 +59,9 @@ function Turn({ turn, chief, now, actions, busy }: { turn: ChiefTurn; chief: Chi
 
 /** What the chief says, with the records that it names as they are now. */
 function Answer({ turn, chief, now }: { turn: ChiefTurn; chief: Chief; now: Now }) {
-  const parts = answerParts(turn.text);
+  // A Hub from before the references has checked none in its answers, and sends no records.
+  const checked = (chief.deliveries as unknown) !== undefined;
+  const parts = checked ? answerParts(turn.text) : [{ text: [turn.text] }];
   const names = parts.some((p) => "card" in p || p.text.some((t) => typeof t !== "string"));
   return (
     <>
@@ -72,7 +74,7 @@ function Answer({ turn, chief, now }: { turn: ChiefTurn; chief: Chief; now: Now 
         if (p) return <Proposal key={i} p={p} now={now} />;
         return <p key={i}><Name r={r} chief={chief} /></p>;
       })}
-      {turn.state === "done" && !names && <p class="quiet">This answer names no record of the Hub.</p>}
+      {checked && turn.state === "done" && !names && <p class="quiet">This answer names no record of the Hub.</p>}
     </>
   );
 }

@@ -72,7 +72,10 @@ func group(home api.Home) groups {
 		}
 	}
 	// What has waited the longest for the owner comes first. The Hub has put the others into order.
-	slices.SortStableFunc(g.NeedsYou, func(a, b api.DeliverySummary) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
+	// The page has only whole milliseconds.
+	slices.SortStableFunc(g.NeedsYou, func(a, b api.DeliverySummary) int {
+		return cmp.Compare(a.UpdatedAt.UnixMilli(), b.UpdatedAt.UnixMilli())
+	})
 	return g
 }
 

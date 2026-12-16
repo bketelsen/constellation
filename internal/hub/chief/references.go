@@ -2,7 +2,6 @@ package chief
 
 import (
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -33,10 +32,15 @@ func ofPull(p pull) string                    { return "pull/" + p.Repo + "/" + 
 
 // Write returns an answer as the owner gets it, in which each reference is one that the run was given.
 // It writes out the references of needs-you, and says of any other one that it is not in the records.
+// Only the first needs-you is written out: a text with many of them would else become very long.
 // With whole false the text is still written, and a reference that has only begun is left out.
 func (r Refs) Write(answer string, whole bool) string {
 	if !whole {
 		answer = begun.ReplaceAllString(answer, "")
+	}
+	given, written := map[string]bool{}, false
+	for _, ref := range r.All {
+		given[ref] = true
 	}
 	lines := strings.Split(answer, "\n")
 	for i, line := range lines {
@@ -48,9 +52,12 @@ func (r Refs) Write(answer string, whole bool) string {
 			switch {
 			case ref == needsYou && len(r.NeedsYou) == 0:
 				return "Nothing needs you."
+			case ref == needsYou && written:
+				return "what needs you"
 			case ref == needsYou:
+				written = true
 				return "[[" + strings.Join(r.NeedsYou, "]]"+separator+"[[") + "]]"
-			case slices.Contains(r.All, ref):
+			case given[ref]:
 				return "[[" + ref + "]]"
 			}
 			return ref + " (not in the records)"
@@ -70,15 +77,22 @@ func Deliveries(text string) (ids []string) {
 }
 
 // Names writes each reference of a text from Write in words, for the conversation that the chief
-// gets: it could take a reference there for one that it may use now.
-func Names(text string, deliveries []api.DeliverySummary) string {
+// gets: it could take a reference there for one that it may use now. The changes are those that wait.
+// They have no title, so their name has the id, which the records have too.
+func Names(text string, deliveries []api.DeliverySummary, changes []api.ProjectProposal) string {
+	names := map[string]string{}
+	for _, d := range deliveries {
+		names[ofDelivery(d)] = d.Repo + "#" + strconv.Itoa(int(d.Issue)) + " " + strconv.Quote(d.Title)
+	}
+	for _, p := range changes {
+		names[ofChange(p)] = "the change of " + string(p.Project) + " with the id " + string(p.ID)
+	}
 	return replace(text, func(ref string) string {
-		if i := slices.IndexFunc(deliveries, func(d api.DeliverySummary) bool { return ofDelivery(d) == ref }); i >= 0 {
-			d := deliveries[i]
-			return d.Repo + "#" + strconv.Itoa(int(d.Issue)) + " " + strconv.Quote(d.Title)
+		if name := names[ref]; name != "" {
+			return name
 		}
 		if strings.HasPrefix(ref, "proposal/") {
-			return "a change of a project"
+			return "a change of a project that does not wait any more"
 		}
 		if rest, ok := strings.CutPrefix(ref, "pull/"); ok {
 			at := strings.LastIndex(rest, "/")

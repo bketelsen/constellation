@@ -141,7 +141,7 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
 - **The owner's [notes](#notes)** (planned).
 - **The newest messages** of the conversation, at most 20 and 24,000 characters, from the last 30
   turns. A question without a whole answer is not among them. In place of a reference an older answer
-  has the name, such as `acme/web#12 "Fix the menu"`, because the chief could take an old reference
+  has the name, such as `acme/web#12 "Fix the menu"`, or for a change of a project its id, because the chief could take an old reference
   for one that it may use now.
 - **The brief:** what `GET /v1/home` answers at this moment, in JSON, in the groups and the order of
   the [home page](web-app.md#what-the-owner-sees), with its first sentence. Each change, delivery and
@@ -267,9 +267,9 @@ for an issue. The owner reads that text before the tap, as with an issue that a 
 - **`[[needs-you]]`** stands for what needs the owner on the home page: the changes of projects, and then
   the first group. The Hub replaces it with their references, in the order of the page, as the brief of this
   run had them, or with "Nothing needs you.". The rules tell the chief to answer "what needs me?" with
-  it on a line of its own.
+  it on a line of its own. A second one in the same answer becomes "what needs you".
 - **While the answer is written,** a reference that has only begun is left out.
-- **The page** shows a delivery or a change that has a line of its own as the card of the home page,
+- **The page** shows a delivery or a waiting change that has a line of its own as the card of the home page,
   with its state now and not that of the answer. Inside of a sentence it is a link with its name, and for a
   delivery the state now. A pull request is always a link to GitHub. A change that does not wait any more
   is a link that says so. An answer without any reference has a line that says so, because then nothing

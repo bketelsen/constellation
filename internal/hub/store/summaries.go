@@ -33,21 +33,24 @@ func (s *Store) DeliverySummary(ctx context.Context, id string) (api.DeliverySum
 	return summary(ctx, s.read, id)
 }
 
-// WholeDelivery returns a delivery with its summary and its evidence, all from one moment.
-func (s *Store) WholeDelivery(ctx context.Context, id string) (sum api.DeliverySummary, d Delivery, results []DeliveryResult, err error) {
+// WholeDelivery returns a delivery with its summary, its evidence and its tasks, all from one moment.
+func (s *Store) WholeDelivery(ctx context.Context, id string) (sum api.DeliverySummary, d Delivery, results []DeliveryResult, tasks []api.DeliveryTaskRun, err error) {
 	tx, err := s.read.BeginTx(ctx, nil)
 	if err != nil {
-		return sum, d, nil, err
+		return
 	}
 	defer tx.Rollback() //nolint:errcheck // a read has nothing to undo
 	if sum, err = summary(ctx, tx, id); err != nil {
-		return sum, d, nil, err
+		return
 	}
 	if d, err = delivery(ctx, tx, id); err != nil {
-		return sum, d, nil, err
+		return
 	}
-	results, err = deliveryResults(ctx, tx, id)
-	return sum, d, results, err
+	if results, err = deliveryResults(ctx, tx, id); err != nil {
+		return
+	}
+	tasks, err = deliveryTasks(ctx, tx, id)
+	return
 }
 
 func summary(ctx context.Context, db querier, id string) (api.DeliverySummary, error) {

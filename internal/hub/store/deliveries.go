@@ -381,6 +381,7 @@ func deliveryResults(ctx context.Context, db querier, id string) ([]DeliveryResu
 // querier is the readers' connection or a write transaction.
 type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 func deliveries(ctx context.Context, db querier, where string, args ...any) ([]Delivery, error) {

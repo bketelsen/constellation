@@ -574,7 +574,7 @@ func (s *Store) Expire(ctx context.Context, maxAttempts int) (taskIDs []string, 
 			if err != nil {
 				return err
 			}
-			state, reason := events.TaskStateQueued, fmt.Sprintf("lease %d of %d lost", attempts, maxAttempts)
+			state, reason := events.TaskStateQueued, leaseLost(attempts, maxAttempts)
 			if cancelling {
 				state = events.TaskStateCancelled
 			} else if attempts >= maxAttempts {

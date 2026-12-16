@@ -29,7 +29,7 @@ func (h *Hub) serveDeliveries(w http.ResponseWriter, r *http.Request, token stor
 
 // serveDelivery returns one delivery with its plan, its findings and its evidence.
 func (h *Hub) serveDelivery(w http.ResponseWriter, r *http.Request, token store.Token) {
-	summary, d, results, err := h.Store.WholeDelivery(r.Context(), r.PathValue("delivery"))
+	summary, d, results, tasks, err := h.Store.WholeDelivery(r.Context(), r.PathValue("delivery"))
 	if err != nil {
 		h.failed(w, token, "delivery", err)
 		return
@@ -41,7 +41,7 @@ func (h *Hub) serveDelivery(w http.ResponseWriter, r *http.Request, token store.
 		return &s
 	}
 	answer := api.Delivery{Summary: summary, ApprovedBy: d.Approval.By, Body: d.Approval.Body, Base: d.Base, Branch: delivery.Branch(d),
-		Plan: optional(d.Plan), PullTitle: optional(d.PullTitle), PullBody: optional(d.PullBody), Findings: listed(d.Findings), Notes: listed(store.Notes(d.Head, results)), Results: []api.DeliveryResult{}}
+		Plan: optional(d.Plan), PullTitle: optional(d.PullTitle), PullBody: optional(d.PullBody), Findings: listed(d.Findings), Notes: listed(store.Notes(d.Head, results)), Results: []api.DeliveryResult{}, Tasks: tasks}
 	for _, r := range results {
 		out := api.DeliveryResult{Kind: api.DeliveryResultKind(r.Kind), Passed: r.Pass, Findings: listed(r.Findings), Model: optional(r.Model), At: r.At}
 		if r.Head != "" {

@@ -149,7 +149,19 @@ answers a `ProjectVersion`: the spec, its version, author, reason and time.
 - A task that never had a lease moves to each new version. The first lease pins
   it, and a later one keeps that version. The scheduler names the version that it
   matched, and the store refuses the lease when the task has another one by then.
-- The Hub writes no `project.changed` event yet, because nothing reads one.
+- A new version writes one `project.changed` event to the stream `project/<id>`,
+  in the transaction that stores the version, so both exist or neither does. A
+  spec that changes nothing makes no version and no event. Its data is the
+  `ProjectChanged` of [`events.schema.json`](../../schema/events.schema.json):
+  `projectId`, the new `version`, the `author` (the name of the client token), the
+  `reason` and the `diff`. An empty reason is written as `no reason given`,
+  because the schema asks for one. The diff is a unified diff as YAML text from
+  the version before to the new one (`--- version 1`, `+++ version 2`, hunks with
+  3 lines of context); the first version has no version before, so the diff is
+  `--- /dev/null` and all of the spec as added lines. It has at most 32 KiB
+  (`store.MaxDiffBytes`): a longer one is cut after a whole line and ends with the
+  line `\ diff cut here: N of M bytes are shown`. Versions that exist already get
+  no event, and a runner may not write the type.
 
 ### New tasks
 

@@ -460,6 +460,70 @@ export interface PullLine {
   checks?: "passed" | "failed" | "running";
 }
 /**
+ * Hub -> browser, the answer of GET /v1/push: what a browser needs to turn its notifications on, and whether they are.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "PushState".
+ */
+export interface PushState {
+  /**
+   * The Hub's public key for push services, in base64url.
+   */
+  key: string;
+  /**
+   * Where the Hub sends the notifications of this session. A browser and an app that was installed from it can have the same session, so each looks for its own.
+   */
+  endpoints: string[];
+}
+/**
+ * Browser -> Hub, the body of DELETE /v1/push: turn notifications off at this address.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "EndPush".
+ */
+export interface EndPush {
+  endpoint: string;
+}
+/**
+ * Browser -> Hub, the body of POST /v1/push: turn notifications on for this browser. All of it comes from the PushSubscription of the browser.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "PushSubscription".
+ */
+export interface PushSubscription {
+  endpoint: string;
+  /**
+   * p256dh, in base64url.
+   */
+  publicKey: string;
+  /**
+   * In base64url.
+   */
+  auth: string;
+}
+/**
+ * Hub -> service worker of the web app, the encrypted text of a notification.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "PushMessage".
+ */
+export interface PushMessage {
+  title: string;
+  body: string;
+  /**
+   * The page that it opens, as the part of the address after the path.
+   */
+  to: string;
+  /**
+   * A newer notification with the same tag takes the place of an older one.
+   */
+  tag: string;
+  /**
+   * How many deliveries wait for the owner, for the app's icon.
+   */
+  count: number;
+}
+/**
  * Hub -> browser, the answer of GET /v1/issues: the open issues of each project with a repository at GitHub.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema

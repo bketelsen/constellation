@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
@@ -15,14 +14,10 @@ import (
 	"github.com/bketelsen/constellation/pkg/wire"
 )
 
-// guardBrowser lets only a paired browser in. A start there is an approval by the owner, and a
+// guardIssues lets only a paired browser in. A start there is an approval by the owner, and a
 // client token can be that of an agent.
-func (h *Hub) guardBrowser(next func(http.ResponseWriter, *http.Request, store.Token)) http.HandlerFunc {
-	return h.guardOwner(func(w http.ResponseWriter, r *http.Request, token store.Token) {
-		if token.Kind != auth.Browser {
-			http.Error(w, "only a paired browser can use this endpoint", http.StatusForbidden)
-			return
-		}
+func (h *Hub) guardIssues(next func(http.ResponseWriter, *http.Request, store.Token)) http.HandlerFunc {
+	return h.guardBrowser(func(w http.ResponseWriter, r *http.Request, token store.Token) {
 		if h.Issues == nil {
 			http.Error(w, "this Hub runs no deliveries: it was started without -deliveries", http.StatusNotFound)
 			return

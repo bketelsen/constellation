@@ -25,6 +25,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
+	"github.com/bketelsen/constellation/internal/hub/push"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
 	"github.com/bketelsen/constellation/pkg/schema/events"
@@ -265,6 +266,13 @@ func (e deliveries) change(ctx context.Context, id string, c store.Change, f fun
 	return e.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Change: c})
 }
 
+// taken is a push service that takes each message.
+type taken struct{}
+
+func (taken) RoundTrip(r *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody, Request: r}, nil
+}
+
 func (s *scripted) start(ctx context.Context) error {
 	db, err := store.Open(ctx, filepath.Join(s.dir, "hub.db"), clock.Real{})
 	if err != nil {
@@ -280,7 +288,12 @@ func (s *scripted) start(ctx context.Context) error {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	pulls := delivery.NewPullWatch(db, s.issues, clock.Real{}, logger)
 	pulls.Least = time.Millisecond
-	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls,
+	// The messages go nowhere: the test gives them to the browser itself.
+	notifier, err := push.New(ctx, db, clock.Real{}, logger, taken{})
+	if err != nil {
+		return err
+	}
+	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls, Push: notifier,
 		Match: hub.MatchProject, Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Browsers: hub.Browsers{Local: []string{s.address}}})
 	if err != nil {
 		return err

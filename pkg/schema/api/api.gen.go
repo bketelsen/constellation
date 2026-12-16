@@ -563,6 +563,37 @@ func (j *Drain) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Browser -> Hub, the body of DELETE /v1/push: turn notifications off at this
+// address.
+type EndPush struct {
+	// Endpoint corresponds to the JSON schema field "endpoint".
+	Endpoint string `json:"endpoint"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *EndPush) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["endpoint"]; raw != nil && !ok {
+		return fmt.Errorf("field endpoint in EndPush: required")
+	}
+	type Plain EndPush
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Endpoint)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "endpoint", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Endpoint)) > 2048 {
+		return fmt.Errorf("field %s length: must be <= %d", "endpoint", 2048)
+	}
+	*j = EndPush(plain)
+	return nil
+}
+
 // Hub -> browser, the answer of GET /v1/home: all that the home page shows. All of
 // it is from one moment, except otherPulls.
 type Home struct {
@@ -1179,6 +1210,163 @@ func (j *PullLine) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "number", 1)
 	}
 	*j = PullLine(plain)
+	return nil
+}
+
+// Hub -> service worker of the web app, the encrypted text of a notification.
+type PushMessage struct {
+	// Body corresponds to the JSON schema field "body".
+	Body string `json:"body"`
+
+	// How many deliveries wait for the owner, for the app's icon.
+	Count int `json:"count"`
+
+	// A newer notification with the same tag takes the place of an older one.
+	Tag string `json:"tag"`
+
+	// Title corresponds to the JSON schema field "title".
+	Title string `json:"title"`
+
+	// The page that it opens, as the part of the address after the path.
+	To string `json:"to"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PushMessage) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["body"]; raw != nil && !ok {
+		return fmt.Errorf("field body in PushMessage: required")
+	}
+	if _, ok := raw["count"]; raw != nil && !ok {
+		return fmt.Errorf("field count in PushMessage: required")
+	}
+	if _, ok := raw["tag"]; raw != nil && !ok {
+		return fmt.Errorf("field tag in PushMessage: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in PushMessage: required")
+	}
+	if _, ok := raw["to"]; raw != nil && !ok {
+		return fmt.Errorf("field to in PushMessage: required")
+	}
+	type Plain PushMessage
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.Count {
+		return fmt.Errorf("field %s: must be <= %v", "count", 9007199254740991)
+	}
+	if 0 > plain.Count {
+		return fmt.Errorf("field %s: must be >= %v", "count", 0)
+	}
+	if utf8.RuneCountInString(string(plain.Tag)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "tag", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Title)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "title", 1)
+	}
+	if matched, _ := regexp.MatchString(`^#`, string(plain.To)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "To", `^#`)
+	}
+	*j = PushMessage(plain)
+	return nil
+}
+
+// Hub -> browser, the answer of GET /v1/push: what a browser needs to turn its
+// notifications on, and whether they are.
+type PushState struct {
+	// Where the Hub sends the notifications of this session. A browser and an app
+	// that was installed from it can have the same session, so each looks for its
+	// own.
+	Endpoints []string `json:"endpoints"`
+
+	// The Hub's public key for push services, in base64url.
+	Key string `json:"key"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PushState) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["endpoints"]; raw != nil && !ok {
+		return fmt.Errorf("field endpoints in PushState: required")
+	}
+	if _, ok := raw["key"]; raw != nil && !ok {
+		return fmt.Errorf("field key in PushState: required")
+	}
+	type Plain PushState
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[A-Za-z0-9_-]+$`, string(plain.Key)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Key", `^[A-Za-z0-9_-]+$`)
+	}
+	if utf8.RuneCountInString(string(plain.Key)) > 200 {
+		return fmt.Errorf("field %s length: must be <= %d", "key", 200)
+	}
+	*j = PushState(plain)
+	return nil
+}
+
+// Browser -> Hub, the body of POST /v1/push: turn notifications on for this
+// browser. All of it comes from the PushSubscription of the browser.
+type PushSubscription struct {
+	// In base64url.
+	Auth string `json:"auth"`
+
+	// Endpoint corresponds to the JSON schema field "endpoint".
+	Endpoint string `json:"endpoint"`
+
+	// p256dh, in base64url.
+	PublicKey string `json:"publicKey"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PushSubscription) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["auth"]; raw != nil && !ok {
+		return fmt.Errorf("field auth in PushSubscription: required")
+	}
+	if _, ok := raw["endpoint"]; raw != nil && !ok {
+		return fmt.Errorf("field endpoint in PushSubscription: required")
+	}
+	if _, ok := raw["publicKey"]; raw != nil && !ok {
+		return fmt.Errorf("field publicKey in PushSubscription: required")
+	}
+	type Plain PushSubscription
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[A-Za-z0-9_-]+$`, string(plain.Auth)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Auth", `^[A-Za-z0-9_-]+$`)
+	}
+	if utf8.RuneCountInString(string(plain.Auth)) > 200 {
+		return fmt.Errorf("field %s length: must be <= %d", "auth", 200)
+	}
+	if utf8.RuneCountInString(string(plain.Endpoint)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "endpoint", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Endpoint)) > 2048 {
+		return fmt.Errorf("field %s length: must be <= %d", "endpoint", 2048)
+	}
+	if matched, _ := regexp.MatchString(`^[A-Za-z0-9_-]+$`, string(plain.PublicKey)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "PublicKey", `^[A-Za-z0-9_-]+$`)
+	}
+	if utf8.RuneCountInString(string(plain.PublicKey)) > 200 {
+		return fmt.Errorf("field %s length: must be <= %d", "publicKey", 200)
+	}
+	*j = PushSubscription(plain)
 	return nil
 }
 

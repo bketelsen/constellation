@@ -249,8 +249,9 @@ what a retry does is in [Deliveries](deliveries.md#who-may-start-retry-and-cance
   - `lastEvent`: the id of the newest event of `task/<id>`, left out when it has none. A page
     knows by it that it has the whole transcript.
   Each sum is one read of the stream by the index of `(stream, seq)`, so the cost is that of the
-  events of the delivery's tasks and not of the log; a test checks the query plans. A delivery of
-  10 tasks of 5000 events each answers in about 14 ms on a laptop.
+  events of the delivery's tasks and not of the log; a test checks the query plans. A one-off
+  measurement (no test asserts it): a delivery of 10 tasks of 5000 events each answered in 14 to 18 ms
+  on a 4-core Linux machine, in the store, with the database in a temporary directory.
 - A retry or a cancel can take some minutes, because the Hub first ends what it does with the
   delivery at that moment. When the connection ends before the answer, the change may have been
   made. An error from the Hub says that it was not, unless its text says that it is done.

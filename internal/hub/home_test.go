@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +40,15 @@ func TestHome(t *testing.T) {
 		t.Errorf("with work: %+v", h)
 	}
 	_ = m.ws.CloseNow()
-	f.until("no runner", func() bool { return home().Runners == 0 })
+	// A dropped connection writes nothing to the log, so f.until would not wake for it: wait on the
+	// condition itself, with no sleep.
+	for deadline := time.After(30 * time.Second); home().Runners != 0; runtime.Gosched() {
+		select {
+		case <-deadline:
+			t.Fatal("still not: no runner")
+		default:
+		}
+	}
 }
 
 // The files of the app need no session, and only the addresses of the app have them.

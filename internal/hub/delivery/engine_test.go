@@ -968,12 +968,21 @@ func (c *secondLook) Now() time.Time {
 // A task ends at the moment at which the engine gives it up. Its result counts.
 func TestATaskEndsAtItsLimit(t *testing.T) {
 	w := newWorld(t)
-	ticks := &secondLook{Fake: w.clock, limit: w.clock.Now().Add(time.Hour), f: func() { w.work() }}
+	var finish func()
+	ticks := &secondLook{Fake: w.clock, limit: w.clock.Now().Add(time.Hour), f: func() { finish() }}
 	w.ticks = ticks
 	w.ok(w.db.Close())
 	w.boot()
 	id := w.admit()
 	w.pass()
+	tasks, err := w.db.OpenTasks(ctx)
+	w.ok(err)
+	// It runs since before the limit: no task starts after it.
+	done := w.agents(1, *tasks[0].Spec.Step)
+	done.LeaseID = w.take(tasks[0]).LeaseID
+	finish = func() { w.ok(w.db.Finish(ctx, w.runner, done)) }
+	_, _, err = w.db.Heartbeat(ctx, w.runner, []events.Ulid{done.LeaseID}, w.clock.Now().Add(2*time.Hour))
+	w.ok(err)
 	w.clock.Advance(time.Hour)
 	w.pass()
 	if d := w.get(id); d.State != verifying || ticks.asked < 2 {

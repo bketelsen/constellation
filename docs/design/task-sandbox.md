@@ -91,8 +91,8 @@ A plan or a review has no steps 5 and 6. What its agent commits ends with the sa
 | The runner did not see how its push ended | `failed`, with the commit |
 | It was cancelled while it pushed | `cancelled`, with the commit |
 | The branch has moved, or the history was rewritten | `failed`, and nothing is pushed |
-| No new commit, in a first round | `failed`, with what is not committed |
-| No new commit, in a later round | `done`, with the old commit: the Hub asks the owner |
+| No new commit, in a first round, or with a new file that git hides | `failed`, with what is not committed |
+| No new commit and no such file, in a later round | `done`, with the old commit: the Hub asks the owner |
 | The agent asks the owner something | `done` with `blocked`, and nothing is pushed |
 
 A commit beside `failed` or `cancelled` is only a hint. The Hub goes on from it when GitHub
@@ -139,8 +139,8 @@ programs.
   while a command runs. The runner adds their names to the checkout's `.git/info/exclude`, so
   that no commit has them. A directory with such a name, such as `.vscode`, is not excluded.
   The text from the runner tells the agent to add such a file with `git add --force`. When a
-  new one with something in it is not in the last commit, the step fails after its push, and
-  names the file.
+  new one is not in the last commit, the step fails after its push, and names the file. An
+  empty file does not count, and neither does one that the project ignores itself.
 - **The key for pi** goes to the sidecar as in
   [Runner and sidecar](runner-sidecar.md#installing-the-sidecar), and only the one for the
   provider of the task.

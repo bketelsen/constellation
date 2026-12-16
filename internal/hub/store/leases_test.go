@@ -189,6 +189,29 @@ func delta(stream string, seq int) events.Event {
 }
 
 // Only the Hub says in which state a task is, on whichever stream.
+// The scheduler can be faster than the engine, which ends a step when its time is over.
+func TestNoLeaseAfterTheTimeOfAStep(t *testing.T) {
+	l := lease(t)
+	_, _, err := l.ApplyProject(ctx, project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/web.git"}, "test", "test")
+	l.ok(err)
+	d, _, err := l.Admit(ctx, store.Approval{Key: "1", By: "me", Project: "web", Repo: "acme/web", Issue: 7, Title: "Slow", Body: "Fast."}, l.until())
+	l.ok(err)
+	d.State, d.WaitsFor, d.Reason = events.DeliveryStateStateCoding, events.DeliveryStateWaitsForTask, "the coder"
+	d, err = l.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Task: step(d)})
+	l.ok(err)
+	task, err := l.Task(ctx, d.TaskID)
+	l.ok(err)
+	l.clock.Advance(ttl)
+	if _, err := l.Lease(ctx, task.ID, task.Spec.ProjectVersion, l.runner, l.until()); !errors.Is(err, store.ErrNotQueued) {
+		t.Errorf("a lease when the time is over: %v", err)
+	}
+	d.Until = l.until()
+	_, err = l.SaveDelivery(ctx, store.DeliveryChange{Delivery: d})
+	l.ok(err)
+	_, err = l.Lease(ctx, task.ID, task.Spec.ProjectVersion, l.runner, l.until())
+	l.ok(err)
+}
+
 func TestRunnerCannotReportTaskStates(t *testing.T) {
 	l := lease(t)
 	l.ok(l.accept())

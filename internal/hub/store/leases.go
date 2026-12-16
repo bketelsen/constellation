@@ -170,13 +170,15 @@ func (u *Usage) Take(w Waiting, runnerID string) {
 // send, without its leaseTtlMs. The first lease pins the task to the version of
 // its project: no later version and no later lease changes it. version is the
 // one that the caller matched with the runner; when the project changed since,
-// the answer is ErrNotQueued.
+// the answer is ErrNotQueued. It is the same when the time for a step of a delivery is over:
+// the delivery then ends the task.
 func (s *Store) Lease(ctx context.Context, taskID string, version int, runnerID string, until time.Time) (runner.LeaseOffer, error) {
 	leaseID := ulid.Make().String()
 	err := s.tx(ctx, func(tx *tx) error {
 		ok, err := update(ctx, tx, `UPDATE tasks SET state = 'leased', pinned = 1, reason = '', attempts = attempts + 1, runner_id = ?1, lease_id = ?2, lease_until = ?3
 			WHERE id = ?4 AND state = 'queued' AND project_version = ?5 AND EXISTS (SELECT 1 FROM tokens WHERE id = ?1 AND revoked_at IS NULL)
-			AND NOT EXISTS (SELECT 1 FROM provider_pauses WHERE provider = tasks.provider AND until > ?6)`,
+			AND NOT EXISTS (SELECT 1 FROM provider_pauses WHERE provider = tasks.provider AND until > ?6)
+			AND NOT EXISTS (SELECT 1 FROM deliveries WHERE task_id = tasks.id AND until <= ?6)`,
 			runnerID, leaseID, until.UnixMilli(), taskID, version, s.clock.Now().UnixMilli())
 		if err != nil {
 			return err

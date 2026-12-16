@@ -129,7 +129,7 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 			return result, nil
 		}
 		if failure != nil {
-			return result, failure
+			return result, badAnswer
 		}
 		return result, fmt.Errorf("the coder made no commit\nnot committed: %s\nit says: %s", strings.TrimSpace(open), clip(answer))
 	}

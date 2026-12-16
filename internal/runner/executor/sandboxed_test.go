@@ -788,9 +788,10 @@ git add --force .ripgreprc; git add -A; git commit --quiet --message work`)
 		t.Errorf("%+v, %v", result, err)
 	}
 	for name, tc := range map[string]struct{ script, hidden string }{
-		"a new file":     {"echo '{}' > .mcp.json", ".mcp.json"},
-		"only staged":    {"echo '{}' > .mcp.json; git add --force .mcp.json; git stash list", ".mcp.json"},
-		"a link, a file": {"mkdir -p settings .claude; ln -s settings .idea; echo '{}' > .claude/settings.json", ".claude/settings.json, .idea"},
+		"a new file":        {"echo '{}' > .mcp.json", ".mcp.json"},
+		"only staged":       {"echo '{}' > .mcp.json; git add --force .mcp.json; git stash list", ".mcp.json"},
+		"staged, then gone": {"echo '{}' > .mcp.json; git add --force .mcp.json; rm .mcp.json", ".mcp.json"},
+		"a link, a file":    {"mkdir -p settings .claude; ln -s settings .idea; echo '{}' > .claude/settings.json", ".claude/settings.json, .idea"},
 	} {
 		// With a commit, which stays, and then without one.
 		result, next, err := step(tip, "echo more >> name.txt; git commit --quiet --all --message more\n"+tc.script)
@@ -802,6 +803,26 @@ git add --force .ripgreprc; git add -A; git commit --quiet --message work`)
 		if next != tip || err == nil || !strings.Contains(err.Error(), hiddenMark) || result.Step != nil {
 			t.Errorf("%s, without a commit: %+v, %v", name, result, err)
 		}
+	}
+
+	// A directory in the last commit is not the link that takes its place.
+	_, tip, err = step(tip, "mkdir -p .claude/skills; echo a > .claude/skills/a; git add --all --force .claude/skills; git commit --quiet --message skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, next, err := step(tip, "echo more >> name.txt; git commit --quiet --all --message more; rm -r .claude/skills; ln -s ../skills .claude/skills; git add --force .claude/skills"); next == tip || err == nil || !strings.HasSuffix(err.Error(), ": .claude/skills") {
+		t.Errorf("a link in the place of a directory: %v", err)
+	} else {
+		tip = next
+	}
+
+	// Whoever reads that the plan is used up also reads what is missing.
+	task := vendorTask(s, "claude", `echo '{"type":"system","subtype":"init","sandbox_enabled":true}'
+echo '{}' > .mcp.json
+echo '{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"used up"}'`)
+	task.Spec.Step.Head = new(runner.Commit(tip))
+	if result, err := s.e.Execute(t.Context(), task, ignore); err == nil || !strings.Contains(err.Error(), "used up") || !strings.HasSuffix(err.Error(), ": .mcp.json") || result.LimitedUntil.IsZero() {
+		t.Errorf("a limit without a commit: %+v, %v", result, err)
 	}
 
 	// Git must not take the file for the commit.

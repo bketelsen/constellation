@@ -132,11 +132,14 @@ git remote set-url origin "$2"`
 	// git where an agent could change everything, so nothing that it says counts.
 	//
 	// After the commit to start from, its arguments are names that git does not show to the
-	// agent. A line with hiddenMark says that there is such a file, with something in it,
-	// that the last commit lacks and the project does not ignore.
+	// agent. A line with hiddenMark says that there is such a file or link, with something in
+	// it, in the checkout or only staged, that the last commit lacks and the project does not
+	// ignore.
 	commitsScript = `set -e
 for name in "${@:2}"; do
-	if { [ -f "$name" ] && [ -s "$name" ] || [ -L "$name" ]; } && ! git cat-file -e "HEAD:$name" 2> /dev/null; then
+	if [ "$(git cat-file -t "HEAD:$name" 2> /dev/null)" = blob ]; then continue; fi
+	staged=$(git cat-file -s ":$name" 2> /dev/null) || staged=0
+	if [ -f "$name" ] && [ -s "$name" ] || [ -L "$name" ] || [ "$staged" -gt 0 ]; then
 		case $(git check-ignore --no-index --verbose -- "$name" 2> /dev/null) in .git/info/exclude:*) echo "` + hiddenMark + `$name" ;; esac
 	fi
 done

@@ -135,8 +135,8 @@ func (h *Hub) pick(t store.Task, conns []*conn, u store.Usage) (best *conn, reas
 }
 
 // lease gives a task to a runner and sends the offer. It reports false when the
-// task was cancelled, its project changed, its provider was paused or the runner left
-// meanwhile.
+// task was cancelled, its project changed, its provider was paused, its time is over or
+// the runner left meanwhile.
 func (h *Hub) lease(ctx context.Context, w store.Waiting, c *conn) (bool, error) {
 	h.offerMu.Lock()
 	defer h.offerMu.Unlock()

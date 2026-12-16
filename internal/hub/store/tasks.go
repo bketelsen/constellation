@@ -36,7 +36,7 @@ var (
 	// ErrFinished is returned for a change to a task that has ended.
 	ErrFinished = errors.New("the task has already ended")
 	// ErrNotQueued is returned when a task can no longer be leased.
-	ErrNotQueued = errors.New("the task is not queued, its project changed, its provider is paused, or the runner is revoked")
+	ErrNotQueued = errors.New("the task is not queued, its project changed, its provider is paused, its time is over, or the runner is revoked")
 	// ErrUnreadable is returned for a task row whose stored spec or artifacts
 	// cannot be read. The task cannot run, and the scheduler must not let it
 	// hold up the queue.

@@ -340,7 +340,10 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 	var running sync.WaitGroup
 	free := make(chan struct{}, 4) // sessions at a time
 	sessions := 0
-	for end := time.Now().Add(4 * time.Minute); time.Now().Before(end) && failed.Load() == 0 && !ended.Load(); sessions++ {
+	// CI runs this three times in a job of 10 minutes.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	for ; ctx.Err() == nil && !ended.Load(); sessions++ {
 		info, err := os.Stat(filepath.Join(dir, "in-time"))
 		if err != nil {
 			t.Error(err)
@@ -352,13 +355,14 @@ func TestCommandsCannotTakeKeysAtStart(t *testing.T) {
 		free <- struct{}{}
 		running.Go(func() {
 			defer func() { <-free }()
-			s, err := Start(t.Context(), cfg)
+			s, err := Start(ctx, cfg)
 			if err == nil {
 				_, err = s.Prompt("go")
 				err = errors.Join(err, s.Close())
 			}
-			if err != nil && failed.Add(1) == 1 {
+			if err != nil && ctx.Err() == nil && failed.Add(1) == 1 {
 				t.Errorf("the first session that failed: %v", err)
+				cancel()
 			}
 		})
 	}

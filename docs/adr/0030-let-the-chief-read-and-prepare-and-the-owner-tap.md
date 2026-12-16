@@ -57,7 +57,8 @@
 - Each change takes one tap, also when the owner has just asked for it in words.
 - The chief shares the plan's limit with the coders. At the limit it says until when, and all other
   pages work without it.
-- A turn can be run again after a runner was lost, because it has no side effects.
+- A turn can be run again after a runner was lost, because it has no side effects. Each run has an
+  id, so that a late word of the older one changes nothing.
 - The runner protocol and the scheduler do not change. The Hub gets a second, smaller way to give
   work to a runner.
 - A runner has to be registered again before it can take turns.

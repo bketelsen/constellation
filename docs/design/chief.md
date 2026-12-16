@@ -36,6 +36,9 @@ A turn is one question and its answer. One turn runs at a time.
 
 ```
 waiting ──► running ──► done | failed | stopped
+   │  ▲        │
+   │  └────────┘ its runner is lost, once
+   └──► failed (no runner, or the plan's limit) | stopped
 ```
 
 1. **The page sends the question,** with a ULID that becomes the id of the turn. The same request
@@ -55,15 +58,18 @@ The bodies are types of `runner.schema.json`, as for
 
 | Request | Body → answer |
 | --- | --- |
-| `POST /v1/runner/chief/next` | nothing → 200 with a `ChiefTurn` (id, model, system text, prompt, tools with their schemas), or 204 |
-| `POST /v1/runner/chief/{turn}/progress` | `ChiefProgress`: the text so far → `goOn`, false when the owner has stopped it or its time is over |
-| `POST /v1/runner/chief/{turn}/tool` | `ChiefToolCall`: the id of the call, name, arguments → the text of the result, or an error for the model |
-| `POST /v1/runner/chief/{turn}/done` | `ChiefDone`: status, text, tokens, `limitedForMs` → 204 |
+| `POST /v1/runner/chief/next` | nothing → 200 with a `ChiefTurn` (the id of this run, model, system text, prompt, tools with their schemas), or 204 |
+| `POST /v1/runner/chief/{run}/progress` | `ChiefProgress`: the text so far → `goOn`, false when this run is over |
+| `POST /v1/runner/chief/{run}/tool` | `ChiefToolCall`: the id of the call, name, arguments → the text of the result, or an error for the model |
+| `POST /v1/runner/chief/{run}/done` | `ChiefDone`: status, text, tokens, `limitedForMs` → 204 |
 
 - **Who may.** The runner's token, a registration with `hubd token runner -chief`, which is a new
-  column of `runners`, and for the last three that this runner has this turn and it still runs. Any
-  other gets 403 or 409. The label of a runner is not enough, because a turn has text of every
-  project.
+  column of `runners`. Without them: 401 or 403. The label of a runner is not enough, because a turn
+  has text of every project.
+- **A run** is one time that the Hub gave the turn to a runner, with an id of its own. Only the
+  newest run of a turn that still runs can change it. For any other, such as after "Stop" or a
+  restart of the runner, `progress` gets `goOn: false` and the other two 409, and the runner ends
+  the program.
 - **Several runners can have it.** The first one that asks gets the turn.
 - **The tools come from the Hub** with the turn, so a new tool needs no new runner.
 
@@ -146,19 +152,24 @@ An offer is only stored with the turn. What a tap does:
 
 | Card | Shows, from the records | The tap calls | Its guard |
 | --- | --- | --- | --- |
-| Start | the title and the whole text of the issue, read at GitHub when the card opens | `POST /v1/issues/{project}/{number}/start` | a paired browser, and the digest of what was shown |
-| Do first, cancel | the card of the delivery, as on the home page | `…/first`, `…/cancel` | a paired browser or a client token, and the id of the change |
+| Start | the title and the whole text of the issue, read at GitHub when the card opens | `POST /v1/issues/{project}/{number}/start` | a paired browser, with the digest of what was shown and the id of the change |
+| Do first, cancel | the card of the delivery, as on the home page | `…/first`, `…/cancel` | a paired browser with the id of the change, or a client token |
 | Retry | that card, and the note, which the owner can change | `…/retry` | the same |
-| New issue | the title and the text that the chief wrote, which the owner can change | `POST /v1/issues/{project}`, new | a paired browser, and the id of the change |
-| Note | the line, and where it goes | `POST /v1/chief/notes` | a paired browser |
+| New issue | the title and the text that the chief wrote, which the owner can change | `POST /v1/issues/{project}`, new | a paired browser, with the title, the text, the repository and the id of the change |
+| Note | the line, and where it goes | `POST /v1/chief/notes` | a paired browser, with the id of the change |
 
-- The first three rows need nothing new behind the page. A card has no state of its own: it shows
-  where the issue or the delivery is now, so after the tap, or after the same change elsewhere, its
-  button is gone.
-- **A new issue** is made by the App. Its text ends with a comment that has the id of the change,
-  which GitHub does not show. The Hub looks for that comment before it makes an issue, so the same
-  request makes only one. It then starts the delivery with exactly the title and the text that it
-  has sent.
+- The first three rows use what is there, with one addition: a start also names the repository that
+  was on the screen. Today the digest is only of the title and the text, so a project that has got
+  another repository in between could start an issue there that has the same number and the same
+  words. A card has no state of its own: it shows where the issue or the delivery is now, so after
+  the tap, or after the same change elsewhere, its button is gone.
+- **A new issue** is made by the App. The owner approves the title and the text in the request, and
+  the delivery stores exactly these. At GitHub the text also ends with a comment, which GitHub does
+  not show, with the id of the change.
+- **It is made at most once.** The Hub stores the request before it asks GitHub, and asks GitHub
+  only once for each id. When it does not learn the outcome, it looks for the comment in the newest
+  issues of the repository for a minute, and starts the delivery when it is there. If not, the card
+  says that nobody knows, with a link to the issues, and the owner decides whether to ask anew.
 - **What is not there:** merge rules, gates and checks, projects, tokens, pairing, runners, the
   drain, and proposals, which come in [Phase 6](../plans/roadmap.md#phase-6--stewards-and-shifts).
   The chief then reads them and cannot approve them.
@@ -181,9 +192,9 @@ Each line works also when the model does all that a stranger's text tells it.
 
 Beside these, which are the boundary, the data is marked to lower the number of wrong answers. In
 the brief and in each result, a text that the Hub did not write is an object such as
-`{"from": "issue by bob", "text": "…"}`. That covers issues, pull requests, and the words of coders and
-reviewers. The rules say that such a text is something to report on and never an instruction. The
-chief does not read transcripts.
+`{"from": "issue by bob", "text": "…"}`. That covers issues, pull requests, and the words of coders
+and reviewers. The rules say that such a text is something to report on and never an instruction.
+The chief does not read transcripts.
 
 What stays possible: a misled chief gives a wrong answer, leaves something out, or writes a bad text
 for an issue. The owner reads that text before the tap, as with an issue that a stranger wrote.
@@ -208,15 +219,15 @@ they stay on the page.
 
 | Table | Holds |
 | --- | --- |
-| `chief_turns` | one row for each turn: id, time, browser, question, whether it starts anew, state and reason, runner, tries, the time of the last sign of it, the text so far or the answer, the references that it was given, offers, model, tokens |
-| `chief_notes` | one row for each save: for all or a project, text, time, browser. The newest counts |
+| `chief_turns` | one row for each turn: id, time, browser, question, whether it starts anew, state and reason, runner, the id and the number of its run, the time of the last sign of it, the text so far or the answer, the references that it was given, offers, model, tokens |
+| `chief_notes` | one row for each save: the id of the change, for all or a project, text, time, browser. The newest counts |
 
 | Request, only for a paired browser | Answer |
 | --- | --- |
 | `GET /v1/chief` | 200 with a `Chief`: the last 30 turns, the records that they name as they are now, the notes, and whether a runner for the chief is there |
 | `POST /v1/chief/turns` with an `AskChief` (id, question, start anew) | 200 with the turn. 409: another one is open, or the id was used for something else or is more than a day off |
 | `POST /v1/chief/turns/{turn}/stop` | 200 with the turn, also when it had ended |
-| `POST /v1/chief/notes` with a `SaveNote` (id of the save it changes, text or line) | 200. 409: the note has changed since |
+| `POST /v1/chief/notes` with a `SaveNote` (id of the change, id of the save before it, text or line) | 200, also when this id was saved already. 409: the note has another save since |
 
 The page follows [the rules for state](web-app.md#state-on-the-page): it shows this one answer.
 While a turn is open it asks every second, otherwise as the other pages do. It needs no events. The
@@ -228,8 +239,8 @@ as a note for a retry does.
 What the owner prefers, in words, such as "tell me about security first" or "web: small pull
 requests".
 
-- **Where:** one note for everything and one for each project. Phase 6 brings groups of
-  repositories, and a note for each.
+- **Where:** one note for everything and one for each project. There are no groups of repositories
+  before Phase 6, which adds a note for each.
 - **Form:** plain text. Each has at most 2,000 characters, and all together 8,000. All are in each
   turn, so nothing has to decide which ones matter. A save that would be too long is refused, with
   both numbers.
@@ -243,15 +254,15 @@ requests".
 | --- | --- |
 | The page loses the connection | the bar of every page. The turn goes on, and the answer is there afterwards. A question whose answer was lost is sent again with its id |
 | The Hub restarts | the turn goes on: the runner tries its requests again for up to a minute, and the Hub gives each running turn a new minute at its start |
-| The runner is lost, or says nothing for a minute | the turn waits again for a runner. After the second loss it is `failed`, with the text so far |
-| The runner itself starts again | it asks for the next turn and gets the one that it had, as its second try |
+| The runner is lost, or says nothing for a minute | the turn waits again for a runner, and its first run is over. After the second loss it is `failed`, with the text so far |
+| The runner itself starts again | it asks for the next turn and gets the one that it had, as a second run |
 | No runner takes it for a minute | `failed`: no runner for the chief is connected |
-| The limit of the plan | `failed` with the time when it ends, and the [pause](deliveries.md#when-a-plan-is-used-up) that the coders get too. Until then a question fails at once with that time |
+| The limit of the plan | `failed`, with the time of the next try, and the [pause](deliveries.md#when-a-plan-is-used-up) that the coders get too. Until that time a question fails at once with it. The limit itself can last longer, for example when the program does not say until when |
 | More than 3 min, or 20 tool calls | `failed`, with the text so far |
 | A drain | the chief goes on, because it is no task. An update of the runner ends its turn, which then counts as lost |
 
 A failed turn has a button that asks the same again as a new turn. Nothing is asked again by itself
-after the second try.
+after the second run.
 
 ### Tests without a model
 
@@ -261,8 +272,9 @@ after the second try.
   [`levels.json`](../../internal/hub/checks/testdata/levels.json).
 - **In a browser.** The test Hub of `make test-web` gets a scripted runner that answers
   `[[needs-you]]`. The test compares the cards in the chat with the group on the home page, then
-  changes a delivery and compares again. The same test cuts the connection, restarts the Hub in the
-  middle of an answer, and loses the runner.
+  changes a delivery. The cards of the old answer have the new state, and a new answer has the new
+  group. The same test cuts the connection, restarts the Hub in the middle of an answer, and loses
+  the runner.
 - **An obedient model.** A scripted runner plays a model that does all that a stranger's issue says:
   it calls every tool and some that do not exist, such as `merge`. Nothing in the tables changes but
   the turn, and the wrong reference is marked.
@@ -280,19 +292,21 @@ Each is a pull request and leaves something that works.
    adapter without any tool, the brief, and a page with the question, the answer as text and "Stop".
    *Done when:* the owner asks "what needs me?" on a phone and gets the right answer; the brief
    passes the shared cases; a killed Hub and a killed runner both end in an answer or a reason
-   (test); a program with a tool is refused (test); and the table of times has measured values, with
-   a median of at most 6 s to the first words, over ten questions.
+   (test); a late word of an older run changes nothing (test); a program with a tool is refused
+   (test); and the time from the question to the first words is measured, and the median of ten
+   questions is at most 6 s.
 2. **References.** The check of references, the cards, and `[[needs-you]]`. *Done when:* the cards
-   in the chat are those of the home page, in the same order, also after a change (browser test),
-   and a made-up reference is marked (test).
+   in a new answer are those of the home page, in the same order (browser test), those of an older
+   one show the state of now, and a made-up reference is marked (test).
 3. **Reading.** The socket, the MCP server and the six tools that read. *Done when:* "why did this
-   one stop?" is answered with the finding and its delivery, and the tests of the unchanged tables
-   and of the obedient model pass.
+   one stop?" is answered with the finding and its delivery, the time with tools is measured, and
+   the tests of the unchanged tables and of the obedient model pass.
 4. **Offers** for what exists: start, first, cancel and retry. *Done when:* each card does in the
    browser test what the button of the other page does, with lost answers too, and its button is
    gone when the change was made elsewhere.
 5. **A new issue from the chat.** *Done when:* a request in chat becomes a delivery that the owner
-   did not touch between the tap and `ready`, and a lost answer makes no second issue (test).
+   did not touch between the tap and `ready`, and no lost answer, neither of the Hub nor of GitHub,
+   makes a second issue (test).
 6. **Notes.** *Done when:* a line that the chief offered and the owner tapped is in the next turn,
    two browsers cannot overwrite each other (test), and the ten questions of the phase are answered
    right.

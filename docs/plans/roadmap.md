@@ -125,12 +125,12 @@ A chat with one chief of staff, in the web app. The design, with the steps and t
 the owner, is in [Chief](../design/chief.md), and follows
 [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md), which is proposed.
 
-- The chief reads deliveries, projects and proposals through tools of the Hub, and cites
-  the record it answers from.
+- The chief reads deliveries and projects through tools of the Hub, and cites the record it
+  answers from. Proposals come with Phase 6.
 - It can start work that the owner asked for, change the order, and stop work. It cannot
   approve a proposal, change a merge rule or skip a check.
-- Notes that last: what the owner prefers, for everything or for one group of
-  repositories. The owner can read and edit them.
+- Notes that last: what the owner prefers, for everything or for one project, and from
+  Phase 6 on for one group of repositories. The owner can read and edit them.
 - **Done when:** a chief with an empty conversation answers "what needs me?" the same as
   the page does, and a request in chat becomes a delivery that the owner did not touch
   until it was ready.

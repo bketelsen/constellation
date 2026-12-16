@@ -345,11 +345,15 @@ each step. Each ends the same, with one pull request.
   is the default of its provider for that kind of step (`{ "runtime": "claude" }`, or
   `{ "provider": "deepseek" }` for pi); an entry with an `id` names its model, whatever the
   default is. The Hub refuses to start when an entry has no `id` and its provider has no default
-  for the step. No vendor default is ever used: Claude Code's sub-agents get the model of
-  their task (`CLAUDE_CODE_SUBAGENT_MODEL`), and Codex runs with its multi-agent feature off (`--disable multi_agent`). `runtime` is `claude` or
-  `codex`, whose vendors are known: `anthropic` and `openai`. Without it the model is one of
-  pi: `provider` is the name that pi has for it, and `vendor` says who made the model, also
-  when somebody else runs it. Write each vendor in one way. A list cannot have a model twice.
+  for the step. No vendor default is ever used, also not for the sub-agents of a program.
+  Claude Code runs with `CLAUDE_CODE_SUBAGENT_MODEL` set to the model of the task and with
+  `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, so that every sub-agent uses it, also when it names a
+  model itself or its agent definition does. Codex runs with its multi-agent feature off
+  (`--disable multi_agent`).
+- `runtime` is `claude` or `codex`, whose vendors are known: `anthropic` and `openai`. Without
+  it the model is one of pi: `provider` is the name that pi has for it, and `vendor` says who
+  made the model, also when somebody else runs it. Write each vendor in one way. A list cannot
+  have a model twice.
 - **The App** needs these permissions for repositories: read and write for contents, issues,
   pull requests and workflows, and read for actions, checks and commit statuses. It needs no
   webhook. It must be installed on each repository.

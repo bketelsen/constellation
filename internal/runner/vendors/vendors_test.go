@@ -407,7 +407,7 @@ func TestReadKeys(t *testing.T) {
 
 // A sub-agent of Claude Code uses the model of the task, never a default of the program.
 func TestSubagentModel(t *testing.T) {
-	if got := claude.perModel("opus"); !slices.Equal(got, []string{"CLAUDE_CODE_SUBAGENT_MODEL=opus"}) {
+	if got := claude.perModel("opus"); !slices.Equal(got, []string{"CLAUDE_CODE_SUBAGENT_MODEL=opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1"}) {
 		t.Errorf("%q", got)
 	}
 }

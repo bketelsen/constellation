@@ -14,9 +14,12 @@ var claude = vendor{
 	signIn: ".credentials.json",
 	home:   "CLAUDE_CONFIG_DIR",
 	env:    []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"},
-	// The sub-agents that its Task tool starts use the model of the task, not the one that
-	// Claude Code picks for them.
-	perModel: func(model string) []string { return []string{"CLAUDE_CODE_SUBAGENT_MODEL=" + model} },
+	// Every sub-agent that its Task tool starts uses the model of the task. The variable alone
+	// is only a default, which a model named at the start of a sub-agent or in an agent
+	// definition overrides; the FORCE variable (Claude Code 2.1.257 and later) ends that.
+	perModel: func(model string) []string {
+		return []string{"CLAUDE_CODE_SUBAGENT_MODEL=" + model, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1"}
+	},
 	hosts:    []string{"api.anthropic.com", "platform.claude.com"},
 	tools:    []string{"bwrap", "socat"},
 	// Its sandbox covers the files that could change what a shell, git or itself does.

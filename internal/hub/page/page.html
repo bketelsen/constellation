@@ -14,7 +14,7 @@
 </header>
 <main>
 {{- with .Drain}}
-<p class="notice drain">The Hub drains: it starts no task until <time datetime="{{stamp .Until}}">{{.Left}}</time>. Why: {{clean .Reason}}. {{.Running}} {{if eq .Running 1}}task still runs{{else}}tasks still run{{end}}.</p>
+<p class="notice drain">The Hub drains: it starts no task until <time datetime="{{stamp .Until}}">{{stamp .Until}}</time> ({{.Left}}). Why: {{clean .Reason}}. {{.Running}} {{if eq .Running 1}}task still runs{{else}}tasks still run{{end}}.</p>
 {{- end}}
 {{- if not .Runs}}
 <p class="notice">This Hub moves no deliveries: it was started without <code>-deliveries</code>.</p>

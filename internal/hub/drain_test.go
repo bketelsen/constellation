@@ -181,7 +181,7 @@ func TestThePageShowsADrain(t *testing.T) {
 	m.accept(f.create(spec("acme", "web")))
 	f.drain(http.MethodPost, client, `{"reason":"update <b>the</b> runner","durationMs":7200000}`, http.StatusOK)
 	_, page = f.browse(http.MethodGet, "/", client)
-	for _, want := range []string{"The Hub drains", "in 2 h", "update &lt;b&gt;the&lt;/b&gt; runner", "1 task still runs"} {
+	for _, want := range []string{"The Hub drains", ">2026-12-15T14:00:00Z</time>", "in 2 h", "update &lt;b&gt;the&lt;/b&gt; runner", "1 task still runs"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page has no %q: %s", want, page)
 		}

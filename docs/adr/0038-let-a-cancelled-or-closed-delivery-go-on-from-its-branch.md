@@ -31,6 +31,14 @@ is `merged` cannot, and ADR-0018 stays as it is for it.
   then stores the delivery as open. The engine would end an open delivery whose pull request is closed. If the Hub stops
   between the two, the same request again finds the pull request open and stores the delivery. No second pull request
   is ever opened.
+- **One lock for each issue.** The engine keeps a lock for each issue (the repository without regard to case, and the
+  number). A reopen takes it, after the lock of the delivery, before it looks at the deliveries of the issue, and keeps
+  it until the store has the delivery. An admission for the issue takes it around its own store. So an issue that is
+  started anew while the pull request is opened again waits, and then gets the reopened delivery and creates none. Another
+  issue does not wait. The order is always the delivery first, then the issue.
+  If the Hub stops between GitHub and the store, and the issue is started anew before the reopen is asked again, the old
+  pull request stays open without the label, as a cancel leaves it. This is accepted, and the Hub has no call that closes
+  pull requests.
 - **It is refused, and nothing changes,** when the delivery is open or merged, or its pull request was merged in the
   meantime; when the issue has another open delivery or is closed; when the project is gone or has another repository or
   base branch than at the approval; when the delivery had a commit and its branch is gone; when GitHub does not open the

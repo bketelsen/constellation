@@ -459,27 +459,42 @@ func TestReopenFailingAfterGitHubOpenedIt(t *testing.T) {
 	w.run(id, ready)
 }
 
-// Another delivery of the issue is admitted after the look and before the store: GitHub has changed by then, so the
-// answer is not a refusal. Asking again is refused before GitHub is touched.
-func TestReopenLosingToAnAdmissionAfterGitHubChanged(t *testing.T) {
+// An admission of the same issue during the change at GitHub waits for the reopen and then gets the reopened
+// delivery: it creates none. The admission of another issue does not wait.
+func TestReopenHoldsAnAdmissionOfTheSameIssue(t *testing.T) {
 	w := newWorld(t)
 	id := w.over(true)
 	w.gh.pulls[0].State = delivery.PullClosed
+	type admitted struct {
+		d       store.Delivery
+		created bool
+		err     error
+	}
+	same := make(chan admitted, 1)
 	w.gh.before = func(op string) {
-		if op == "reopen" {
-			w.gh.before = nil
-			if _, created, err := w.engine.Admit(ctx, approval("label 3")); err != nil || !created {
-				t.Errorf("admit: %v, %t", created, err)
-			}
+		if op != "reopen" {
+			return
+		}
+		w.gh.before = nil
+		go func() {
+			d, created, err := w.engine.Admit(ctx, approval("label 3"))
+			same <- admitted{d, created, err}
+		}()
+		other := approval("label 4")
+		other.Issue = 8
+		if _, created, err := w.engine.Admit(ctx, other); err != nil || !created {
+			t.Errorf("another issue: %t, %v", created, err)
 		}
 	}
-	change := newID()
-	_, err := w.engine.Reopen(ctx, id, "Again.", change)
-	if !errors.Is(err, delivery.ErrUnsure) || errors.Is(err, store.ErrOtherOpen) {
-		t.Fatalf("got %v, want an unsure outcome that is not a refusal", err)
+	if _, err := w.engine.Reopen(ctx, id, "Again.", newID()); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := w.engine.Reopen(ctx, id, "Again.", change); !errors.Is(err, store.ErrOtherOpen) {
-		t.Fatalf("asked again: got %v, want a refusal", err)
+	got := <-same
+	if got.err != nil || got.created || got.d.ID != id {
+		t.Errorf("admitted %+v, want the reopened delivery %s and none created", got, id)
+	}
+	if d := w.get(id); d.WaitsFor == events.DeliveryStateWaitsForNothing {
+		t.Errorf("the delivery is %s", d.State)
 	}
 }
 

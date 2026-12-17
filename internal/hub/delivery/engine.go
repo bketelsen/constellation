@@ -99,8 +99,10 @@ type Engine struct {
 	Config
 	wake chan struct{}
 
-	mu    sync.Mutex
-	known map[string]*known // of each delivery since the start of the Hub: an item is small
+	mu sync.Mutex
+	// issues has one lock for each issue (repository in lower case, and number).
+	issues map[string]chan struct{}
+	known  map[string]*known // of each delivery since the start of the Hub: an item is small
 	// ordering lets one change of the order run at a time.
 	ordering sync.Mutex
 	// ruling lets one change of a merge rule run at a time, and merging one request for a merge.
@@ -148,6 +150,29 @@ func (e *Engine) hold(ctx context.Context, id string) (k *known, release func(),
 		return k, release, nil
 	case <-ctx.Done():
 		return nil, nil, ctx.Err()
+	}
+}
+
+// lockIssue waits until nobody admits a delivery for the issue or reopens one of it, and then keeps it until
+// the function that it returns is called. It is taken after the lock of a delivery, never before.
+func (e *Engine) lockIssue(ctx context.Context, repo string, issue int) (func(), error) {
+	key := fmt.Sprintf("%s#%d", strings.ToLower(repo), issue)
+	e.mu.Lock()
+	c := e.issues[key]
+	if c == nil {
+		if e.issues == nil {
+			e.issues = map[string]chan struct{}{}
+		}
+		c = make(chan struct{}, 1)
+		c <- struct{}{}
+		e.issues[key] = c
+	}
+	e.mu.Unlock()
+	select {
+	case <-c:
+		return func() { c <- struct{}{} }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 
@@ -447,7 +472,13 @@ func (e *Engine) Admit(ctx context.Context, a store.Approval) (store.Delivery, b
 	if !strings.EqualFold(a.By, e.Owner) {
 		return store.Delivery{}, false, fmt.Errorf("%w: %s#%d was approved by %q", ErrNotOwner, a.Repo, a.Issue, a.By)
 	}
+	// A reopen of a delivery of the issue holds the same lock from its look at the deliveries to its store.
+	unlock, err := e.lockIssue(ctx, a.Repo, a.Issue)
+	if err != nil {
+		return store.Delivery{}, false, err
+	}
 	d, created, err := e.Store.Admit(ctx, a, e.Clock.Now().Add(e.Limits.GitHub))
+	unlock()
 	e.poke()
 	return d, created, err
 }
@@ -737,6 +768,15 @@ func (e *Engine) changing(ctx context.Context, id string, c store.Change, reopen
 	if reopen && d.WaitsFor != events.DeliveryStateWaitsForNothing {
 		return d, ErrNotEnded
 	}
+	if reopen {
+		// Nothing is admitted for the issue from the look at its deliveries until the reopen is stored. The
+		// delivery was taken first, and the order is always that.
+		unlock, err := e.lockIssue(ctx, d.Approval.Repo, d.Approval.Issue)
+		if err != nil {
+			return d, unsure(c, err)
+		}
+		defer unlock()
+	}
 	m, err := f(d)
 	if err != nil {
 		return d, err
@@ -746,11 +786,6 @@ func (e *Engine) changing(ctx context.Context, id string, c store.Change, reopen
 	// A reopen that finds the pull request open again may follow an earlier request that opened it and failed to
 	// store: the failure of the store is not a final answer then either, and no other error of it is.
 	if err != nil && (m.github || reopen && !errors.Is(err, store.ErrOtherOpen) && !errors.Is(err, store.ErrStale)) {
-		if errors.Is(err, store.ErrOtherOpen) {
-			// Another delivery was admitted since the look. The asking again is refused for it before GitHub is
-			// touched; the pull request stays open without a label, as a cancel leaves it.
-			err = fmt.Errorf("another delivery of the issue was admitted while pull request %d was opened again: %v", saved.Pull, err)
-		}
 		err = unsure(c, err)
 	}
 	return saved, err

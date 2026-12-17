@@ -147,7 +147,7 @@ The other ways to `needs_owner`:
     it needs a plan and has none, else to the coder.
   - When its pull request was closed, the Hub opens the same one again at GitHub first, because the engine ends an open delivery
     whose pull request is closed. Asked again after a stop between GitHub and the store, it finds the pull request open and
-    stores the delivery: there is never a second pull request. The label `ready-for-human` stays off until it is `ready` again.
+    stores the delivery: there is never a second pull request. An admission for the same issue waits for the reopen (one lock for each issue, taken after the one of the delivery), and then gets the reopened delivery. The label `ready-for-human` stays off until it is `ready` again.
   - It is refused, and nothing changes in the store or at GitHub, when the delivery is open or merged; the issue has another open
     delivery or is closed; the project is gone or has another repository or base branch than at the approval; the delivery had a commit
     and its branch is gone; GitHub does not open the pull request again, with GitHub's reason, or does not answer; or the note is empty.

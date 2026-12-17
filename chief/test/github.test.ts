@@ -29,13 +29,14 @@ test("git and gh sign in with what the service gives them", async (t) => {
   t.after(() => server.close());
   // A gh of the machine that says what it got.
   mkdirSync(join(dir, "machine"));
-  writeFileSync(join(dir, "machine", "gh"), '#!/bin/sh\necho "${GH_TOKEN:-none}${GITHUB_TOKEN} ${GH_CONFIG_DIR##*/} $*"\nexit 3\n');
+  writeFileSync(join(dir, "machine", "gh"), '#!/bin/sh\necho "${GH_TOKEN:-none}${GITHUB_TOKEN}${GH_ENTERPRISE_TOKEN}${GITHUB_ENTERPRISE_TOKEN}${GH_HOST} ${GH_CONFIG_DIR##*/} $*"\nexit 3\n');
   chmodSync(join(dir, "machine", "gh"), 0o755);
-  const env = { ...process.env, GITHUB_TOKEN: "of-the-machine", HOME: dir, PATH: `${join(dir, "machine")}:${process.env.PATH}` };
+  const env = { ...process.env, GITHUB_TOKEN: "of-the-machine", GH_ENTERPRISE_TOKEN: "x", GITHUB_ENTERPRISE_TOKEN: "x", GH_HOST: "github.example.com", HOME: dir, PATH: `${join(dir, "machine")}:${process.env.PATH}` };
   Object.assign(env, install(join(dir, "bin"), socket, hub, env));
   const run = (program: string, args: string[], input = "", cwd = dir) =>
     new Promise<string>((done) => {
       const child = execFile(program, args, { env, cwd }, (error, out, err) => done(`${error?.code ?? 0} ${out}${err}`.trim()));
+      child.stdin!.on("error", () => {}); // it has ended and read nothing
       child.stdin!.end(input);
     });
   const fill = (host: string, path: string) => run("git", ["credential", "fill"], `protocol=https\nhost=${host}\npath=${path}\n\n`);
@@ -75,5 +76,6 @@ test("which repository a command of gh is about", () => {
     [["issue", "comment", "7", "--body", "look at either/or"], "acme/here"],
   ] as [string[], string][]) assert.equal(about(args, here), want, args.join(" "));
   assert.equal(about(["pr", "list"], here, "acme/web"), "acme/web");
+  assert.equal(about(["pr", "list"], here, "github.com/acme/web"), "acme/web");
   assert.equal(about(["version"], () => ""), undefined);
 });

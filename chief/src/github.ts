@@ -98,7 +98,7 @@ async function main([program, ...args]: string[]): Promise<number> {
   }
   const repo = about(args, () => spawnSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" }).stdout?.trim() ?? "", process.env.GH_REPO);
   const found = repo ? await fromService("github.com", repo) : undefined;
-  const { GH_TOKEN: _, GITHUB_TOKEN: __, ...rest } = process.env;
+  const rest = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GH|GITHUB)_(ENTERPRISE_)?TOKEN$|^GH_HOST$/.test(name)));
   const bin = process.env.CHIEF_BIN ?? "";
   const PATH = (process.env.PATH ?? "").split(delimiter).filter((p) => p !== bin).join(delimiter);
   // Never with a sign-in of the machine, which could merge.

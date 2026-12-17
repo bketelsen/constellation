@@ -29,6 +29,9 @@ var (
 	// ErrDelivered is returned when an agent works from the text that the issue has now.
 	ErrDelivered = errors.New("the issue has a delivery now, so its text stays as it is until that has ended")
 	// ErrOnlyUpdated is returned when the issue has the new text, and no delivery has started with it.
+	// ErrUpdateLost is returned when the answer to an earlier try was lost, and the issue does not show any more
+	// what has become of that.
+	ErrUpdateLost  = errors.New("GitHub's answer to an update got lost, and now the issue does not show whether it has got the new text: look at it at GitHub")
 	ErrOnlyUpdated = errors.New("the issue has the new text, but no delivery has started with it: look at the issue")
 )
 
@@ -112,7 +115,7 @@ func (d *Desk) keeps(ctx context.Context, repo string, i OpenIssue) (string, err
 		title = "The text before this was refined:" // nobody knows whose each word is
 	}
 	for _, r := range earlier {
-		if r.Keeps != "" && strings.HasSuffix(shown(i.Body), shown(r.Keeps)) || r.Updated && same(r.NewBody, i.Body) {
+		if r.Keeps != "" && strings.HasSuffix(shown(i.Body), shown(r.Keeps)) || r.NewBody != "" && same(r.NewBody, i.Body) {
 			return r.Keeps, nil
 		}
 		if r.Updated {
@@ -208,6 +211,14 @@ func (d *Desk) end(ctx context.Context, id string, updated bool, title, body str
 	return err
 }
 
+// orLost is err, unless an earlier try to update the issue was lost: then it may have the new text.
+func orLost(r store.Refinement, err error) error {
+	if r.NewTitle != "" {
+		return ErrUpdateLost
+	}
+	return err
+}
+
 // Update is the new text of an issue, as the owner approved it.
 type Update struct {
 	ID, Title, Text   string
@@ -244,7 +255,7 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 	repo, issue, err := d.Issue(ctx, r.Project, r.Issue)
 	if err != nil {
 		if errors.Is(err, ErrNoIssue) || errors.Is(err, store.ErrNoProject) {
-			return err
+			return orLost(r, err)
 		}
 		// An earlier try can have changed the issue, also one from before a restart of the Hub.
 		return fmt.Errorf("%w: %w", ErrUnsure, err)
@@ -257,7 +268,7 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 	}
 	if !strings.EqualFold(repo, r.Repo) || issue.Title != u.Title || !same(issue.Body, body) {
 		if issue.Digest(repo) != r.Digest {
-			return ErrIssueMoved
+			return orLost(r, ErrIssueMoved)
 		}
 		if err := d.Engine.Store.WriteRefinement(ctx, r.ID, u.Title, body); err != nil {
 			return fmt.Errorf("%w: %w", ErrUnsure, err) // an earlier try can still arrive
@@ -265,6 +276,11 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 		// With the mark that the Hub put there when it opened the issue, see MarkedIssue.
 		if err := d.GitHub.EditIssue(ctx, repo, r.Issue, u.Title, body+issue.mark); err != nil {
 			if h := new(Hindrance); errors.As(err, &h) {
+				if r.NewTitle == "" { // no earlier try was lost, so the issue is as it was
+					if err := d.Engine.Store.WriteRefinement(ctx, r.ID, "", ""); err != nil {
+						return fmt.Errorf("%w: %w", ErrUnsure, err)
+					}
+				}
 				return err
 			}
 			return fmt.Errorf("%w: %w", ErrUnsure, err) // the next look shows whether GitHub has done it

@@ -83,7 +83,7 @@ func (h *Hub) changeRefinement(w http.ResponseWriter, r *http.Request, token sto
 	if err != nil {
 		code, text := http.StatusBadGateway, "the Hub cannot do this at the moment: "+err.Error()
 		for _, refused := range []error{delivery.ErrIssueChanged, delivery.ErrIssueMoved, delivery.ErrNoIssue, delivery.ErrNoAnswer, delivery.ErrNoTitle, delivery.ErrTooLong,
-			delivery.ErrDelivered, delivery.ErrOnlyUpdated, store.ErrRefinementMoved, store.ErrNoRefinement, store.ErrNoProject, store.ErrChangeTime, store.ErrOtherChange} {
+			delivery.ErrDelivered, delivery.ErrOnlyUpdated, delivery.ErrUpdateLost, store.ErrRefinementMoved, store.ErrNoRefinement, store.ErrNoProject, store.ErrChangeTime, store.ErrOtherChange} {
 			if errors.Is(err, refused) {
 				code, text = http.StatusConflict, err.Error()
 			}

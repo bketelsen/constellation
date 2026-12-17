@@ -191,11 +191,13 @@ func TestAnUpdateThatGetsLost(t *testing.T) {
 		body  string
 		edits int
 	}{
-		"lost after it was made":  {func(_ *opener, edit func()) error { edit(); return errLost }, nil, delivery.ErrUnsure, nil, "New." + mark, 1},
-		"lost before it was made": {func(*opener, func()) error { return errLost }, nil, delivery.ErrUnsure, nil, "New." + mark, 2},
-		"refused":                 {func(*opener, func()) error { return &delivery.Hindrance{Why: "no"} }, nil, &delivery.Hindrance{}, nil, "New." + mark, 2},
-		"the Hub starts again":    {func(_ *opener, edit func()) error { edit(); return errLost }, func(o *opener) { o.desk = &delivery.Desk{Engine: o.engine, GitHub: o.gh} }, delivery.ErrUnsure, nil, "New." + mark, 1},
-		"somebody is faster":      {func(*opener, func()) error { return errLost }, func(o *opener) { o.put(delivery.OpenIssue{Title: "Menu", Body: "Theirs.", By: owner}) }, delivery.ErrUnsure, delivery.ErrIssueMoved, "Theirs.", 1},
+		"lost after it was made":               {func(_ *opener, edit func()) error { edit(); return errLost }, nil, delivery.ErrUnsure, nil, "New." + mark, 1},
+		"lost before it was made":              {func(*opener, func()) error { return errLost }, nil, delivery.ErrUnsure, nil, "New." + mark, 2},
+		"refused":                              {func(*opener, func()) error { return &delivery.Hindrance{Why: "no"} }, nil, &delivery.Hindrance{}, nil, "New." + mark, 2},
+		"the Hub starts again":                 {func(_ *opener, edit func()) error { edit(); return errLost }, func(o *opener) { o.desk = &delivery.Desk{Engine: o.engine, GitHub: o.gh} }, delivery.ErrUnsure, nil, "New." + mark, 1},
+		"somebody is faster":                   {func(*opener, func()) error { return errLost }, func(o *opener) { o.put(delivery.OpenIssue{Title: "Menu", Body: "Theirs.", By: owner}) }, delivery.ErrUnsure, delivery.ErrUpdateLost, "Theirs.", 1},
+		"closed before it comes again":         {func(_ *opener, edit func()) error { edit(); return errLost }, func(o *opener) { delete(o.gh.all, "acme/web#7") }, delivery.ErrUnsure, delivery.ErrUpdateLost, "", 1},
+		"refused, and then somebody is faster": {func(*opener, func()) error { return &delivery.Hindrance{Why: "no"} }, func(o *opener) { o.put(delivery.OpenIssue{Title: "Menu", Body: "Theirs.", By: owner}) }, &delivery.Hindrance{}, delivery.ErrIssueMoved, "Theirs.", 1},
 		"GitHub goes away, and the Hub starts again": {func(_ *opener, edit func()) error { edit(); return errLost }, func(o *opener) {
 			o.gh.down["acme/web"] = true
 			o.desk = &delivery.Desk{Engine: o.engine, GitHub: o.gh}
@@ -309,6 +311,23 @@ func TestTheEndOfARefinementWaitsForItsUpdate(t *testing.T) {
 	o.ok(o.desk.Update(ctx, o.update(id, "Menu", "New.", false)))
 	o.ok(<-ended)
 	if r, err := o.db.Refinement(ctx, id); err != nil || !r.Updated {
+		t.Errorf("%+v, %v", r, err)
+	}
+}
+
+// GitHub's answer to an update is lost, and then the owner refines the issue again: what the Hub wrote there is
+// nobody's words to keep.
+func TestRefiningAgainAfterALostUpdate(t *testing.T) {
+	o := newOpener(t)
+	o.put(delivery.OpenIssue{Title: "Menu", Body: "Old.", By: owner})
+	id := o.refine()
+	o.drafts("Menu", "New.")
+	o.gh.edit = func(edit func()) error { edit(); return errLost }
+	if err := o.desk.Update(ctx, o.update(id, "Menu", "New.", false)); !errors.Is(err, delivery.ErrUnsure) {
+		t.Errorf("%v", err)
+	}
+	o.put(delivery.OpenIssue{Title: "Menu", Body: "New.", By: owner, EditedBy: "robot[bot]"})
+	if r, err := o.db.Refinement(ctx, o.refine()); err != nil || r.Keeps != "" || r.ID == id {
 		t.Errorf("%+v, %v", r, err)
 	}
 }

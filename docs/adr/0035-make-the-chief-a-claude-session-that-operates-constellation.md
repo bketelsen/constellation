@@ -71,6 +71,6 @@
 
 ## References
 
-- Shapes: [Chief session](../design/chief-session.md), [Chief](../design/chief.md), [Web app](../design/web-app.md), [Hub core](../design/hub-core.md), [Deployment](../design/deployment.md), [Roadmap](../plans/roadmap.md#phase-5--the-chief)
+- Shapes: [Chief session](../design/chief-session.md), [Chief](../design/chief.md), [Web app](../design/web-app.md), [Hub core](../design/hub-core.md), [Deployment](../design/deployment.md), [Stewards](../design/stewards.md), [Roadmap](../plans/roadmap.md#phase-5--the-chief)
 - Builds on: [ADR-0018](0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0025](0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0027](0027-release-by-the-owners-tag-and-update-from-attested-archives.md), [ADR-0031](0031-let-the-owner-approve-what-weakens-a-project.md)
 - Beside it: [ADR-0036](0036-build-the-web-app-with-react-and-shadcn-ui.md) (the page)

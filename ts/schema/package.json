@@ -13,6 +13,7 @@
     "./plugin": "./src/plugin.gen.ts",
     "./runner": "./src/runner.gen.ts",
     "./snapshot": "./src/snapshot.gen.ts",
+    "./ulid": "./lib/ulid.ts",
     "./wire": "./lib/wire.ts"
   },
   "dependencies": {

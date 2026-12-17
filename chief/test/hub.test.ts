@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type Hub, now, tools } from "../src/hub.ts";
+
+const task = "01M9Z5WDFDYFVJEA317RDF5AG3";
+const clock = () => new Date("2026-12-16T12:00:00Z");
+
+/** A Hub that gives these answers in turn. */
+function setup(...answers: (Response | Error)[]) {
+  const asked: { url: string; init: RequestInit }[] = [];
+  const waited: number[] = [];
+  const hub: Hub = {
+    url: "http://hub",
+    token: "cst_chief_x",
+    fetch: async (url, init) => {
+      asked.push({ url: String(url), init: init! });
+      const next = answers.shift()!;
+      if (next instanceof Error) throw next;
+      return next;
+    },
+    wait: async (ms) => void waited.push(ms),
+  };
+  const use = async (name: string, input: object) => {
+    const found = tools(hub, clock).find((t) => t.name === name)!;
+    const { content, isError } = (await found.handler(input as never, {})) as { content: { text: string }[]; isError?: boolean };
+    return [isError ?? false, content[0]!.text];
+  };
+  return { asked, waited, hub, use };
+}
+
+test("a change whose answer got lost is asked again with the same id", async () => {
+  const { asked, waited, use } = setup(new Error("reset"), new Response("not sure", { status: 500 }), new Response("{}"));
+  assert.deepEqual(await use("cancel_delivery", { delivery: task }), [false, "{}"]);
+  assert.deepEqual([new Set(asked.map((a) => a.init.body)).size, waited], [1, [2_000, 4_000]]);
+  assert.match(String(asked[0]!.init.body), /^\{"changeId":"[0-9A-Z]{26}"\}$/);
+  assert.equal(new Headers(asked[0]!.init.headers).get("Authorization"), "Bearer cst_chief_x");
+});
+
+test("it says when nobody knows, and gives a refusal as it is", async () => {
+  const lost = setup(...Array.from({ length: 4 }, () => new Error("reset")));
+  assert.deepEqual(await lost.use("resume", {}), [true, "nobody knows whether the Hub has done it, so look before you try again: reset"]);
+  const no = setup(new Response("it has ended\n", { status: 409 }));
+  assert.deepEqual([await no.use("cancel_delivery", { delivery: task }), no.asked.length], [[true, "409 it has ended"], 1]);
+  const away = setup(new Error("refused"));
+  assert.deepEqual(await away.use("home", {}), [true, "the Hub does not answer: refused"]);
+});
+
+test("a transcript ends where the stream is quiet, and keeps its newest part", async () => {
+  const event = (n: number, text: string) => `id: ${n}\ndata: ${JSON.stringify({ type: "message.completed", data: { text } })}\n\n`;
+  const body = `${event(1, "old ")}${Array.from({ length: 30 }, (_, i) => event(i + 2, "x".repeat(5_000))).join("")}data: {"type":"text.delta"}\n\n${event(99, "the end")}: keepalive\n\n`;
+  const { asked, use } = setup(new Response(body));
+  const [failed, text] = (await use("read_transcript", { task })) as [boolean, string];
+  assert.deepEqual([failed, asked[0]!.url], [false, `http://hub/v1/events?stream=task/${task}`]);
+  assert.match(text, /^\(\d+ older events are left out\)\n[^]*\(cut\)[^]*the end"\}\}$/);
+  assert.ok(text.length < 61_000 && !text.includes("delta"));
+  assert.deepEqual(await setup(new Response(": connected\n\n")).use("read_transcript", { task }), [false, "this task has no transcript"]);
+});
+
+test("the state of now is there also without the Hub", async () => {
+  assert.equal(await now(setup(new Error("refused")).hub, clock), "<constellation>\nNow it is 2026-12-16T12:00:00.000Z.\nThe Hub could not be asked: the Hub does not answer: refused\n</constellation>");
+});

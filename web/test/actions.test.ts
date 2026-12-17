@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Actions, again, limit, perform, ulid, writing, unsure } from "../src/actions.ts";
+import { Actions, again, limit, perform, writing, unsure } from "../src/actions.ts";
+import { ulid } from "@constellation/schema/ulid";
 
 const settled = () => new Promise((done) => setImmediate(done));
 

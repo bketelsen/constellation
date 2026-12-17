@@ -220,7 +220,11 @@ func run(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("{\"url\":%q,\"code\":%q}\n", "http://"+s.address, code)
+	operate, err := auth.NewChief(ctx, s.db, "chief")
+	if err != nil {
+		return err
+	}
+	fmt.Printf("{\"url\":%q,\"code\":%q,\"chief\":%q}\n", "http://"+s.address, code, operate)
 	for lines := bufio.NewScanner(os.Stdin); lines.Scan(); fmt.Println("{}") {
 		c, err := parse(lines.Bytes())
 		if err == nil {

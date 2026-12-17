@@ -1,5 +1,6 @@
 // What the owner asks the Hub to do. The answer can get lost on the way, so the page sends the
 // same request with the same id until it knows the outcome. The Hub does it once (ADR-0022).
+import { ulid } from "@constellation/schema/ulid";
 import type { Env } from "./view.ts";
 
 export type Outcome =
@@ -46,15 +47,6 @@ export async function perform(send: (signal: AbortSignal) => Promise<Response>, 
     await new Promise<void>((done) => env.setTimer(done, Math.min(again, end - env.now())));
   }
   return { status: "unknown", text: "For an hour the Hub has not said whether it has done this, and this page does not ask any more." };
-}
-
-const digits = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
-/** An id with the time, as the Hub makes them. */
-export function ulid(now: number, random: Uint8Array = crypto.getRandomValues(new Uint8Array(16))): string {
-  let time = "";
-  for (let i = 0; i < 10; i++, now = Math.floor(now / 32)) time = digits[now % 32] + time;
-  return time + Array.from(random, (byte) => digits[byte % 32]).join("");
 }
 
 export interface Action {

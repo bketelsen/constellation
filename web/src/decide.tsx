@@ -1,5 +1,5 @@
 import type { Delivery } from "@constellation/schema/api";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Actions } from "./actions.ts";
 import { clean } from "./words.ts";
 
@@ -26,17 +26,17 @@ export function Decide({ value: d, fresh, actions }: { value: Delivery; fresh: b
     else if (was.current) (first.current && !first.current.disabled ? first : whole).current?.focus();
     was.current = sure;
   }, [sure]);
-  const said = <div role="status">{action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>;
+  const said = <div role="status">{action && <p className={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>;
   if (status.waitsFor === "nothing") return <section ref={whole} tabIndex={-1}>{said}</section>;
   const ready = status.state === "ready";
   const who = d.plan || ready ? "the coder" : "the agent";
   return (
-    <section class="decide" ref={whole} tabIndex={-1}>
+    <section className="decide" ref={whole} tabIndex={-1}>
       {status.waitsFor === "owner" && (
         <>
-          <label for="note">{ready ? "What must change?" : `A note for ${who}, if it needs one`}</label>
-          <textarea id="note" rows={3} maxLength={10_000} value={note} disabled={waits} onInput={(e) => actions.write(id, e.currentTarget.value)} />
-          <p class="quiet">This starts a full set of coding rounds.</p>
+          <label htmlFor="note">{ready ? "What must change?" : `A note for ${who}, if it needs one`}</label>
+          <textarea id="note" rows={3} maxLength={10_000} value={note} disabled={waits} onChange={(e) => actions.write(id, e.currentTarget.value)} />
+          <p className="quiet">This starts a full set of coding rounds.</p>
           <p><button type="button" disabled={off || (ready && note.trim() === "")} onClick={retry}>{ready ? "Send it back" : "Let it go on"}</button></p>
         </>
       )}
@@ -45,12 +45,12 @@ export function Decide({ value: d, fresh, actions }: { value: Delivery; fresh: b
           <>
             <p ref={question} tabIndex={-1}>Cancel this delivery? Its work stops, and a pull request stays open.</p>
             <p>
-              <button type="button" class="bad" disabled={off} onClick={cancel}>Yes, cancel it</button>{" "}
-              <button type="button" class="plain" onClick={() => setSure(false)}>No</button>
+              <button type="button" className="bad" disabled={off} onClick={cancel}>Yes, cancel it</button>{" "}
+              <button type="button" className="plain" onClick={() => setSure(false)}>No</button>
             </p>
           </>
         )
-        : <p><button type="button" class="plain" ref={first} disabled={off} onClick={() => setSure(true)}>Cancel this delivery</button></p>}
+        : <p><button type="button" className="plain" ref={first} disabled={off} onClick={() => setSure(true)}>Cancel this delivery</button></p>}
       {said}
     </section>
   );

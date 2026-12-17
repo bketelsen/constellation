@@ -6,7 +6,7 @@ Living document. Rationale:
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (browsers).
 Contracts: [api.schema.json](../../schema/api.schema.json). The types come with the step that builds them.
 
-**Planned.** Nothing of this exists yet. What runs today is the [chief of ADR-0030](chief.md), until [step 6](#steps) replaces it.
+**Being built.** Step 1 is done: the web app uses React. What runs today is the [chief of ADR-0030](chief.md), until [step 6](#steps) replaces it.
 Each step updates this document.
 
 ## Overview
@@ -103,8 +103,8 @@ and pull requests lead to their pages.
 
 Each is a pull request or a few, and leaves something that works.
 
-1. **React and shadcn/ui** for the web app, with the pages that exist. *Done when:* all browser tests pass without a change of what they look for.
-2. **The service and the chat:** the session, the socket, the events, stop, resume, and the page. It has no tools of the Hub yet. *Done when:* a conversation goes on
+1. **React** for the web app, with the pages that exist (done). *Done when:* all browser tests pass without a change of what they look for.
+2. **The service and the chat:** the session, the socket, the events, stop, resume, and the page, with Tailwind CSS and the chat components of shadcn/ui. It has no tools of the Hub yet. *Done when:* a conversation goes on
    over a lost connection, a reload and a restart of each of the two services (tests).
 3. **Operating:** the token `chief` and the tools of the Hub that need no tap. *Done when:* a request in the chat starts a delivery, and the Hub refuses this token
    each endpoint that is not for it (test of all endpoints).

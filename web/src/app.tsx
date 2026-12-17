@@ -1,4 +1,6 @@
-import { type ComponentChild, render } from "preact";
+import type { ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
 import type { Chief, Delivery, Home, Issue, IssueList, MergeRules, ProjectProposalPage, Refinement } from "@constellation/schema/api";
 import { Actions } from "./actions.ts";
 import { ChiefPage } from "./chief.tsx";
@@ -15,6 +17,7 @@ import { badge, opened } from "./push.tsx";
 import { clean, deliveryIn, groups, issueIn, opens, pairingCode, refinementIn } from "./words.ts";
 
 const root = document.getElementById("app")!;
+const tree = createRoot(root);
 
 let notice: string | undefined;
 /** The version of the app that this page has loaded. */
@@ -28,7 +31,7 @@ let moved = false;
 const actions = new Actions(env, sessionStorage, change, () => draw(), () => view?.ask());
 
 /** Makes the view of a page, which then gets the answers and the signals. While moves says so, it asks again after a second. */
-function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<Answer<T>>, page: (shown: Shown<T>) => ComponentChild, title: (value: T) => string, moves?: (value: T) => boolean): void {
+function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<Answer<T>>, page: (shown: Shown<T>) => ReactNode, title: (value: T) => string, moves?: (value: T) => boolean): void {
   view?.close();
   let shown: Shown<T> = { fresh: false };
   const turns = new WeakMap<T, number>();
@@ -55,7 +58,7 @@ function show<T extends { app: string }>(ask: (signal: AbortSignal) => Promise<A
   view = mine;
   draw = () => {
     document.title = shown.value ? title(shown.value) : "Constellation";
-    render(page(shown), root);
+    flushSync(() => tree.render(page(shown))); // the focus below needs what it draws
     // What had the focus went away with the page before. Without this a screen reader says nothing.
     if (moved && (shown.value || shown.refused)) {
       moved = false;

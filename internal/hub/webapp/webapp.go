@@ -4,6 +4,7 @@ package webapp
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 //go:embed all:dist
@@ -41,7 +43,9 @@ type file struct {
 
 // App is the web app. The zero value has no files.
 type App struct {
-	files   map[string]file
+	files map[string]file
+	// packed has the large files a second time, compressed, for a phone with a slow connection.
+	packed  map[string]file
 	version string
 }
 
@@ -55,7 +59,7 @@ func New(hubd string) App {
 }
 
 func read(from fs.FS, hubd string) App {
-	app := App{files: map[string]file{}}
+	app := App{files: map[string]file{}, packed: map[string]file{}}
 	all := sha256.New()
 	for _, name := range slices.Sorted(maps.Keys(types)) {
 		body, err := fs.ReadFile(from, name)
@@ -65,6 +69,13 @@ func read(from fs.FS, hubd string) App {
 		sum := sha256.Sum256(body)
 		all.Write(sum[:])
 		app.files[name] = file{body, `"` + hex.EncodeToString(sum[:8]) + `"`}
+	}
+	for _, name := range []string{"app.js", "app.css"} {
+		var to bytes.Buffer
+		w, _ := gzip.NewWriterLevel(&to, gzip.BestCompression) // the level is a valid one
+		_, _ = w.Write(app.files[name].body)                   // a buffer takes everything
+		_ = w.Close()
+		app.packed[name] = file{to.Bytes(), strings.TrimSuffix(app.files[name].tag, `"`) + `-gzip"`}
 	}
 	// An open page compares this with what the Hub says, so another hubd makes it reload, and its footer is right.
 	all.Write([]byte("\x00" + hubd))
@@ -100,6 +111,13 @@ func (a App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		http.NotFound(w, r)
 		return
+	}
+	if small, ok := a.packed[name]; ok {
+		header.Set("Vary", "Accept-Encoding")
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			header.Set("Content-Encoding", "gzip")
+			f = small
+		}
 	}
 	header.Set("Content-Type", types[name])
 	if name == "sw.js" {

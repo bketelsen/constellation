@@ -1,5 +1,5 @@
 import type { Issue, IssueList } from "@constellation/schema/api";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Actions } from "./actions.ts";
 import { Card, Link, type Now, Time } from "./card.tsx";
 import { issuePath } from "./hub.ts";
@@ -10,24 +10,24 @@ import { clean, refinementStates, states } from "./words.ts";
 export function IssuesPage({ value: list, now }: { value: IssueList; now: Now }) {
   return (
     <main>
-      <h1 class="summary" tabIndex={-1}>Which issue should start?</h1>
+      <h1 className="summary" tabIndex={-1}>Which issue should start?</h1>
       {list.projects.length === 0 && <p>No project has a repository at GitHub. Add one with <code>hub project apply</code>.</p>}
       {list.projects.map((p) => (
         <section key={p.project}>
-          <h2>{p.project} <span class="quiet">{p.repo}</span></h2>
-          {p.error && <p class="notice text">{p.repo ? "GitHub does not answer for this one" : "The Hub cannot read this project"}: {clean(p.error)}</p>}
-          {!p.error && p.issues.length === 0 && <p class="quiet">No open issue.</p>}
+          <h2>{p.project} <span className="quiet">{p.repo}</span></h2>
+          {p.error && <p className="notice text">{p.repo ? "GitHub does not answer for this one" : "The Hub cannot read this project"}: {clean(p.error)}</p>}
+          {!p.error && p.issues.length === 0 && <p className="quiet">No open issue.</p>}
           {p.issues.length > 0 && (
-            <ul class="steps">
+            <ul className="steps">
               {p.issues.map((i) => (
                 <li key={i.number}>
                   <a href={i.delivery ? `#delivery/${i.delivery.id}` : i.refinement ? `#refine/${i.refinement.id}` : `#issue/${p.project}/${i.number}`}>{clean(i.title)}</a>
-                  <span class="quiet about">#{i.number}, <Time at={i.createdAt} now={now} />{i.delivery && `. It has a delivery: ${states[i.delivery.status.state]}`}{!i.delivery && i.refinement && `. ${refinementStates[i.refinement.state]}`}</span>
+                  <span className="quiet about">#{i.number}, <Time at={i.createdAt} now={now} />{i.delivery && `. It has a delivery: ${states[i.delivery.status.state]}`}{!i.delivery && i.refinement && `. ${refinementStates[i.refinement.state]}`}</span>
                 </li>
               ))}
             </ul>
           )}
-          {p.more && <p class="quiet">These are the newest {p.issues.length}. <Link to={`https://github.com/${p.repo}/issues`}>All issues</Link></p>}
+          {p.more && <p className="quiet">These are the newest {p.issues.length}. <Link to={`https://github.com/${p.repo}/issues`}>All issues</Link></p>}
         </section>
       ))}
     </main>
@@ -69,27 +69,27 @@ export function Approve({ value, now, actions, small }: { value: Issue; now: Now
   return (
     <>
       <article>
-        <p class="top">
+        <p className="top">
           <Link to={`https://github.com/${shown.repo}/issues/${shown.number}`}>{shown.repo}#{shown.number}</Link>
-          <span class="quiet">{clean(shown.by)}, <Time at={shown.createdAt} now={now} /></span>
-          {shown.level && <span class="quiet">{shown.level}</span>}
+          <span className="quiet">{clean(shown.by)}, <Time at={shown.createdAt} now={now} /></span>
+          {shown.level && <span className="quiet">{shown.level}</span>}
         </p>
         {small ? <h3 tabIndex={-1} ref={title}>{clean(shown.title)}</h3> : <h1 tabIndex={-1} ref={title}>{clean(shown.title)}</h1>}
-        {shown.body === "" ? <p class="quiet">It has no text.</p> : <p class="text">{clean(shown.body)}</p>}
+        {shown.body === "" ? <p className="quiet">It has no text.</p> : <p className="text">{clean(shown.body)}</p>}
       </article>
       {changed && (
-        <p class="notice" role="status">
-          {read.repo === value.repo ? "This issue has changed since you opened it." : `The project has another repository since you opened this issue: ${value.repo}.`} <button type="button" class="plain" onClick={showNew}>Show the new text</button>
+        <p className="notice" role="status">
+          {read.repo === value.repo ? "This issue has changed since you opened it." : `The project has another repository since you opened this issue: ${value.repo}.`} <button type="button" className="plain" onClick={showNew}>Show the new text</button>
         </p>
       )}
       {!value.delivery && (
-        <section class="decide">
-          <p class="quiet">Agents get exactly this title and text, and work on it until a pull request is ready for you.</p>
+        <section className="decide">
+          <p className="quiet">Agents get exactly this title and text, and work on it until a pull request is ready for you.</p>
           <p><button type="button" disabled={now === undefined || changed || waits} onClick={start}>Start this</button></p>
         </section>
       )}
       {!value.delivery && !small && <Refine project={value.project} number={value.number} digest={read.digest} line={value.refinement} off={now === undefined || changed} actions={actions} />}
-      <div role="status">{action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>
+      <div role="status">{action && <p className={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>
     </>
   );
 }

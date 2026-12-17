@@ -1,7 +1,7 @@
 // The notifications of this browser (ADR-0024): the switch on the home page, and the number on the
 // app's icon. sw.ts shows them.
 import type { PushState } from "@constellation/schema/api";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "react";
 
 type State = "asking" | "on" | "off" | "blocked" | "missing" | "none" | "earlier" | "unknown";
 
@@ -129,19 +129,19 @@ export function Notifications() {
   }, []);
   if (state === "none") return null;
   return (
-    <section class="notifications">
+    <section className="notifications">
       <h2>Notifications</h2>
-      {problem && <p class="bad text" role="status">{problem}</p>}
-      {state === "asking" && <p class="quiet">Asking.</p>}
-      {state === "missing" && <p class="quiet">{onHomeScreenOnly()
+      {problem && <p className="bad text" role="status">{problem}</p>}
+      {state === "asking" && <p className="quiet">Asking.</p>}
+      {state === "missing" && <p className="quiet">{onHomeScreenOnly()
         ? "On this device only an app on the home screen has them: add this page to the home screen, and open it there. If it asks, pair it once more."
         : "This browser has none."}</p>}
-      {state === "blocked" && <p class="quiet">This browser blocks them for this page. Its settings can allow them.</p>}
+      {state === "blocked" && <p className="quiet">This browser blocks them for this page. Its settings can allow them.</p>}
       {/* Turning them on ends what is there, so first it must be known. */}
-      {state === "unknown" && <p>The Hub does not say whether they are on. <button type="button" class="plain" onClick={() => void then()}>Ask again</button></p>}
-      {state === "earlier" && <p>This browser may still get them from when it was paired before. <button type="button" class="plain" onClick={() => void then(turnOff)}>Turn off</button></p>}
-      {(state === "off" || state === "earlier") && <p><button type="button" class="plain" onClick={() => void then(turnOn)}>Tell me when a delivery needs me</button></p>}
-      {state === "on" && <p>This browser tells you when a delivery is ready or has stopped. <button type="button" class="plain" onClick={() => void then(turnOff)}>Turn off</button></p>}
+      {state === "unknown" && <p>The Hub does not say whether they are on. <button type="button" className="plain" onClick={() => void then()}>Ask again</button></p>}
+      {state === "earlier" && <p>This browser may still get them from when it was paired before. <button type="button" className="plain" onClick={() => void then(turnOff)}>Turn off</button></p>}
+      {(state === "off" || state === "earlier") && <p><button type="button" className="plain" onClick={() => void then(turnOn)}>Tell me when a delivery needs me</button></p>}
+      {state === "on" && <p>This browser tells you when a delivery is ready or has stopped. <button type="button" className="plain" onClick={() => void then(turnOff)}>Turn off</button></p>}
     </section>
   );
 }

@@ -1,6 +1,6 @@
 // What the Hub may merge by itself (ADR-0025).
 import type { DeliverySummary, MergeBranch, MergeLevel, MergeRules, MergeTry } from "@constellation/schema/api";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "react";
 import { type Actions, unsure } from "./actions.ts";
 import { type Now, Time } from "./card.tsx";
 import { clean } from "./words.ts";
@@ -10,8 +10,8 @@ const levels: Record<MergeLevel, string> = { L3: "L3 and L4", L4: "L4" };
 export function RulesPage({ value: rules, now, actions }: { value: MergeRules; now: Now; actions: Actions }) {
   return (
     <main>
-      <h1 class="summary" tabIndex={-1}>What may the Hub merge by itself?</h1>
-      <p class="quiet">
+      <h1 className="summary" tabIndex={-1}>What may the Hub merge by itself?</h1>
+      <p className="quiet">
         Without a rule, nothing. With one, the Hub merges what becomes ready from then on, after the gates, the checks, the review and CI, when
         nobody at GitHub asks for changes. L1 and L2 are always yours. So is a commit that no coder made, and a change when a label on its issue or pull request asks for a stricter level than the rule. The Hub cannot tell what a check tests, so let GitHub require the ones that matter.
       </p>
@@ -43,12 +43,12 @@ function Branch({ b, now, actions }: { b: MergeBranch; now: Now; actions: Action
   };
   return (
     <section ref={whole} tabIndex={-1} aria-label={`${b.repo} ${clean(b.base)}`}>
-      <h2>{b.repo} <span class="quiet">{clean(b.base)}</span></h2>
+      <h2>{b.repo} <span className="quiet">{clean(b.base)}</span></h2>
       {b.rule
         ? (
           <>
-            <p><b class="bad">The Hub merges {levels[b.rule.upTo]}</b> into {clean(b.base)} without asking you. Turned on <Time at={b.rule.at} now={now} /> in the browser {clean(b.rule.browser)}.</p>
-            {b.projects.length === 0 && <p class="quiet">No project has this branch now.</p>}
+            <p><b className="bad">The Hub merges {levels[b.rule.upTo]}</b> into {clean(b.base)} without asking you. Turned on <Time at={b.rule.at} now={now} /> in the browser {clean(b.rule.browser)}.</p>
+            {b.projects.length === 0 && <p className="quiet">No project has this branch now.</p>}
             <p><button type="button" disabled={off} onClick={() => set()}>Turn it off</button></p>
           </>
         )
@@ -57,8 +57,8 @@ function Branch({ b, now, actions }: { b: MergeBranch; now: Now; actions: Action
           <>
             <p ref={question} tabIndex={-1}>From now on the Hub merges {levels[wanted]} into {clean(b.base)} of {b.repo}, and nobody reads the change before. Turn this on?</p>
             <p>
-              <button type="button" class="bad" disabled={off} onClick={() => set(wanted)}>Yes, turn it on</button>{" "}
-              <button type="button" class="plain" onClick={() => setWanted(undefined)}>No</button>
+              <button type="button" className="bad" disabled={off} onClick={() => set(wanted)}>Yes, turn it on</button>{" "}
+              <button type="button" className="plain" onClick={() => setWanted(undefined)}>No</button>
             </p>
           </>
         )
@@ -66,12 +66,12 @@ function Branch({ b, now, actions }: { b: MergeBranch; now: Now; actions: Action
           <>
             <p>{now === undefined || unsure(action) ? "Whether the Hub merges here is not known now." : "The Hub merges nothing here."}</p>
             <p>
-              <button type="button" class="plain" ref={first} disabled={off} onClick={() => setWanted("L4")}>Let it merge L4</button>{" "}
-              <button type="button" class="plain" disabled={off} onClick={() => setWanted("L3")}>Let it merge L3 and L4</button>
+              <button type="button" className="plain" ref={first} disabled={off} onClick={() => setWanted("L4")}>Let it merge L4</button>{" "}
+              <button type="button" className="plain" disabled={off} onClick={() => setWanted("L3")}>Let it merge L3 and L4</button>
             </p>
           </>
         )}
-      <div role="status">{action && action.state !== "done" && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>
+      <div role="status">{action && action.state !== "done" && <p className={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>
     </section>
   );
 }
@@ -82,12 +82,12 @@ export function Merges({ list, status, now }: { list: MergeTry[]; status: Delive
   return (
     <section>
       <h2>Merging by rule</h2>
-      <ul class="steps">
+      <ul className="steps">
         {list.map((m) => (
           <li key={m.head}>
             <code>{m.head.slice(0, 12)}</code>: {m.askedAt ? <>the Hub asked GitHub to merge it <Time at={m.askedAt} now={now} /></> : m.refused || m.head !== status.head || status.state !== "verifying" ? "not merged by the Hub" : "the Hub is about to merge it"}
-            {m.refused && <span class="text">{`. It is yours: ${clean(m.refused)}`}</span>}
-            <span class="quiet about">By your rule for {levels[m.rule.upTo]}, turned on <Time at={m.rule.at} now={now} /> in the browser {clean(m.rule.browser)}</span>
+            {m.refused && <span className="text">{`. It is yours: ${clean(m.refused)}`}</span>}
+            <span className="quiet about">By your rule for {levels[m.rule.upTo]}, turned on <Time at={m.rule.at} now={now} /> in the browser {clean(m.rule.browser)}</span>
           </li>
         ))}
       </ul>

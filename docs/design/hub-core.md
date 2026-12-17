@@ -409,8 +409,8 @@ that says who can read its messages on the way, and joins the list of channels i
 the order of `GET /v1/deliveries`, the last 10 that have ended, the [drain](#draining-the-hub),
 whether the Hub moves deliveries, whether it has [a chief](#the-chief), how many runners are connected, the version of the app's
 files, and in `proposals` the [changes of projects that wait for an
-approval](#changes-that-need-an-approval), which is left out when there is none. `chiefOrder` is there while an
-[order of the chief](chief.md#the-order) can be put back. The deliveries, the drain, the proposals and that order are from one moment of the database, whose time is in the answer.
+approval](#changes-that-need-an-approval), which is left out when there is none. `taps` has [what the chief has asked the owner for](#taps-in-the-api), left out in the same way. `chiefOrder` is there while an
+[order of the chief](chief.md#the-order) can be put back. The deliveries, the drain, the proposals, the taps and that order are from one moment of the database, whose time is in the answer.
 
 `otherPulls` has the open pull requests that belong to no open delivery, for the repository of each
 project at GitHub, at most the newest 100 of each:
@@ -562,6 +562,21 @@ Only a paired browser can use these, for the same reason as [issues](#issues-in-
 - When a 200 comes, no merge by the rule before is on its way, except one that GitHub never answered. So the answer can take as long as GitHub needs for the
   one that was.
 - `merges` of a `Delivery` says what rules did about its commits.
+
+### Taps in the API
+
+What the [chief](chief-session.md#what-needs-a-tap) has asked the owner for. Only a paired browser decides.
+
+| Request | Who | Answer |
+| --- | --- | --- |
+| `POST /v1/taps` with a `NewTap` | the token of the kind `chief` | 200 with the `Tap`, also when the same one waits already. Nothing has happened then. 400 or 409: it cannot be asked for, with the reason. 404: the Hub was started without `-deliveries` |
+| `GET /v1/taps` | a paired browser or that token | 200 with a `TapList`: those that wait, and those decided in the last 24 hours |
+| `GET /v1/taps/{tap}` | the same | 200 with a `TapPage`, the card: what GitHub says now, and why it cannot be done when it cannot. 404: there is none. 502: GitHub cannot be asked |
+| `POST /v1/taps/{tap}/approve` with a `DecideTap` | a paired browser | 200 with the `TapPage`: it is done. 403: a token. 409: it cannot be done now, with the reason, or was decided already. 500: the Hub cannot tell whether it is done |
+| `POST /v1/taps/{tap}/reject` with the same | a paired browser | 200 with the `TapPage`: nothing was done. 403 and 409 as above |
+
+- The [id of a change](#deliveries-in-the-api) has the same rules here.
+- `taps` of a `Home` and of a `Chat` has those that wait.
 
 ### Old transcripts
 

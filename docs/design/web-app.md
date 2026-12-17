@@ -61,10 +61,11 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
   - The Hub reads them [in the background](hub-core.md#the-home-page), so the group has a time
     of its own. One that was merged a moment ago can still be there for a minute or two.
   - They do not count as work that needs the owner, in the sentence at the top or in the title.
+- **The chief asks** has a card for each thing that [needs a tap](chief-session.md#what-needs-a-tap): a merge or a merge rule. It comes first, only when there are some, and they count as work that needs the owner.
 - **Changes of projects** that [need an approval](hub-core.md#changes-that-need-an-approval) come before these
   groups, oldest first, and only when there are some. Each says which project it is, what it allows
   more, and who asked.
-- The first thing on the page is a sentence: `2 need you, 1 is moving`. It counts these changes too. The
+- The first thing on the page is a sentence: `2 need you, 1 is moving`. It counts these cards and changes too. The
   same number is in the title of the page. The number on the app's icon counts deliveries only, as
   [a notification](#notifications) sets it.
 - **When the app is not connected,** a bar says since when, and each time on the page is the
@@ -78,7 +79,7 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
   because work then stands still for a reason that no single card explains.
 
 **The chat,** `/#chat`, is there when [the Hub knows a service of the chief](chief-session.md#between-the-page-and-the-service), and then takes the place of the chief's page. It
-follows the conversation as its events come, keeps what was typed and not sent, and shows the tool calls folded.
+follows the conversation as its events come, keeps what was typed and not sent, and shows the tool calls folded. At its end are the cards of what the chief asks the owner for, and the changes of projects that wait.
 
 **The chief's page,** `/#chief`, is there when [the Hub has a chief](chief.md#the-program). The owner asks a
 question and reads the answer while it is written. A delivery or a waiting change of a project

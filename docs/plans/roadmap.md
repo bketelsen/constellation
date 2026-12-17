@@ -145,7 +145,7 @@ answer made up for the trial it had a whole draft 34 s later. Nothing was change
 
 **Next:** on 2026-12-16 the owner asked for another chief than this one: a mostly unrestricted Claude session in the web app that operates Constellation
 ([ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md)), with the chat interface of shadcn/ui ([ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md)). The design with
-its six steps is in [Chief session](../design/chief-session.md). It replaces the chief above. Its first four steps are built: the web app uses React, and there is a chat with a session that has all tools of Claude Code and those of the Hub, and opens pull requests of its own. It cannot be installed yet.
+its six steps is in [Chief session](../design/chief-session.md). It replaces the chief above. Its first five steps are built: the web app uses React, and there is a chat with a session that has all tools of Claude Code and those of the Hub, opens pull requests of its own, and asks the owner for a tap before a merge or a merge rule. It cannot be installed yet.
 
 - The chief reads deliveries and projects through tools of the Hub, and cites the record it
   answers from. Proposals come with Phase 6.

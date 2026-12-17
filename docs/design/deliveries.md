@@ -196,8 +196,8 @@ round, before a pull request opens and before a reviewer spends anything.
 
 ### Merging by a rule
 
-Without a rule the Hub merges nothing, and there is none until the owner turns one on in the
-[web app](web-app.md#merge-rules). All conditions and the reasons are in
+Without a rule the Hub merges nothing by itself, and there is none until the owner turns one on in the
+[web app](web-app.md#merge-rules), or taps the [card](chief-session.md#what-needs-a-tap) of one that the chief has asked for. The same kind of card merges one pull request once. All conditions and the reasons are in
 [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md). In short:
 
 - **A rule** is for one branch of one repository and goes up to `L4`, or up to `L3` for both. `L1` and `L2` are always the

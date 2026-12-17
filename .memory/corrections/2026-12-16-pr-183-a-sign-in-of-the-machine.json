@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "A wrapper that gives a program a weak token also has to take the stronger sign-ins away that the program finds by itself: variables of the environment and its stored settings.",
+  "evidence": "bketelsen/constellation#183, cross-review of head 46f324a",
+  "promoted_to": "chief/test/github.test.ts"
+}

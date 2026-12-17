@@ -29,13 +29,14 @@ test("git and gh sign in with what the service gives them", async (t) => {
   t.after(() => server.close());
   // A gh of the machine that says what it got.
   mkdirSync(join(dir, "machine"));
-  writeFileSync(join(dir, "machine", "gh"), '#!/bin/sh\necho "${GH_TOKEN:-none} $*"\nexit 3\n');
+  writeFileSync(join(dir, "machine", "gh"), '#!/bin/sh\necho "${GH_TOKEN:-none}${GITHUB_TOKEN}${GH_ENTERPRISE_TOKEN}${GITHUB_ENTERPRISE_TOKEN}${GH_HOST} ${GH_CONFIG_DIR##*/} $*"\nexit 3\n');
   chmodSync(join(dir, "machine", "gh"), 0o755);
-  const env = { ...process.env, HOME: dir, PATH: `${join(dir, "machine")}:${process.env.PATH}` };
+  const env = { ...process.env, GITHUB_TOKEN: "of-the-machine", GH_ENTERPRISE_TOKEN: "x", GITHUB_ENTERPRISE_TOKEN: "x", GH_HOST: "github.example.com", HOME: dir, PATH: `${join(dir, "machine")}:${process.env.PATH}` };
   Object.assign(env, install(join(dir, "bin"), socket, hub, env));
   const run = (program: string, args: string[], input = "", cwd = dir) =>
     new Promise<string>((done) => {
       const child = execFile(program, args, { env, cwd }, (error, out, err) => done(`${error?.code ?? 0} ${out}${err}`.trim()));
+      child.stdin!.on("error", () => {}); // it has ended and read nothing
       child.stdin!.end(input);
     });
   const fill = (host: string, path: string) => run("git", ["credential", "fill"], `protocol=https\nhost=${host}\npath=${path}\n\n`);
@@ -46,6 +47,7 @@ test("git and gh sign in with what the service gives them", async (t) => {
   assert.match(await fill("github.com", "acme/web.git"), /password=ghs_2$/);
   assert.match(await fill("127.0.0.1:8484", "v1/git/acme/web.git"), /username=chief\npassword=cst_chief_x$/);
   for (const host of ["example.com", "github.com.example.com"]) assert.doesNotMatch(await fill(host, "acme/web.git"), /password/);
+  assert.doesNotMatch(await run("git", ["credential", "fill"], "protocol=http\nhost=github.com\npath=acme/web.git\n\n"), /password/);
   assert.equal(asked[0], "http://127.0.0.1:8484/v1/github/acme/web/access");
 
   const work = join(dir, "work");
@@ -53,10 +55,10 @@ test("git and gh sign in with what the service gives them", async (t) => {
   await run("git", ["remote", "add", "origin", "git@github.com:acme/web.git"], "", work);
   assert.equal(await run("git", ["remote", "get-url", "origin"], "", work), "0 https://github.com/acme/web.git");
   assert.equal(await run("git", ["remote", "get-url", "--push", "origin"], "", work), "0 http://127.0.0.1:8484/v1/git/acme/web.git");
-  assert.equal(await run("gh", ["pr", "list"], "", work), "3 ghs_2 pr list");
-  assert.equal(await run("gh", ["pr", "list", "-R", "acme/web"]), "3 ghs_2 pr list -R acme/web");
+  assert.equal(await run("gh", ["pr", "list"], "", work), "3 ghs_2 gh-config pr list");
+  assert.equal(await run("gh", ["pr", "list", "-R", "acme/web"]), "3 ghs_2 gh-config pr list -R acme/web");
   assert.match(await run("gh", ["pr", "list", "-R", "other/x"]), /the chief's service gives no sign-in/);
-  assert.equal(await run("gh", ["version"]), "3 none version");
+  assert.equal(await run("gh", ["version"]), "3 none gh-config version");
 });
 
 test("which repository a command of gh is about", () => {
@@ -73,5 +75,7 @@ test("which repository a command of gh is about", () => {
     [["repo", "view", "acme/web"], "acme/web"],
     [["issue", "comment", "7", "--body", "look at either/or"], "acme/here"],
   ] as [string[], string][]) assert.equal(about(args, here), want, args.join(" "));
+  assert.equal(about(["pr", "list"], here, "acme/web"), "acme/web");
+  assert.equal(about(["pr", "list"], here, "github.com/acme/web"), "acme/web");
   assert.equal(about(["version"], () => ""), undefined);
 });

@@ -123,7 +123,7 @@ but the title of a pull request can be the chief's, or a stranger's, and stands 
   branches below `chief/` pass, all or none, and Git shows the reason for a refusal. The chief can also force and delete them. GitHub itself refuses a changed workflow, because this token has no right to `workflows`.
 - **`git` and `gh` as they are:** the environment of the session has a helper of git that asks the service for the sign-in, a setting that sends each push for `github.com` to the Hub, and a `gh` that finds the
   repository of the command, as `gh` does, and starts the real one with a token. Both are small programs in `bin/` of the service's home.
-- **Only the projects' repositories,** as for a runner. For others `git` reads without a sign-in, and `gh` does not start.
+- **Only the projects' repositories,** as for a runner. For others `git` reads without a sign-in, and `gh` does not start. No sign-in of the machine is used, and a token for GitHub goes only to an `https` address.
 - **What it can do with that** beside its own pull requests, as each App with these rights: write, close and label issues and pull requests of these repositories, also those of a delivery, and approve a pull request. So a rule of
   GitHub that asks for a review must not count the App's, and "Allow auto-merge" stays off in a repository whose rules do not wait for the owner. The workflows of a repository that run for a pushed branch run for those of the chief too, with what they may.
 - **The session could read these tokens,** and that for the Hub. They open nothing that its tools do not.

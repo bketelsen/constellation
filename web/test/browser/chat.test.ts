@@ -165,6 +165,8 @@ test("the service ends and comes back", async () => {
   await button("Send").click();
   await shows("the chief's service does not answer");
   assert.equal(await field().inputValue(), "Are you there?");
+  await button("Send").click(); // and the same again
+  await page.waitForFunction(() => document.querySelector("textarea")!.value === "Are you there?", undefined, { timeout: 5_000 });
   await up();
   await shows("The service of the chief ended in the middle.");
   await until(() => agents.length === 2 && agent().said.length === 1);

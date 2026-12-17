@@ -236,7 +236,7 @@ test("a damaged file stops no other conversation", async (t) => {
     await agents.at(-1)!.result();
   }
   first.close();
-  appendFileSync(join(folder, `${one}.jsonl`), '{"seq":\n');
+  appendFileSync(join(folder, `${one}.jsonl`), '{"seq":3,"at":"2026-12-16T12:00:00Z","kind":"message","text":7}\n');
   const second = service();
   second.recover();
   assert.deepEqual(second.state().conversations.map((c) => c.id), [two]);

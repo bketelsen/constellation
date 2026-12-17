@@ -103,6 +103,7 @@ function Talk({ id, known, elsewhere, ask }: { id: string; known: boolean; elsew
   const conversation = useRef(new Conversation()).current;
   const [sent, setSent] = useState<Sent[]>(() => JSON.parse(sessionStorage.getItem(`chat:${id}`) ?? "[]"));
   const [problem, setProblem] = useState<string>();
+  const [returned, setReturned] = useState(0); // how often words went back into the field
   const [trying, setTrying] = useState<string>(); // the message whose first try has failed
   const [sentOne, setSentOne] = useState(false);
   const begun = known || sentOne; // the service has the conversation
@@ -173,6 +174,7 @@ function Talk({ id, known, elsewhere, ask }: { id: string; known: boolean; elsew
         setProblem((await response.text()).trim());
         sessionStorage.setItem(`chat-words:${id}`, [sessionStorage.getItem(`chat-words:${id}`) ?? "", ...all.current.filter((m) => !conversation.messages.has(m.id)).map((m) => m.text)].filter(Boolean).join("\n\n"));
         keep(() => []);
+        setReturned((n) => n + 1);
       } else {
         setTrying(next.id);
         timer = setTimeout(() => void send(), resend);
@@ -206,13 +208,13 @@ function Talk({ id, known, elsewhere, ask }: { id: string; known: boolean; elsew
         {problem && <p role="alert" className={`${note} mx-0 mb-2`}>{clean(problem)}</p>}
         {next && trying === next.id && <p role="status" className={`${note} mx-0 mb-2`}>Not sent yet. Trying again.</p>}
         {elsewhere && <p className="mb-2 text-sm text-muted-foreground">The chief works in <a className="inline-flex min-h-11 items-center text-primary underline" href={`#chat/${elsewhere}`}>another conversation</a>.</p>}
-        <Field id={id} works={conversation.works} returned={problem} send={(text) => keep((now) => [...now, { id: crypto.randomUUID(), text }])} />
+        <Field id={id} works={conversation.works} returned={returned} send={(text) => keep((now) => [...now, { id: crypto.randomUUID(), text }])} />
       </div>
     </>
   );
 }
 
-function Field({ id, works, returned, send }: { id: string; works: boolean; returned: string | undefined; send: (text: string) => void }) {
+function Field({ id, works, returned, send }: { id: string; works: boolean; returned: number; send: (text: string) => void }) {
   const place = `chat-words:${id}`;
   const [text, setText] = useState(() => sessionStorage.getItem(place) ?? "");
   const [stopping, setStopping] = useState(false);

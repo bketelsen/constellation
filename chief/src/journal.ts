@@ -22,7 +22,8 @@ export class Journal {
     const whole = text.slice(0, text.lastIndexOf("\n") + 1);
     for (const line of whole.split("\n").slice(0, -1)) {
       const event = JSON.parse(line) as ChatEvent;
-      if (event.seq !== this.events.length + 1) throw new Error(`line ${this.events.length + 1} is not the event of that number`);
+      const texts = [event.at, event.kind, event.text ?? "", event.id ?? "", event.name ?? ""];
+      if (event.seq !== this.events.length + 1 || texts.some((t) => typeof t !== "string")) throw new Error(`line ${this.events.length + 1} is not the event of that number`);
       this.events.push(event);
     }
     this.#file = openSync(path, "a", 0o600);

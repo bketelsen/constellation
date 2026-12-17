@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
@@ -118,7 +119,7 @@ func (h *Hub) serveStart(w http.ResponseWriter, r *http.Request, token store.Tok
 		return
 	}
 	h.changeDelivery(w, r, token, "start", &start.ChangeID, func(ctx context.Context, changeID string) (string, error) {
-		d, err := h.Issues.Start(ctx, delivery.Start{Project: name, Number: number, Digest: string(start.Digest), Browser: token.Name, ChangeID: changeID})
+		d, err := h.Issues.Start(ctx, delivery.Start{Project: name, Number: number, Digest: string(start.Digest), Browser: token.Name, ChangeID: changeID, Chief: token.Kind == auth.Chief})
 		return d.ID, err
 	})
 }
@@ -130,7 +131,7 @@ func (h *Hub) serveNewIssue(w http.ResponseWriter, r *http.Request, token store.
 		return
 	}
 	h.changeDelivery(w, r, token, "new issue", &n.ChangeID, func(ctx context.Context, changeID string) (string, error) {
-		d, err := h.Issues.Open(ctx, delivery.NewIssue{Project: r.PathValue("project"), Repo: n.Repo, Title: n.Title, Body: n.Text, Offer: string(n.Offer), Browser: token.Name, ChangeID: changeID})
+		d, err := h.Issues.Open(ctx, delivery.NewIssue{Project: r.PathValue("project"), Repo: n.Repo, Title: n.Title, Body: n.Text, Offer: string(n.Offer), Browser: token.Name, ChangeID: changeID, Chief: token.Kind == auth.Chief})
 		return d.ID, err
 	})
 }

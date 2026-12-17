@@ -120,7 +120,7 @@ The other ways to `needs_owner`:
   that came shortly before the label, while the owner still looked at the old text.
 - **The web app.** A [page](web-app.md#design) shows an open issue, and the owner starts it there
   with the session of a paired browser. This is an approval by the owner too, so a client token
-  cannot do it. The page sends the digest of the repository, the title and the text that were on the screen, and
+  cannot do it, and what [the chief](chief-session.md) starts is marked. The page sends the digest of the repository, the title and the text that were on the screen, and
   the Hub reads the issue again: when it has changed or is closed, or the project has another
   repository, nothing starts. A [new issue](chief.md#a-new-issue) that the owner opens from a draft of the chief starts in the same way, with the title and the text of the request, and so does an issue that the owner [has refined](chief.md#refining-an-issue). The store keeps
   the id of the request as the key of the approval, with the name of the browser. The labels of the
@@ -137,6 +137,8 @@ The other ways to `needs_owner`:
   to the steward when there is no plan yet. A `ready` delivery needs a note.
 - **A note with a client token** is not surely the owner's, so no [merge rule](#merging-by-a-rule) merges that
   delivery after it, and none from before there were rules, because the Hub did not store this then.
+- **The chief** can start an issue too, with [a token of its own](chief-session.md#tools). The owner has asked it for work, and may not have read this text. So
+  no merge rule merges such a delivery, and none to which the chief has sent a note.
 - **Cancel** ends the delivery and its task. The pull request stays open. While the Hub waits for the answer to a
   [merge](#merging-by-a-rule), it asks GitHub first, and the delivery ends as merged if GitHub has done it by then.
 - **How.** [`hub delivery retry` and `hub delivery cancel`](cli.md#deliveries) do it, with a

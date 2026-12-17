@@ -147,6 +147,8 @@ type Start struct {
 	Browser string
 	// ChangeID is the id of this request. The same one again starts nothing.
 	ChangeID string
+	// Chief says that the chief asks, and not a browser. No rule merges what it starts.
+	Chief bool
 }
 
 // Start starts a delivery of an issue, if it is still what the owner read. It is an approval by
@@ -189,7 +191,7 @@ func (d *Desk) start(ctx context.Context, s Start, c store.Change) (store.Delive
 		return store.Delivery{}, ErrIssueChanged
 	}
 	made, _, err := d.Engine.Admit(ctx, store.Approval{Key: "browser:" + s.ChangeID, By: d.Engine.Owner, Browser: s.Browser, Change: c,
-		Project: s.Project, Repo: repo, Issue: issue.Number, Title: issue.Title, Body: issue.Body, Level: issue.Level})
+		Project: s.Project, Repo: repo, Issue: issue.Number, Title: issue.Title, Body: issue.Body, Level: issue.Level, Steered: s.Chief})
 	if errors.Is(err, store.ErrWrongRepo) { // the project got another one just now
 		err = ErrIssueChanged
 	}

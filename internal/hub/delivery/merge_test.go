@@ -285,6 +285,19 @@ func TestTheLastLookBeforeAMerge(t *testing.T) {
 	}
 }
 
+// The chief starts work by itself, and a merge waits for a tap of the owner all the same.
+func TestWhatTheChiefStarts(t *testing.T) {
+	w := newWorld(t)
+	w.rule("L3")
+	a := approval("chief 1")
+	a.Steered = true
+	d, _, err := w.engine.Admit(ctx, a)
+	w.ok(err)
+	if d := w.run(d.ID, ready); len(w.gh.merges) != 0 || !strings.Contains(d.Reason, "the chief started it") {
+		t.Errorf("%q, merges %v", d.Reason, w.gh.merges)
+	}
+}
+
 // A client token can be that of an agent, and what its note asks for is not what the owner
 // approved. The same note from the owner's browser changes nothing for the rule.
 func TestANoteWithAClientToken(t *testing.T) {
@@ -297,7 +310,7 @@ func TestANoteWithAClientToken(t *testing.T) {
 	if d := w.run(id, coding); !d.Steered {
 		t.Error("it is not stored")
 	}
-	if d := w.run(id, ready); len(w.gh.merges) != 0 || !strings.Contains(d.Reason, "client token") {
+	if d := w.run(id, ready); len(w.gh.merges) != 0 || !strings.Contains(d.Reason, "may not be from the owner") {
 		t.Errorf("%q, merges %v", d.Reason, w.gh.merges)
 	}
 	_, err = w.engine.Retry(ctx, id, "Once more.", newID())

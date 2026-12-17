@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/bketelsen/constellation/internal/hub"
+	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
@@ -99,6 +100,30 @@ func TestABrowserOpensAnIssue(t *testing.T) {
 		if e.err = err; ask(body("Close it", "")) != want {
 			t.Errorf("%v: not %d", err, want)
 		}
+	}
+}
+
+// What the chief starts is not what the owner has read, so the engine has to know it from what a browser starts.
+func TestTheChiefStartsAnIssue(t *testing.T) {
+	e := &desk{}
+	f := start(t, hub.Limits{}, func(c *hub.Config) { c.Issues, c.Deliveries = e, &engine{} })
+	e.id = f.admit("Title", "why").ID
+	token, err := auth.NewChief(t.Context(), f.db, "chief")
+	f.ok(err)
+	id := string(newID())
+	change := `,"changeId":"` + id + `"}`
+	e.refined = f.refined().ID
+	for path, body := range map[string]string{
+		"/v1/issues/web/7/start":                   `{"digest":"` + strings.Repeat("a", 64) + `"` + change,
+		"/v1/issues/web":                           `{"offer":"` + id + `","repo":"acme/web","title":"a","text":"b"` + change,
+		"/v1/refinements/" + e.refined + "/update": `{"title":"t","text":"a","start":true` + change,
+	} {
+		if status, answer := f.request(http.MethodPost, path, token, body); status != 200 {
+			t.Errorf("%s: %d %s", path, status, answer)
+		}
+	}
+	if len(e.asked) != 1 || !e.asked[0].Chief || e.asked[0].Browser != "chief" || len(e.opens) != 1 || !e.opens[0].Chief || len(e.changes) != 1 || !strings.Contains(e.changes[0], "Chief:true") {
+		t.Errorf("%+v\n%+v\n%+v", e.asked, e.opens, e.changes)
 	}
 }
 

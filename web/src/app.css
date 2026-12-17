@@ -72,6 +72,9 @@ mark { background: none; color: var(--quiet); border: 1px dashed var(--quiet); b
 .order ol { margin: .4rem 0; padding-left: 1.4rem; }
 .turn .order { margin: .8rem 0; background: none; }
 .turn .decide { margin: .6rem 0; }
+main > .decide { margin-top: 1.2rem; }
+.round .mine { border-left: 4px solid var(--link); }
+.kept { border-left: 3px solid var(--line); padding-left: .8rem; color: var(--quiet); }
 /* Over the page, so that nothing moves under a finger when it comes or goes. */
 .bar { position: fixed; z-index: 1; bottom: max(.75rem, env(safe-area-inset-bottom)); left: max(1rem, env(safe-area-inset-left)); right: max(1rem, env(safe-area-inset-right)); max-width: 44rem; margin: 0 auto; }
 .bar .notice { margin: 0; box-shadow: 0 .2rem 1rem #0006; }
@@ -83,7 +86,7 @@ mark { background: none; color: var(--quiet); border: 1px dashed var(--quiet); b
   h3 a { display: block; padding: .65rem 0; margin: -.4rem 0; }
   .order li a { display: inline-block; padding: .75rem 0; }
   .steps > li > a { display: block; padding: .85rem 0 .45rem; margin-top: -.6rem; }
-  section > details > summary { padding: .7rem 0; }
+  section > details > summary, article > details > summary { padding: .7rem 0; }
   .tool summary { padding: .75rem 0; }
   .choice { display: inline-block; padding: .7rem 0; }
 }

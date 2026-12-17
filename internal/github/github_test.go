@@ -832,3 +832,23 @@ func TestMarkedIssue(t *testing.T) {
 		t.Error("an error of GitHub looks like no issue")
 	}
 }
+
+func TestEditIssue(t *testing.T) {
+	s, app := newServer(t)
+	const path = "PATCH /repos/acme/web/issues/7"
+	var got obj
+	s.answers[path] = func(_ map[string][]string, in map[string]any) answer {
+		got = in
+		return answer{200, nil, obj{"number": 7}}
+	}
+	if err := app.EditIssue(ctx, repo, 7, "t", "b"); err != nil || fmt.Sprint(got) != "map[body:b title:t]" {
+		t.Errorf("%v with %v", err, got)
+	}
+	for status, refused := range map[int]bool{403: true, 410: true, 422: true, 408: false, 500: false, 502: false} {
+		s.answers[path] = answer{status, nil, obj{"message": "no"}}
+		err := app.EditIssue(ctx, repo, 7, "t", "b")
+		if h := new(*delivery.Hindrance); err == nil || errors.As(err, h) != refused {
+			t.Errorf("%d: %v", status, err)
+		}
+	}
+}

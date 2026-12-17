@@ -117,6 +117,21 @@ func (i *issues) NewIssue(_ context.Context, _, title, body string, asked func()
 	return number, nil
 }
 
+func (i *issues) EditIssue(_ context.Context, _ string, number int, title, body string) error {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	at := i.index(number)
+	if at < 0 {
+		return &delivery.Hindrance{Why: "GitHub has no such issue"}
+	}
+	i.all[at].Title, i.all[at].Body = title, body
+	if i.lost {
+		i.lost = false
+		return errors.New("the connection was lost")
+	}
+	return nil
+}
+
 func (i *issues) MarkedIssue(_ context.Context, _, mark string) (int, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -247,6 +262,8 @@ func (s *scripted) do(ctx context.Context, c command) error {
 		return nil
 	case c.Project != nil:
 		return s.project(ctx, c.Project.Name, c.Project.Repo, c.Project.Broken)
+	case c.Refine != nil:
+		return s.refine(ctx, c.Refine.Asks, c.Refine.Title, c.Refine.Text, c.Refine.Fail)
 	case c.Task != nil:
 		return s.work(ctx, c)
 	case c.Chief != nil:
@@ -380,6 +397,38 @@ func (s *scripted) try(ctx context.Context, issue int, refused string, waits boo
 	return err
 }
 
+// refine ends the round of the refinement that goes on, with questions, a draft or a failure.
+func (s *scripted) refine(ctx context.Context, asks, title, text, fail string) error {
+	tasks, err := s.db.OpenTasks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range tasks {
+		if t.Spec.Step == nil || t.Spec.Step.Kind != runner.StepKindRefine {
+			continue
+		}
+		until := time.Now().Add(time.Hour)
+		offer, err := s.db.Lease(ctx, t.ID, t.Spec.ProjectVersion, s.runner, until)
+		if err != nil {
+			return err
+		}
+		if _, err := s.db.Accept(ctx, s.runner, string(offer.LeaseID), until); err != nil {
+			return err
+		}
+		done := &runner.TaskDone{LeaseID: offer.LeaseID, Status: runner.TaskDoneStatusDone, Artifacts: []string{}}
+		switch {
+		case fail != "":
+			done.Status, done.Summary = runner.TaskDoneStatusFailed, fail
+		case asks != "":
+			done.Result = &runner.StepResult{Kind: runner.StepKindRefine, Blocked: &asks}
+		default:
+			done.Result = &runner.StepResult{Kind: runner.StepKindRefine, Title: &title, Body: &text}
+		}
+		return s.db.Finish(ctx, s.runner, done)
+	}
+	return errors.New("no agent refines an issue")
+}
+
 // work does what a runner does for a task: it takes the lease, sends events and ends it.
 func (s *scripted) work(ctx context.Context, c command) error {
 	t := s.tasks[c.Task.Issue]
@@ -486,6 +535,9 @@ func (taken) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody, Request: r}, nil
 }
 
+// models has another vendor than the chief, whose plan is used up in one of the tests.
+var models = map[runner.StepKind][]delivery.Model{runner.StepKindPlan: {{Vendor: "b", Model: sidecar.Model{Kind: sidecar.ModelKindCodex, ID: new("gpt")}}}}
+
 func (s *scripted) start(ctx context.Context) error {
 	db, err := store.Open(ctx, filepath.Join(s.dir, "hub.db"), clock.Real{})
 	if err != nil {
@@ -498,7 +550,7 @@ func (s *scripted) start(ctx context.Context) error {
 	s.db, s.address = db, ln.Addr().String()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	// The engine does not run, so a delivery that is started stays as it is.
-	desk := &delivery.Desk{Engine: &delivery.Engine{Config: delivery.Config{Store: db, Clock: clock.Real{}, Logger: logger, Owner: "ann", Limits: delivery.Limits{GitHub: time.Hour}}}, GitHub: s.issues}
+	desk := &delivery.Desk{Engine: &delivery.Engine{Config: delivery.Config{Store: db, Clock: clock.Real{}, Logger: logger, Owner: "ann", Wake: func() {}, Models: models, Limits: delivery.Limits{GitHub: time.Hour}}}, GitHub: s.issues}
 	pulls := delivery.NewPullWatch(db, s.issues, clock.Real{}, logger)
 	pulls.Least = time.Millisecond
 	// The messages go nowhere: the test gives them to the browser itself.

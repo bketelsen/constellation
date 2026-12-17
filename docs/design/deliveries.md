@@ -122,7 +122,7 @@ The other ways to `needs_owner`:
   with the session of a paired browser. This is an approval by the owner too, so a client token
   cannot do it. The page sends the digest of the repository, the title and the text that were on the screen, and
   the Hub reads the issue again: when it has changed or is closed, or the project has another
-  repository, nothing starts. A [new issue](chief.md#a-new-issue) that the owner opens from a draft of the chief starts in the same way, with the title and the text of the request. The store keeps
+  repository, nothing starts. A [new issue](chief.md#a-new-issue) that the owner opens from a draft of the chief starts in the same way, with the title and the text of the request, and so does an issue that the owner [has refined](chief.md#refining-an-issue). The store keeps
   the id of the request as the key of the approval, with the name of the browser. The labels of the
   issue give the expected level at that moment. The label `ready-for-agent` is not needed and not
   set. Unlike a label, a start names the project, so it also works in a repository of more than one.
@@ -453,7 +453,7 @@ each step. Each ends the same, with one pull request.
 
 ## References
 
-- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (a start in the web app), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md) (merges by a rule)
+- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (a start in the web app), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md) (merges by a rule), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json), [api.schema.json](../../schema/api.schema.json), [schema/README.md](../../schema/README.md)
 - Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Chief](chief.md), [Command-line client](cli.md)
 - Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request), and merging by a rule in [Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

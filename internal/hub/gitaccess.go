@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -36,16 +37,26 @@ func (h *Hub) serveGitAccess(w http.ResponseWriter, r *http.Request, token store
 		return
 	}
 	// The repository that the owner approved the issue in, whatever the project says.
-	d, err := h.Store.Delivery(r.Context(), string(step.DeliveryID))
+	repo, err := h.repoOf(r.Context(), step)
 	if err != nil {
-		fail("read the delivery", err)
+		fail("read what the step is for", err)
 		return
 	}
-	access, err := h.GitAccess(r.Context(), d.Approval.Repo, ask.Push)
+	access, err := h.GitAccess(r.Context(), repo, ask.Push)
 	if err != nil {
 		fail("ask GitHub", err)
 		return
 	}
-	h.Logger.Info("access to a repository", "runner", token.Name, "repo", d.Approval.Repo, "push", ask.Push, "delivery", d.ID)
+	h.Logger.Info("access to a repository", "runner", token.Name, "repo", repo, "push", ask.Push, "step", step.Kind, "of", step.DeliveryID)
 	h.writeJSON(w, http.StatusOK, token, access)
+}
+
+// repoOf returns the repository of the issue that the owner approved, for a step of its delivery or of its refinement.
+func (h *Hub) repoOf(ctx context.Context, step *runner.Step) (string, error) {
+	if step.Kind == runner.StepKindRefine {
+		r, err := h.Store.Refinement(ctx, string(step.DeliveryID))
+		return r.Repo, err
+	}
+	d, err := h.Store.Delivery(ctx, string(step.DeliveryID))
+	return d.Approval.Repo, err
 }

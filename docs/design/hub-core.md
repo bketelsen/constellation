@@ -97,7 +97,8 @@ runner with the most free slots gets the task.
 
 - The queue order is priority (lower first), then age. Only the steps of
   [deliveries](deliveries.md#the-order-of-the-work) change places among themselves, so that they stand
-  in the order of the deliveries. All other tasks keep the place that their age gives them. The
+  in the order of the deliveries. All other tasks keep the place that their age gives them. The steps that
+  [refine an issue](chief.md#refining-an-issue) have a priority before all others, because the owner waits for them. The
   view `queue` in [`order.sql`](../../internal/hub/store/order.sql) is this rule, and the scheduler,
   the [snapshot](#snapshot) and the Hub's list of open tasks all read it. A task that cannot start
   does not hold up the ones behind it.
@@ -340,8 +341,13 @@ client token can be that of an agent. What a start does is in
 | `GET /v1/issues/{project}/{number}` | 200 with an `Issue`: also the text, and the digest of the repository, the title and the text. 404: no such open issue. 502: GitHub does not answer |
 | `POST /v1/issues/{project}/{number}/start` with a `StartIssue` | 200 with the `DeliverySummary` of the new delivery, or of the open one that the issue has. 409: the digest is not that of the issue now, for example since the project has another repository, the issue is not open any more, or the id of the change is refused. 500 and 502: as for a retry |
 | `POST /v1/issues/{project}` with a `NewIssue` | 200 with the `DeliverySummary` of the delivery of [the new issue](chief.md#a-new-issue). 409: the project has another repository now, the card has its issue already or another page is just asking for it, nobody knows whether GitHub has opened it, it is open and could not start, or the id of the change is refused. 500: GitHub has not said yet what it did, so ask again with the same id. 502: GitHub has refused it or could not be asked, so there is none |
+| `POST /v1/issues/{project}/{number}/refine` with a `RefineIssue` | 200 with the `RefinementLine` of [the refinement](chief.md#refining-an-issue) that has begun, or of the open one with the same text. 409: as for a start |
+| `GET /v1/refinements/{id}` | 200 with a `Refinement`: the issue as it was, what both have said, the draft, and the open delivery. It does not ask GitHub. 404: there is none |
+| `POST /v1/refinements/{id}/answer` with an `AnswerRefinement` | 200. 409: the conversation has gone on since, the agent still works, it has ended, or there are no words although the last try had a result |
+| `POST /v1/refinements/{id}/update` with an `UpdateIssue` | 200: the issue has the new text, and with `start` a delivery. 409: the issue or its repository is another one than at the beginning, it is closed, the refinement has ended, or the text is too long for GitHub. 500: GitHub has not said yet what it did, so ask again with the same id. 502: GitHub has refused it or could not be asked |
+| `POST /v1/refinements/{id}/end` with an `EndRefinement` | 200: it has ended, and its task is cancelled. The issue stays as it is |
 
-- Each answer asks GitHub, for at most 8 seconds. So a page asks for them when it opens or comes
+- Each answer about issues asks GitHub, for at most 8 seconds. So a page asks for them when it opens or comes
   back to the front, after a start, every 30 seconds, and 5 seconds after a request without an
   answer, but not at each event.
 - The Hub does one start at a time, and looks for the id once more when one fails. So the same
@@ -441,7 +447,7 @@ runner at a time, beside the scheduler: it is no task, takes no slot, and goes o
 chief read what other endpoints of this page read, and change nothing but [the order of the work](chief.md#the-order).
 
 The questions and answers are in the table `chief_turns`, and the orders that the chief made in `chief_orders`, not in the event log. They go
-[90 days later](chief.md#the-conversation). Which [new issues](chief.md#a-new-issue) the Hub has opened at GitHub is in `new_issues`, which stays.
+[90 days later](chief.md#the-conversation). Which [new issues](chief.md#a-new-issue) the Hub has opened at GitHub is in `new_issues`, which stays. What was said about [an issue that was refined](chief.md#refining-an-issue) is in `refinements` and `refinement_rounds`, which stay too.
 
 ### Leases
 
@@ -692,7 +698,7 @@ an address of this machine.
 
 ## References
 
-- Rationale: [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md), [ADR-0033](../adr/0033-update-the-hub-when-its-runners-have-the-release.md)
+- Rationale: [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md), [ADR-0033](../adr/0033-update-the-hub-when-its-runners-have-the-release.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Plugin host](plugin-host.md), [Chief](chief.md), and [Deployment](deployment.md), which puts the Hub on a machine, and the [Updater](updater.md) ([ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md))
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)

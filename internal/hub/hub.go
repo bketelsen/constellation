@@ -88,6 +88,10 @@ type Issues interface {
 	Issue(ctx context.Context, project string, number int) (repo string, issue delivery.OpenIssue, err error)
 	Start(ctx context.Context, s delivery.Start) (store.Delivery, error)
 	Open(ctx context.Context, n delivery.NewIssue) (store.Delivery, error)
+	Refine(ctx context.Context, s delivery.Start) (id string, err error)
+	Answer(ctx context.Context, id string, rounds int, note, changeID string) error
+	Update(ctx context.Context, u delivery.Update) error
+	End(ctx context.Context, id, changeID string) error
 }
 
 // Pulls is what the home page shows of pull requests, see delivery.PullWatch.
@@ -190,6 +194,11 @@ func (h *Hub) routes(mux interface {
 	mux.HandleFunc("POST /v1/issues/{project}", h.guardIssues(h.serveNewIssue))
 	mux.HandleFunc("GET /v1/issues/{project}/{issue}", h.guardIssues(h.serveIssue))
 	mux.HandleFunc("POST /v1/issues/{project}/{issue}/start", h.guardIssues(h.serveStart))
+	mux.HandleFunc("POST /v1/issues/{project}/{issue}/refine", h.guardIssues(h.serveRefine))
+	mux.HandleFunc("GET /v1/refinements/{refinement}", h.guardIssues(h.serveRefinement))
+	mux.HandleFunc("POST /v1/refinements/{refinement}/answer", h.guardIssues(h.serveAnswer))
+	mux.HandleFunc("POST /v1/refinements/{refinement}/update", h.guardIssues(h.serveUpdate))
+	mux.HandleFunc("POST /v1/refinements/{refinement}/end", h.guardIssues(h.serveEnd))
 	mux.HandleFunc("GET /v1/drain", h.guard(auth.Client, h.serveDrain, auth.Updater))
 	mux.HandleFunc("POST /v1/drain", h.guard(auth.Client, h.serveStartDrain, auth.Updater))
 	mux.HandleFunc("DELETE /v1/drain", h.guard(auth.Client, h.serveEndDrain, auth.Updater))

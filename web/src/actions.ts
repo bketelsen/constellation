@@ -135,29 +135,30 @@ export class Actions {
     this.#changed();
   }
 
-  /** Asks the Hub once for what is in the body, which gets an id. */
-  async ask(key: string, path: string, body: object): Promise<void> {
-    if (this.#open.has(key) || this.#all.get(key)?.state === "done") return;
+  /** Asks the Hub once for what is in the body, which gets an id. It returns the answer, when it was done. */
+  async ask(key: string, path: string, body: object): Promise<unknown> {
+    if (this.#open.has(key) || this.#all.get(key)?.state === "done") return undefined;
     const began = this.#env.now();
     const open = { path, body: { ...body, changeId: ulid(began) }, began };
     this.#open.set(key, open);
     this.#keep();
-    await this.#run(key, open, false);
+    return this.#run(key, open, false);
   }
 
-  async #run(key: string, open: Open, again: boolean): Promise<void> {
+  async #run(key: string, open: Open, again: boolean): Promise<unknown> {
     const late = () => this.#set(key, { state: "late", text: "The Hub has not answered yet. This page asks again until it does, and the Hub does it only once." });
     if (again) late();
     else this.#set(key, { state: "sending", text: "Sending." });
     const outcome = await perform((signal) => this.#send(open.path, open.body, signal), this.#env, late, again ? open.began : undefined);
     this.#open.delete(key);
-    if (outcome.status === "done" && ["note", "question", "offer"].some((field) => field in open.body)) {
+    if (outcome.status === "done" && ["note", "question", "offer", "text"].some((field) => field in open.body)) {
       this.#tab.removeItem(`note ${key}`);
-      this.#tab.removeItem(`note ${key} title`); // only a new issue has one
+      this.#tab.removeItem(`note ${key} title`); // only a new text of an issue has one
     }
     this.#keep();
     this.#set(key, { state: outcome.status, text: outcome.status === "done" ? "Done." : outcome.text, turn: this.turn() });
     this.#done();
+    return outcome.status === "done" ? outcome.value : undefined;
   }
 
   /** Orders the requests of the page and what was done. A clock can give both the same time. */

@@ -495,7 +495,7 @@ func (a *App) OpenIssue(ctx context.Context, repo string, number int) (delivery.
 		} `json:"repository"`
 	}
 	err = a.query(ctx, repo, `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name,followRenames:false){
-		issue(number:$number){number title body state createdAt author`+who+` labels(first:100){nodes{name}}}}}`, vars, &data)
+		issue(number:$number){number title body state createdAt author`+who+` viewerDidAuthor labels(first:100){nodes{name}}}}}`, vars, &data)
 	switch {
 	case isStatus(err, http.StatusNotFound): // no issue, or a pull request
 		return delivery.OpenIssue{}, delivery.ErrNoIssue
@@ -534,6 +534,15 @@ func (a *App) NewIssue(ctx context.Context, repo, title, body string, asked func
 		err = errors.New("GitHub does not say which number the new issue has")
 	}
 	return made.Number, err
+}
+
+// EditIssue changes the title and the text of an issue, and nothing else of it.
+func (a *App) EditIssue(ctx context.Context, repo string, number int, title, body string) error {
+	err := a.call(ctx, repo, "PATCH", fmt.Sprintf("/repos/%s/issues/%d", repo, number), map[string]any{"title": title, "body": body}, nil)
+	if said, ok := errors.AsType[*Error](err); ok && said.Status/100 == 4 && said.Status != http.StatusRequestTimeout {
+		return &delivery.Hindrance{Why: "GitHub refuses the new text: " + said.Message}
+	}
+	return err
 }
 
 // MarkedIssue looks through the newest issues that the App has opened. Somebody else can copy a mark into one of
@@ -577,7 +586,7 @@ type openIssue struct {
 }
 
 func (i openIssue) read(o Owner) delivery.OpenIssue {
-	return delivery.OpenIssue{Number: i.Number, Title: i.Title, Body: i.Body, By: o.name(i.Author), CreatedAt: i.CreatedAt, Level: i.Labels.level()}
+	return delivery.OpenIssue{Number: i.Number, Title: i.Title, Body: i.Body, By: o.name(i.Author), Ours: i.Ours, CreatedAt: i.CreatedAt, Level: i.Labels.level()}
 }
 
 type labels struct {

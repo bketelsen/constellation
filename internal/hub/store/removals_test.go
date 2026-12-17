@@ -199,6 +199,22 @@ func TestWhatIsOld(t *testing.T) {
 	}
 }
 
+// The step of a refinement has no delivery that could go on, so it ends with its task.
+func TestARefinementGetsOld(t *testing.T) {
+	h := newHistory(t)
+	id, err := h.db.BeginRefinement(ctx, store.Refinement{Project: "web", Repo: "acme/web", Base: "main", Issue: 7, Title: "t", By: "me", Digest: "d", Browser: "phone"},
+		store.DeliveryTask{Task: work, Step: runner.Step{Kind: runner.StepKindRefine, Base: "main", Branch: "b"}}, store.Change{})
+	h.check(err)
+	r, err := h.db.Refinement(ctx, id)
+	h.check(err)
+	h.run("refines", r.Rounds[0].Task.ID, 3, h.clock.Now())
+	h.end(r.Rounds[0].Task.ID)
+	h.days(11)
+	if got := h.old(10); got != "refines" {
+		t.Errorf("old: %q", got)
+	}
+}
+
 // The Hub's clock was wrong when the work ended, and nothing else is in the log that could show it: the
 // delivery waited for long, and then it was merged.
 func TestAWrongTimeOfTheHubMakesNothingOld(t *testing.T) {

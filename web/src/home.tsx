@@ -4,6 +4,7 @@ import type { Actions } from "./actions.ts";
 import { Order } from "./offers.tsx";
 import { Notifications } from "./push.tsx";
 import { Proposals } from "./proposals.tsx";
+import { Refining } from "./refine.tsx";
 import { Card, Link, type Now, Time } from "./card.tsx";
 import { clean, groups, others, pullState, sentence, standstill } from "./words.ts";
 
@@ -20,6 +21,7 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
       {standstill(home).map((reason) => <p class="notice" key={reason}>{reason}</p>)}
       <Proposals list={home.proposals ?? []} now={now} />
       <Group title="Needs you" list={all.needsYou} now={now} />
+      <Refining list={home.refinements ?? []} />
       {(home.movesDeliveries || home.chief) && (
         <p>
           {home.movesDeliveries && <><a href="#issues" class="button">Start an issue</a>{" "}</>}

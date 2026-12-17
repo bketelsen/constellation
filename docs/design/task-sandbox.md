@@ -111,7 +111,9 @@ like name a port there, which a small program connects to a socket of the runner
 
 7. **Gates.** See below.
 
-A plan or a review has no steps 5 to 7. What its agent commits ends with the sandbox.
+A plan, a review or a step that [refines an issue](chief.md#refining-an-issue) has no steps 5 to 7. What its agent commits ends with the sandbox.
+The last one has no delivery. Its answer is either questions for the owner or a title and a text. A runner that knows
+this kind says so with the label `step:refine`, and an older one gets none.
 
 ### The project's gates
 
@@ -332,7 +334,8 @@ when the project has a newer one and its last task is over.
 - Rationale: [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md),
   [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md),
   [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md),
-  [ADR-0029](../adr/0029-run-git-where-the-sign-in-is-not.md)
+  [ADR-0029](../adr/0029-run-git-where-the-sign-in-is-not.md),
+  [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json),
   [project.schema.json](../../schema/project.schema.json), [schema/README.md](../../schema/README.md)
 - Beside it: [Runner and sidecar](runner-sidecar.md), [Deliveries](deliveries.md), [Hub core](hub-core.md), [Chief](chief.md), [Deployment](deployment.md)

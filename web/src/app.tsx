@@ -1,5 +1,5 @@
 import { type ComponentChild, render } from "preact";
-import type { Chief, Delivery, Home, Issue, IssueList, MergeRules, ProjectProposalPage } from "@constellation/schema/api";
+import type { Chief, Delivery, Home, Issue, IssueList, MergeRules, ProjectProposalPage, Refinement } from "@constellation/schema/api";
 import { Actions } from "./actions.ts";
 import { ChiefPage } from "./chief.tsx";
 import { DeliveryPage } from "./delivery.tsx";
@@ -7,11 +7,12 @@ import { Frame } from "./frame.tsx";
 import { HomePage } from "./home.tsx";
 import { IssuePage, IssuesPage } from "./issues.tsx";
 import { ProposalPage, proposal, proposalIn } from "./proposals.tsx";
+import { RefinePage } from "./refine.tsx";
 import { RulesPage } from "./rules.tsx";
 import { type Answer, type Shown, View } from "./view.ts";
-import { Signals, change, chief, delivery, env, home, issue, issues, pair, rules } from "./hub.ts";
+import { Signals, change, chief, delivery, env, home, issue, issues, pair, refinement, rules } from "./hub.ts";
 import { badge, opened } from "./push.tsx";
-import { clean, deliveryIn, groups, issueIn, opens, pairingCode } from "./words.ts";
+import { clean, deliveryIn, groups, issueIn, opens, pairingCode, refinementIn } from "./words.ts";
 
 const root = document.getElementById("app")!;
 
@@ -67,6 +68,7 @@ function open(): void {
   const id = deliveryIn(location.hash);
   const one = issueIn(location.hash);
   const change = proposalIn(location.hash);
+  const refined = refinementIn(location.hash);
   signalled = !one && location.hash !== "#issues" && location.hash !== "#chief";
   if (id) {
     show<Delivery>(
@@ -87,6 +89,16 @@ function open(): void {
         </Frame>
       ),
       (value) => `A change of ${value.proposal.project}`,
+    );
+  } else if (refined) {
+    show<Refinement>(
+      (signal) => refinement(refined, signal),
+      (shown) => (
+        <Frame key={refined} shown={shown} notice={notice} back={{ to: "#issues", text: "Open issues" }} missing="The Hub does not have this refinement">
+          {(value, now) => <RefinePage value={value} now={now} actions={actions} />}
+        </Frame>
+      ),
+      (value) => `Refine #${value.number} ${clean(value.title)}`,
     );
   } else if (one) {
     show<Issue>(

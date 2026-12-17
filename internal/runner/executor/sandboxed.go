@@ -93,7 +93,7 @@ func (e *Executor) runSandboxed(ctx, work context.Context, task hubclient.Task, 
 	switch {
 	case badAnswer == nil && said.Blocked != nil:
 		return result, nil
-	case step.Kind == runner.StepKindPlan:
+	case step.Kind == runner.StepKindPlan || step.Kind == runner.StepKindRefine:
 		return result, badAnswer
 	case step.Kind != runner.StepKindCode:
 		if badAnswer == nil {

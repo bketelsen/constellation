@@ -37,17 +37,23 @@ type OpenIssues interface {
 	// MarkedIssue returns the number of the first issue whose text ends with a mark among the newest ones, open or not, 0 when
 	// there is none. An issue that somebody else has opened does not count, whatever its text says.
 	MarkedIssue(ctx context.Context, repo, mark string) (number int, err error)
+	// EditIssue gives an issue another title and text. A Hindrance says that GitHub refuses it, and with every other
+	// error nobody knows. The same again does no harm.
+	EditIssue(ctx context.Context, repo string, number int, title, body string) error
 }
 
 // OpenIssue is an issue that the owner can start.
 type OpenIssue struct {
 	Number      int
 	Title, Body string
-	// By is who wrote it.
+	// By is who wrote it, and Ours says that this is the App.
 	By        string
+	Ours      bool
 	CreatedAt time.Time
 	// Level is the risk level that its labels name, if any.
 	Level string
+	// mark is what Issue has taken off the end of the text.
+	mark string
 }
 
 // Digest stands for the repository, the title and the text. A start names it, so that the owner
@@ -77,6 +83,8 @@ type Desk struct {
 	// starting lets one start run at a time. The same request that comes twice at once must not
 	// hear from GitHub that the issue has changed while the other one starts it.
 	starting sync.Mutex
+	// editing is the last change of an issue that GitHub has not answered. Nobody knows then whether it was made.
+	editing string
 }
 
 // listing is how long GitHub may take for the issues of all projects. A page waits for them.
@@ -123,7 +131,9 @@ func (d *Desk) Issue(ctx context.Context, project string, number int) (repo stri
 	ctx, cancel := context.WithTimeout(ctx, listing)
 	defer cancel()
 	issue, err = d.GitHub.OpenIssue(ctx, repo, number)
-	issue.Body = unmarked(issue.Body)
+	whole := issue.Body
+	issue.Body = unmarked(whole)
+	issue.mark = whole[len(issue.Body):]
 	return repo, issue, err
 }
 

@@ -224,8 +224,8 @@
       }
     },
     "StepKind": {
-      "enum": ["plan", "code", "review", "accept"],
-      "description": "plan: a steward says how to make the change. code: a coder makes it. review: a reviewer of another vendor reads it. accept: a steward checks it against the issue."
+      "enum": ["plan", "code", "review", "accept", "refine"],
+      "description": "refine is no step of a delivery: an agent reads an issue and the code, and drafts a better text of the issue. The others are. plan: a steward says how to make the change. code: a coder makes it. review: a reviewer of another vendor reads it. accept: a steward checks it against the issue."
     },
     "Commit": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
     "Step": {
@@ -234,7 +234,7 @@
       "additionalProperties": false,
       "required": ["deliveryId", "kind", "base", "branch"],
       "properties": {
-        "deliveryId": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "deliveryId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "With refine: the id of the refinement." },
         "kind": { "$ref": "#/$defs/StepKind" },
         "base": { "type": "string", "minLength": 1, "description": "The branch that the change goes to. It stays the same when the project gets another one." },
         "branch": { "type": "string", "minLength": 1, "description": "The delivery's branch, which the runner pushes after a code step." },
@@ -248,11 +248,11 @@
       "required": ["kind"],
       "properties": {
         "kind": { "$ref": "#/$defs/StepKind" },
-        "blocked": { "type": "string", "minLength": 1, "description": "What only the owner can decide. The other fields are then not used." },
+        "blocked": { "type": "string", "minLength": 1, "description": "What only the owner can decide, or with refine what only they know. The other fields are then not used." },
         "plan": { "type": "string", "minLength": 1, "description": "plan: the plan for the coder." },
         "head": { "$ref": "#/$defs/Commit", "description": "code: the commit that the runner pushed; with another status than done, one that it pushed or may have pushed. review, accept: the commit that was read." },
-        "title": { "type": "string", "minLength": 1, "maxLength": 256, "description": "code: the pull request's title." },
-        "body": { "type": "string", "description": "code: the pull request's text." },
+        "title": { "type": "string", "minLength": 1, "maxLength": 256, "description": "code: the pull request's title. refine: the new title of the issue." },
+        "body": { "type": "string", "description": "code: the pull request's text. refine: the new text of the issue." },
         "verdict": { "enum": ["pass", "changes"], "description": "review, accept." },
         "findings": { "$ref": "#/$defs/Findings" },
         "gates": { "type": "array", "items": { "$ref": "#/$defs/GateResult" }, "description": "code: what each gate of the project said about head, in the project's order. The runner ran them, not the agent." }

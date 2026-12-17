@@ -10,8 +10,8 @@ Contracts: [api.schema.json](../../schema/api.schema.json) for the page and
 [runner.schema.json](../../schema/runner.schema.json) for the runner. The types of a planned part
 come with the step that builds it.
 
-**Built so far:** steps 1 to 5 of [the plan](#steps), off by default, and tried with
-[a real model](#the-first-real-run). That is: [a turn](#a-turn),
+**Built so far:** steps 1 to 6 of [the plan](#steps), and tried with
+[a real model](#the-first-real-run). The chief is off by default. [Refining an issue](#refining-an-issue) needs no chief. That is: [a turn](#a-turn),
 [the program](#the-program), the [tools](#tools) without the one for a note, [the order](#the-order), [what the model gets](#what-the-model-gets) without
 notes, [the records in an answer](#where-an-answer-comes-from), [the conversation](#the-conversation), and [what happens when something goes wrong](#when-something-goes-wrong). A part that is marked
 **planned** does not exist yet. Each step updates this document.
@@ -171,7 +171,7 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
 ### Tools
 
 All are functions in the package [`internal/hub/chief`](../../internal/hub/chief/tools.go). What is
-**planned** comes with step 7. A result is cut at 40,000
+**planned** belongs to step 7, which is on hold. A result is cut at 40,000
 characters and one text of somebody else in it at 8,000, each with a mark. A record that is not
 there to its end was not read, so the answer cannot name it. A run has 20 calls. Each one after that only tells the model to
 answer with what it has.
@@ -360,29 +360,37 @@ as a note for a retry does. The question box is at the top, and the newest turn 
 
 ### Refining an issue
 
-**Planned,** with step 6. A change that is expected to be `L3` or `L4` gets
-[no plan](deliveries.md#states), so its coder works from the text of the issue alone and has to guess what is missing. The
-page of an issue gets a button "Refine" beside "Start". It opens a chat about this one issue:
+A change that is expected to be `L3` or `L4` gets [no plan](deliveries.md#states), so its coder works
+from the text of the issue alone and has to guess what is missing. The page of an issue that has no open delivery has a
+button "Refine this first". It begins a conversation about this one issue, at `/#refine/<id>`
+([ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md)). This is not the chat with the chief:
 
-- **An agent reads the issue and the code,** and changes neither. It finds out by itself what it
-  can, and asks the owner the few things that only the owner knows.
+- **An agent reads the issue and the code,** and changes neither. Each of its answers is a
+  [task of the kind `refine`](task-sandbox.md#a-task): with a checkout of the base branch, and access to read this one repository and
+  never to push. It starts fresh each time, with the issue as it was at the tap and all that was said. It finds out
+  by itself what it can, and asks the owner the few things that only the owner knows.
 - **It ends with a draft** of the title and the text: what should happen, what does not belong to
-  it, and how to see that it is done. The page shows it beside the text of now, and the owner can
-  change it.
-- **The owner's tap changes the issue,** with "Update" or "Update and start". The request has the
-  digest of the text that was on the screen, as [a start](web-app.md#design) has, so an issue that
-  has changed since is not overwritten. A start then approves exactly the new text.
+  it, and how to see that it is done. The owner can change it on the page, or say what the agent should change.
+- **The owner's tap changes the issue,** with "Only update" or "Update and start". The Hub reads the issue right before
+  that, and leaves it as it is when it is another one than at the beginning. A start then approves exactly the new text.
 - **It changes the text, and adds no comment,** because the text is what the agents get. GitHub
-  keeps the older versions. The App has the permission for it already.
+  keeps the older versions.
+- **The words of somebody else stay.** When neither the owner nor the App wrote the issue, the Hub puts the old text below the new
+  one, as a quote with the name of its author. The page shows that part before the tap, and the owner cannot change it there. An issue that is refined
+  again keeps the part that it has, and does not quote the text of the first time.
+- **The same issue is refined once at a time.** "Refine this first" on an issue that has changed since ends the conversation that
+  was there. "Stop refining" ends it too, with the task that runs.
+- **When the answer gets lost,** the page sends the same request again. The Hub looks at the issue, and changes it only
+  when it does not have the new text yet.
+- **An answer takes minutes,** and waits for a free slot of a runner. It comes before the steps of deliveries that wait. The
+  page says what it waits for, the home page has a link to it, and there is no notification.
+- **The models** are those for plans, in the same order. After a try without a result, "Try again" takes the next one.
 
-**Not decided:** how this agent gets the code. The chief has no files and no checkout
-([ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md)), and must not get
-them, since it has text of every project. An ADR comes before this step is built. It also says
-whether an issue that somebody else wrote is changed in the same way.
+The requests are in [Hub core](hub-core.md#issues-in-the-api).
 
 ### Notes
 
-**Planned,** with step 7. What the owner prefers, in words, such as "tell me about security first"
+**Not built.** On 2026-12-16 the owner asked for [another chief](#steps) than this one, so step 7 is on hold. What the owner prefers, in words, such as "tell me about security first"
 or "web: small pull requests".
 
 - **Where:** one note for everything and one for each project. There are no groups of repositories
@@ -481,16 +489,18 @@ Each is a pull request and leaves something that works.
 5. **A new issue from the chat** (built; what is left is a real delivery from a request in chat). *Done when:* a request in chat becomes a delivery that the owner
    did not touch between the tap and `ready`, and no lost answer, neither of the Hub nor of GitHub,
    makes a second issue (test).
-6. **[Refine an issue](#refining-an-issue).** The ADR first; then the button, the agent that reads
-   one repository, its questions, and the draft with "Update" and "Update and start". It uses the
-   draft and the card of step 5. *Done when:* an issue of one sentence becomes one whose delivery
+6. **[Refine an issue](#refining-an-issue)** (built; what is left is a real delivery of a refined issue). The ADR first; then the button, the agent that reads
+   one repository, its questions, and the draft with "Only update" and "Update and start". *Done when:* an issue of one sentence becomes one whose delivery
    ends in `ready` with no question to the owner; an issue that changed in between is not
    overwritten, and no lost answer changes it twice (tests); and the agent can change nothing (test).
-7. **Notes.** *Done when:* a line that the chief offered and the owner tapped is in the next turn,
+7. **Notes** (on hold). *Done when:* a line that the chief offered and the owner tapped is in the next turn,
    two browsers cannot overwrite each other (test), and the ten questions of the phase are answered
    right.
 
-Steps 2 to 7 need step 1, and step 6 needs step 5. After step 2 the first half of the phase's "Done when" is reached, after
+After step 6 the owner wants to design the chief anew: less limited, in the web app, and with the tools to run all of
+Constellation. That begins with an ADR that replaces ADR-0030, and step 7 waits for it.
+
+Steps 2 to 7 need step 1. After step 2 the first half of the phase's "Done when" is reached, after
 step 5 the second.
 
 ### Left out
@@ -595,7 +605,7 @@ changed. Then turn the chief off.
 
 ## References
 
-- Rationale: [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md), [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)
+- Rationale: [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [runner.schema.json](../../schema/runner.schema.json)
 - Beside it: [Product vision](vision.md), [Web app](web-app.md), [Deliveries](deliveries.md), [Hub core](hub-core.md), [Task sandbox](task-sandbox.md)
 - Built in: [Roadmap, Phase 5](../plans/roadmap.md#phase-5--the-chief)

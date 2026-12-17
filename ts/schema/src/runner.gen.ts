@@ -38,12 +38,12 @@ export type Payload =
   | TaskDonePayload
   | TaskAckPayload;
 /**
- * plan: a steward says how to make the change. code: a coder makes it. review: a reviewer of another vendor reads it. accept: a steward checks it against the issue.
+ * refine is no step of a delivery: an agent reads an issue and the code, and drafts a better text of the issue. The others are. plan: a steward says how to make the change. code: a coder makes it. review: a reviewer of another vendor reads it. accept: a steward checks it against the issue.
  *
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
  * via the `definition` "StepKind".
  */
-export type StepKind = "plan" | "code" | "review" | "accept";
+export type StepKind = "plan" | "code" | "review" | "accept" | "refine";
 /**
  * review, accept: what must change, at least one for the verdict changes. With pass they are only notes.
  *
@@ -240,6 +240,9 @@ export interface TaskSpec {
  * Set for a step of a delivery. The task then ends with a result.
  */
 export interface Step {
+  /**
+   * With refine: the id of the refinement.
+   */
   deliveryId: events.Ulid;
   kind: StepKind;
   /**
@@ -510,7 +513,7 @@ export interface TaskDone {
 export interface StepResult {
   kind: StepKind;
   /**
-   * What only the owner can decide. The other fields are then not used.
+   * What only the owner can decide, or with refine what only they know. The other fields are then not used.
    */
   blocked?: string;
   /**
@@ -522,11 +525,11 @@ export interface StepResult {
    */
   head?: string;
   /**
-   * code: the pull request's title.
+   * code: the pull request's title. refine: the new title of the issue.
    */
   title?: string;
   /**
-   * code: the pull request's text.
+   * code: the pull request's text. refine: the new text of the issue.
    */
   body?: string;
   /**
@@ -591,6 +594,9 @@ export interface TaskAck {
  * via the `definition` "Step".
  */
 export interface Step1 {
+  /**
+   * With refine: the id of the refinement.
+   */
   deliveryId: events.Ulid;
   kind: StepKind;
   /**
@@ -615,7 +621,7 @@ export interface Step1 {
 export interface StepResult1 {
   kind: StepKind;
   /**
-   * What only the owner can decide. The other fields are then not used.
+   * What only the owner can decide, or with refine what only they know. The other fields are then not used.
    */
   blocked?: string;
   /**
@@ -627,11 +633,11 @@ export interface StepResult1 {
    */
   head?: string;
   /**
-   * code: the pull request's title.
+   * code: the pull request's title. refine: the new title of the issue.
    */
   title?: string;
   /**
-   * code: the pull request's text.
+   * code: the pull request's text. refine: the new text of the issue.
    */
   body?: string;
   /**

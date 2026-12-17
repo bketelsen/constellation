@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -26,6 +27,7 @@ import (
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
+	"github.com/bketelsen/constellation/internal/hub/logbuf"
 	"github.com/bketelsen/constellation/internal/hub/push"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/runner/hubclient"
@@ -40,6 +42,7 @@ import (
 type scripted struct {
 	dir, address string
 	db           *store.Store
+	logger       *slog.Logger
 	stop         func() error
 	runner       string
 	tasks        map[int]*task // those that run, by the number of the issue
@@ -278,6 +281,9 @@ func (s *scripted) do(ctx context.Context, c command) error {
 		return s.start(ctx)
 	case c.Revoke:
 		return s.db.Revoke(ctx, auth.Browser, "test")
+	case c.Log != "":
+		s.logger.Info(c.Log)
+		return nil
 	case c.Prune != "":
 		_, err := s.db.RemoveTranscript(ctx, c.Prune, 1000)
 		return err
@@ -586,7 +592,9 @@ func (s *scripted) start(ctx context.Context) error {
 		return err
 	}
 	s.db, s.address = db, ln.Addr().String()
-	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	logs := logbuf.New()
+	logger := slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, logs), nil))
+	s.logger = logger
 	// The engine does not run, so a delivery that is started stays as it is.
 	desk := &delivery.Desk{Engine: &delivery.Engine{Config: delivery.Config{Store: db, Clock: clock.Real{}, Logger: logger, Owner: "ann", Wake: func() {}, Models: models, Limits: delivery.Limits{GitHub: time.Hour}}}, GitHub: s.issues}
 	pulls := delivery.NewPullWatch(db, s.issues, clock.Real{}, logger)
@@ -596,7 +604,7 @@ func (s *scripted) start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls, Push: browsers,
+	h, err := hub.New(ctx, hub.Config{Logs: logs, Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls, Push: browsers,
 		Match: hub.MatchProject, Chief: "sonnet", Chat: os.Getenv("CHIEF_SOCKET"), Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Merges: merges{desk.Engine, s.issues}, Browsers: hub.Browsers{Local: []string{s.address}}})
 	if err != nil {
 		return err

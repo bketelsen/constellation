@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "web",
+  "correction": "A page that follows a stream must show when the Hub refuses it or is gone, and not say that it streams.",
+  "evidence": "bketelsen/constellation#169, review of head 13859f48d7a5338ceb374ed67eb7f887acb69a13",
+  "promoted_to": "web/test/sse.test.ts"
+}

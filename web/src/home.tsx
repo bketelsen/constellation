@@ -24,6 +24,7 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
       <Proposals list={home.proposals ?? []} now={now} />
       <Group title="Needs you" list={all.needsYou} now={now} />
       <Refining list={home.refinements ?? []} />
+      <p><a href="#logs">Hub log</a></p>
       {(home.movesDeliveries || home.chief || home.chat) && (
         <p>
           {home.movesDeliveries && <><a href="#issues" className="button">Start an issue</a>{" "}</>}

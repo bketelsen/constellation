@@ -1301,6 +1301,49 @@ test("a project that the Hub cannot read hides no other", async () => {
   assert.equal(await page.getByRole("link", { name: "Eighth" }).count(), 2);
 });
 
+test("the owner reads the log of the Hub, and pauses it", async () => {
+  const log = page.getByLabel("Log lines");
+  const order = async (...words: string[]) => {
+    const text = (await log.textContent())!;
+    const at = words.map((w) => text.indexOf(w));
+    assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!)), `${words} in ${text}`);
+  };
+  await page.goto(`${url}/#`);
+  await tell({ log: "the first line" });
+  await page.getByRole("link", { name: "Hub log" }).click();
+  await focused("h1", "Hub log");
+  await shows("Streaming, newest line first.");
+  await shows("the first line");
+  await tell({ log: "the second line" });
+  await shows("the second line");
+  await order("the second line", "the first line");
+  await fits("the log");
+
+  // What comes while the page waits is there after it goes on, once.
+  await page.getByRole("button", { name: "Pause" }).click();
+  await shows("Paused");
+  await tell({ log: "the third line" });
+  await tell({ log: "the fourth line" });
+  assert.doesNotMatch((await log.textContent())!, /the third line/);
+  await page.getByRole("button", { name: "Resume" }).click();
+  await shows("the fourth line");
+  await order("the fourth line", "the third line", "the second line", "the first line");
+  assert.equal((await log.textContent())!.split("the second line").length, 2);
+
+  // The Hub starts again, with a new log: the page says that it is gone, and then has only the new lines.
+  await tell({ stop: true });
+  await shows("Disconnected from the Hub");
+  await tell({ start: true });
+  await tell({ log: "a line of the new log" });
+  await page.clock.runFor(3_000);
+  await shows("a line of the new log");
+  assert.doesNotMatch((await log.textContent())!, /the first line/);
+
+  await page.getByRole("link", { name: "All deliveries" }).click();
+  await focused("h1", "Constellation");
+  await same();
+});
+
 test("a session that was ended shows nothing", async () => {
   await tell({ revoke: true });
   await page.clock.runFor(31_000);

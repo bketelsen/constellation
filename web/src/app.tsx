@@ -10,6 +10,7 @@ import { DeliveryPage } from "./delivery.tsx";
 import { Frame } from "./frame.tsx";
 import { HomePage } from "./home.tsx";
 import { IssuePage, IssuesPage } from "./issues.tsx";
+import { LogsPage } from "./logs.tsx";
 import { ProposalPage, proposal, proposalIn } from "./proposals.tsx";
 import { RefinePage } from "./refine.tsx";
 import { RulesPage } from "./rules.tsx";
@@ -76,8 +77,20 @@ function open(): void {
   const refined = refinementIn(location.hash);
   const talk = chatIn(location.hash);
   document.body.className = talk === undefined ? "page" : "";
-  signalled = !one && talk === undefined && location.hash !== "#issues" && location.hash !== "#chief";
-  if (id) {
+  signalled = !one && talk === undefined && location.hash !== "#issues" && location.hash !== "#chief" && location.hash !== "#logs";
+  if (location.hash === "#logs") {
+    // It reads its own stream, so it has no view and takes no signals.
+    view?.close();
+    view = undefined;
+    draw = () => {
+      document.title = "Hub log";
+      flushSync(() => tree.render(<LogsPage key="logs" />)); // the focus below needs what it draws
+      if (moved) {
+        moved = false;
+        if (document.activeElement === document.body) root.querySelector("h1")?.focus({ preventScroll: true });
+      }
+    };
+  } else if (id) {
     show<Delivery>(
       (signal) => delivery(id, signal),
       (shown) => (

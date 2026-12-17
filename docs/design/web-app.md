@@ -14,7 +14,7 @@ Contracts: [api.schema.json](../../schema/api.schema.json),
 **Built so far:** all steps: the [address](hub-core.md#the-address-on-the-tailnet), the
 [pairing](hub-core.md#browsers), the [home page](hub-core.md#the-home-page) with all other open pull requests, the page of a
 [delivery](hub-core.md#deliveries-in-the-api), where the owner can retry and cancel it, and the
-[open issues](hub-core.md#issues-in-the-api), where the owner starts one, [notifications](#notifications) and the [merge rules](#merge-rules). Beside the steps, the owner
+[open issues](hub-core.md#issues-in-the-api), where the owner starts one, [notifications](#notifications), the [merge rules](#merge-rules) and the [log of the Hub](#the-log). Beside the steps, the owner
 [approves changes of projects](#what-the-owner-sees), and there are the first four steps of [the chief](chief.md), which is
 off by default.
 
@@ -180,6 +180,10 @@ says what the Hub merges there by itself: nothing, until the owner turns a rule 
 - A page that is opened from another one gets the focus on its main heading, so that a screen
   reader says where it is. "Cancel", "No" and "Show all" go away when they are pressed, and give the focus to what
   comes instead.
+
+### The log
+
+The home page links to `/#logs`, which shows the log of `hubd` as [`GET /v1/logs`](hub-core.md#the-log-of-hubd) streams it: the newest 100 lines when it opens, then each new line, newest first. The page keeps at most 1000. The Pause button ends the stream, and the Resume button opens it again after the last line that the page has, so nothing is missed while it waited, as far as the Hub still keeps it. The page says when the Hub refuses the stream (for a browser that is not paired, or whose session ended, it says to pair again) or is gone, and it does not say "Streaming" then. The page has no view and takes no signals: it reads its own stream.
 
 ### State on the page
 

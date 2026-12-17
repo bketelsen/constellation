@@ -40,6 +40,9 @@ const LabelSandbox = "sandbox"
 // that could not read the lease.
 const LabelRefine = "step:refine"
 
+// LabelLook is the same for the step look.
+const LabelLook = "step:look"
+
 // MatchProject is the Config.Match of hubd: the lease requirement of the
 // project's spec (design section 10.2). Isolation, owners and projects come only
 // from the trust that the Hub stored at registration, never from the runner's
@@ -68,6 +71,9 @@ func MatchProject(spec runner.TaskSpec, r Runner) Refusal {
 	}
 	if spec.Step != nil && spec.Step.Kind == runner.StepKindRefine && !slices.Contains(r.Hello.Labels, LabelRefine) {
 		return Refusal{"no runner that can refine an issue, so one needs an update", stepSandbox}
+	}
+	if spec.Step != nil && spec.Step.Kind == runner.StepKindLook && !slices.Contains(r.Hello.Labels, LabelLook) {
+		return Refusal{"no runner that can look for ideas, so one needs an update", stepSandbox}
 	}
 	// Another runner would ignore this part, and an older one stops at it.
 	if p.Sandbox != nil && !boxed {

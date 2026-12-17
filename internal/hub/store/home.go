@@ -19,6 +19,7 @@ type Home struct {
 	// Refinements are those that go on, oldest first.
 	Refinements []api.RefinementLine
 	Taps        []Tap       // as WaitingTaps
+	Ideas       int         // how many are open
 	ChiefOrder  *ChiefOrder // the newest one, if the old order can come back
 }
 
@@ -45,6 +46,9 @@ func (s *Store) Home(ctx context.Context, ended int) (h Home, err error) {
 		return h, err
 	}
 	if h.Taps, err = taps(ctx, tx, waitingTaps); err != nil {
+		return h, err
+	}
+	if h.Ideas, err = openIdeas(ctx, tx, ""); err != nil {
 		return h, err
 	}
 	orders, err := chiefOrders(ctx, tx, h.At.UnixMilli(), "WHERE o.at > ?", h.At.Add(-Day).UnixMilli())

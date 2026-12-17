@@ -106,7 +106,7 @@ function Start({ project, number, repo, now, actions, newest }: { project: strin
 }
 
 /** With a repository, the issue is one of that. The project can have another one since, with an issue of the same number. */
-function Read({ project, number, repo, now, actions }: { project: string; number: number; repo?: string; now: Now; actions: Actions }) {
+export function Read({ project, number, repo, now, actions }: { project: string; number: number; repo?: string; now: Now; actions: Actions }) {
   const [shown, setShown] = useState<Shown<Issue>>({ fresh: false });
   useEffect(() => {
     let has = false;

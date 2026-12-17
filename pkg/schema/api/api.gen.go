@@ -147,6 +147,81 @@ type CancelDelivery struct {
 	ChangeID *events.Ulid `json:"changeId,omitzero"`
 }
 
+// Browser or chief -> Hub, POST /v1/ideas/{idea}: give an idea another state, or
+// another title and text, or both. The answer is the IdeaPage.
+type ChangeIdea struct {
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// Why it is declined, which the next looks read.
+	Reason *string `json:"reason,omitzero"`
+
+	// State corresponds to the JSON schema field "state".
+	State *ChangeIdeaState `json:"state,omitzero"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text *string `json:"text,omitzero"`
+
+	// Title corresponds to the JSON schema field "title".
+	Title *IdeaTitle `json:"title,omitzero"`
+}
+
+type ChangeIdeaState string
+
+const ChangeIdeaStateDeclined ChangeIdeaState = "declined"
+const ChangeIdeaStateOpen ChangeIdeaState = "open"
+const ChangeIdeaStateParked ChangeIdeaState = "parked"
+
+var enumValues_ChangeIdeaState = []interface{}{
+	"open",
+	"parked",
+	"declined",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChangeIdeaState) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ChangeIdeaState {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ChangeIdeaState, v)
+	}
+	*j = ChangeIdeaState(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChangeIdea) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in ChangeIdea: required")
+	}
+	type Plain ChangeIdea
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) > 500 {
+		return fmt.Errorf("field %s length: must be <= %d", "reason", 500)
+	}
+	if plain.Text != nil && utf8.RuneCountInString(string(*plain.Text)) > 60000 {
+		return fmt.Errorf("field %s length: must be <= %d", "text", 60000)
+	}
+	*j = ChangeIdea(plain)
+	return nil
+}
+
 // Hub -> browser, the answer of GET /v1/chat.
 type Chat struct {
 	// As in Home.
@@ -950,6 +1025,49 @@ func (j *ConnectedRunner) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Browser -> Hub, POST /v1/stewards/{steward}/lines/{line}: put a suggested line
+// at the end of the notebook, or away. The answer is the StewardPage.
+type DecideLine struct {
+	// Add corresponds to the JSON schema field "add".
+	Add bool `json:"add"`
+
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// The version of the notebook that the owner saw.
+	Seen int `json:"seen"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DecideLine) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["add"]; raw != nil && !ok {
+		return fmt.Errorf("field add in DecideLine: required")
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in DecideLine: required")
+	}
+	if _, ok := raw["seen"]; raw != nil && !ok {
+		return fmt.Errorf("field seen in DecideLine: required")
+	}
+	type Plain DecideLine
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.Seen {
+		return fmt.Errorf("field %s: must be <= %v", "seen", 9007199254740991)
+	}
+	if 0 > plain.Seen {
+		return fmt.Errorf("field %s: must be >= %v", "seen", 0)
+	}
+	*j = DecideLine(plain)
+	return nil
+}
+
 // Browser -> Hub, POST /v1/project-proposals/{proposal}/approve and /reject: the
 // owner's decision on exactly this proposal.
 type DecideProjectProposal struct {
@@ -1609,6 +1727,9 @@ type Home struct {
 	// Drain corresponds to the JSON schema field "drain".
 	Drain Drain `json:"drain"`
 
+	// How many ideas of the stewards are open. Left out when none is.
+	Ideas *int `json:"ideas,omitzero"`
+
 	// False when the Hub was started without -deliveries.
 	MovesDeliveries bool `json:"movesDeliveries"`
 
@@ -1666,6 +1787,12 @@ func (j *Home) UnmarshalJSON(value []byte) error {
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
+	if plain.Ideas != nil && 9007199254740991 < *plain.Ideas {
+		return fmt.Errorf("field %s: must be <= %v", "ideas", 9007199254740991)
+	}
+	if plain.Ideas != nil && 1 > *plain.Ideas {
+		return fmt.Errorf("field %s: must be >= %v", "ideas", 1)
+	}
 	if 9007199254740991 < plain.Runners {
 		return fmt.Errorf("field %s: must be <= %v", "runners", 9007199254740991)
 	}
@@ -1673,6 +1800,395 @@ func (j *Home) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "runners", 0)
 	}
 	*j = Home(plain)
+	return nil
+}
+
+// Work that a steward suggests.
+type Idea struct {
+	// When a look brought it.
+	At time.Time `json:"at"`
+
+	// Benefit corresponds to the JSON schema field "benefit".
+	Benefit IdeaBenefit `json:"benefit"`
+
+	// Who gave it this state: the name of a browser, or of the chief's token. Left
+	// out when the Hub did.
+	By *string `json:"by,omitzero"`
+
+	// When it got this state. Left out while it has its first one.
+	ChangedAt *time.Time `json:"changedAt,omitzero"`
+
+	// With picked: the delivery.
+	Delivery *events.Ulid `json:"delivery,omitzero"`
+
+	// ID corresponds to the JSON schema field "id".
+	ID events.Ulid `json:"id"`
+
+	// The open issue that should be next, or that the Hub has opened for this idea.
+	// Left out when there is none.
+	Issue *int `json:"issue,omitzero"`
+
+	// Project corresponds to the JSON schema field "project".
+	Project project.Name `json:"project"`
+
+	// Why it was declined or is gone.
+	Reason *string `json:"reason,omitzero"`
+
+	// owner/name on GitHub.
+	Repo string `json:"repo"`
+
+	// Size corresponds to the JSON schema field "size".
+	Size IdeaSize `json:"size"`
+
+	// State corresponds to the JSON schema field "state".
+	State IdeaState `json:"state"`
+
+	// Steward corresponds to the JSON schema field "steward".
+	Steward StewardName `json:"steward"`
+
+	// With issue: that of the issue when the look saw it.
+	Title string `json:"title"`
+
+	// True when it names a weakness. Left out otherwise.
+	Weakness *bool `json:"weakness,omitzero"`
+
+	// Why corresponds to the JSON schema field "why".
+	Why string `json:"why"`
+}
+
+type IdeaBenefit string
+
+const IdeaBenefitHigh IdeaBenefit = "high"
+const IdeaBenefitLow IdeaBenefit = "low"
+const IdeaBenefitMedium IdeaBenefit = "medium"
+
+var enumValues_IdeaBenefit = []interface{}{
+	"high",
+	"medium",
+	"low",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IdeaBenefit) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_IdeaBenefit {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_IdeaBenefit, v)
+	}
+	*j = IdeaBenefit(v)
+	return nil
+}
+
+type IdeaEvidence struct {
+	// Note corresponds to the JSON schema field "note".
+	Note string `json:"note"`
+
+	// A file with its line, or the number of an issue or a pull request.
+	Place *string `json:"place,omitzero"`
+
+	// The place at GitHub, in the repository of the idea.
+	Url *string `json:"url,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IdeaEvidence) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["note"]; raw != nil && !ok {
+		return fmt.Errorf("field note in IdeaEvidence: required")
+	}
+	type Plain IdeaEvidence
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Note)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "note", 1)
+	}
+	if plain.Place != nil && utf8.RuneCountInString(string(*plain.Place)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "place", 1)
+	}
+	if plain.Url != nil && utf8.RuneCountInString(string(*plain.Url)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "url", 1)
+	}
+	*j = IdeaEvidence(plain)
+	return nil
+}
+
+// Hub -> browser or chief, the answer of GET /v1/ideas. Each list has the highest
+// benefit first, then the smaller size, then the older one, and decided the newest
+// decision.
+type IdeaList struct {
+	// As in Home.
+	App string `json:"app"`
+
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// The last 20 that were picked or declined, or are gone.
+	Decided []Idea `json:"decided"`
+
+	// Open corresponds to the JSON schema field "open".
+	Open []Idea `json:"open"`
+
+	// Parked corresponds to the JSON schema field "parked".
+	Parked []Idea `json:"parked"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IdeaList) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in IdeaList: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in IdeaList: required")
+	}
+	if _, ok := raw["decided"]; raw != nil && !ok {
+		return fmt.Errorf("field decided in IdeaList: required")
+	}
+	if _, ok := raw["open"]; raw != nil && !ok {
+		return fmt.Errorf("field open in IdeaList: required")
+	}
+	if _, ok := raw["parked"]; raw != nil && !ok {
+		return fmt.Errorf("field parked in IdeaList: required")
+	}
+	type Plain IdeaList
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = IdeaList(plain)
+	return nil
+}
+
+// Hub -> browser or chief, the answer of GET /v1/ideas/{idea}, and of its changes.
+type IdeaPage struct {
+	// As in Home.
+	App string `json:"app"`
+
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// Stands for the repository, the title and the text, for a pick without them.
+	// Left out with an issue.
+	Digest *IssueDigest `json:"digest,omitzero"`
+
+	// Evidence corresponds to the JSON schema field "evidence".
+	Evidence []IdeaEvidence `json:"evidence"`
+
+	// Idea corresponds to the JSON schema field "idea".
+	Idea Idea `json:"idea"`
+
+	// Why it cannot be picked although it is open. Left out when it can.
+	Stops *string `json:"stops,omitzero"`
+
+	// The task of the look that brought it.
+	Task *events.Ulid `json:"task,omitzero"`
+
+	// The issue that it would become. Left out when the look named an open one.
+	Text *string `json:"text,omitzero"`
+
+	// True when nobody knows whether GitHub has opened an issue for it already. Left
+	// out otherwise.
+	Unsure *bool `json:"unsure,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IdeaPage) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in IdeaPage: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in IdeaPage: required")
+	}
+	if _, ok := raw["evidence"]; raw != nil && !ok {
+		return fmt.Errorf("field evidence in IdeaPage: required")
+	}
+	if _, ok := raw["idea"]; raw != nil && !ok {
+		return fmt.Errorf("field idea in IdeaPage: required")
+	}
+	type Plain IdeaPage
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Stops != nil && utf8.RuneCountInString(string(*plain.Stops)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "stops", 1)
+	}
+	*j = IdeaPage(plain)
+	return nil
+}
+
+type IdeaSize string
+
+const IdeaSizeL IdeaSize = "L"
+const IdeaSizeM IdeaSize = "M"
+const IdeaSizeS IdeaSize = "S"
+
+var enumValues_IdeaSize = []interface{}{
+	"S",
+	"M",
+	"L",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IdeaSize) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_IdeaSize {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_IdeaSize, v)
+	}
+	*j = IdeaSize(v)
+	return nil
+}
+
+type IdeaState string
+
+const IdeaStateDeclined IdeaState = "declined"
+const IdeaStateGone IdeaState = "gone"
+const IdeaStateOpen IdeaState = "open"
+const IdeaStateParked IdeaState = "parked"
+const IdeaStatePicked IdeaState = "picked"
+
+var enumValues_IdeaState = []interface{}{
+	"open",
+	"picked",
+	"parked",
+	"declined",
+	"gone",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IdeaState) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_IdeaState {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_IdeaState, v)
+	}
+	*j = IdeaState(v)
+	return nil
+}
+
+// One line, and not only spaces.
+type IdeaTitle string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IdeaTitle) UnmarshalJSON(value []byte) error {
+	type Plain IdeaTitle
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[^\r\n]*[^\s][^\r\n]*$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^[^\r\n]*[^\s][^\r\n]*$`)
+	}
+	if utf8.RuneCountInString(string(plain)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "", 1)
+	}
+	if utf8.RuneCountInString(string(plain)) > 256 {
+		return fmt.Errorf("field %s length: must be <= %d", "", 256)
+	}
+	*j = IdeaTitle(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Idea) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in Idea: required")
+	}
+	if _, ok := raw["benefit"]; raw != nil && !ok {
+		return fmt.Errorf("field benefit in Idea: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in Idea: required")
+	}
+	if _, ok := raw["project"]; raw != nil && !ok {
+		return fmt.Errorf("field project in Idea: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in Idea: required")
+	}
+	if _, ok := raw["size"]; raw != nil && !ok {
+		return fmt.Errorf("field size in Idea: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in Idea: required")
+	}
+	if _, ok := raw["steward"]; raw != nil && !ok {
+		return fmt.Errorf("field steward in Idea: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in Idea: required")
+	}
+	if _, ok := raw["why"]; raw != nil && !ok {
+		return fmt.Errorf("field why in Idea: required")
+	}
+	type Plain Idea
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.By != nil && utf8.RuneCountInString(string(*plain.By)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "by", 1)
+	}
+	if plain.Issue != nil && 9007199254740991 < *plain.Issue {
+		return fmt.Errorf("field %s: must be <= %v", "issue", 9007199254740991)
+	}
+	if plain.Issue != nil && 1 > *plain.Issue {
+		return fmt.Errorf("field %s: must be >= %v", "issue", 1)
+	}
+	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Why)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "why", 1)
+	}
+	*j = Idea(plain)
 	return nil
 }
 
@@ -1909,6 +2425,149 @@ func (j *Issue) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
 	}
 	*j = Issue(plain)
+	return nil
+}
+
+// A steward reads one repository (docs/design/stewards.md).
+type Look struct {
+	// When somebody asked for it.
+	At time.Time `json:"at"`
+
+	// Who asked for it: the name of a browser, or of the chief's token.
+	By string `json:"by"`
+
+	// EndedAt corresponds to the JSON schema field "endedAt".
+	EndedAt *time.Time `json:"endedAt,omitzero"`
+
+	// ID corresponds to the JSON schema field "id".
+	ID events.Ulid `json:"id"`
+
+	// How many new ideas it has brought.
+	Ideas int `json:"ideas"`
+
+	// Project corresponds to the JSON schema field "project".
+	Project project.Name `json:"project"`
+
+	// State corresponds to the JSON schema field "state".
+	State LookState `json:"state"`
+
+	// Its tries, with their tokens. The round is the number of the try.
+	Tasks []DeliveryTaskRun `json:"tasks"`
+
+	// Why it waits, failed or was dropped.
+	Why *string `json:"why,omitzero"`
+}
+
+// Browser or chief -> Hub, POST /v1/stewards/{steward}/look: let a steward look at
+// each of its repositories, one after the other, or end its looks. The answer is
+// the StewardPage.
+type LookNow struct {
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// True to end the looks that wait or run. Left out otherwise.
+	Stop *bool `json:"stop,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *LookNow) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in LookNow: required")
+	}
+	type Plain LookNow
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = LookNow(plain)
+	return nil
+}
+
+type LookState string
+
+const LookStateDone LookState = "done"
+const LookStateDropped LookState = "dropped"
+const LookStateFailed LookState = "failed"
+const LookStateWaiting LookState = "waiting"
+const LookStateWorking LookState = "working"
+
+var enumValues_LookState = []interface{}{
+	"waiting",
+	"working",
+	"done",
+	"failed",
+	"dropped",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *LookState) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_LookState {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_LookState, v)
+	}
+	*j = LookState(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Look) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in Look: required")
+	}
+	if _, ok := raw["by"]; raw != nil && !ok {
+		return fmt.Errorf("field by in Look: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in Look: required")
+	}
+	if _, ok := raw["ideas"]; raw != nil && !ok {
+		return fmt.Errorf("field ideas in Look: required")
+	}
+	if _, ok := raw["project"]; raw != nil && !ok {
+		return fmt.Errorf("field project in Look: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in Look: required")
+	}
+	if _, ok := raw["tasks"]; raw != nil && !ok {
+		return fmt.Errorf("field tasks in Look: required")
+	}
+	type Plain Look
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.By)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "by", 1)
+	}
+	if 100 < plain.Ideas {
+		return fmt.Errorf("field %s: must be <= %v", "ideas", 100)
+	}
+	if 0 > plain.Ideas {
+		return fmt.Errorf("field %s: must be >= %v", "ideas", 0)
+	}
+	if plain.Why != nil && utf8.RuneCountInString(string(*plain.Why)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "why", 1)
+	}
+	*j = Look(plain)
 	return nil
 }
 
@@ -2404,6 +3063,46 @@ func (j *Notebook) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "version", 0)
 	}
 	*j = Notebook(plain)
+	return nil
+}
+
+// Browser or chief -> Hub, POST /v1/ideas/{idea}/pick: let the Hub open the issue
+// of an idea at GitHub, and start a delivery of it. It has either the title and
+// the text, which the delivery gets exactly, or the digest of those that the idea
+// has. An idea with an issue starts as each issue does. The answer is the
+// DeliverySummary of the delivery.
+type PickIdea struct {
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// Digest corresponds to the JSON schema field "digest".
+	Digest *IssueDigest `json:"digest,omitzero"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text *string `json:"text,omitzero"`
+
+	// Title corresponds to the JSON schema field "title".
+	Title *IdeaTitle `json:"title,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PickIdea) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in PickIdea: required")
+	}
+	type Plain PickIdea
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Text != nil && utf8.RuneCountInString(string(*plain.Text)) > 60000 {
+		return fmt.Errorf("field %s length: must be <= %d", "text", 60000)
+	}
+	*j = PickIdea(plain)
 	return nil
 }
 
@@ -3687,6 +4386,9 @@ func (j *StartIssue) UnmarshalJSON(value []byte) error {
 
 // It looks after a group of projects (docs/design/stewards.md).
 type Steward struct {
+	// How many of its ideas are open. Left out when none is.
+	Ideas *int `json:"ideas,omitzero"`
+
 	// Of all its repositories at GitHub. It never changes.
 	Kind StewardKind `json:"kind"`
 
@@ -3800,6 +4502,13 @@ type StewardPage struct {
 	// As in StewardList.
 	Free []project.Name `json:"free"`
 
+	// What looks suggest for the notebook, oldest first. Left out when there is
+	// nothing.
+	Lines []SuggestedLine `json:"lines,omitzero"`
+
+	// The last 10, newest first. Left out when there was none.
+	Looks []Look `json:"looks,omitzero"`
+
 	// The last 10 versions before the one of now, newest first.
 	Older []Notebook `json:"older"`
 
@@ -3906,7 +4615,58 @@ func (j *Steward) UnmarshalJSON(value []byte) error {
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
+	if plain.Ideas != nil && 9007199254740991 < *plain.Ideas {
+		return fmt.Errorf("field %s: must be <= %v", "ideas", 9007199254740991)
+	}
+	if plain.Ideas != nil && 1 > *plain.Ideas {
+		return fmt.Errorf("field %s: must be >= %v", "ideas", 1)
+	}
 	*j = Steward(plain)
+	return nil
+}
+
+// A line that a look suggests for the notebook. Only the owner puts it there.
+type SuggestedLine struct {
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// ID corresponds to the JSON schema field "id".
+	ID events.Ulid `json:"id"`
+
+	// Project corresponds to the JSON schema field "project".
+	Project project.Name `json:"project"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text string `json:"text"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SuggestedLine) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in SuggestedLine: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in SuggestedLine: required")
+	}
+	if _, ok := raw["project"]; raw != nil && !ok {
+		return fmt.Errorf("field project in SuggestedLine: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in SuggestedLine: required")
+	}
+	type Plain SuggestedLine
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Text)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "text", 1)
+	}
+	*j = SuggestedLine(plain)
 	return nil
 }
 

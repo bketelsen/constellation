@@ -1,5 +1,5 @@
 // What the page says, without a browser.
-import type { ChiefTurn, DeliverySummary, Home, PullLine, RefinementLine } from "@constellation/schema/api";
+import type { ChiefTurn, DeliverySummary, Home, Idea, PullLine, RefinementLine } from "@constellation/schema/api";
 
 export const states: Record<DeliverySummary["status"]["state"], string> = {
   admitted: "Starting",
@@ -59,6 +59,11 @@ export function sentence({ needsYou, moving }: Groups, proposals = 0): string {
 
 /** The name of the steward in the address of its page. */
 export const stewardIn = (hash: string): string | undefined => /^#steward\/([a-z0-9][a-z0-9-]{0,39})$/.exec(hash)?.[1];
+
+/** The idea that an address names after its #. */
+export const ideaIn = (hash: string): string | undefined => /^#idea\/([0-9A-Z]{26})$/.exec(hash)?.[1];
+
+export const ideaStates: Record<Idea["state"], string> = { open: "Idea", picked: "Picked", parked: "For later", declined: "Declined", gone: "Gone" };
 
 /** How far a time is from another, such as "5 min ago". */
 export function distance(at: string, from: string): string {

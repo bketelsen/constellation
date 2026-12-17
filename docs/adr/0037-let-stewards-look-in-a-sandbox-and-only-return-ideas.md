@@ -66,5 +66,5 @@
 
 ## References
 
-- Shapes: [Stewards](../design/stewards.md), [Deliveries](../design/deliveries.md), [Chief session](../design/chief-session.md), [Vision](../design/vision.md), [Roadmap](../plans/roadmap.md#phase-6--stewards-and-shifts)
+- Shapes: [Stewards](../design/stewards.md), [Deliveries](../design/deliveries.md), [Chief session](../design/chief-session.md), [Task sandbox](../design/task-sandbox.md), [Web app](../design/web-app.md), [Hub core](../design/hub-core.md), [Vision](../design/vision.md), [Roadmap](../plans/roadmap.md#phase-6--stewards-and-shifts)
 - Builds on: [ADR-0018](0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), [ADR-0020](0020-give-a-runner-github-access-for-one-lease.md), [ADR-0034](0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0035](0035-make-the-chief-a-claude-session-that-operates-constellation.md)

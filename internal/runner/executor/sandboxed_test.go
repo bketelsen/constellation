@@ -196,6 +196,15 @@ func TestSteps(t *testing.T) {
 	if err != nil || *result.Step.Blocked != "Why?" || result.Step.Title != nil {
 		t.Errorf("%+v, %v", result, err)
 	}
+	// A look is the same, and says which commit it has read.
+	s.asked = nil
+	result, err = s.e.Execute(t.Context(), s.task(runner.StepKindLook, "", sidecartest.Bash(commit), sidecartest.Submit(`{"ideas":null,"lines":[],"gone":[]}`),
+		sidecartest.Submit(`{"ideas":[{"issue":null,"title":"t","body":"b","why":"w","evidence":[{"note":"n","path":"","line":0,"number":null}],"benefit":"high","size":"S","weakness":false},
+			{"issue":3,"title":null,"body":null,"why":"w","evidence":[],"benefit":"low","size":"L","weakness":false}],"lines":["l"],"gone":["x"]}`)), ignore)
+	if err != nil || len(result.Step.Ideas) != 2 || *result.Step.Ideas[0].Title != "t" || result.Step.Ideas[0].Evidence[0].Path != nil || *result.Step.Ideas[1].Issue != 3 || result.Step.Lines[0] != "l" || result.Step.Head == nil ||
+		fmt.Sprint(s.asked) != "[false]" || s.tip(branch) != second {
+		t.Errorf("%+v, %v, asked %v", result, err, s.asked)
+	}
 	result, err = s.e.Execute(t.Context(), s.task(runner.StepKindCode, second, sidecartest.Bash(commit), sidecartest.Submit(`{"blocked":"Which colour?","title":null,"body":null}`)), ignore)
 	if err != nil || *result.Step.Blocked != "Which colour?" || s.tip(branch) != second {
 		t.Errorf("%+v, %v", result, err)
@@ -1002,7 +1011,7 @@ func TestAnswerSchemas(t *testing.T) {
 			check(kind, items)
 		}
 	}
-	for _, kind := range []runner.StepKind{runner.StepKindPlan, runner.StepKindCode, runner.StepKindReview, runner.StepKindAccept} {
+	for _, kind := range []runner.StepKind{runner.StepKindPlan, runner.StepKindCode, runner.StepKindReview, runner.StepKindAccept, runner.StepKindRefine, runner.StepKindLook} {
 		var schema map[string]any
 		if err := jsonint.Unmarshal([]byte(answerSchema(kind)), &schema); err != nil {
 			t.Fatalf("%s: %v", kind, err)

@@ -15,6 +15,7 @@ var DataTypes = map[string]func() any{
 	"project.changed":    func() any { return new(ProjectChanged) },
 	"project.proposed":   func() any { return new(ProjectProposed) },
 	"routine.run":        func() any { return new(RoutineRun) },
+	"steward.changed":    func() any { return new(StewardChanged) },
 	"tap.state":          func() any { return new(TapState) },
 	"task.state":         func() any { return new(TaskStateChange) },
 	"text.delta":         func() any { return new(Delta) },

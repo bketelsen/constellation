@@ -121,6 +121,19 @@ func TestRefineNeedsARunnerThatKnowsIt(t *testing.T) {
 	}
 }
 
+// The same for the step look.
+func TestALookNeedsARunnerThatKnowsIt(t *testing.T) {
+	s := spec("acme", "web")
+	s.Step = &runner.Step{Kind: runner.StepKindLook}
+	r := hub.Runner{Trust: store.Trust{Isolation: project.RunnerIsolationSandbox}, Hello: runner.Hello{Labels: []project.Label{hub.LabelSandbox, hub.LabelRefine}}}
+	if got := hub.MatchProject(s, r).Reason; got != "no runner that can look for ideas, so one needs an update" {
+		t.Errorf("%q", got)
+	}
+	if r.Hello.Labels = append(r.Hello.Labels, sandbox.LabelLook); hub.MatchProject(s, r).Reason != "" {
+		t.Error("a runner that knows it gets none either")
+	}
+}
+
 func matched(cfg *hub.Config) { cfg.Match = hub.MatchProject }
 
 // A host runner that claims to be a sandbox and to have everything gets no

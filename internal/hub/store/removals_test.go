@@ -215,6 +215,30 @@ func TestARefinementGetsOld(t *testing.T) {
 	}
 }
 
+// The same for a look of a steward.
+func TestALookGetsOld(t *testing.T) {
+	h := newHistory(t)
+	h.check(h.db.SaveSteward(ctx, "apps", false, []string{"web"}, nil, "chief", store.Change{}))
+	h.check(h.db.AskLooks(ctx, "apps", "phone", store.Change{}))
+	looks, err := h.db.OpenLooks(ctx)
+	h.check(err)
+	h.check(h.db.BeginLook(ctx, looks[0].ID, 0, "acme/web", nil, store.DeliveryTask{Task: work, Step: runner.Step{Base: "main", Branch: "b"}}))
+	l, err := h.db.Look(ctx, looks[0].ID)
+	h.check(err)
+	if task, err := h.db.Task(ctx, l.Tasks[0]); err != nil || task.Priority != store.Scheduled {
+		t.Errorf("it stands at %d in the queue: %v", task.Priority, err)
+	}
+	h.run("looks", l.Tasks[0], 3, h.clock.Now())
+	if err := h.db.EndLook(ctx, l.ID, 1, store.LookEnd{State: api.LookStateDropped}); !errors.Is(err, store.ErrLookMoved) {
+		t.Errorf("it ends while its task runs: %v", err)
+	}
+	h.end(l.Tasks[0])
+	h.days(11)
+	if got := h.old(10); got != "looks" {
+		t.Errorf("old: %q", got)
+	}
+}
+
 // The Hub's clock was wrong when the work ended, and nothing else is in the log that could show it: the
 // delivery waited for long, and then it was merged.
 func TestAWrongTimeOfTheHubMakesNothingOld(t *testing.T) {

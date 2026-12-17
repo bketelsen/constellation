@@ -22,6 +22,34 @@ export type StewardName = string;
  */
 export type NotebookText = string;
 /**
+ * waiting: for the look before it, or for GitHub. working: its task is in the queue or runs. done: it has brought what it found, which can be nothing. failed: it brought nothing. dropped: it had not begun a day later, or the steward had too many open ideas.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "LookState".
+ */
+export type LookState = "waiting" | "working" | "done" | "failed" | "dropped";
+/**
+ * open: it waits for the owner. picked: it has a delivery. parked: later. declined: no. gone: a look said that it is not so any more, or nobody has picked it for 60 days.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "IdeaState".
+ */
+export type IdeaState = "open" | "picked" | "parked" | "declined" | "gone";
+/**
+ * One line, and not only spaces.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "IdeaTitle".
+ */
+export type IdeaTitle = string;
+/**
+ * Stands for the repository, the title and the text of an issue: a SHA-256 in hex. Only the Hub makes one, and a page sends back the one that it got.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "IssueDigest".
+ */
+export type IssueDigest = string;
+/**
  * The strictest risk level that a rule merges. L1 and L2 are always the owner's.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
@@ -35,13 +63,6 @@ export type MergeLevel = "L3" | "L4";
  * via the `definition` "RefinementState".
  */
 export type RefinementState = "working" | "asks" | "draft" | "failed" | "updated" | "ended";
-/**
- * Stands for the repository, the title and the text of an issue: a SHA-256 in hex. Only the Hub makes one, and a page sends back the one that it got.
- *
- * This interface was referenced by `ProjectVersion`'s JSON-Schema
- * via the `definition` "IssueDigest".
- */
-export type IssueDigest = string;
 
 /**
  * Bodies of the Hub's client API that no other contract defines. The root is Hub -> client: one version of a project in the registry (design section 10.1), the answer of POST /v1/projects and of GET /v1/projects/{project}. A version never changes.
@@ -340,6 +361,10 @@ export interface Steward {
   kind: "public" | "private";
   projects: project.Name[];
   notebook: Notebook;
+  /**
+   * How many of its ideas are open. Left out when none is.
+   */
+  ideas?: number;
 }
 /**
  * Hub -> browser or chief, the answer of GET /v1/stewards.
@@ -391,6 +416,14 @@ export interface StewardPage {
    * The new text of its notebook that the chief has asked for and that waits. Left out when there is none.
    */
   taps?: Tap[];
+  /**
+   * What looks suggest for the notebook, oldest first. Left out when there is nothing.
+   */
+  lines?: SuggestedLine[];
+  /**
+   * The last 10, newest first. Left out when there was none.
+   */
+  looks?: Look[];
 }
 /**
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
@@ -406,6 +439,301 @@ export interface StewardRepo {
    * Why its deliveries go without the notebook now, or why nobody knows. Left out when they have it.
    */
   without?: string;
+}
+/**
+ * A line that a look suggests for the notebook. Only the owner puts it there.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "SuggestedLine".
+ */
+export interface SuggestedLine {
+  id: events.Ulid;
+  text: string;
+  project: project.Name;
+  at: string;
+}
+/**
+ * A steward reads one repository (docs/design/stewards.md).
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Look".
+ */
+export interface Look {
+  id: events.Ulid;
+  project: project.Name;
+  /**
+   * Who asked for it: the name of a browser, or of the chief's token.
+   */
+  by: string;
+  /**
+   * When somebody asked for it.
+   */
+  at: string;
+  endedAt?: string;
+  state: LookState;
+  /**
+   * Why it waits, failed or was dropped.
+   */
+  why?: string;
+  /**
+   * How many new ideas it has brought.
+   */
+  ideas: number;
+  /**
+   * Its tries, with their tokens. The round is the number of the try.
+   */
+  tasks: DeliveryTaskRun[];
+}
+/**
+ * One task of a delivery, with its time and its tokens.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "DeliveryTaskRun".
+ */
+export interface DeliveryTaskRun {
+  id: events.Ulid;
+  state: events.TaskState;
+  /**
+   * Why it is in this state, such as what a queued task waits for.
+   */
+  reason?: string;
+  /**
+   * provider/id of the model; empty when the Hub cannot read it.
+   */
+  model: string;
+  /**
+   * The kind of the step, from the task's spec.
+   */
+  step: runner.StepKind;
+  /**
+   * The coding round that the delivery was in when it made the task.
+   */
+  round: number;
+  /**
+   * When the task was queued, by its first event in task-state/<id>.
+   */
+  createdAt: string;
+  /**
+   * When it first ran. Only when it has.
+   */
+  startedAt?: string;
+  /**
+   * When it ended. Only when it has, and not while a task that was tried again waits.
+   */
+  endedAt?: string;
+  tokens: TaskTokens;
+  /**
+   * False when something is missing in tokens: no turn.finished at all, a turn.started without its turn.finished, or an attempt that ended without a report. A page then says at least.
+   */
+  tokensComplete: boolean;
+  /**
+   * The id of the newest event of the stream task/<id>. Only when it has one. A page knows by it that it has the whole transcript, unless transcriptRemoved is set.
+   */
+  lastEvent?: events.Ulid;
+  /**
+   * True when the Hub has removed the transcript, or the first part of it already, because the work ended long ago, else left out. In the end only the events with the tokens and the last event are left of the stream task/<id>.
+   */
+  transcriptRemoved?: boolean;
+}
+/**
+ * The sums of Usage over the turn.finished events of a task, all attempts together.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "TaskTokens".
+ */
+export interface TaskTokens {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total: number;
+}
+/**
+ * Browser -> Hub, POST /v1/stewards/{steward}/lines/{line}: put a suggested line at the end of the notebook, or away. The answer is the StewardPage.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "DecideLine".
+ */
+export interface DecideLine {
+  add: boolean;
+  /**
+   * The version of the notebook that the owner saw.
+   */
+  seen: number;
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
+}
+/**
+ * Browser or chief -> Hub, POST /v1/stewards/{steward}/look: let a steward look at each of its repositories, one after the other, or end its looks. The answer is the StewardPage.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "LookNow".
+ */
+export interface LookNow {
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
+  /**
+   * True to end the looks that wait or run. Left out otherwise.
+   */
+  stop?: boolean;
+}
+/**
+ * Work that a steward suggests.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Idea".
+ */
+export interface Idea {
+  id: events.Ulid;
+  steward: StewardName;
+  project: project.Name;
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  /**
+   * With issue: that of the issue when the look saw it.
+   */
+  title: string;
+  /**
+   * The open issue that should be next, or that the Hub has opened for this idea. Left out when there is none.
+   */
+  issue?: number;
+  why: string;
+  benefit: "high" | "medium" | "low";
+  size: "S" | "M" | "L";
+  /**
+   * True when it names a weakness. Left out otherwise.
+   */
+  weakness?: boolean;
+  state: IdeaState;
+  /**
+   * Why it was declined or is gone.
+   */
+  reason?: string;
+  /**
+   * When a look brought it.
+   */
+  at: string;
+  /**
+   * When it got this state. Left out while it has its first one.
+   */
+  changedAt?: string;
+  /**
+   * Who gave it this state: the name of a browser, or of the chief's token. Left out when the Hub did.
+   */
+  by?: string;
+  /**
+   * With picked: the delivery.
+   */
+  delivery?: events.Ulid;
+}
+/**
+ * Hub -> browser or chief, the answer of GET /v1/ideas. Each list has the highest benefit first, then the smaller size, then the older one, and decided the newest decision.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "IdeaList".
+ */
+export interface IdeaList {
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
+  open: Idea[];
+  parked: Idea[];
+  /**
+   * The last 20 that were picked or declined, or are gone.
+   */
+  decided: Idea[];
+}
+/**
+ * Hub -> browser or chief, the answer of GET /v1/ideas/{idea}, and of its changes.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "IdeaPage".
+ */
+export interface IdeaPage {
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
+  idea: Idea;
+  /**
+   * The issue that it would become. Left out when the look named an open one.
+   */
+  text?: string;
+  /**
+   * Stands for the repository, the title and the text, for a pick without them. Left out with an issue.
+   */
+  digest?: string;
+  evidence: IdeaEvidence[];
+  /**
+   * The task of the look that brought it.
+   */
+  task?: events.Ulid;
+  /**
+   * Why it cannot be picked although it is open. Left out when it can.
+   */
+  stops?: string;
+  /**
+   * True when nobody knows whether GitHub has opened an issue for it already. Left out otherwise.
+   */
+  unsure?: boolean;
+}
+/**
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "IdeaEvidence".
+ */
+export interface IdeaEvidence {
+  note: string;
+  /**
+   * A file with its line, or the number of an issue or a pull request.
+   */
+  place?: string;
+  /**
+   * The place at GitHub, in the repository of the idea.
+   */
+  url?: string;
+}
+/**
+ * Browser or chief -> Hub, POST /v1/ideas/{idea}: give an idea another state, or another title and text, or both. The answer is the IdeaPage.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ChangeIdea".
+ */
+export interface ChangeIdea {
+  state?: "open" | "parked" | "declined";
+  /**
+   * Why it is declined, which the next looks read.
+   */
+  reason?: string;
+  title?: IdeaTitle;
+  text?: string;
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
+}
+/**
+ * Browser or chief -> Hub, POST /v1/ideas/{idea}/pick: let the Hub open the issue of an idea at GitHub, and start a delivery of it. It has either the title and the text, which the delivery gets exactly, or the digest of those that the idea has. An idea with an issue starts as each issue does. The answer is the DeliverySummary of the delivery.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "PickIdea".
+ */
+export interface PickIdea {
+  title?: IdeaTitle;
+  text?: string;
+  digest?: IssueDigest;
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
 }
 /**
  * Browser or chief -> Hub, POST /v1/stewards/{steward}: let projects join a steward, which is made when there is none with this name, or leave it. The others stay. The answer is the StewardPage.
@@ -738,70 +1066,6 @@ export interface DeliveryResult {
   at: string;
 }
 /**
- * One task of a delivery, with its time and its tokens.
- *
- * This interface was referenced by `ProjectVersion`'s JSON-Schema
- * via the `definition` "DeliveryTaskRun".
- */
-export interface DeliveryTaskRun {
-  id: events.Ulid;
-  state: events.TaskState;
-  /**
-   * Why it is in this state, such as what a queued task waits for.
-   */
-  reason?: string;
-  /**
-   * provider/id of the model; empty when the Hub cannot read it.
-   */
-  model: string;
-  /**
-   * The kind of the step, from the task's spec.
-   */
-  step: runner.StepKind;
-  /**
-   * The coding round that the delivery was in when it made the task.
-   */
-  round: number;
-  /**
-   * When the task was queued, by its first event in task-state/<id>.
-   */
-  createdAt: string;
-  /**
-   * When it first ran. Only when it has.
-   */
-  startedAt?: string;
-  /**
-   * When it ended. Only when it has, and not while a task that was tried again waits.
-   */
-  endedAt?: string;
-  tokens: TaskTokens;
-  /**
-   * False when something is missing in tokens: no turn.finished at all, a turn.started without its turn.finished, or an attempt that ended without a report. A page then says at least.
-   */
-  tokensComplete: boolean;
-  /**
-   * The id of the newest event of the stream task/<id>. Only when it has one. A page knows by it that it has the whole transcript, unless transcriptRemoved is set.
-   */
-  lastEvent?: events.Ulid;
-  /**
-   * True when the Hub has removed the transcript, or the first part of it already, because the work ended long ago, else left out. In the end only the events with the tokens and the last event are left of the stream task/<id>.
-   */
-  transcriptRemoved?: boolean;
-}
-/**
- * The sums of Usage over the turn.finished events of a task, all attempts together.
- *
- * This interface was referenced by `ProjectVersion`'s JSON-Schema
- * via the `definition` "TaskTokens".
- */
-export interface TaskTokens {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  total: number;
-}
-/**
  * What a merge rule did about a commit that had passed everything.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
@@ -1031,6 +1295,10 @@ export interface Home {
    * Those that go on, oldest first. Left out when there is none.
    */
   refinements?: RefinementLine[];
+  /**
+   * How many ideas of the stewards are open. Left out when none is.
+   */
+  ideas?: number;
 }
 /**
  * This interface was referenced by `ProjectVersion`'s JSON-Schema

@@ -182,6 +182,9 @@ func (h *Hub) changeDelivery(w http.ResponseWriter, r *http.Request, token store
 		errors.Is(err, delivery.ErrNewRepo), errors.Is(err, delivery.ErrOpened), errors.Is(err, delivery.ErrOpening), errors.Is(err, delivery.ErrNobodyKnows), errors.Is(err, delivery.ErrOnlyOpened):
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
+	case errors.Is(err, store.ErrNoIdea), errors.Is(err, delivery.ErrHasIssue), errors.Is(err, delivery.ErrNotOpen), errors.Is(err, delivery.ErrIdeaChanged), errors.Is(err, delivery.ErrWeakness), errors.Is(err, delivery.ErrIdeaKind):
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
 	case errors.Is(err, store.ErrNoDelivery):
 		h.failed(w, token, "delivery", err)
 		return

@@ -45,7 +45,7 @@ export function DeliveryPage({ value: d, now, actions }: { value: Delivery; now:
   );
 }
 
-function StepLine({ step: s, at, now }: { step: Step; at: string; now: Now }) {
+export function StepLine({ step: s, at, now }: { step: Step; at: string; now: Now }) {
   const t = s.task;
   const took = t?.startedAt && duration(Date.parse(t.endedAt ?? at) - Date.parse(t.startedAt));
   const about = [t && (clean(t.model) || "unknown model"), took, t?.startedAt && tokens(t.tokens.total, t.tokensComplete)].filter(Boolean).join(", ");

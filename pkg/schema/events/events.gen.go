@@ -519,6 +519,7 @@ const EventTypePluginState EventType = "plugin.state"
 const EventTypeProjectChanged EventType = "project.changed"
 const EventTypeProjectProposed EventType = "project.proposed"
 const EventTypeRoutineRun EventType = "routine.run"
+const EventTypeStewardChanged EventType = "steward.changed"
 const EventTypeTapState EventType = "tap.state"
 const EventTypeTaskState EventType = "task.state"
 const EventTypeTextDelta EventType = "text.delta"
@@ -555,6 +556,7 @@ var enumValues_EventType = []interface{}{
 	"plugin.state",
 	"delivery.state",
 	"tap.state",
+	"steward.changed",
 	"turn.finished",
 }
 
@@ -1521,6 +1523,66 @@ func (j *RoutineRun) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = RoutineRun(plain)
+	return nil
+}
+
+// Something of a steward is new: a look, an idea or a suggested line. A page reads
+// it anew, so the event does not say what (docs/design/stewards.md).
+type StewardChanged struct {
+	// Steward corresponds to the JSON schema field "steward".
+	Steward string `json:"steward"`
+}
+
+type StewardChangedPayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data StewardChanged `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *StewardChangedPayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in StewardChangedPayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in StewardChangedPayload: required")
+	}
+	type Plain StewardChangedPayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "steward.changed" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "steward.changed")
+	}
+	*j = StewardChangedPayload(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *StewardChanged) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["steward"]; raw != nil && !ok {
+		return fmt.Errorf("field steward in StewardChanged: required")
+	}
+	type Plain StewardChanged
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Steward)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "steward", 1)
+	}
+	*j = StewardChanged(plain)
 	return nil
 }
 

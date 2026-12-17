@@ -185,10 +185,11 @@ says what the Hub merges there by itself: nothing, until the owner turns a rule 
 
 ### Stewards
 
-The home page links to `/#stewards`, which has each [steward](stewards.md#a-steward) and a form for a new one. `/#steward/NAME` has its [notebook](stewards.md#the-notebook) and its repositories.
+The home page links to `/#stewards`, which has each [steward](stewards.md#a-steward) and a form for a new one. `/#steward/NAME` has its [notebook](stewards.md#the-notebook), its [looks](stewards.md#a-look) and its repositories. `/#ideas` has the [ideas](stewards.md#an-idea) of all of them, and `/#idea/ID` one, with the button that starts it. The home page has their number below "Needs you".
 
 - **The notebook is changed in place.** What the owner has typed stays in the tab, with the version that it was made from. When another version comes meanwhile, such as by a tap, the page shows it and saves nothing until the owner says that
   theirs takes its place.
+- **An idea starts below its whole text,** which the owner can change. When it gets another text meanwhile, the page keeps what they read, and the button is off until they ask for the new one. An idea for an open issue shows that issue as GitHub has it now, with its own button.
 - **A repository that does not get the notebook** says why. The Hub asks GitHub for that each time the page is loaded.
 
 ### The log
@@ -207,7 +208,7 @@ shows answers, and events only tell it to ask.
   back to the front, after a reconnect, 5 seconds after a request without an answer, and every 30
   seconds in any case. So a signal that is
   lost, or a change that has none, such as a runner that is gone, shows at the next request.
-- **Signals** are the events of the streams `delivery/…`, `task-state/…`, `project/…` and `tap/…`, also
+- **Signals** are the events of the streams `delivery/…`, `task-state/…`, `project/…`, `tap/…` and `steward/…`, also
   of ones that are new, from the end of the log on. The page opens the stream before its first `GET`, so nothing falls between the
   two. Signals within one second become one request. The pages about issues have no
   signals, because each of their answers is a question to GitHub.
@@ -321,7 +322,7 @@ Each is a pull request or a few, and leaves something that works.
 
 ## References
 
-- Rationale: [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
+- Rationale: [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md), [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md), [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Stewards](stewards.md), [Chief](chief.md), the chat of Phase 5, and [Chief session](chief-session.md), which replaces it
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

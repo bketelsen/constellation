@@ -98,7 +98,7 @@ runner with the most free slots gets the task.
 - The queue order is priority (lower first), then age. Only the steps of
   [deliveries](deliveries.md#the-order-of-the-work) change places among themselves, so that they stand
   in the order of the deliveries. All other tasks keep the place that their age gives them. The steps that
-  [refine an issue](chief.md#refining-an-issue) have a priority before all others, because the owner waits for them. The
+  [refine an issue](chief.md#refining-an-issue) have a priority before all others, because the owner waits for them. The [looks of the stewards](stewards.md#a-look) come after all others. The
   view `queue` in [`order.sql`](../../internal/hub/store/order.sql) is this rule, and the scheduler,
   the [snapshot](#snapshot) and the Hub's list of open tasks all read it. A task that cannot start
   does not hold up the ones behind it.
@@ -577,7 +577,7 @@ Only a paired browser can use these, for the same reason as [issues](#issues-in-
 
 ### Stewards in the API
 
-[Stewards](stewards.md) and their notebooks. All four answer 404 when the Hub was started without `-deliveries`.
+[Stewards](stewards.md), their notebooks, looks and ideas. All of them answer 404 when the Hub was started without `-deliveries`.
 
 | Request | Who | Answer |
 | --- | --- | --- |
@@ -585,6 +585,14 @@ Only a paired browser can use these, for the same reason as [issues](#issues-in-
 | `GET /v1/stewards/{steward}` | the same | 200 with a `StewardPage`. The Hub asks GitHub for the kind of each repository, and says it when it gets no answer. 404: there is none |
 | `POST /v1/stewards/{steward}` with a `SaveSteward` | the same | 200 with the `StewardPage` after it. The projects in `join` join, and the steward is made when there is none. Those in `leave` leave, and the others stay. 400: the name is not allowed. 409: another steward has a project, it is not at GitHub, or not of the steward's kind, a new one has no project, there are 50, or the id of the change is refused. 502: GitHub does not tell the kind |
 | `POST /v1/stewards/{steward}/notebook` with a `SaveNotebook` | a paired browser | 200 with the `StewardPage` after it. 400: the text is too long. 403: a token. 409: there is none, the notebook has another version than `seen`, or the id of the change is refused |
+| `POST /v1/stewards/{steward}/look` with a `LookNow` | a paired browser or the token of the kind `chief` | 200 with the `StewardPage`: a look at each of its repositories waits, or with `stop` those that wait or run have ended. 409: it looks already, or with `stop` it does not, it has no project or 20 open ideas, or the id of the change is refused |
+| `POST /v1/stewards/{steward}/lines/{line}` with a `DecideLine` | a paired browser | 200 with the `StewardPage`: the suggested line is at the end of the notebook, or away. 403: a token. 409: somebody has decided on it already, the notebook has another version than `seen` or would be too long, or the id of the change is refused |
+| `GET /v1/ideas` | a paired browser or the token of the kind `chief` | 200 with an `IdeaList`: the open ones in [their order](stewards.md#an-idea), those for later, and the last 20 that were decided on |
+| `GET /v1/ideas/{idea}` | the same | 200 with an `IdeaPage`, with the text, what shows it, its digest, and why it cannot be picked. 404: there is none |
+| `POST /v1/ideas/{idea}` with a `ChangeIdea` | the same | 200 with the `IdeaPage` after it. 409: it cannot get this state from the one that it has, its text stands already, or the id of the change is refused |
+| `POST /v1/ideas/{idea}/pick` with a `PickIdea`, which has either the title and the text or the digest of both | the same | 200 with the `DeliverySummary`, as [for a new issue](#issues-in-the-api). 409: it is not open, has another text than the digest, names an issue, which starts as such, or names a weakness of a public repository. 502: GitHub does not answer |
+
+A change of a steward, its looks, its lines or its ideas writes the event `steward.changed` to the stream `steward/<name>`. It has only the name: the pages then ask again.
 
 ### Taps in the API
 
@@ -748,7 +756,7 @@ an address of this machine.
 
 ## References
 
-- Rationale: [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md), [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md), [ADR-0033](../adr/0033-update-the-hub-when-its-runners-have-the-release.md)
+- Rationale: [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md), [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md), [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md), [ADR-0033](../adr/0033-update-the-hub-when-its-runners-have-the-release.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Plugin host](plugin-host.md), [Stewards](stewards.md), [Chief](chief.md), [Chief session](chief-session.md), and [Deployment](deployment.md), which puts the Hub on a machine, and the [Updater](updater.md) ([ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md))
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)

@@ -716,7 +716,12 @@ func (p openPull) checks() delivery.Checks {
 	if len(p.Commits.Nodes) == 0 || p.Commits.Nodes[0].Commit.StatusCheckRollup == nil {
 		return ""
 	}
-	switch p.Commits.Nodes[0].Commit.StatusCheckRollup.State {
+	return checksOf(p.Commits.Nodes[0].Commit.StatusCheckRollup.State)
+}
+
+// checksOf reads the state of a statusCheckRollup.
+func checksOf(state string) delivery.Checks {
+	switch state {
 	case "SUCCESS":
 		return delivery.ChecksPassed
 	case "FAILURE", "ERROR":
@@ -745,4 +750,82 @@ func (a *App) Refuse(ctx context.Context, repo string, number int, name, why str
 		return err
 	}
 	return a.call(ctx, repo, "POST", fmt.Sprintf("/repos/%s/issues/%d/comments", repo, number), map[string]any{"body": why}, nil)
+}
+
+// IssuesToRead returns the newest open issues with their texts.
+func (a *App) IssuesToRead(ctx context.Context, repo string) (issues []delivery.OpenIssue, more bool, err error) {
+	vars, err := variables(repo, map[string]any{"first": openIssues})
+	if err != nil {
+		return nil, false, err
+	}
+	var data struct {
+		Repository *struct {
+			Issues struct {
+				PageInfo struct {
+					HasNextPage bool `json:"hasNextPage"`
+				} `json:"pageInfo"`
+				Nodes []openIssue `json:"nodes"`
+			} `json:"issues"`
+		} `json:"repository"`
+	}
+	if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$first:Int!){repository(owner:$owner,name:$name,followRenames:false){
+		issues(states:OPEN,first:$first,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{number title body createdAt author`+who+` viewerDidAuthor editor`+who+`}}}}`, vars, &data); err != nil {
+		return nil, false, err
+	}
+	if data.Repository == nil {
+		return nil, false, fmt.Errorf("GitHub shows no repository %s", repo)
+	}
+	for _, i := range data.Repository.Issues.Nodes {
+		issues = append(issues, i.read(a.owner))
+	}
+	return issues, data.Repository.Issues.PageInfo.HasNextPage, nil
+}
+
+// BaseChecks returns what CI says about the newest commit of a branch, with at most 100 of its checks.
+func (a *App) BaseChecks(ctx context.Context, repo, branch string) (out delivery.BaseChecks, err error) {
+	vars, err := variables(repo, map[string]any{"ref": "refs/heads/" + branch})
+	if err != nil {
+		return out, err
+	}
+	var data struct {
+		Repository *struct {
+			Ref *struct {
+				Target struct {
+					Rollup *struct {
+						State    string `json:"state"`
+						Contexts struct {
+							Nodes []struct {
+								Name       string `json:"name"`
+								Conclusion string `json:"conclusion"`
+								Context    string `json:"context"`
+								State      string `json:"state"`
+							} `json:"nodes"`
+						} `json:"contexts"`
+					} `json:"statusCheckRollup"`
+				} `json:"target"`
+			} `json:"ref"`
+		} `json:"repository"`
+	}
+	if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name,followRenames:false){
+		ref(qualifiedName:$ref){target{...on Commit{statusCheckRollup{state contexts(first:100){nodes{...on CheckRun{name conclusion} ...on StatusContext{context state}}}}}}}}}`, vars, &data); err != nil {
+		return out, err
+	}
+	if data.Repository == nil || data.Repository.Ref == nil {
+		return out, fmt.Errorf("GitHub shows no branch %s of %s", branch, repo)
+	}
+	rollup := data.Repository.Ref.Target.Rollup
+	if rollup == nil {
+		return out, nil
+	}
+	out.Checks = checksOf(rollup.State)
+	for _, c := range rollup.Contexts.Nodes {
+		name, bad := c.Name, slices.Contains([]string{"FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"}, c.Conclusion)
+		if c.Context != "" {
+			name, bad = c.Context, c.State == "FAILURE" || c.State == "ERROR"
+		}
+		if bad {
+			out.Failed = append(out.Failed, name)
+		}
+	}
+	return out, nil
 }

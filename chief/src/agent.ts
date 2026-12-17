@@ -26,6 +26,8 @@ export interface Settings {
   job: string;
   /** The Hub that it operates. Without it, it only talks. */
   hub?: Hub;
+  /** Hears of what a conversation has asked the owner to tap. */
+  asked?: (conversation: string, tap: string) => void;
   /** What its programs get beside the environment of the service. */
   env?: Record<string, string>;
   log(line: string): void;
@@ -42,7 +44,7 @@ export function options(start: Start, known: boolean, settings: Settings): Optio
     ...(settings.claude ? { pathToClaudeCodeExecutable: settings.claude } : {}),
     ...(hub
       ? {
-          mcpServers: { constellation: server(hub, () => new Date()) },
+          mcpServers: { constellation: server(hub, () => new Date(), (tap) => settings.asked?.(start.id, tap)) },
           hooks: { UserPromptSubmit: [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: "UserPromptSubmit" as const, additionalContext: await now(hub, () => new Date()) } })] }] },
         }
       : {}),

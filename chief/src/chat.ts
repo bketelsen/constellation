@@ -30,11 +30,12 @@ export interface Reader {
 }
 
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const fromService = (text: string) => `(From the service, not from the owner:) ${text}`;
 /** What a session reads that is opened after a turn that did not come to its end. It may not have read the words that came meanwhile. */
 function cutOff(events: ChatEvent[]): string {
   const ended = events.findLastIndex((e) => e.kind === "turn" && e.outcome !== "interrupted" && e.outcome !== "failed" && !e.more);
-  const words = events.slice(ended + 1).flatMap((e) => (e.kind === "message" ? [`<owner>\n${e.text}\n</owner>`] : []));
-  return ["(From the service, not from the owner:) Your last turn was cut off, with the tool that ran. See what is done, and go on. These are the owner's words since it began, of which some can be new to you:", ...words].join("\n\n");
+  const words = events.slice(ended + 1).flatMap((e) => (e.kind === "message" ? [`<owner>\n${e.text}\n</owner>`] : e.kind === "note" ? [fromService(e.text ?? "")] : []));
+  return [fromService("Your last turn was cut off, with the tool that ran. See what is done, and go on. These are the owner's words since it began, of which some can be new to you:"), ...words].join("\n\n");
 }
 
 export class Chat {
@@ -107,6 +108,15 @@ export class Chat {
     if (!journal) this.#journals.set(id, (journal = new Journal(`${this.#deps.folder}/${id}.jsonl`, this.#deps.now)));
     this.#add(id, { kind: "message", id: message.id, text: message.text });
     this.#say(id, message.text, message.id);
+  }
+
+  /** Tells the chief something that it waits for, and it goes on. It returns false while it works in another conversation. */
+  note(id: string, text: string): boolean {
+    if (this.#works && this.#works !== id) return false;
+    if (!this.#journals.has(id)) return true; // nobody waits for it any more
+    this.#add(id, { kind: "note", text });
+    this.#say(id, fromService(text), crypto.randomUUID());
+    return true;
   }
 
   stop(id: string): void {

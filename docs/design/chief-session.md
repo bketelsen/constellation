@@ -109,7 +109,7 @@ tapped or said no.
 
 ### The page
 
-It is at `/#chief`, built from the chat components of shadcn/ui: the conversation, the traces of the tool calls, which are folded, cards for taps, and the
+It is at `/#chat`, built from the chat components of shadcn/ui: the conversation, the traces of the tool calls, which are folded, cards for taps, and the
 field for the next message. The header has the model, which the owner can change, and how much of the plan's limit is used. Links to issues, deliveries
 and pull requests lead to their pages.
 

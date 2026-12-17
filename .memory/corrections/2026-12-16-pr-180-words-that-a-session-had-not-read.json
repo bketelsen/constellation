@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "A message that was given to a session is not read yet. After a restart the session gets all words of the owner since the last turn that came to its end.",
+  "evidence": "bketelsen/constellation#180, cross-review of head 9838651",
+  "promoted_to": "chief/test/chat.test.ts"
+}

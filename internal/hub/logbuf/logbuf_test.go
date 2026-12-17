@@ -17,13 +17,13 @@ func texts(l []Line) string {
 func TestLinesAcrossWrites(t *testing.T) {
 	b := New()
 	changed := b.Changed()
-	b.Write([]byte("a\nb"))
+	_, _ = b.Write([]byte("a\nb"))
 	select {
 	case <-changed:
 	default:
 		t.Fatal("a whole line did not signal")
 	}
-	b.Write([]byte("c\n\nd\n"))
+	_, _ = b.Write([]byte("c\n\nd\n"))
 	if got := texts(b.Last(10)); got != "1:a,2:bc,3:,4:d" {
 		t.Fatalf("lines = %s", got)
 	}
@@ -44,7 +44,7 @@ func TestLinesAcrossWrites(t *testing.T) {
 func TestKeepsOnlyTheNewest(t *testing.T) {
 	b := New()
 	for i := 1; i <= Capacity+5; i++ {
-		fmt.Fprintf(b, "l%d\n", i)
+		_, _ = fmt.Fprintf(b, "l%d\n", i)
 	}
 	got := b.Last(Capacity + 100)
 	if len(got) != Capacity || got[0].ID != 6 || got[len(got)-1].ID != Capacity+5 {
@@ -57,8 +57,8 @@ func TestKeepsOnlyTheNewest(t *testing.T) {
 
 func TestCutsLongLine(t *testing.T) {
 	b := New()
-	b.Write([]byte(strings.Repeat("x", MaxLine*2) + "\n"))
-	b.Write([]byte("next\n"))
+	_, _ = b.Write([]byte(strings.Repeat("x", MaxLine*2) + "\n"))
+	_, _ = b.Write([]byte("next\n"))
 	got := b.Last(2)
 	if len(got[0].Text) != MaxLine || got[1].Text != "next" {
 		t.Fatalf("lengths %d, %q", len(got[0].Text), got[1].Text)

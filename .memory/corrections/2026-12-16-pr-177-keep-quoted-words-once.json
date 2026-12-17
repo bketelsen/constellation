@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "refine",
+  "correction": "What the Hub put into an issue is found again by its own part, and not only when the whole text is unchanged. Words that several people may have written are named as nobody's.",
+  "evidence": "bketelsen/constellation#177, cross-review of head 459b87b",
+  "promoted_to": "internal/hub/delivery/refine_test.go"
+}

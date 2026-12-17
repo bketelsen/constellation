@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "refine",
+  "correction": "When a new version replaces a form, the page still shows what the owner had typed into the old one.",
+  "evidence": "bketelsen/constellation#177, cross-review of head 459b87b",
+  "promoted_to": "web/test/browser/home.test.ts"
+}

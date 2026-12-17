@@ -28,7 +28,7 @@ test-go:
 test-ts:
 	node_modules/.bin/tsc -p .
 	node_modules/.bin/tsc -p web
-	node --test 'ts/schema/test/*.test.ts' 'sidecar/test/*.test.ts' 'web/test/*.test.ts'
+	node --test 'ts/schema/test/*.test.ts' 'sidecar/test/*.test.ts' 'chief/test/*.test.ts' 'web/test/*.test.ts'
 
 # Builds the web app, which the next build of hubd takes in.
 web:

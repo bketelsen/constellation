@@ -5,6 +5,7 @@
   "workspaces": [
     "ts/schema",
     "sidecar",
+    "chief",
     "web"
   ],
   "devDependencies": {

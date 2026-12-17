@@ -1,0 +1,11 @@
+{
+  "name": "@constellation/chief",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The chief: a Claude session that the owner talks with through the Hub (ADR-0035).",
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.351",
+    "@constellation/schema": "0.0.0"
+  }
+}

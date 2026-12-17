@@ -721,6 +721,87 @@
       "properties": {
         "name": { "type": "string", "minLength": 1, "description": "The name of the browser, for hubd token revoke browser." }
       }
+    },
+    "ChatState": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Service of the chief -> Hub -> browser: the conversations and what it does now (docs/design/chief-session.md).",
+      "required": ["conversations", "model"],
+      "properties": {
+        "conversations": { "type": "array", "items": { "$ref": "#/$defs/ChatConversation" }, "description": "The one with the newest event first." },
+        "works": { "type": "string", "description": "The conversation in which it works now. Absent: in none." },
+        "model": { "type": "string" },
+        "limit": { "$ref": "#/$defs/ChatLimit" }
+      }
+    },
+    "ChatLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The limit of the plan, as Claude told it last.",
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "string", "enum": ["allowed", "warning", "reached"] },
+        "used": { "type": "number", "minimum": 0, "description": "The part that is used, 1 is all." },
+        "until": { "type": "string", "format": "date-time", "description": "When it starts anew." }
+      }
+    },
+    "ChatConversation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "at"],
+      "properties": {
+        "id": { "type": "string", "description": "A UUID, which the browser makes." },
+        "title": { "type": "string", "description": "The beginning of its first message. Empty when it has none." },
+        "at": { "type": "string", "format": "date-time", "description": "The time of its newest event." }
+      }
+    },
+    "ChatEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One event of a conversation. They are kept in their order and never change.",
+      "required": ["seq", "at", "kind"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "From 1, without a gap." },
+        "at": { "type": "string", "format": "date-time" },
+        "kind": {
+          "type": "string",
+          "enum": ["message", "text", "tool", "result", "turn"],
+          "description": "message: words of the owner, with id. text: words of the chief. tool: a call, with id, name and text, its input. result: what the call with this id returned. turn: the chief has stopped working, with outcome."
+        },
+        "id": { "type": "string" },
+        "text": { "type": "string" },
+        "cut": { "type": "boolean", "description": "The text is longer than what is kept." },
+        "name": { "type": "string", "description": "The tool." },
+        "failed": { "type": "boolean", "description": "With result: the call failed." },
+        "outcome": { "type": "string", "enum": ["done", "stopped", "failed", "interrupted"], "description": "interrupted: the service ended in the middle." }
+      }
+    },
+    "ChatDraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Words that the chief writes now. They are not kept: the event text has them when they are complete, and ends the draft.",
+      "required": ["from", "text"],
+      "properties": {
+        "from": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "How much of the draft stays in front of text, in UTF-16 units." },
+        "text": { "type": "string" }
+      }
+    },
+    "ChatMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Browser -> Hub -> service: words of the owner.",
+      "required": ["id", "text"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The browser makes it. The same message again changes nothing." },
+        "text": { "type": "string", "minLength": 1, "maxLength": 100000 }
+      }
+    },
+    "ChatModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Browser -> Hub -> service: the model from now on.",
+      "required": ["model"],
+      "properties": { "model": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$" } }
     }
   }
 }

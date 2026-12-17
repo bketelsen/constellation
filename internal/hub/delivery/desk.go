@@ -34,7 +34,8 @@ type OpenIssues interface {
 	// and an error of that stops it. After that, a Hindrance says that there is no issue, and with every other error
 	// nobody knows.
 	NewIssue(ctx context.Context, repo, title, body string, asked func() error) (number int, err error)
-	// MarkedIssue returns the number of the first issue among the newest ones, open or not, whose text ends with a mark, 0 when there is none.
+	// MarkedIssue returns the number of the first issue whose text ends with a mark among the newest ones, open or not, 0 when
+	// there is none. An issue that somebody else has opened does not count, whatever its text says.
 	MarkedIssue(ctx context.Context, repo, mark string) (number int, err error)
 }
 

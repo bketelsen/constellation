@@ -812,7 +812,15 @@ func TestMarkedIssue(t *testing.T) {
 		if strings.Contains(query, "states:") {
 			t.Error("it does not look at closed issues")
 		}
-		return repository(obj{"issues": obj{"nodes": []obj{{"number": 9, "body": "copied\n\n<!-- x -->"}, {"number": 8, "body": "b\r\n\r\n<!-- x -->\n"}, {"number": 7, "body": "<!-- x --> said somebody"}}}})
+		if !strings.Contains(query, "viewerDidAuthor") {
+			t.Error("it does not ask whose issues these are")
+		}
+		return repository(obj{"issues": obj{"nodes": []obj{
+			{"number": 9, "body": "copied\n\n<!-- x -->", "viewerDidAuthor": false},
+			{"number": 8, "body": "b\r\n\r\n<!-- x -->\n", "viewerDidAuthor": true},
+			{"number": 7, "body": "<!-- x --> in the middle", "viewerDidAuthor": true},
+			// Older than the issue of the App, and changed after that was there.
+			{"number": 6, "body": "copied\n\n<!-- x -->", "viewerDidAuthor": false}}}})
 	}
 	for mark, want := range map[string]int{"<!-- x -->": 8, "<!-- y -->": 0} {
 		if got, err := app.MarkedIssue(ctx, repo, mark); err != nil || got != want {

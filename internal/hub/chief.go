@@ -186,7 +186,10 @@ func (h *Hub) offersOf(ctx context.Context, t store.ChiefTurn) (all []api.ChiefO
 		}
 		if out.Kind == api.ChiefOfferKindStart {
 			out.Project, out.Number = new(project.Name(o.Project)), &o.Number
-			if o.Delivery, err = h.Store.DeliveryOfIssue(ctx, o.Project, "", o.Number, t.At); err != nil {
+			if o.Repo != "" { // what was prepared before the Hub kept it has none
+				out.Repo = &o.Repo
+			}
+			if o.Delivery, err = h.Store.DeliveryOfIssue(ctx, o.Project, o.Repo, o.Number, t.At); err != nil {
 				return nil, err
 			}
 			out.Open = o.Delivery == ""

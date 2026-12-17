@@ -499,7 +499,7 @@
         "kind": { "enum": ["start", "cancel", "retry", "issue"] },
         "id": { "$ref": "events.schema.json#/$defs/Ulid", "description": "With issue: that of the card, for NewIssue." },
         "project": { "$ref": "project.schema.json#/$defs/Name", "description": "With start and issue: that of the issue." },
-        "repo": { "type": "string", "description": "With issue: the repository at GitHub where it opens, as owner/name." },
+        "repo": { "type": "string", "description": "With issue: the repository at GitHub where it opens, as owner/name. With start: that of the issue, left out when the Hub did not keep it." },
         "title": { "type": "string", "description": "With issue: the words of the chief, which the owner can change." },
         "text": { "type": "string", "description": "As title." },
         "unsure": { "type": "boolean", "description": "With issue: true when the Hub has asked GitHub for it, and nobody knows whether it was opened. Left out otherwise." },

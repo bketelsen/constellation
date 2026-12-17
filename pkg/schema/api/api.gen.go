@@ -157,7 +157,8 @@ type ChiefOffer struct {
 	// With start and issue: that of the issue.
 	Project *project.Name `json:"project,omitzero"`
 
-	// With issue: the repository at GitHub where it opens, as owner/name.
+	// With issue: the repository at GitHub where it opens, as owner/name. With start:
+	// that of the issue, left out when the Hub did not keep it.
 	Repo *string `json:"repo,omitzero"`
 
 	// As title.

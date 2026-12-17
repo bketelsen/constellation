@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "A fix for one kind of card has to look at the other kinds too. The card of a start also needs the repository of its issue, or it finds the delivery of another one with the same number.",
+  "evidence": "bketelsen/constellation#176, cross-review of head 28e5e66593f1e69da17881e96f764ab285afbbe1",
+  "promoted_to": "internal/hub/chief_offers_test.go"
+}

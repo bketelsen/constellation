@@ -427,7 +427,7 @@ func offerStart(ctx context.Context, h Hub, a arguments, _ *given) (any, error) 
 	if i.Delivery != nil {
 		return nil, Problem("this issue has an open delivery already: " + string(i.Delivery.ID))
 	}
-	return Offer{Kind: api.ChiefOfferKindStart, Project: string(i.Project), Number: i.Number}, nil
+	return Offer{Kind: api.ChiefOfferKindStart, Project: string(i.Project), Repo: i.Repo, Number: i.Number}, nil
 }
 
 func offerIssue(ctx context.Context, h Hub, a arguments, _ *given) (any, error) {

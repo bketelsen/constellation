@@ -239,13 +239,13 @@ show, asks for what agents would have to guess, and prepares nothing while it do
 - **What the owner pastes** cannot hide anything: the fields show characters that hide or turn text [as escapes](deliveries.md#on-the-home-page), and send them so. Only the two joiners stay, as on every page, because emoji and some scripts need them.
 - **One request opens at most one.** The Hub stores the request in `new_issues` right before it asks GitHub, and asks GitHub
   only once for each id. When it does not learn the outcome, the same request again, which the page sends every few seconds, looks for that comment at the end of the newest
-  100 issues, also closed ones, and starts the delivery when it is there. This holds after a restart of the Hub too.
+  100 issues, also closed ones, and starts the delivery when it is there. Only an issue that the App has opened counts, because everybody can copy the comment. This holds after a restart of the Hub too.
 - **After a minute nobody knows.** If the issue is still not there then, the page stops asking. The card says that nobody knows, with a link to the issues, and the owner decides whether to ask anew.
   Before the Hub opens another one for the card, it looks for the issues of all earlier requests of it.
 - **One card opens at most one,** also from two browsers, as long as GitHub shows what it has opened. The second tap finds the issue of the first one, or hears that the Hub is just asking for it.
 - **What GitHub refuses** is not there, so the same card can be tapped again.
 - **An issue without its delivery** is possible: the Hub was stopped in between and no page asks any more, or the project has got another
-  repository meanwhile. Once the Hub knows its number, the card becomes one for a start, or in the last case a link to the issue. Otherwise the owner finds it among the issues.
+  repository meanwhile. Once the Hub knows its number, the card becomes one for a start, or in the last case a link to the issue. Each card for a start keeps the repository that it was prepared for, too. Otherwise the owner finds it among the issues.
 - **Two things are accepted.** An issue that GitHub shows only after the look before the next request can be there twice. And the
   chief can change a draft only with a new card, so both can be tapped; the answer says which one counts.
 

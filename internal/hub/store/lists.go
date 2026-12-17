@@ -60,9 +60,10 @@ type ChiefOffer struct {
 	Note     string `json:"note,omitempty"`
 	// Since is when the delivery had last changed.
 	Since time.Time `json:"since,omitzero"`
+	// Repo is the repository of an issue, also of a new one.
+	Repo string `json:"repo,omitempty"`
 	// ID is that of the card of a new issue, which has the rest too.
 	ID    string `json:"id,omitempty"`
-	Repo  string `json:"repo,omitempty"`
 	Title string `json:"title,omitempty"`
 	Text  string `json:"text,omitempty"`
 }

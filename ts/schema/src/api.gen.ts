@@ -924,7 +924,7 @@ export interface ChiefOffer {
    */
   project?: project.Name;
   /**
-   * With issue: the repository at GitHub where it opens, as owner/name.
+   * With issue: the repository at GitHub where it opens, as owner/name. With start: that of the issue, left out when the Hub did not keep it.
    */
   repo?: string;
   /**

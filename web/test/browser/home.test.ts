@@ -826,9 +826,20 @@ test("a request in the chat becomes one issue and one delivery, whichever answer
     await route.fulfill({ response, json });
   });
   await page.reload();
-  await newest().getByText("but the project has another repository now").waitFor({ timeout: 5_000 });
+  await newest().getByText("The project has another repository now").waitFor({ timeout: 5_000 });
   await newest().getByRole("link", { name: "acme/old#26" }).waitFor({ timeout: 5_000 });
   assert.equal(await newest().getByRole("button").count(), 0);
+  // The other repository has no issue with this number. The one that the owner has opened is there all the same.
+  await page.unroute("**/v1/chief");
+  await page.route("**/v1/chief", async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as Chief;
+    Object.assign(json.turns[0]!.offers![0]!, { number: 404, repo: "acme/old", open: false });
+    await route.fulfill({ response, json });
+  });
+  await page.reload();
+  await newest().getByText("or the project has another repository since").waitFor({ timeout: 5_000 });
+  await newest().getByRole("link", { name: "acme/old#404" }).waitFor({ timeout: 5_000 });
   await page.unroute("**/v1/chief");
   await toHome();
   await same();

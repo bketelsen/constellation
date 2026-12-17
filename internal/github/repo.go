@@ -536,8 +536,8 @@ func (a *App) NewIssue(ctx context.Context, repo, title, body string, asked func
 	return made.Number, err
 }
 
-// MarkedIssue looks through the newest issues. Somebody can copy a mark into an issue of their own, but only after
-// the issue with it was there, so the first one is ours.
+// MarkedIssue looks through the newest issues that the App has opened. Somebody else can copy a mark into one of
+// theirs, which can be older.
 func (a *App) MarkedIssue(ctx context.Context, repo, mark string) (number int, err error) {
 	vars, err := variables(repo, map[string]any{"first": openIssues})
 	if err != nil {
@@ -551,14 +551,14 @@ func (a *App) MarkedIssue(ctx context.Context, repo, mark string) (number int, e
 		} `json:"repository"`
 	}
 	if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$first:Int!){repository(owner:$owner,name:$name,followRenames:false){
-		issues(first:$first,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number body}}}}`, vars, &data); err != nil {
+		issues(first:$first,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number body viewerDidAuthor}}}}`, vars, &data); err != nil {
 		return 0, err
 	}
 	if data.Repository == nil {
 		return 0, fmt.Errorf("GitHub shows no repository %s", repo)
 	}
 	for _, i := range data.Repository.Issues.Nodes {
-		if strings.HasSuffix(strings.TrimSpace(i.Body), mark) && (number == 0 || i.Number < number) {
+		if i.Ours && strings.HasSuffix(strings.TrimSpace(i.Body), mark) && (number == 0 || i.Number < number) {
 			number = i.Number
 		}
 	}
@@ -572,6 +572,7 @@ type openIssue struct {
 	State     string    `json:"state"`
 	CreatedAt time.Time `json:"createdAt"`
 	Author    *actor    `json:"author"`
+	Ours      bool      `json:"viewerDidAuthor"`
 	Labels    labels    `json:"labels"`
 }
 

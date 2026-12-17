@@ -16,7 +16,7 @@ export function Offers({ turn, chief, now, actions, newest }: { turn: ChiefTurn;
       {turn.offers?.map((o, i) => {
         const d = chief.deliveries.find((d) => d.id === o.delivery);
         const within = `${turn.id}-offer-${i}-`;
-        if (o.kind === "start" && !o.delivery) return <Start key={`${o.project}#${o.number}`} project={o.project!} number={o.number!} now={now} actions={actions} newest={newest} />;
+        if (o.kind === "start" && !o.delivery) return <Start key={`${o.project}#${o.number}`} project={o.project!} number={o.number!} repo={o.repo} now={now} actions={actions} newest={newest} />;
         if (o.kind === "issue" && !o.delivery) {
           return o.number
             ? <Start key={o.id} project={o.project!} number={o.number} repo={o.repo} now={now} actions={actions} newest={newest} />
@@ -135,16 +135,16 @@ function Read({ project, number, repo, now, actions }: { project: string; number
     return (
       <article>
         <p><Link to={`https://github.com/${repo}/issues/${number}`}>{repo}#{number}</Link></p>
-        <p class="quiet">This issue is open, but the project has another repository now, so it cannot start here.</p>
+        <p class="quiet">The project has another repository now, so this issue cannot start here.</p>
       </article>
     );
   }
   if (value) return <Approve value={value} now={shown.fresh ? now : undefined} actions={actions} small />;
   return (
     <article>
-      <p><a href={`#issue/${project}/${number}`}>{project}#{number}</a></p>
+      <p>{repo ? <Link to={`https://github.com/${repo}/issues/${number}`}>{repo}#{number}</Link> : <a href={`#issue/${project}/${number}`}>{project}#{number}</a>}</p>
       <p class={refused ? "bad text" : "quiet"} role="status">
-        {!refused ? "Reading the issue at GitHub." : refused.code === 404 ? "There is no such open issue any more." : clean(refused.text)}
+        {!refused ? "Reading the issue at GitHub." : refused.code === 404 ? "The project has no such open issue now. It is closed, or the project has another repository since." : clean(refused.text)}
       </p>
     </article>
   );

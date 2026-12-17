@@ -62,6 +62,31 @@ func (a *asked) save(d *store.Delivery, state events.DeliveryStateState, waitsFo
 	*d = saved
 }
 
+// A start is for an issue of one repository. The project can get another one, where the issue with this number has a delivery.
+func TestAStartKeepsItsRepository(t *testing.T) {
+	a, _, run, _ := startReading(t)
+	a.call(run, "offer_start", `{"project":"web","number":8}`)
+	a.say(string(run), "Here")
+	a.done(string(run), `"status":"done","text":"Tap it."`)
+	for _, d := range a.home().Deliveries {
+		if d.Status.WaitsFor != events.DeliveryStateWaitsForNothing {
+			open, err := a.db.Delivery(context.Background(), string(d.ID))
+			a.ok(err)
+			a.save(&open, events.DeliveryStateStateCancelled, events.DeliveryStateWaitsForNothing, "")
+		}
+	}
+	p, err := a.db.Project(context.Background(), "web", 0)
+	a.ok(err)
+	p.Spec.Repo = "https://github.com/acme/new"
+	_, _, err = a.db.ApplyProject(context.Background(), p.Spec, "ann", "")
+	a.ok(err)
+	_, _, err = a.db.Admit(context.Background(), store.Approval{Key: "other", By: "ann", Project: "web", Repo: "acme/new", Issue: 8, Title: "Other"}, a.clock.Now().Add(time.Hour))
+	a.ok(err)
+	if got := a.chief().Turns[0].Offers[0]; !got.Open || got.Delivery != nil || *got.Repo != "acme/web" {
+		t.Errorf("the card has the delivery of another repository: %+v", got)
+	}
+}
+
 // The page gets a card only when the answer is there and the runner has got what the tool said. The card has its
 // button only as long as the change fits, also when it was made elsewhere.
 func TestOffersOfTheChief(t *testing.T) {

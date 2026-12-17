@@ -22,10 +22,11 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
       <Proposals list={home.proposals ?? []} now={now} />
       <Group title="Needs you" list={all.needsYou} now={now} />
       <Refining list={home.refinements ?? []} />
-      {(home.movesDeliveries || home.chief) && (
+      {(home.movesDeliveries || home.chief || home.chat) && (
         <p>
           {home.movesDeliveries && <><a href="#issues" className="button">Start an issue</a>{" "}</>}
-          {home.chief && <><a href="#chief" className="button">Ask the chief</a>{" "}</>}
+          {home.chat && <><a href="#chat" className="button">Talk with the chief</a>{" "}</>}
+          {home.chief && !home.chat && <><a href="#chief" className="button">Ask the chief</a>{" "}</>}
           {home.movesDeliveries && <a href="#rules">Merge rules</a>}
         </p>
       )}

@@ -1,5 +1,5 @@
 // The Hub, as the page asks it.
-import type { Chief, Delivery, Home, Issue, IssueList, MergeRules, Refinement, Session } from "@constellation/schema/api";
+import type { Chat, Chief, Delivery, Home, Issue, IssueList, MergeRules, Refinement, Session } from "@constellation/schema/api";
 import type { Answer, Env } from "./view.ts";
 
 export const env: Env = {
@@ -28,6 +28,12 @@ export async function delivery(id: string, signal: AbortSignal): Promise<Answer<
 
 export async function chief(signal: AbortSignal): Promise<Answer<Chief>> {
   const response = await fetch("/v1/chief", { cache: "no-store", signal });
+  if (response.status === 404) return { status: "refused", code: 404, text: "" };
+  return answer(response);
+}
+
+export async function chat(signal: AbortSignal): Promise<Answer<Chat>> {
+  const response = await fetch("/v1/chat", { cache: "no-store", signal });
   if (response.status === 404) return { status: "refused", code: 404, text: "" };
   return answer(response);
 }

@@ -1,0 +1,44 @@
+// The service of the chief (docs/design/chief-session.md). Its settings are in the environment:
+// CHIEF_HOME, its folder; CHIEF_SOCKET, where the Hub reaches it; CHIEF_MODEL; and CHIEF_CLAUDE, the program of Claude Code.
+import { chmodSync, mkdirSync, rmSync } from "node:fs";
+import { claude } from "./agent.ts";
+import { Chat } from "./chat.ts";
+import { job } from "./job.ts";
+import { serve } from "./server.ts";
+
+function setting(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+const log = (line: string) => console.error(line);
+process.umask(0o077);
+const home = setting("CHIEF_HOME");
+const socket = setting("CHIEF_SOCKET");
+const program = process.env.CHIEF_CLAUDE;
+const folder = `${home}/work`;
+mkdirSync(folder, { recursive: true });
+
+const chat = new Chat({
+  folder: `${home}/conversations`,
+  model: process.env.CHIEF_MODEL || "opus",
+  now: () => new Date(),
+  start: (start) => claude(start, { folder, job, log, ...(program ? { claude: program } : {}) }),
+  log,
+});
+rmSync(socket, { force: true }); // of a service that was killed
+const server = serve(chat, log);
+server.listen(socket, () => {
+  chmodSync(socket, 0o660); // the folder says who gets here
+  chat.recover();
+  log(`the chief listens on ${socket}`);
+});
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    server.close();
+    server.closeAllConnections();
+    chat.close();
+    setImmediate(() => process.exit(0)); // after the session has been told
+  });
+}

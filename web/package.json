@@ -5,14 +5,24 @@
   "type": "module",
   "description": "The web app: what needs the owner, what moves, and who has the next step. The Hub serves it.",
   "dependencies": {
+    "@base-ui/react": "1.9.0",
     "@constellation/schema": "0.0.0",
+    "@shadcn/react": "0.3.1",
+    "class-variance-authority": "0.7.1",
+    "cn": "0.5.2",
+    "lucide-react": "1.93.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",
-    "playwright-core": "1.66.0"
+    "playwright-core": "1.66.0",
+    "tailwindcss": "4.3.5",
+    "tw-animate-css": "1.5.0"
   }
 }

@@ -559,7 +559,7 @@ func (s *scripted) start(ctx context.Context) error {
 		return err
 	}
 	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls, Push: browsers,
-		Match: hub.MatchProject, Chief: "sonnet", Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Merges: desk.Engine, Browsers: hub.Browsers{Local: []string{s.address}}})
+		Match: hub.MatchProject, Chief: "sonnet", Chat: os.Getenv("CHIEF_SOCKET"), Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Merges: desk.Engine, Browsers: hub.Browsers{Local: []string{s.address}}})
 	if err != nil {
 		return err
 	}

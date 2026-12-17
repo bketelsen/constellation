@@ -147,6 +147,420 @@ type CancelDelivery struct {
 	ChangeID *events.Ulid `json:"changeId,omitzero"`
 }
 
+// Hub -> browser, the answer of GET /v1/chat.
+type Chat struct {
+	// As in Home.
+	App string `json:"app"`
+
+	// The time of the answer, by the Hub's clock.
+	At time.Time `json:"at"`
+
+	// State corresponds to the JSON schema field "state".
+	State ChatState `json:"state"`
+}
+
+type ChatConversation struct {
+	// The time of its newest event.
+	At time.Time `json:"at"`
+
+	// A UUID, which the browser makes.
+	ID string `json:"id"`
+
+	// The beginning of its first message. Empty when it has none.
+	Title string `json:"title"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChatConversation) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in ChatConversation: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in ChatConversation: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in ChatConversation: required")
+	}
+	type Plain ChatConversation
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ChatConversation(plain)
+	return nil
+}
+
+// Words that the chief writes now. They are not kept: the event text has them when
+// they are complete. Each event that is no message ends the draft.
+type ChatDraft struct {
+	// How much of the draft stays in front of text, in UTF-16 units.
+	From int `json:"from"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text string `json:"text"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChatDraft) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["from"]; raw != nil && !ok {
+		return fmt.Errorf("field from in ChatDraft: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in ChatDraft: required")
+	}
+	type Plain ChatDraft
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.From {
+		return fmt.Errorf("field %s: must be <= %v", "from", 9007199254740991)
+	}
+	if 0 > plain.From {
+		return fmt.Errorf("field %s: must be >= %v", "from", 0)
+	}
+	*j = ChatDraft(plain)
+	return nil
+}
+
+// One event of a conversation. They are kept in their order and never change.
+type ChatEvent struct {
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// The text is longer than what is kept.
+	Cut *bool `json:"cut,omitzero"`
+
+	// With result: the call failed.
+	Failed *bool `json:"failed,omitzero"`
+
+	// ID corresponds to the JSON schema field "id".
+	ID *string `json:"id,omitzero"`
+
+	// message: words of the owner, with id. text: words of the chief. tool: a call,
+	// with id, name and text, its input. result: what the call with this id returned.
+	// turn: the chief has stopped working, with outcome.
+	Kind ChatEventKind `json:"kind"`
+
+	// With turn: words of the owner came meanwhile, and the chief goes on with them.
+	More *bool `json:"more,omitzero"`
+
+	// The tool.
+	Name *string `json:"name,omitzero"`
+
+	// interrupted: the service ended in the middle.
+	Outcome *ChatEventOutcome `json:"outcome,omitzero"`
+
+	// From 1, without a gap.
+	Seq int `json:"seq"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text *string `json:"text,omitzero"`
+}
+
+type ChatEventKind string
+
+const ChatEventKindMessage ChatEventKind = "message"
+const ChatEventKindResult ChatEventKind = "result"
+const ChatEventKindText ChatEventKind = "text"
+const ChatEventKindTool ChatEventKind = "tool"
+const ChatEventKindTurn ChatEventKind = "turn"
+
+var enumValues_ChatEventKind = []interface{}{
+	"message",
+	"text",
+	"tool",
+	"result",
+	"turn",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChatEventKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ChatEventKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ChatEventKind, v)
+	}
+	*j = ChatEventKind(v)
+	return nil
+}
+
+type ChatEventOutcome string
+
+const ChatEventOutcomeDone ChatEventOutcome = "done"
+const ChatEventOutcomeFailed ChatEventOutcome = "failed"
+const ChatEventOutcomeInterrupted ChatEventOutcome = "interrupted"
+const ChatEventOutcomeStopped ChatEventOutcome = "stopped"
+
+var enumValues_ChatEventOutcome = []interface{}{
+	"done",
+	"stopped",
+	"failed",
+	"interrupted",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChatEventOutcome) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ChatEventOutcome {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ChatEventOutcome, v)
+	}
+	*j = ChatEventOutcome(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChatEvent) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in ChatEvent: required")
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in ChatEvent: required")
+	}
+	if _, ok := raw["seq"]; raw != nil && !ok {
+		return fmt.Errorf("field seq in ChatEvent: required")
+	}
+	type Plain ChatEvent
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.Seq {
+		return fmt.Errorf("field %s: must be <= %v", "seq", 9007199254740991)
+	}
+	if 1 > plain.Seq {
+		return fmt.Errorf("field %s: must be >= %v", "seq", 1)
+	}
+	*j = ChatEvent(plain)
+	return nil
+}
+
+// The limit of the plan, as Claude told it last.
+type ChatLimit struct {
+	// Status corresponds to the JSON schema field "status".
+	Status ChatLimitStatus `json:"status"`
+
+	// When it starts anew.
+	Until *time.Time `json:"until,omitzero"`
+
+	// The part that is used, 1 is all.
+	Used *float64 `json:"used,omitzero"`
+}
+
+type ChatLimitStatus string
+
+const ChatLimitStatusAllowed ChatLimitStatus = "allowed"
+const ChatLimitStatusReached ChatLimitStatus = "reached"
+const ChatLimitStatusWarning ChatLimitStatus = "warning"
+
+var enumValues_ChatLimitStatus = []interface{}{
+	"allowed",
+	"warning",
+	"reached",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChatLimitStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ChatLimitStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ChatLimitStatus, v)
+	}
+	*j = ChatLimitStatus(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChatLimit) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in ChatLimit: required")
+	}
+	type Plain ChatLimit
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Used != nil && 0 > *plain.Used {
+		return fmt.Errorf("field %s: must be >= %v", "used", 0)
+	}
+	*j = ChatLimit(plain)
+	return nil
+}
+
+// Browser -> Hub -> service: words of the owner.
+type ChatMessage struct {
+	// The browser makes it. The same message again changes nothing.
+	ID string `json:"id"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text string `json:"text"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChatMessage) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in ChatMessage: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in ChatMessage: required")
+	}
+	type Plain ChatMessage
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.ID)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "id", 1)
+	}
+	if utf8.RuneCountInString(string(plain.ID)) > 64 {
+		return fmt.Errorf("field %s length: must be <= %d", "id", 64)
+	}
+	if utf8.RuneCountInString(string(plain.Text)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "text", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Text)) > 100000 {
+		return fmt.Errorf("field %s length: must be <= %d", "text", 100000)
+	}
+	*j = ChatMessage(plain)
+	return nil
+}
+
+// Browser -> Hub -> service: the model from now on.
+type ChatModel struct {
+	// Model corresponds to the JSON schema field "model".
+	Model string `json:"model"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChatModel) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["model"]; raw != nil && !ok {
+		return fmt.Errorf("field model in ChatModel: required")
+	}
+	type Plain ChatModel
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[a-z0-9][a-z0-9.-]{0,63}$`, string(plain.Model)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Model", `^[a-z0-9][a-z0-9.-]{0,63}$`)
+	}
+	*j = ChatModel(plain)
+	return nil
+}
+
+// Service of the chief -> Hub -> browser: the conversations and what it does now
+// (docs/design/chief-session.md).
+type ChatState struct {
+	// The one with the newest event first.
+	Conversations []ChatConversation `json:"conversations"`
+
+	// Limit corresponds to the JSON schema field "limit".
+	Limit *ChatLimit `json:"limit,omitzero"`
+
+	// Model corresponds to the JSON schema field "model".
+	Model string `json:"model"`
+
+	// The conversation in which it works now. Absent: in none.
+	Works *string `json:"works,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChatState) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["conversations"]; raw != nil && !ok {
+		return fmt.Errorf("field conversations in ChatState: required")
+	}
+	if _, ok := raw["model"]; raw != nil && !ok {
+		return fmt.Errorf("field model in ChatState: required")
+	}
+	type Plain ChatState
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ChatState(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Chat) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in Chat: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in Chat: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in Chat: required")
+	}
+	type Plain Chat
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = Chat(plain)
+	return nil
+}
+
 // Hub -> browser, the answer of GET /v1/chief: the conversation with the chief.
 type Chief struct {
 	// As in Home.
@@ -1135,6 +1549,10 @@ type Home struct {
 
 	// The time of the answer, by the Hub's clock.
 	At time.Time `json:"at"`
+
+	// True when the Hub knows a service of the chief, and so has GET /v1/chat. Left
+	// out otherwise.
+	Chat *bool `json:"chat,omitzero"`
 
 	// False when the Hub has no model for the chief, and so no GET /v1/chief.
 	Chief bool `json:"chief"`

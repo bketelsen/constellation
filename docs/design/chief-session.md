@@ -4,9 +4,9 @@ Living document. Rationale:
 [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md) (what it is and may do),
 [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md) (the page),
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (browsers).
-Contracts: [api.schema.json](../../schema/api.schema.json). The types come with the step that builds them.
+Contracts: [api.schema.json](../../schema/api.schema.json), the types that begin with `Chat`.
 
-**Being built.** Step 1 is done: the web app uses React. What runs today is the [chief of ADR-0030](chief.md), until [step 6](#steps) replaces it.
+**Being built.** Steps 1 and 2 are done: there is a chat with a session of Claude, without tools of the Hub, and not yet a way to install it. What runs today is the [chief of ADR-0030](chief.md), until [step 6](#steps) replaces it.
 Each step updates this document.
 
 ## Overview
@@ -42,11 +42,34 @@ A rule of the firewall for this user lets it reach the internet and the Hub. Pri
 
 - **Messages** go to the session at once. One that comes while it works is read after the tool call that runs. "Stop" ends what it does, and the
   conversation goes on.
-- **What the page gets** are the events of the session: text as it is written, each tool call with its result, the tokens, and the state of
-  the plan's limit. The service numbers them, and a page that was away gets those that it has not seen.
-- **After a restart** the service resumes the same conversation. A tool call that ran is told to the model as interrupted.
-- **Several conversations:** the owner can begin a new one and open an old one. One works at a time.
-- **A message that comes twice** has the id of the page's request, and is sent to the session once.
+- **What is kept** are events: the words of both, each tool call with its input and its result, and how each turn has ended. They are in
+  `conversations/ID.jsonl` in the service's home, one in a line, each on the disk before a page gets it, with numbers from 1. A text is cut after 100,000 characters. What
+  its own helpers say is not kept, only what they return. Claude Code has its own files beside that, with which it resumes the session. A file that cannot be read gets the ending `.damaged` and stays, and the other conversations go on.
+- **Words while they are written** go to the pages that are open, and are not kept. A page that comes in the middle gets what there is so far.
+- **After a restart** the service notes that the turn was interrupted, resumes the same conversation and tells the model so, with the words of the owner since the last
+  turn that came to its end, because the session may not have read them all. When the same turn is interrupted
+  twice in a row, it waits for the owner, because the work itself may be what ends the service.
+- **Several conversations:** the owner can begin a new one and open an old one. One works at a time, and a message to another is refused until then.
+- **A message that comes twice** has the id that the page gave it, and is sent to the session once, also over a restart.
+
+### Between the page and the service
+
+The Hub passes the chat on, and only for a paired browser:
+
+| Request | To the service | What it does |
+| --- | --- | --- |
+| `GET /v1/chat` | `GET /state` | the conversations, which one works, the model, and the plan's limit |
+| `GET /v1/chat/ID/events` | `GET /conversations/ID/events` | the events after `Last-Event-ID` and then each new one. `draft` events have no id |
+| `POST /v1/chat/ID/messages` | the same path below `/conversations` | words of the owner. The first ones begin the conversation, whose id the page makes |
+| `POST /v1/chat/ID/stop` | as above | ends what it does now |
+| `POST /v1/chat/model` | `POST /model` | the model from now on, until the service starts again |
+
+- **The Hub trusts nothing from there,** because the session has a shell beside the service. It sets each type itself and passes no header on. Of the
+  statuses it passes 400, 404 and 409, and all others become 500, so the service cannot make the page believe that it is not paired. The page shows all of it as text: no HTML, no
+  images, and links only to `http`, `https` and its own pages.
+- **The browser's session** does not go to the service. A browser that is put out gets nothing more from a stream that is open.
+- **502** says that the service did not get the request, so the words go back into the field. With 500 nobody knows, and the page sends the same message again.
+- `hubd serve -chief-socket FILE` names the socket. Without it there is no chat, and the endpoints answer 404.
 
 ### Tools
 
@@ -86,7 +109,7 @@ tapped or said no.
 
 ### The page
 
-It is at `/#chief`, built from the chat components of shadcn/ui: the conversation, the traces of the tool calls, which are folded, cards for taps, and the
+It is at `/#chat`, built from the chat components of shadcn/ui: the conversation, the traces of the tool calls, which are folded, cards for taps, and the
 field for the next message. The header has the model, which the owner can change, and how much of the plan's limit is used. Links to issues, deliveries
 and pull requests lead to their pages.
 
@@ -104,7 +127,7 @@ and pull requests lead to their pages.
 Each is a pull request or a few, and leaves something that works.
 
 1. **React** for the web app, with the pages that exist (done). *Done when:* all browser tests pass without a change of what they look for.
-2. **The service and the chat:** the session, the socket, the events, stop, resume, and the page, with Tailwind CSS and the chat components of shadcn/ui. It has no tools of the Hub yet. *Done when:* a conversation goes on
+2. **The service and the chat** (done): the session, the socket, the events, stop, resume, and the page, with Tailwind CSS and the chat components of shadcn/ui. It has no tools of the Hub yet. *Done when:* a conversation goes on
    over a lost connection, a reload and a restart of each of the two services (tests).
 3. **Operating:** the token `chief` and the tools of the Hub that need no tap. *Done when:* a request in the chat starts a delivery, and the Hub refuses this token
    each endpoint that is not for it (test of all endpoints).
@@ -115,7 +138,12 @@ Each is a pull request or a few, and leaves something that works.
 
 ## Operational notes
 
-None yet. They come with step 6.
+- **To try it** on a machine where Claude Code is signed in:
+  `CHIEF_HOME=DIR CHIEF_SOCKET=DIR/chief.sock CHIEF_MODEL=sonnet node chief/src/main.ts`, and `hubd serve` with `-chief-socket DIR/chief.sock`. The session then can do
+  all that your user can, and asks nobody.
+- `CHIEF_CLAUDE` names another program of Claude Code than the one that comes with the SDK.
+- A trial on 2026-12-16 with Sonnet: the first answer with a tool call took 2 s. "Stop" ended a command at once. The service was killed in the middle of a command, and
+  after its start the session went on by itself, ran the command again, and still knew a word from before.
 
 ## References
 

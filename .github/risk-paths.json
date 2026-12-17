@@ -213,6 +213,16 @@
       "why": "auth: the column that lets a runner answer for the chief, and the guard against a deletion that comes too early"
     },
     {
+      "glob": "chief/src/**",
+      "level": "L1",
+      "why": "auth: the session with a shell on the Hub's machine, what it may do without asking, and who can talk with it"
+    },
+    {
+      "glob": "internal/hub/chat.go",
+      "level": "L1",
+      "why": "auth: what a browser gets from the chief's service, which the Hub does not trust, and who may talk with it"
+    },
+    {
       "glob": "internal/hub/chief/**",
       "level": "L1",
       "why": "permissions: the rules of the chief, and how the text of others is kept apart in its prompt"

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "A page that sends in the background must change its list of what waits from the list as it is when the answer comes, not from the one of when it was sent. Otherwise words that came meanwhile are lost.",
+  "evidence": "bketelsen/constellation#180, cross-review of head 9838651",
+  "promoted_to": "web/test/browser/chat.test.ts"
+}

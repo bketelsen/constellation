@@ -43,6 +43,8 @@ export interface Reader {
   last: string;
   /** An event that the reader throws at comes again. */
   event(data: string, id: string): void;
+  /** A message without an id, which is not kept and does not come again. */
+  passing?(event: string, data: string): void;
   /** The Hub does not know the last event any more and sends all from the first one. */
   reset(): void;
 }
@@ -72,6 +74,8 @@ export async function follow(path: string, reader: Reader, signal: AbortSignal, 
             if (message.event === "reset") {
               reader.reset();
               reader.last = "";
+            } else if (message.data && !message.id) {
+              reader.passing?.(message.event, message.data);
             } else if (message.data) {
               reader.event(message.data, message.id);
               reader.last = message.id;

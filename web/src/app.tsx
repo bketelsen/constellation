@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import type { Chief, Delivery, Home, Issue, IssueList, MergeRules, ProjectProposalPage, Refinement } from "@constellation/schema/api";
+import type { Chat, Chief, Delivery, Home, Issue, IssueList, MergeRules, ProjectProposalPage, Refinement } from "@constellation/schema/api";
 import { Actions } from "./actions.ts";
+import { chatIn } from "./chat.ts";
+import { ChatPage } from "./chat.tsx";
 import { ChiefPage } from "./chief.tsx";
 import { DeliveryPage } from "./delivery.tsx";
 import { Frame } from "./frame.tsx";
@@ -12,7 +14,7 @@ import { ProposalPage, proposal, proposalIn } from "./proposals.tsx";
 import { RefinePage } from "./refine.tsx";
 import { RulesPage } from "./rules.tsx";
 import { type Answer, type Shown, View } from "./view.ts";
-import { Signals, change, chief, delivery, env, home, issue, issues, pair, refinement, rules } from "./hub.ts";
+import { Signals, change, chat, chief, delivery, env, home, issue, issues, pair, refinement, rules } from "./hub.ts";
 import { badge, opened } from "./push.tsx";
 import { clean, deliveryIn, groups, issueIn, opens, pairingCode, refinementIn } from "./words.ts";
 
@@ -72,7 +74,9 @@ function open(): void {
   const one = issueIn(location.hash);
   const change = proposalIn(location.hash);
   const refined = refinementIn(location.hash);
-  signalled = !one && location.hash !== "#issues" && location.hash !== "#chief";
+  const talk = chatIn(location.hash);
+  document.body.className = talk === undefined ? "page" : "";
+  signalled = !one && talk === undefined && location.hash !== "#issues" && location.hash !== "#chief";
   if (id) {
     show<Delivery>(
       (signal) => delivery(id, signal),
@@ -102,6 +106,18 @@ function open(): void {
         </Frame>
       ),
       (value) => `Refine #${value.number} ${clean(value.title)}`,
+    );
+  } else if (talk !== undefined) {
+    let there = talk;
+    show<Chat>(
+      chat,
+      (shown) => {
+        // Without a name it is the conversation that works, or the newest, or a new one.
+        const state = shown.value?.state;
+        there ||= state ? (state.works ?? state.conversations[0]?.id ?? crypto.randomUUID()) : "";
+        return <ChatPage shown={shown} id={there} notice={notice} ask={() => view?.ask()} />;
+      },
+      () => "Chief",
     );
   } else if (one) {
     show<Issue>(

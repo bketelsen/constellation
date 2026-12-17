@@ -673,6 +673,10 @@ export interface Home {
    * False when the Hub has no model for the chief, and so no GET /v1/chief.
    */
   chief: boolean;
+  /**
+   * True when the Hub knows a service of the chief, and so has GET /v1/chat. Left out otherwise.
+   */
+  chat?: boolean;
   drain: Drain;
   /**
    * The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out while the Hub waits for the first answer of GitHub, and when the Hub was started without -deliveries.
@@ -1451,4 +1455,148 @@ export interface Session {
    * The name of the browser, for hubd token revoke browser.
    */
   name: string;
+}
+/**
+ * Hub -> browser, the answer of GET /v1/chat.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Chat".
+ */
+export interface Chat {
+  /**
+   * The time of the answer, by the Hub's clock.
+   */
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
+  state: ChatState;
+}
+/**
+ * Service of the chief -> Hub -> browser: the conversations and what it does now (docs/design/chief-session.md).
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ChatState".
+ */
+export interface ChatState {
+  /**
+   * The one with the newest event first.
+   */
+  conversations: ChatConversation[];
+  /**
+   * The conversation in which it works now. Absent: in none.
+   */
+  works?: string;
+  model: string;
+  limit?: ChatLimit;
+}
+/**
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ChatConversation".
+ */
+export interface ChatConversation {
+  /**
+   * A UUID, which the browser makes.
+   */
+  id: string;
+  /**
+   * The beginning of its first message. Empty when it has none.
+   */
+  title: string;
+  /**
+   * The time of its newest event.
+   */
+  at: string;
+}
+/**
+ * The limit of the plan, as Claude told it last.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ChatLimit".
+ */
+export interface ChatLimit {
+  status: "allowed" | "warning" | "reached";
+  /**
+   * The part that is used, 1 is all.
+   */
+  used?: number;
+  /**
+   * When it starts anew.
+   */
+  until?: string;
+}
+/**
+ * One event of a conversation. They are kept in their order and never change.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ChatEvent".
+ */
+export interface ChatEvent {
+  /**
+   * From 1, without a gap.
+   */
+  seq: number;
+  at: string;
+  /**
+   * message: words of the owner, with id. text: words of the chief. tool: a call, with id, name and text, its input. result: what the call with this id returned. turn: the chief has stopped working, with outcome.
+   */
+  kind: "message" | "text" | "tool" | "result" | "turn";
+  id?: string;
+  text?: string;
+  /**
+   * The text is longer than what is kept.
+   */
+  cut?: boolean;
+  /**
+   * The tool.
+   */
+  name?: string;
+  /**
+   * With result: the call failed.
+   */
+  failed?: boolean;
+  /**
+   * interrupted: the service ended in the middle.
+   */
+  outcome?: "done" | "stopped" | "failed" | "interrupted";
+  /**
+   * With turn: words of the owner came meanwhile, and the chief goes on with them.
+   */
+  more?: boolean;
+}
+/**
+ * Words that the chief writes now. They are not kept: the event text has them when they are complete. Each event that is no message ends the draft.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ChatDraft".
+ */
+export interface ChatDraft {
+  /**
+   * How much of the draft stays in front of text, in UTF-16 units.
+   */
+  from: number;
+  text: string;
+}
+/**
+ * Browser -> Hub -> service: words of the owner.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ChatMessage".
+ */
+export interface ChatMessage {
+  /**
+   * The browser makes it. The same message again changes nothing.
+   */
+  id: string;
+  text: string;
+}
+/**
+ * Browser -> Hub -> service: the model from now on.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ChatModel".
+ */
+export interface ChatModel {
+  model: string;
 }

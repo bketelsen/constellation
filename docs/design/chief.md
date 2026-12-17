@@ -10,6 +10,9 @@ Contracts: [api.schema.json](../../schema/api.schema.json) for the page and
 [runner.schema.json](../../schema/runner.schema.json) for the runner. The types of a planned part
 come with the step that builds it.
 
+**On its way out:** the owner wants another chief, a Claude session that operates Constellation ([ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md)). Its design and its steps are in [Chief session](chief-session.md). This
+one stays until then, and gets no new parts. [Refining an issue](#refining-an-issue) stays for good.
+
 **Built so far:** steps 1 to 6 of [the plan](#steps), and tried with
 [a real model](#the-first-real-run). The chief is off by default. [Refining an issue](#refining-an-issue) needs no chief. That is: [a turn](#a-turn),
 [the program](#the-program), the [tools](#tools) without the one for a note, [the order](#the-order), [what the model gets](#what-the-model-gets) without
@@ -171,7 +174,7 @@ page shows the model, the time and the tokens of each turn. Nothing runs when no
 ### Tools
 
 All are functions in the package [`internal/hub/chief`](../../internal/hub/chief/tools.go). What is
-**planned** belongs to step 7, which is on hold. A result is cut at 40,000
+**planned** belongs to step 7, which is not built. A result is cut at 40,000
 characters and one text of somebody else in it at 8,000, each with a mark. A record that is not
 there to its end was not read, so the answer cannot name it. A run has 20 calls. Each one after that only tells the model to
 answer with what it has.
@@ -395,7 +398,7 @@ The requests are in [Hub core](hub-core.md#issues-in-the-api).
 
 ### Notes
 
-**Not built.** On 2026-12-16 the owner asked for [another chief](#steps) than this one, so step 7 is on hold. What the owner prefers, in words, such as "tell me about security first"
+**Not built,** because [another chief](chief-session.md) comes instead, with a memory of its own. What the owner prefers, in words, such as "tell me about security first"
 or "web: small pull requests".
 
 - **Where:** one note for everything and one for each project. There are no groups of repositories
@@ -498,12 +501,11 @@ Each is a pull request and leaves something that works.
    one repository, its questions, and the draft with "Only update" and "Update and start". *Done when:* an issue of one sentence becomes one whose delivery
    ends in `ready` with no question to the owner; an issue that changed in between is not
    overwritten, and no lost answer changes it twice (tests); and the agent can change nothing (test).
-7. **Notes** (on hold). *Done when:* a line that the chief offered and the owner tapped is in the next turn,
+7. **Notes** (not built). *Done when:* a line that the chief offered and the owner tapped is in the next turn,
    two browsers cannot overwrite each other (test), and the ten questions of the phase are answered
    right.
 
-After step 6 the owner wants to design the chief anew: less limited, in the web app, and with the tools to run all of
-Constellation. That begins with an ADR that replaces ADR-0030, and step 7 waits for it.
+Step 7 is not built, because [another chief](chief-session.md) comes after step 6.
 
 Steps 2 to 7 need step 1. After step 2 the first half of the phase's "Done when" is reached, after
 step 5 the second.
@@ -612,5 +614,5 @@ changed. Then turn the chief off.
 
 - Rationale: [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [runner.schema.json](../../schema/runner.schema.json)
-- Beside it: [Product vision](vision.md), [Web app](web-app.md), [Deliveries](deliveries.md), [Hub core](hub-core.md), [Task sandbox](task-sandbox.md)
+- Beside it: [Chief session](chief-session.md), [Product vision](vision.md), [Web app](web-app.md), [Deliveries](deliveries.md), [Hub core](hub-core.md), [Task sandbox](task-sandbox.md)
 - Built in: [Roadmap, Phase 5](../plans/roadmap.md#phase-5--the-chief)

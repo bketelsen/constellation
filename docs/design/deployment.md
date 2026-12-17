@@ -204,6 +204,6 @@ database.
 
 ## References
 
-- Rationale: [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md), [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
+- Rationale: [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md) (planned: a second service on the Hub's machine), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md), [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
 - Related: [Updater](updater.md), [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Deliveries](deliveries.md), [Chief](chief.md)
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

@@ -506,3 +506,40 @@ func TestReopenKeepsTheOutcomeUnsureOnAsking(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The owner's note is for the coder, also when the steward makes a plan first.
+func TestReopenKeepsTheNoteAfterThePlan(t *testing.T) {
+	w := newWorld(t)
+	a := approval("label 1")
+	a.Level = "L1"
+	d, _, err := w.engine.Admit(ctx, a)
+	w.ok(err)
+	w.run(d.ID, planning)
+	_, err = w.engine.Cancel(ctx, d.ID, "")
+	w.ok(err)
+	_, err = w.engine.Reopen(ctx, d.ID, "Do it another way.", newID())
+	w.ok(err)
+	if got := w.get(d.ID); got.State != planning {
+		t.Fatalf("it is %s, not planning", got.State)
+	}
+	got := w.run(d.ID, coding)
+	if !slices.ContainsFunc(got.Findings, func(f runner.Finding) bool { return f.Title == "From the owner" && f.Detail == "Do it another way." }) {
+		t.Errorf("the coder gets %+v", got.Findings)
+	}
+}
+
+// A coder that was cancelled before it reported may have pushed: with its branch gone, the reopen is refused.
+func TestReopenWithAnUnreportedCoderAndNoBranch(t *testing.T) {
+	w := newWorld(t)
+	w.lose = true
+	id := w.admit()
+	w.run(id, coding)
+	w.work()
+	_, err := w.engine.Cancel(ctx, id, "")
+	w.ok(err)
+	if d := w.get(id); len(d.Trying) == 0 || d.Head != "" {
+		t.Skipf("the delivery has no unreported coder: %+v", d)
+	}
+	clear(w.gh.heads)
+	w.refused(id, delivery.ErrBranchGone, "Again.")
+}

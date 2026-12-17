@@ -597,7 +597,8 @@ func (e *Engine) reopen(ctx context.Context, id, note, changeID string, steered 
 		if err != nil {
 			return nil, fmt.Errorf("look at the branch: %w", err)
 		}
-		had := d.Head != "" || slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head != "" })
+		// A coder that is in Trying may have pushed a commit that nobody reported.
+		had := d.Head != "" || len(d.Trying) > 0 || slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head != "" })
 		if head == "" && had {
 			return nil, ErrBranchGone
 		}
@@ -664,7 +665,8 @@ func (e *Engine) Cancel(ctx context.Context, id, changeID string) (store.Deliver
 				return end(d, events.DeliveryStateStateMerged), nil
 			}
 		}
-		return end(d, events.DeliveryStateStateCancelled), nil
+		// A coder whose task never ran has pushed nothing: it must not count as one that may have.
+		return end(e.unrun(ctx, d), events.DeliveryStateStateCancelled), nil
 	})
 }
 

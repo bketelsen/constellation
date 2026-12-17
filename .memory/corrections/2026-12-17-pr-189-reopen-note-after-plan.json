@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "hub",
+  "correction": "The plan clears the findings of the steward's round but keeps the owner's note, so a reopen that goes to the steward still gives the coder the note.",
+  "evidence": "bketelsen/constellation#189, review of head 7f1af86ad8f7ba6435b088d59445a5a19b83c703",
+  "promoted_to": "internal/hub/delivery/reopen_test.go"
+}

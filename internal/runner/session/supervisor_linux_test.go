@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bketelsen/constellation/internal/runner/sidecartest"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
 )
@@ -57,6 +58,7 @@ func TestCommandsSeeNoCredentials(t *testing.T) {
 					tr '\0' '\n' <"/proc/$pid/cmdline" >>seen
 					[ "$pid" = `+strconv.Itoa(os.Getpid())+` ] && break
 					pid=$(sed 's/.*) . \([0-9]*\) .*/\1/' "/proc/$pid/stat")
+					[ -n "$pid" ] || { echo "lost the way" >>seen; exit; }
 				done
 				echo reached the runner >>seen`)), text("done")), Gate: allowAll,
 		}, map[string]string{"anthropic": string(modelKey[:n])}))
@@ -72,6 +74,7 @@ func TestCommandsSeeNoCredentials(t *testing.T) {
 		return
 	}
 
+	sidecartest.SeesProcesses(t)
 	canary := map[string]string{"the model key": rand.Text()}
 	env := []string{}
 	for _, name := range []string{"ANTHROPIC_API_KEY", "GITHUB_TOKEN", "HTTPS_PROXY", "NODE_EXTRA", "A_NAME_THAT_NO_LIST_KNOWS"} {
@@ -87,10 +90,14 @@ func TestCommandsSeeNoCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := string(raw)
-	for _, want := range []string{"PATH=", "PI_SESSION_ID=", "reached the runner"} {
+	for _, want := range []string{"PATH=", "PI_SESSION_ID="} {
 		if !strings.Contains(seen, want) {
 			t.Errorf("the command did not print %q", want)
 		}
+	}
+	// Only the end says it: the words of the command itself are in its cmdline.
+	if !strings.HasSuffix(seen, "\nreached the runner\n") {
+		t.Error("the command did not go up to the runner")
 	}
 	for name, value := range canary {
 		if strings.Contains(seen, value) {
@@ -136,6 +143,7 @@ func TestCommandsCannotOpenSidecar(t *testing.T) {
 		return
 	}
 
+	sidecartest.SeesProcesses(t)
 	dir, key := checkout(t), rand.Text()
 	if out, err := asRunner(t, key, "TEST_RUNNER_DIR="+dir); err != nil {
 		t.Errorf("%v\n%s", err, out)
@@ -769,12 +777,7 @@ func TestSupervisorCrashKillsProcessGroup(t *testing.T) {
 	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
 	var unreaped bool
 	s.beforeGroupKill = func(pid int) {
-		raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-		if err != nil {
-			return
-		}
-		fields := bytes.Fields(raw[bytes.LastIndexByte(raw, ')')+1:])
-		unreaped = len(fields) > 0 && string(fields[0]) == "Z"
+		unreaped = syscall.Kill(pid, 0) == nil // also for a process that has ended, until it is reaped
 	}
 	if err := syscall.Kill(s.Process.Pid, syscall.SIGKILL); err != nil {
 		t.Fatal(err)

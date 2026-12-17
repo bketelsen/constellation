@@ -383,6 +383,7 @@ func empty(t *testing.T, work string) {
 // A task from the API runs on a runner, and its events come from the stream.
 // The agent's commands do not get the runner's token.
 func TestTaskFromTheAPI(t *testing.T) {
+	sidecartest.SeesProcesses(t)
 	s, hubd := newSystem(t)
 	work, seen := t.TempDir(), filepath.Join(t.TempDir(), "seen")
 	token := s.register("box")
@@ -405,6 +406,7 @@ func TestTaskFromTheAPI(t *testing.T) {
 		while [ "$pid" != %d ]; do
 			tr '\0' '\n' <"/proc/$pid/environ"; tr '\0' '\n' <"/proc/$pid/cmdline"
 			pid=$(sed 's/.*) . \([0-9]*\) .*/\1/' "/proc/$pid/stat")
+			[ -n "$pid" ] || { echo "lost the way"; exit; }
 		done
 		tr '\0' '\n' <"/proc/$pid/cmdline"; tr '\0' '\n' <"/proc/$pid/environ"
 		grep -rhoE 'cst_[a-z]+_.*' %s; echo reached the runner`, seen, box.Process.Pid, work)), sidecartest.Text("all done"))

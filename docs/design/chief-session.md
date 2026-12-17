@@ -33,6 +33,8 @@ A release has its program, the documentation and the names of the packages, in `
 - **It stops and starts with the Hub.** The updater puts its files in place together with those of the Hub, so an update of the Hub is one of the chief, with the same step back. What the chief does in that moment is cut off, and goes on after.
 - **Its programs are in its own home,** where the session can change them. That gives the session nothing that it does not have: it already runs as this user, and what counts is refused by the Hub and the firewall.
 - **At most half of the memory** of the machine, and no swap, is for it and what it starts. A program that takes more is ended, and not the service.
+- **It does not see what else runs there.** `ProtectProc=invisible` hides from it each process that it cannot trace. The sidecar of a runner is one of them, also in a test that the chief starts. So 3 tests about the processes of a
+  session are skipped in its shell. CI runs them.
 - **The disk is shared with the Hub.** One file of the chief can have at most 20 GB. Nothing limits all of them together, so the chief can fill the disk, and then the Hub can save nothing until there is room. That is accepted, because the
   session works for the owner, who can see what it does. A volume of its own for `/var/lib/constellation-chief` prevents it.
 

@@ -313,6 +313,40 @@ func TestTheEndOfARefinementWaitsForItsUpdate(t *testing.T) {
 	}
 }
 
+// GitHub's answer to an update is lost, and then somebody stops the refinement in another browser: the Hub says
+// what the issue has, and not that it was left alone.
+func TestTheEndAfterALostUpdate(t *testing.T) {
+	for _, made := range []bool{true, false} {
+		o := newOpener(t)
+		o.put(delivery.OpenIssue{Title: "Menu", Body: "Old.", By: owner})
+		id := o.refine()
+		o.drafts("Menu", "New.")
+		o.gh.edit = func(edit func()) error {
+			if made {
+				edit()
+			}
+			return errLost
+		}
+		if err := o.desk.Update(ctx, o.update(id, "Menu", "New.", true)); !errors.Is(err, delivery.ErrUnsure) {
+			t.Errorf("made %t: %v", made, err)
+		}
+		o.desk = &delivery.Desk{Engine: o.engine, GitHub: o.gh} // the Hub starts again
+		o.gh.down["acme/web"] = true
+		change := o.id()
+		if err := o.desk.End(ctx, id, change); !errors.Is(err, delivery.ErrUnsure) {
+			t.Errorf("made %t, without GitHub: %v", made, err)
+		}
+		if r, err := o.db.Refinement(ctx, id); err != nil || !r.Open {
+			t.Errorf("made %t: it ended without a look at GitHub: %v", made, err)
+		}
+		delete(o.gh.down, "acme/web")
+		o.ok(o.desk.End(ctx, id, change))
+		if r, err := o.db.Refinement(ctx, id); err != nil || r.Open || r.Updated != made || made && r.NewBody != "New." {
+			t.Errorf("made %t: %+v, %v", made, r, err)
+		}
+	}
+}
+
 // GitHub has the new text and the Hub cannot store that: the page has to ask again, with and without a start.
 func TestAnUpdateThatCannotBeStored(t *testing.T) {
 	for _, start := range []bool{false, true} {
@@ -322,7 +356,7 @@ func TestAnUpdateThatCannotBeStored(t *testing.T) {
 		o.drafts("Menu", "New.")
 		raw, err := sql.Open("sqlite", o.path)
 		o.ok(err)
-		_, err = raw.ExecContext(ctx, "CREATE TRIGGER no BEFORE UPDATE ON refinements BEGIN SELECT RAISE(ABORT, 'no'); END")
+		_, err = raw.ExecContext(ctx, "CREATE TRIGGER no BEFORE UPDATE ON refinements WHEN NEW.state <> 'open' BEGIN SELECT RAISE(ABORT, 'no'); END")
 		o.ok(err)
 		u := o.update(id, "Menu", "New.", start)
 		if err := o.desk.Update(ctx, u); !errors.Is(err, delivery.ErrUnsure) || o.gh.edits != 1 {

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "refine",
+  "correction": "While nobody knows the outcome of a change at GitHub, another action on the same thing must find that out first. So what is about to be written is stored before GitHub is asked.",
+  "evidence": "bketelsen/constellation#177, cross-review of head e6d745a",
+  "promoted_to": "internal/hub/delivery/refine_test.go"
+}

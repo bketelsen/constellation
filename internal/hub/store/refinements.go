@@ -34,7 +34,8 @@ type Refinement struct {
 	// Keeps is what stays below the new text.
 	Keeps   string
 	Browser string
-	// Open says that it goes on. Updated says that the issue has got NewTitle and NewBody from it.
+	// Open says that it goes on. Updated says that the issue has got NewTitle and NewBody from it. While it is
+	// open, they are what an update was about to write, and GitHub knows whether it has.
 	Open, Updated     bool
 	NewTitle, NewBody string
 	Rounds            []RefinementRound
@@ -107,6 +108,17 @@ func (s *Store) addRound(ctx context.Context, tx *tx, id string, n int, note str
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO refinement_rounds (refinement_id, n, note, task_id, at) VALUES (?, ?, ?, ?, ?)", id, n, note, task, s.clock.Now().UnixMilli())
 	return err
+}
+
+// WriteRefinement notes what an update is about to write to the issue, before GitHub is asked.
+func (s *Store) WriteRefinement(ctx context.Context, id, title, body string) error {
+	return s.tx(ctx, func(tx *tx) error {
+		changed, err := update(ctx, tx, "UPDATE refinements SET new_title = ?, new_body = ? WHERE id = ? AND state = 'open'", title, body, id)
+		if err == nil && !changed {
+			return ErrRefinementMoved
+		}
+		return err
+	})
 }
 
 // EndRefinement ends a refinement and the task that it has. With a title the issue has got that and the body.

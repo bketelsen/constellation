@@ -14,7 +14,7 @@ CREATE TABLE refinements (
   browser    TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   state      TEXT NOT NULL CHECK (state IN ('open', 'updated', 'ended')),
-  new_title  TEXT NOT NULL DEFAULT '', -- with updated: what the issue got, with keeps
+  new_title  TEXT NOT NULL DEFAULT '', -- with updated: what the issue got, with keeps. With open: what an update was about to write
   new_body   TEXT NOT NULL DEFAULT ''
 ) STRICT;
 CREATE UNIQUE INDEX refinements_open ON refinements (repo COLLATE NOCASE, issue) WHERE state = 'open';

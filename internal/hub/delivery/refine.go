@@ -172,7 +172,8 @@ func (d *Desk) Answer(ctx context.Context, id string, rounds int, note, changeID
 	return nil
 }
 
-// End stops a refinement. The issue stays as it is.
+// End stops a refinement. The issue stays as it is. When an update has got lost, the Hub looks at GitHub first,
+// and keeps that the issue has the new words if it has them.
 func (d *Desk) End(ctx context.Context, id, changeID string) error {
 	c := store.Change{ID: changeID, Request: "end " + id}
 	if _, done, err := d.Engine.Store.ChangeMade(ctx, c); done || err != nil {
@@ -181,8 +182,18 @@ func (d *Desk) End(ctx context.Context, id, changeID string) error {
 	// Not while an update asks GitHub: what was stopped before that stays as it is.
 	d.starting.Lock()
 	defer d.starting.Unlock()
-	if _, err := d.Engine.Store.Refinement(ctx, id); err != nil {
+	r, err := d.Engine.Store.Refinement(ctx, id)
+	if err != nil {
 		return err
+	}
+	if r.Open && r.NewTitle != "" {
+		repo, issue, err := d.Issue(ctx, r.Project, r.Issue)
+		if err != nil && !errors.Is(err, ErrNoIssue) && !errors.Is(err, store.ErrNoProject) {
+			return fmt.Errorf("%w: %w", ErrUnsure, err)
+		}
+		if err == nil && strings.EqualFold(repo, r.Repo) && issue.Title == r.NewTitle && same(issue.Body, r.NewBody) {
+			return d.end(ctx, id, r.NewTitle, r.NewBody, c)
+		}
 	}
 	return d.end(ctx, id, "", "", c)
 }
@@ -245,6 +256,9 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 	if !strings.EqualFold(repo, r.Repo) || issue.Title != u.Title || !same(issue.Body, body) {
 		if issue.Digest(repo) != r.Digest {
 			return ErrIssueMoved
+		}
+		if err := d.Engine.Store.WriteRefinement(ctx, r.ID, u.Title, body); err != nil {
+			return fmt.Errorf("%w: %w", ErrUnsure, err) // an earlier try can still arrive
 		}
 		// With the mark that the Hub put there when it opened the issue, see MarkedIssue.
 		if err := d.GitHub.EditIssue(ctx, repo, r.Issue, u.Title, body+issue.mark); err != nil {

@@ -29,7 +29,7 @@ keeps one session of the Agent SDK open for the conversation that goes on.
 A release has its program, the documentation and the names of the packages, in `chief.tar.gz` ([`chief/build.mjs`](../../chief/build.mjs)). The SDK comes from npm on this machine, because its license does not let a release of ours have it in it.
 
 - **At its start,** [`chief-start`](../../deploy/chief/start.sh) looks whether Node and these packages are there for this release. If not, it gets Node from nodejs.org and checks its sum, and has `npm ci` install
-  exactly the versions that were tested. That takes about 10 seconds and 560 MB. After that a start needs no internet.
+  exactly the versions that were tested. That takes about 10 seconds and 560 MB. After that a start needs no internet. The version before it stays, for a step back.
 - **It stops and starts with the Hub.** The updater puts its files in place together with those of the Hub, so an update of the Hub is one of the chief, with the same step back. What the chief does in that moment is cut off, and goes on after.
 - **Its programs are in its own home,** where the session can change them. That gives the session nothing that it does not have: it already runs as this user, and what counts is refused by the Hub and the firewall.
 - **At most half of the memory** of the machine, and no swap, is for it and what it starts. A program that takes more is ended, and not the service.

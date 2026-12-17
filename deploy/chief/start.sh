@@ -38,14 +38,17 @@ if [ ! -e "$program/complete" ]; then
   tar -xzf "$release" -C "$program"
   (cd "$program" && PATH=$program/node/bin:$PATH npm ci --no-update-notifier --ignore-scripts --no-audit --no-fund --loglevel error)
   touch "$program/complete"
-  # Those of other versions. The one that runs still is the old service, which systemd ends before it starts this one.
-  [ "${1-}" = sign-in ] || find program -mindepth 1 -maxdepth 1 -type d ! -name "$name" -exec rm -rf {} +
 fi
 exec 9>&-
 
 if [ "${1-}" = sign-in ]; then
   for claude in "$program"/node_modules/@anthropic-ai/claude-agent-sdk-linux-"$arch"/claude; do exec "$claude" auth login; done
 fi
+# The version that ran before this one stays, so that a step back needs no internet.
+touch "$program/complete"
+before=$(ls -t program/*/complete | sed -n 2p)
+find program -mindepth 1 -maxdepth 1 -type d ! -name "$name" ! -path "${before%/complete}" -exec rm -rf {} +
+
 export CHIEF_HOME=$HOME CHIEF_SOCKET=/run/constellation-chief/chief.sock CHIEF_HUB=http://127.0.0.1:7717 CHIEF_DOCS=$program/docs
 # Its shell has Node, and gh of the release.
 export PATH=/usr/local/lib/constellation:$program/node/bin:$PATH

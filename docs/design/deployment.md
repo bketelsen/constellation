@@ -166,7 +166,7 @@ start with `-chief` in `RUNNER_ARGS`, and a Hub does not start with `chief` in `
 
 ### The chief session
 
-The [Claude session](chief-session.md) that operates Constellation from the web app. It is off until all of this is done, on the Hub's machine. It needs `curl`, `git`, `nft`, `tar` and about 600 MB in `/var/lib`.
+The [Claude session](chief-session.md) that operates Constellation from the web app. It is off until all of this is done, on the Hub's machine. It needs `curl`, `git`, `nft`, `tar` and about 1.2 GB (2 versions) in `/var/lib`.
 
 1. **The Hub** has to be on a version that has it, and has to have run once.
 2. **Make its place** with `deploy/chief/install.sh` of this release: `sudo ./deploy/chief/install.sh`. It makes the user `constellation-chief` and the settings `/etc/constellation/chief.env` with a new token of the Hub, which no screen shows, and turns

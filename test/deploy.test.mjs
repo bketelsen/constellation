@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -72,4 +73,39 @@ test('the chief starts only behind its firewall, and with the Hub', () => {
   const files = readFileSync('deploy/hub/files', 'utf8');
   for (const name of ['constellation-chief.service', 'chief.nft', 'chief-start', 'chief.tar.gz']) assert.match(files, new RegExp(`/${name.replaceAll('.', '\\.')} 0`));
   assert.doesNotMatch(files, / hand$/m);
+});
+
+test('the chief keeps the version that ran before, for a step back', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deploy-'));
+  const program = (file, body) => (writeFileSync(file, `#!/bin/sh\n${body}\n`), chmodSync(file, 0o755));
+  try {
+    const release = join(dir, 'chief.tar.gz');
+    const home = join(dir, 'home');
+    const start = readFileSync('deploy/chief/start.sh', 'utf8');
+    const node = /^node=(.*)$/m.exec(start)[1];
+    const made = (text) => `${createHash('sha256').update(text).digest('hex').slice(0, 16)}-node-${node}`;
+    ['one', 'two', 'three'].forEach((text, i) => {
+      const at = join(home, 'program', made(text));
+      mkdirSync(join(at, 'node/bin'), { recursive: true });
+      program(join(at, 'node/bin/node'), `echo ${text}`);
+      writeFileSync(join(at, 'complete'), '');
+      utimesSync(join(at, 'complete'), i + 1, i + 1);
+    });
+    mkdirSync(join(home, 'program/half-of-a-download'));
+    mkdirSync(join(dir, 'bin'));
+    program(join(dir, 'bin/id'), 'echo constellation-chief');
+    program(join(dir, 'start'), start.replaceAll('/var/lib/constellation-chief', home).replaceAll('/usr/local/lib/constellation/chief.tar.gz', release));
+    const run = (text) => {
+      writeFileSync(release, text);
+      const { stdout, stderr } = spawnSync(join(dir, 'start'), { encoding: 'utf8', env: { PATH: `${dir}/bin:${process.env.PATH}` } });
+      assert.equal(stdout, `${text}\n`, stderr);
+      return readdirSync(join(home, 'program')).sort();
+    };
+    assert.deepEqual(run('three'), [made('three'), made('two')].sort()); // an update
+    assert.deepEqual(run('two'), [made('three'), made('two')].sort()); // the step back, without a download
+    rmSync(join(home, 'program', made('three')), { recursive: true });
+    assert.deepEqual(run('two'), [made('two')]); // there is none before it
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

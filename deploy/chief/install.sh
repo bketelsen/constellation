@@ -12,6 +12,10 @@ done
 for file in /var/lib/constellation/hub.db /usr/local/lib/constellation/chief.tar.gz /etc/systemd/system/constellation-chief.service /etc/constellation/hub.env; do
   [ -f "$file" ] || { echo "nothing is installed, because $file is missing: install this version of the Hub, and start it once" >&2; exit 1; }
 done
+# A step back of the updater brings the old database of the Hub, without a token from after its copy.
+install -d -o root -g root -m 0700 /var/lib/constellation-updater
+exec 9>/var/lib/constellation-updater/lock
+flock -n 9 || { echo "nothing is installed, because the updater runs: see journalctl -u constellation-updater" >&2; exit 1; }
 
 getent passwd constellation-chief >/dev/null ||
   useradd --system --user-group --home-dir /var/lib/constellation-chief --shell /bin/bash constellation-chief

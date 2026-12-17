@@ -128,6 +128,11 @@
       "why": "auth: the guarded endpoints, the runner id that belongs to a token, what a revoked token ends, and which runner gets a token for a repository"
     },
     {
+      "glob": "internal/hub/{logs.go,logbuf/**}",
+      "level": "L1",
+      "why": "auth: the guarded endpoint that streams the Hub's log to a client token or a paired browser"
+    },
+    {
       "glob": "internal/hub/snapshot.go",
       "level": "L1",
       "why": "auth: the guarded snapshot endpoint reads Hub state for a client token"

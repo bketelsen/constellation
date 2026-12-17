@@ -47,6 +47,8 @@ export interface Reader {
   passing?(event: string, data: string): void;
   /** The Hub does not know the last event any more and sends all from the first one. */
   reset(): void;
+  /** Optional: how the connection is. A number is the status that the Hub refused with. */
+  state?(state: "open" | "down" | number): void;
 }
 
 /** Reads until signal ends it. */
@@ -61,7 +63,9 @@ export async function follow(path: string, reader: Reader, signal: AbortSignal, 
       const headers: Record<string, string> = reader.last ? { "Last-Event-ID": reader.last } : {};
       const response = await deps.fetch(path, { headers, cache: "no-store", signal: connection.signal });
       if (response.status >= 400 && response.status < 500) wait = refused;
+      if (!response.ok) reader.state?.(response.status);
       if (response.ok && response.body) {
+        reader.state?.("open");
         const parser = new Parser();
         const decoder = new TextDecoder();
         for (const body = response.body.getReader(); ; ) {
@@ -83,8 +87,10 @@ export async function follow(path: string, reader: Reader, signal: AbortSignal, 
           }
         }
       }
+      if (response.ok && !signal.aborted) reader.state?.("down");
     } catch {
       // The connection is gone: the next one goes on after the last event.
+      if (!signal.aborted) reader.state?.("down");
     } finally {
       deps.clearTimer(timer);
       signal.removeEventListener("abort", end);

@@ -76,6 +76,20 @@ async function transcript(hub: Hub, task: string): Promise<string> {
   return shown === "" ? "this task has no transcript" : from > 0 ? `(${from} older events are left out)\n${shown}` : shown;
 }
 
+/** How many lines of its log the Hub keeps. */
+const kept = 1_000;
+
+/** The newest lines of the Hub's log that have these words in them, oldest first. */
+async function log(hub: Hub, lines: number, words: string): Promise<string> {
+  const stream = await ask(hub, "GET", `/v1/logs?last=${words === "" ? lines : kept}&follow=false`);
+  const all = stream.split("\n").flatMap((line) => (line.startsWith("data: ") ? [JSON.parse(line.slice(6)) as string] : []));
+  const found = all.filter((line) => line.toLowerCase().includes(words.toLowerCase())).slice(-lines);
+  let size = 0;
+  const from = found.findLastIndex((line) => (size += line.length + 1) > longest) + 1;
+  if (found.length === 0) return words === "" ? "the log has no lines yet" : `none of the ${all.length} lines that the Hub keeps has that`;
+  return `${from > 0 ? `(${from} older lines are left out)\n` : ""}${found.slice(from).join("\n")}`;
+}
+
 /** What is so now, which the session reads with each message. */
 export async function now(hub: Hub, clock: () => Date): Promise<string> {
   const lines = [`Now it is ${clock().toISOString()}.`];
@@ -125,6 +139,8 @@ export function tools(hub: Hub, clock: () => Date, asked: (tap: Tap) => void = (
     tool("read_issue", "One open issue with its text and its digest.", { project, number }, (a) => get(`/v1/issues/${a.project}/${a.number}`), reads),
     tool("read_project", "The settings of a project: its repository, checks, models, reviewers and limits.", { project }, (a) => get(`/v1/projects/${a.project}`), reads),
     tool("list_runners", "The machines that run agents and are connected now.", {}, () => get("/v1/runners"), reads),
+    tool("read_log", "The log of the Hub, oldest line first: what started, failed or was refused, and why. The Hub keeps the newest 1000 lines since its last start.",
+      { lines: z.number().int().min(1).max(kept).default(100).describe("How many of the newest ones"), words: z.string().max(200).default("").describe("Only lines that have exactly this in them, such as level=WARN or the id of a task") }, (a) => answer(log(hub, a.lines, a.words)), reads),
     tool("list_merge_rules", "What the Hub merges by itself. Only the owner can change that: see ask_merge_rule.", {}, () => get("/v1/merge-rules"), reads),
     tool("start_issue", "Start a delivery of an issue, which ends in a pull request. Read the issue first: agents work on exactly the text that it has.", { project, number, digest }, (a) => post(`/v1/issues/${a.project}/${a.number}/start`, { digest: a.digest })),
     tool("open_issue", "Open a new issue at GitHub and start a delivery of it at once.", { project, repo: z.string().describe("owner/name, as read_project has it"), title: z.string().min(1).max(256), text: z.string().max(60_000).describe("Markdown. What is wanted, and when it is done") },

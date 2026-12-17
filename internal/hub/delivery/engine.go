@@ -540,7 +540,8 @@ func (e *Engine) ReopenByChief(ctx context.Context, id, note, changeID string) (
 }
 
 func (e *Engine) reopen(ctx context.Context, id, note, changeID string, steered bool) (store.Delivery, error) {
-	return e.changing(ctx, id, store.Change{ID: changeID, Request: "reopen " + id + " " + note}, true, func(d store.Delivery) (*move, error) {
+	c := store.Change{ID: changeID, Request: "reopen " + id + " " + note}
+	return e.changing(ctx, id, c, true, func(d store.Delivery) (*move, error) {
 		if d.State != events.DeliveryStateStateCancelled && d.State != events.DeliveryStateStateClosed {
 			return nil, ErrNotEnded
 		}
@@ -600,7 +601,11 @@ func (e *Engine) reopen(ctx context.Context, id, note, changeID string, steered 
 			if err := e.GitHub.ReopenPull(limited, d.Approval.Repo, d.Pull); err != nil {
 				// GitHub can have done it and lost the answer: what it shows now decides.
 				again, lookErr := e.GitHub.Pull(limited, d.Approval.Repo, Branch(d), d.Pull)
-				if lookErr != nil || again == nil || again.State != PullOpen {
+				if lookErr != nil {
+					// GitHub may have opened it: the outcome is not known, and the same request must be sent again.
+					return nil, unsure(c, fmt.Errorf("GitHub does not say whether pull request %d is open again: %w", d.Pull, errors.Join(err, lookErr)))
+				}
+				if again == nil || again.State != PullOpen {
 					return nil, fmt.Errorf("GitHub does not open pull request %d again: %w", d.Pull, err)
 				}
 				pull = again
@@ -609,7 +614,8 @@ func (e *Engine) reopen(ctx context.Context, id, note, changeID string, steered 
 		// The label must be off before the work starts again: a delivery that was cancelled while it was ready still has it.
 		if pull != nil && pull.Ready {
 			if err := e.GitHub.HideReady(limited, d.Approval.Repo, d.Pull); err != nil {
-				return nil, fmt.Errorf("take the label from pull request %d: %w", d.Pull, err)
+				// The pull request is open by now, so the same request has to be sent again.
+				return nil, unsure(c, fmt.Errorf("take the label from pull request %d: %w", d.Pull, err))
 			}
 		}
 		d.Labelled = false

@@ -441,3 +441,20 @@ func TestReopenWithAPushWhileLooking(t *testing.T) {
 		t.Errorf("the coder starts from %s, not from %s", d.Head, first)
 	}
 }
+
+// The pull request is open again at GitHub, but the label stays: the answer is not a refusal, and the same request goes on when asked again.
+func TestReopenFailingAfterGitHubOpenedIt(t *testing.T) {
+	w := newWorld(t)
+	id := w.over(true)
+	w.gh.pulls[0].State = delivery.PullClosed
+	change := newID()
+	w.gh.sticks = true
+	if _, err := w.engine.Reopen(ctx, id, "Again.", change); !errors.Is(err, delivery.ErrUnsure) {
+		t.Fatalf("got %v, want an unsure outcome", err)
+	}
+	w.gh.sticks = false
+	if _, err := w.engine.Reopen(ctx, id, "Again.", change); err != nil {
+		t.Fatal(err)
+	}
+	w.run(id, ready)
+}

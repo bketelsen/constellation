@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "The id of a log line is only a position in one run of the Hub: name the run in the id (generation) so that a client of an older run gets a reset, not a skip of new lines.",
+  "evidence": "bketelsen/constellation#169, review of head 13859f48d7a5338ceb374ed67eb7f887acb69a13",
+  "promoted_to": "internal/hub/logs_test.go"
+}

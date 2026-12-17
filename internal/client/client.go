@@ -179,6 +179,12 @@ func (c *Client) RetryDelivery(ctx context.Context, id, note string) (api.Delive
 	return c.changeDelivery(ctx, id, "retry", api.RetryDelivery{Note: note})
 }
 
+// ReopenDelivery lets a delivery go on that was cancelled, or whose pull request was closed. The note says what to do
+// differently, and the Hub refuses one that is empty.
+func (c *Client) ReopenDelivery(ctx context.Context, id, note string) (api.DeliverySummary, error) {
+	return c.changeDelivery(ctx, id, "reopen", api.ReopenDelivery{Note: note})
+}
+
 // CancelDelivery ends a delivery.
 func (c *Client) CancelDelivery(ctx context.Context, id string) (api.DeliverySummary, error) {
 	return c.changeDelivery(ctx, id, "cancel", nil)

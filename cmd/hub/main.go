@@ -41,6 +41,7 @@ const (
   hub delivery list [-hub URL]
   hub delivery show [-hub URL] DELIVERY
   hub delivery retry [-hub URL] [-note NOTE] DELIVERY
+  hub delivery reopen [-hub URL] -note NOTE DELIVERY
   hub delivery cancel [-hub URL] DELIVERY
   hub drain start [-hub URL] [-for DURATION] REASON
   hub drain end [-hub URL]
@@ -48,7 +49,10 @@ const (
 
 DELIVERY is an id, PROJECT#ISSUE or OWNER/REPO#ISSUE, such as web#57. A retry lets a
 delivery go on that waits for you. NOTE tells the coder what to do; a delivery that is
-ready needs one. A cancelled delivery is over, and its pull request stays open.
+ready needs one. A cancelled delivery, or one whose pull request was closed, can be taken
+up again with hub delivery reopen: it goes on from its branch and with the same pull
+request, and the NOTE, which is required, says what to do differently. A merged one cannot.
+Cancelling leaves the pull request open.
 hub drain start stops the Hub from giving out new work: running tasks go on, and new
 tasks wait. DURATION is such as 90m or 2h and is 1h without -for, at most 24h; a second
 start replaces the first. The drain ends at its time or with hub drain end.
@@ -164,7 +168,7 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 		arguments = 0
 	case "drain start":
 		flags.DurationVar(&length, "for", 0, "")
-	case "delivery retry":
+	case "delivery retry", "delivery reopen":
 		flags.StringVar(&note, "note", "", "")
 	case "tail", "task cancel", "delivery show", "delivery cancel":
 	case "-h", "-help", "--help", "help":
@@ -285,7 +289,7 @@ func command(ctx context.Context, args []string, env func(string) string, stdin 
 		_, err = fmt.Fprintf(stdout, "%s: %s %d\n", v.Spec.Project, result, v.Version)
 		return err
 
-	case "delivery list", "delivery show", "delivery retry", "delivery cancel":
+	case "delivery list", "delivery show", "delivery retry", "delivery reopen", "delivery cancel":
 		if note == "-" {
 			raw, err := read("-")
 			if err != nil {

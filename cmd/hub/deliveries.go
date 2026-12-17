@@ -22,6 +22,9 @@ func delivery(ctx context.Context, c *client.Client, command, name, note string,
 	if tokens.MatchString(note) {
 		return errors.New("the note has a token of the Hub in it, and it would go to an agent")
 	}
+	if command == "reopen" && strings.TrimSpace(note) == "" {
+		return wrong("a delivery is taken up again with a note: use -note NOTE, or -note - to read it from the standard input")
+	}
 	if command == "list" {
 		list, err := c.Deliveries(ctx)
 		if err != nil {
@@ -43,6 +46,8 @@ func delivery(ctx context.Context, c *client.Client, command, name, note string,
 		return printDelivery(out, whole)
 	case "retry":
 		d, err = c.RetryDelivery(ctx, id, note)
+	case "reopen":
+		d, err = c.ReopenDelivery(ctx, id, strings.TrimSpace(note))
 	default: // cancel
 		d, err = c.CancelDelivery(ctx, id)
 	}

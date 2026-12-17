@@ -25,6 +25,7 @@ import (
 	"github.com/bketelsen/constellation/internal/runner/sidecartest"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
+	"golang.org/x/sys/unix"
 )
 
 // asRunner runs the calling test again as a process of its own, with extra
@@ -777,7 +778,10 @@ func TestSupervisorCrashKillsProcessGroup(t *testing.T) {
 	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
 	var unreaped bool
 	s.beforeGroupKill = func(pid int) {
-		unreaped = syscall.Kill(pid, 0) == nil // also for a process that has ended, until it is reaped
+		// Says only of a process that has ended, and that nobody has reaped, that it got a signal.
+		var info unix.Siginfo
+		err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT|unix.WNOHANG, nil)
+		unreaped = err == nil && info.Signo == int32(unix.SIGCHLD)
 	}
 	if err := syscall.Kill(s.Process.Pid, syscall.SIGKILL); err != nil {
 		t.Fatal(err)

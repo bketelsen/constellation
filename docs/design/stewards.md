@@ -31,7 +31,7 @@ Nobody talks with a steward. The chief knows its ideas and its notebook, and ans
 | notebook | | [see below](#the-notebook) |
 
 The owner and the chief create and change it. It gives an agent no new access. All its projects are public at GitHub, or all are private. The Hub asks GitHub
-when the group changes and before each look, and does not look when this is not so any more.
+when the group changes, and each time before an agent gets the notebook. When this is not so any more, there is no look, the steps of deliveries go on without the notebook, and the page of the steward says so.
 
 ### A look
 
@@ -42,7 +42,7 @@ A look reads one repository. A steward with two projects makes two looks, one af
 - **The models** are `models.look` in the [settings](deliveries.md#models), and those for plans without it.
 - **When it is due:** at the time of the schedule, or when the owner or the chief asks for one now. A time that passed while the Hub was off or drained is made up for once. One that has
   not begun after 24 hours is dropped.
-- **When there is none,** and the page says why: the steward has 20 open ideas already, or since the last look the base branch has no new commit and the repository no new issue.
+- **When there is none,** and the page says why: the steward has 20 open ideas already, or nothing is new in the repository since the last look: no commit on the base branch, no issue, no delivery that has ended or stopped, and no check on the base branch that fails now and did not then.
 - **A look that fails** is tried once more with the next model. After that it waits for the next time, and the page says so. It never needs the owner.
 
 What it gets from the Hub:
@@ -50,7 +50,7 @@ What it gets from the Hub:
 | What | How much |
 | --- | --- |
 | the notebook | all of it |
-| the open issues | number, title, author. The text only when the owner or the App wrote it |
+| the open issues | number, title, author. The text only when the owner or the App wrote it and nobody else has changed it |
 | the open pull requests | number, title, author, checks |
 | the last 20 deliveries of the repository | how each ended, its rounds, the titles of the findings, why it needed the owner |
 | the newest run of CI on the base branch | which checks failed |
@@ -95,8 +95,8 @@ A delivery from its pick is [marked as each start of the chief](chief-session.md
 
 A shift is a list of ideas and open issues in an order that the owner has picked, from one or several stewards.
 
-- **One after the other for each repository:** the next one of a repository starts when its last one is `ready`, needs the owner or has ended. So two changes of the same shift are not written at the same time. Several
-  repositories run beside each other, within the [slots](hub-core.md#scheduler).
+- **One after the other for each repository:** the next one of a repository starts when its last one is `ready`, needs the owner or has ended. So two changes of a shift are seldom written at the same time in one repository. It happens when an earlier one
+  goes on again, such as after a retry, and a conflict then goes to the coder. Several repositories run beside each other, within the [slots](hub-core.md#scheduler).
 - **It stops starting** in a repository that has 3 pull requests of this shift that wait for a merge, and everywhere at the time that the owner can name, such as 07:00. What runs then goes on.
 - **The issue of an idea is opened only when its turn comes.** What is approved is the text at the pick. An open issue that has changed since then is not started.
 - **One that stops** for the owner does not hold up the others.
@@ -131,7 +131,7 @@ Its [tools](chief-session.md#tools) get these. Each is a request of the page, wi
 | look now | one steward |
 
 - What its session [gets with each message](chief-session.md#what-it-knows) has the number of open ideas of each steward and the shift that runs.
-- It picks only when the owner has asked for it. That is an instruction, and the Hub does not check it, as for each start today.
+- It picks only when the owner has asked for it. That is an instruction, and the Hub does not check it, as for each start today. [What can come of it](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md#consequences) is accepted.
 
 ### The page
 
@@ -149,7 +149,7 @@ Each is a pull request or a few, and leaves something that works.
 
 1. **The notebook:** stewards, their page, the tools of the chief, and the notebook in the plan and the last check. *Done when:* a plan of a real delivery follows a line of the notebook that stands nowhere else.
 2. **Looks and ideas:** the step `look` when somebody asks for one, the list, the pick of one idea, and the suggested lines. *Done when:* one look at each of two real repositories returned ideas, and one of them that the owner picked is `ready`; and
-   with a model that does all that a stranger's text tells it, nothing but ideas and suggested lines has changed (test).
+   with a model in the look that does all that a stranger's text tells it, nothing but ideas and suggested lines has changed (test).
 3. **The schedule,** with all the reasons for no look. *Done when:* a look came by itself at its time, and a full list stopped the next one.
 4. **Shifts** with their limits and the report. *Done when:* what [Phase 6](../plans/roadmap.md#phase-6--stewards-and-shifts) asks for.
 

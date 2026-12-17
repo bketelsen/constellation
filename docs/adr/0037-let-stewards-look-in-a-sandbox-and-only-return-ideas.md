@@ -25,18 +25,19 @@
 - **It looks in steps of a new kind, `look`,** each at one repository: a task like a plan, on a runner, in a sandbox with a checkout of the base branch, with access to read and never
   to push. It starts fresh, with the notebook and the facts of the Hub about this repository.
 - **All that a look can do is return a result:** ideas, lines that it suggests for the notebook, and which of the older ideas are not so any more. The Hub stores them, and nothing starts.
-- **The Hub gives a look no text of an issue of a stranger.** It gives the texts of issues that the owner or the App wrote, and of the others the number, the title and the author.
+- **The Hub gives a look no text of an issue of a stranger.** It gives the texts of issues that the owner or the App wrote and nobody else has changed, and of the others the number, the title and the author.
 - **An idea stays in the Hub** until it is picked. It is no issue at GitHub before that.
 - **The owner picks, on the page or in the chat.** The chief has tools that read the ideas and pick them, as it starts an issue today: when the owner asks
   for it, with the mark that it was the chief, and so without a merge by a rule. The end of a look does not wake the chief.
 - **Several that are picked together are a shift.** The Hub starts them one after the other as deliveries, within limits, and has the report of it from its own records.
 - **The notebook goes to the looks and to the steward's two steps of a delivery.** The owner and the chief write it. A line that a look suggests counts only when one of them has taken it.
-- **Groups do not mix** public and private repositories, because a notebook would carry what it knows of the private ones into the texts of public pull requests.
+- **Groups do not mix** public and private repositories, because a notebook would carry what it knows of the private ones into the texts of public pull requests. The Hub looks at that each time before an agent gets the notebook.
 
 ## Consequences
 
-- Nothing that a look reads can start work, change an issue or push, whatever the model does. The limits, the lost runners and the costs are those of every other task.
-- This does not hold for the chief. It can pick an idea, as it can start any issue, and only its instructions say that the owner has to ask for it. Nothing that it starts is merged without a tap.
+- A look itself can start no work, change no issue and push nothing, whatever its model does. The limits, the lost runners and the costs are those of every other task.
+- The chief reads the ideas, and can pick one. Only its instructions say that the owner has to ask for it, and the Hub cannot tell. So an idea that a stranger's text has shaped can mislead the chief, when the owner talks with it
+  about the ideas, into starting one. That is the same risk as with each issue that the chief reads, which ADR-0035 accepts: it can be stopped, it is in the records as done by the chief, and nothing of it is merged without a tap.
 - A misled look can return a bad idea, or suggest a bad line for the notebook. Somebody has to read both. A bad line that was taken misleads each later plan, until somebody removes it.
 - The sandbox has the network of the project, so a look can read the text of a stranger's issue by itself, although it is told not to.
 - Looks use up the same plan as the coding agents, also when nobody picks anything. So a full list of ideas stops them.
@@ -54,6 +55,8 @@
   belongs to the instructions of the repository already.
 - **The Hub wakes the chief with each new list:** it could rank them before the owner comes. But then it would act unattended on texts that a stranger may have shaped, with the right to
   pick them.
+- **A tap for each idea that the chief picks:** the Hub would then know that the owner has seen it. But the chief starts an issue without one today, and the owner decided that only what cannot be undone
+  needs a tap. It can be added later at one place.
 
 ## References
 

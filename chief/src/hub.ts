@@ -1,6 +1,6 @@
 // What the chief does with the Hub: the requests of the web app, with a token of the kind "chief". The Hub decides what it opens.
 import { createSdkMcpServer, type SdkMcpToolDefinition, tool } from "@anthropic-ai/claude-agent-sdk";
-import type { Home, Tap, TapList } from "@constellation/schema/api";
+import type { Home, StewardList, Tap, TapList } from "@constellation/schema/api";
 import { ulid } from "@constellation/schema/ulid";
 import { z } from "zod";
 import { decided } from "./taps.ts";
@@ -100,6 +100,10 @@ export async function now(hub: Hub, clock: () => Date): Promise<string> {
     for (const { id, repo, issue, title, status } of open.slice(0, 20)) {
       lines.push(`- ${repo}#${issue} ${JSON.stringify(title)}: ${status.state}, waits for ${status.waitsFor}${status.reason ? ` (${status.reason})` : ""}, delivery ${id}`);
     }
+    if (home.ideas) {
+      const { stewards } = JSON.parse(await ask(hub, "GET", "/v1/stewards")) as StewardList;
+      lines.push(`Ideas that wait for the owner to pick them: ${stewards.flatMap((s) => (s.ideas ? [`${s.ideas} of the steward ${s.name}`] : [])).join(", ")}.`);
+    }
     const { taps } = JSON.parse(await ask(hub, "GET", "/v1/taps")) as TapList;
     lines.push(...taps.map((t) => `- ${decided(t)}`));
   } catch (error) {
@@ -162,6 +166,15 @@ export function tools(hub: Hub, clock: () => Date, asked: (tap: Tap) => void = (
     tool("save_steward", "Let projects join a steward, which is made when there is none with this name, or leave it. Their repositories are all public at GitHub or all private.", { steward, join: z.array(project).max(100), leave: z.array(project).max(100) }, (a) => post(`/v1/stewards/${a.steward}`, { join: a.join, leave: a.leave })),
     tool("ask_notebook", "Ask the owner to give a notebook another text. They get a card with what goes and what comes, and one tap saves it. A newer request for the same notebook takes the place of the one that waits, so put both into one text.",
       { steward, text: z.string().max(8_000).describe("The whole new text, short: what the owner prefers there, the goals, what was tried, what breaks often"), version: z.number().int().min(0).describe("The version that list_stewards showed, which the new text is made from") }, (a) => tap({ kind: "notebook", steward: a.steward, text: a.text, seen: a.version })),
+    tool("look_now", "Let a steward look at each of its repositories, one after the other: an agent reads the code, the issues and what came of past work, and brings ideas some minutes later. list_stewards shows how many, and read_steward how the looks went.", { steward }, (a) => post(`/v1/stewards/${a.steward}/look`)),
+    tool("read_steward", "One steward with its last looks, what each cost, and the lines that they suggest for its notebook. Only the owner can add a line, on the page of the steward.", { steward }, (a) => get(`/v1/stewards/${a.steward}`), reads),
+    tool("list_ideas", "The ideas that the looks of the stewards have brought: the open ones, best first, those for later, and the last that were decided on.", {}, () => get("/v1/ideas"), reads),
+    tool("read_idea", "One idea with the whole text of the issue that it would become, what shows it, and its digest.", { idea: id }, (a) => get(`/v1/ideas/${a.idea}`), reads),
+    tool("change_idea", "Put an idea away for later, decline it, open it again, or give it another title or text. Others can change it meanwhile, so read it again before you pick it.",
+      { idea: id, state: z.enum(["open", "parked", "declined"]).optional(), reason: z.string().max(300).optional().describe("With declined: why, in a few words. The next looks read it"), title: z.string().min(1).max(256).optional(), text: z.string().max(60_000).optional() },
+      ({ idea, ...to }) => post(`/v1/ideas/${idea}`, to)),
+    tool("pick_idea", "Open the issue of an idea at GitHub with exactly the title and the text that read_idea gave, and start a delivery of it. Only when the owner has asked for this idea. One that names an issue already starts with read_issue and start_issue. Say before when a stranger wrote that issue. One that names a weakness is never opened in a public repository, also not in another way: the owner decides where it goes.",
+      { idea: id, digest: z.string().describe("The digest that read_idea gave. The Hub refuses when the idea has changed since") }, (a) => post(`/v1/ideas/${a.idea}/pick`, { digest: a.digest })),
     tool("pause", "Let the Hub start no new task, while those that run go on.", { reason: z.string().min(1).max(1000), minutes: z.number().int().min(1).max(1440) }, (a) => answer(ask(hub, "POST", "/v1/drain", { reason: a.reason, durationMs: a.minutes * 60_000 }, false))),
     tool("resume", "End a pause.", {}, () => answer(ask(hub, "DELETE", "/v1/drain"))),
   ];

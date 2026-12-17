@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, test } from "node:test";
-import type { Chief, IssueList, MergeRules, StewardPage } from "@constellation/schema/api";
+import type { Chief, IdeaList, IssueList, MergeRules, StewardPage } from "@constellation/schema/api";
 import { ulid } from "@constellation/schema/ulid";
 import { type Browser, type Page, chromium } from "playwright-core";
 
@@ -1376,6 +1376,98 @@ test("a steward has a notebook, which only the owner writes", async () => {
   await devtools.detach();
   await page.goto(`${url}/#`);
   await shows("Start an issue");
+});
+
+test("a look brings ideas, and one starts with exactly what is on the screen", async () => {
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await tell({ issue: { number: 41, title: "Faster lists", body: "The lists are slow." } });
+  await page.goto(`${url}/#steward/apps`);
+  await page.getByRole("button", { name: "Change the group" }).click();
+  await page.getByRole("checkbox", { name: "web" }).check();
+  await page.getByRole("button", { name: "Save the group" }).click();
+  await page.getByRole("button", { name: "Look now" }).click();
+  await shows("waits");
+  const idea = (title: string, more = {}) => ({ title, body: `Do it: ${title}.`, why: "It costs a round each time.", evidence: [], benefit: "high", size: "S", weakness: false, ...more });
+  await tell({ look: { kind: "look", lines: ["Its tests need Go 1.27.", "Lines <b>are</b> text."], gone: [], ideas: [
+    idea("fix: the order", { evidence: [{ note: "It sorts twice.", path: "web/src/a b.ts", line: 3 }, { note: "The owner wrote of it.", number: 41 }, { note: "A word without a place." }] }),
+    idea("docs: how to start", { size: "M" }),
+    idea("fix: a hole", { benefit: "medium", weakness: true }),
+    { issue: 41, why: "People wait.", evidence: [], benefit: "low", size: "L", weakness: false },
+  ] } });
+  await shows("4 new ideas");
+  await page.locator(".steps summary", { hasText: "Agent" }).click();
+  await shows("The agent starts");
+  await fits("a steward with a look");
+
+  // A line goes into the notebook only with a tap.
+  const line = page.getByRole("article").filter({ hasText: "Its tests need Go 1.27." });
+  await line.getByRole("button", { name: "Add it to the notebook" }).click();
+  await line.waitFor({ state: "detached", timeout: 5_000 });
+  await page.locator("section", { has: page.getByRole("heading", { name: "Notebook", exact: true }) }).getByText("Mine.\nIts tests need Go 1.27.").waitFor({ timeout: 5_000 });
+  await page.getByRole("article").filter({ hasText: "Lines <b>are</b> text." }).getByRole("button", { name: "No", exact: true }).click();
+  await page.getByText("Lines that a look suggests").waitFor({ state: "detached", timeout: 5_000 });
+
+  await page.goto(`${url}/#`);
+  await page.getByRole("link", { name: "4 ideas" }).click();
+  await focused("h1", "What could be done next?");
+  await fits("the ideas");
+  const ideas = () => page.evaluate(async () => (await (await fetch("/v1/ideas")).json()) as IdeaList);
+  assert.deepEqual((await ideas()).open.map((i) => i.title), ["fix: the order", "docs: how to start", "fix: a hole", "Faster lists"]);
+
+  await page.getByRole("link", { name: "fix: a hole" }).click();
+  await shows("It cannot start now: it names a weakness");
+  assert.equal(await page.getByRole("button", { name: "Do this" }).count(), 0);
+  await page.getByRole("button", { name: "No", exact: true }).click();
+  await focused("#reason", "");
+  await page.locator("#reason").fill("I fix it myself.");
+  await fits("an idea that the owner declines");
+  await page.getByRole("button", { name: "Say no" }).click();
+  await shows("Declined: I fix it myself.");
+  await page.getByRole("link", { name: "Ideas" }).click();
+
+  // What the owner reads stays when the chief writes another text meanwhile, and they cannot pick the old one.
+  await page.getByRole("link", { name: "fix: the order" }).click();
+  await focused("h1", "fix: the order");
+  assert.deepEqual(await page.locator("section li a").evaluateAll((all) => all.map((a) => [a.textContent, (a as HTMLAnchorElement).href])), [
+    ["web/src/a b.ts:3", `https://github.com/acme/web/blob/${"a".repeat(40)}/web/src/a%20b.ts#L3`],
+    ["#41", "https://github.com/acme/web/issues/41"],
+  ]);
+  await fits("an idea");
+  const first = (await ideas()).open[0]!.id;
+  const changed = await fetch(`${url}/v1/ideas/${first}`, { method: "POST", headers: { Authorization: `Bearer ${chief}`, "Content-Type": "application/json" }, body: JSON.stringify({ changeId: ulid(Date.now()), text: "Sort once." }) });
+  assert.equal(changed.status, 200, await changed.text());
+  await shows("The idea has another text since you opened it.");
+  assert.deepEqual([await page.locator("#text").inputValue(), await page.getByRole("button", { name: "Do this" }).isDisabled()], ["Do it: fix: the order.", true]);
+  await page.getByRole("button", { name: "Show the new text" }).click();
+  await focused("#title", "");
+  assert.equal(await page.locator("#text").inputValue(), "Sort once.");
+  await page.locator("#text").fill("Sort once, and test it.");
+  await page.getByRole("button", { name: "Do this" }).click();
+  await page.getByRole("link", { name: "Open its delivery" }).click();
+  await focused("h1", "fix: the order");
+  await page.getByText("The issue, as ann approved it").click();
+  await shows("Sort once, and test it.");
+
+  // One that names an issue starts as that issue, after the owner has read it.
+  await page.goto(`${url}/#ideas`);
+  await page.getByRole("link", { name: "Faster lists" }).click();
+  await shows("The lists are slow.");
+  await page.getByRole("button", { name: "Start this" }).click();
+  await page.getByRole("link", { name: "Open its delivery" }).waitFor({ timeout: 5_000 });
+
+  await page.goto(`${url}/#ideas`);
+  await page.getByRole("link", { name: "docs: how to start" }).click();
+  await page.getByRole("button", { name: "Later" }).click();
+  await page.getByRole("button", { name: "Put it back on the list" }).click();
+  await page.getByRole("button", { name: "Later" }).waitFor({ timeout: 5_000 });
+  assert.deepEqual(await ideas().then((l) => [l.open.map((i) => i.title), l.decided.map((i) => i.state).sort()]), [["docs: how to start"], ["declined", "picked", "picked"]]);
+  for (const [, d] of (await page.evaluate(async () => (await (await fetch("/v1/deliveries")).json()) as { deliveries?: { issue: number; title: string; status: { state: string } }[] })).deliveries?.entries() ?? []) {
+    if (d.title === "fix: the order" || d.title === "Faster lists") stored.set(d.issue, { title: d.title, state: d.status.state });
+  }
+  await devtools.detach();
+  await page.goto(`${url}/#`);
+  await shows("1 idea");
 });
 
 test("the owner reads the log of the Hub, and pauses it", async () => {

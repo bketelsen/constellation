@@ -30,7 +30,8 @@ type command struct {
 	Refine *struct { // how the agent that refines an issue ends its round: with one of these
 		Asks, Title, Text, Fail string
 	}
-	Pull *struct { // an open pull request at GitHub: make it, or close it
+	Look json.RawMessage // what the next look of a steward returns, as a StepResult
+	Pull *struct {       // an open pull request at GitHub: make it, or close it
 		Number    int
 		Title, By string
 		Closed    bool

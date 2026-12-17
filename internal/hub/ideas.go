@@ -44,11 +44,21 @@ func (h *Hub) serveIdea(w http.ResponseWriter, r *http.Request, token store.Toke
 	case err != nil:
 		h.failed(w, token, "idea", err)
 	default:
-		h.writeJSON(w, http.StatusOK, token, h.ideaPage(i))
+		public := false
+		if i.Weakness {
+			s, err := h.Store.Steward(r.Context(), i.Steward)
+			if err != nil {
+				h.failed(w, token, "idea", err)
+				return
+			}
+			public = !s.Private
+		}
+		h.writeJSON(w, http.StatusOK, token, h.ideaPage(i, public))
 	}
 }
 
-func (h *Hub) ideaPage(i store.Idea) api.IdeaPage {
+// ideaPage has what is known without GitHub. Public says that the idea names a weakness of a public repository.
+func (h *Hub) ideaPage(i store.Idea, public bool) api.IdeaPage {
 	page := api.IdeaPage{At: h.Clock.Now().UTC(), App: h.app.Version(), Idea: ideaOf(i), Evidence: []api.IdeaEvidence{}}
 	if !i.Named {
 		page.Text = &i.Body
@@ -67,6 +77,8 @@ func (h *Hub) ideaPage(i store.Idea) api.IdeaPage {
 	}
 	// Whether a private repository is still private is asked at the pick.
 	switch asks := !i.AskedAt.IsZero(); {
+	case public:
+		page.Stops = new(delivery.ErrWeakness.Error())
 	case asks && h.Clock.Now().Sub(i.AskedAt) < delivery.NewIssueTime:
 		page.Stops = new("the Hub has asked GitHub to open its issue, and waits for the answer")
 	case asks:

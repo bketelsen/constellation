@@ -8,6 +8,7 @@ const names: Record<DeliveryResult["kind"] | DeliveryTaskRun["step"], string> = 
   checks: "Checks",
   review: "Review",
   accept: "Steward's check",
+  look: "Look",
   ci: "CI",
   pushed: "A commit from somebody else",
 };

@@ -37,6 +37,7 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
+	"github.com/bketelsen/constellation/pkg/wire"
 )
 
 type scripted struct {
@@ -47,6 +48,7 @@ type scripted struct {
 	runner       string
 	tasks        map[int]*task // those that run, by the number of the issue
 	issues       *issues
+	looks        *delivery.Looks
 	chief        *chief
 }
 
@@ -204,6 +206,14 @@ func (i *issues) OpenIssues(context.Context, string) ([]delivery.OpenIssue, bool
 	return slices.Clone(i.all), false, nil
 }
 
+func (i *issues) IssuesToRead(ctx context.Context, repo string) ([]delivery.OpenIssue, bool, error) {
+	return i.OpenIssues(ctx, repo)
+}
+
+func (i *issues) BaseChecks(context.Context, string, string) (delivery.BaseChecks, error) {
+	return delivery.BaseChecks{}, nil
+}
+
 func (i *issues) OpenIssue(_ context.Context, _ string, number int) (delivery.OpenIssue, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -311,6 +321,12 @@ func (s *scripted) do(ctx context.Context, c command) error {
 		return s.project(ctx, c.Project.Name, c.Project.Repo, c.Project.Broken)
 	case c.Refine != nil:
 		return s.refine(ctx, c.Refine.Asks, c.Refine.Title, c.Refine.Text, c.Refine.Fail)
+	case c.Look != nil:
+		var r runner.StepResult
+		if err := wire.Runner.Decode(c.Look, &r); err != nil {
+			return err
+		}
+		return s.look(ctx, &r)
 	case c.Task != nil:
 		return s.work(ctx, c)
 	case c.Chief != nil:
@@ -476,6 +492,39 @@ func (s *scripted) refine(ctx context.Context, asks, title, text, fail string) e
 	return errors.New("no agent refines an issue")
 }
 
+// look lets the next look of a steward begin and return this.
+func (s *scripted) look(ctx context.Context, r *runner.StepResult) error {
+	s.looks.Pass(ctx)
+	tasks, err := s.db.OpenTasks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range tasks {
+		if t.Spec.Step == nil || t.Spec.Step.Kind != runner.StepKindLook {
+			continue
+		}
+		until := time.Now().Add(time.Hour)
+		offer, err := s.db.Lease(ctx, t.ID, t.Spec.ProjectVersion, s.runner, until)
+		if err != nil {
+			return err
+		}
+		if _, err := s.db.Accept(ctx, s.runner, string(offer.LeaseID), until); err != nil {
+			return err
+		}
+		event := events.Event{ID: events.Ulid(ulid.Make().String()), Seq: 1, Stream: "task/" + t.ID, TS: time.Now().UTC(), Type: events.EventTypeTurnStarted, Data: fmt.Appendf(nil, `{"agentId":"steward","taskId":%q}`, t.ID)}
+		if err := s.db.AppendTaskEvents(ctx, s.runner, string(offer.LeaseID), []events.Event{event}); err != nil {
+			return err
+		}
+		r.Head = new(runner.Commit(strings.Repeat("a", 40)))
+		if err := s.db.Finish(ctx, s.runner, &runner.TaskDone{LeaseID: offer.LeaseID, Status: runner.TaskDoneStatusDone, Artifacts: []string{}, Result: r}); err != nil {
+			return err
+		}
+		s.looks.Pass(ctx)
+		return nil
+	}
+	return errors.New("no steward looks")
+}
+
 // work does what a runner does for a task: it takes the lease, sends events and ends it.
 func (s *scripted) work(ctx context.Context, c command) error {
 	t := s.tasks[c.Task.Issue]
@@ -604,6 +653,7 @@ func (s *scripted) start(ctx context.Context) error {
 	s.logger = logger
 	// The engine does not run, so a delivery that is started stays as it is.
 	desk := &delivery.Desk{Engine: &delivery.Engine{Config: delivery.Config{Store: db, Clock: clock.Real{}, Logger: logger, Owner: "ann", Wake: func() {}, Models: models, GitHub: repositories{}, Limits: delivery.Limits{GitHub: time.Hour}}}, GitHub: s.issues}
+	s.looks = &delivery.Looks{Engine: desk.Engine, GitHub: s.issues}
 	pulls := delivery.NewPullWatch(db, s.issues, clock.Real{}, logger)
 	pulls.Least = time.Millisecond
 	// The messages go nowhere: the test gives them to the browser itself.
@@ -612,7 +662,7 @@ func (s *scripted) start(ctx context.Context) error {
 		return err
 	}
 	h, err := hub.New(ctx, hub.Config{Logs: logs, Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls, Push: browsers,
-		Match: hub.MatchProject, Chief: "sonnet", Chat: os.Getenv("CHIEF_SOCKET"), Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Merges: merges{desk.Engine, s.issues}, Stewards: desk.Engine, Browsers: hub.Browsers{Local: []string{s.address}}})
+		Match: hub.MatchProject, Chief: "sonnet", Chat: os.Getenv("CHIEF_SOCKET"), Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Merges: merges{desk.Engine, s.issues}, Stewards: desk.Engine, Looks: s.looks, Browsers: hub.Browsers{Local: []string{s.address}}})
 	if err != nil {
 		return err
 	}

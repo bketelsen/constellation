@@ -16,6 +16,7 @@ import (
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
+	"github.com/bketelsen/constellation/internal/hub/logbuf"
 	"github.com/bketelsen/constellation/internal/hub/push"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/internal/hub/webapp"
@@ -73,6 +74,8 @@ type Config struct {
 	Push *push.Channel
 	// Merges has the merge rules, nil and settable like GitAccess.
 	Merges Merges
+	// Logs has the newest lines that the Hub logged, for GET /v1/logs. Nil: the Hub keeps none.
+	Logs *logbuf.Buffer
 	// Browsers says in which ways a browser may come, settable like GitAccess.
 	Browsers Browsers
 }
@@ -185,6 +188,7 @@ func (h *Hub) routes(mux interface {
 	mux.HandleFunc("POST "+runnerproto.ChiefPath+"/{run}/tool", h.guardChiefRunner(h.serveChiefTool))
 	mux.HandleFunc("POST /v1/session", h.servePair)
 	mux.HandleFunc("GET /v1/events", h.guardOwner(h.serveEvents, auth.Chief))
+	mux.HandleFunc("GET /v1/logs", h.guardOwner(h.serveLogs))
 	mux.HandleFunc("GET /v1/snapshot", h.guard(auth.Client, h.serveSnapshot))
 	mux.HandleFunc("POST /v1/tasks", h.guard(auth.Client, h.serveNewTask))
 	mux.HandleFunc("GET /v1/tasks", h.guard(auth.Client, h.serveTasks))

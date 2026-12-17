@@ -55,6 +55,7 @@ type command struct {
 		Name, Repo string
 		Broken     bool // so that the Hub cannot read it
 	}
+	Log    string // a line for the log of the Hub
 	Prune  string // remove the transcript of the task with this id
 	Stop   bool   // end all connections and answer none
 	Start  bool   // at the same address, with what is stored

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "hub",
+  "correction": "A stream that sends a batch must check that the token is still active before each message, not only before the batch.",
+  "evidence": "bketelsen/constellation#169, review of head 13859f48d7a5338ceb374ed67eb7f887acb69a13",
+  "promoted_to": "internal/hub/logs_test.go"
+}

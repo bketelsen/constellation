@@ -74,7 +74,7 @@ export function StewardPage({ value, now, actions }: { value: Value; now: Now; a
   const { steward } = value;
   return (
     <main>
-      <h1 tabIndex={-1}>{steward.name}</h1>
+      <h1 className="summary" tabIndex={-1}>{steward.name}</h1>
       <p className="quiet">It looks after {steward.kind} repositories.</p>
       <Taps list={value.taps ?? []} now={now} actions={actions} />
       <Text name={steward.name} notebook={steward.notebook} now={now} actions={actions} />

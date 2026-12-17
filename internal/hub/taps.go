@@ -85,6 +85,7 @@ func (h *Hub) newTap(ctx context.Context, body api.NewTap) (t store.Tap, err err
 		if body.Steward == nil || body.Text == nil || body.Seen == nil || body.Repo != nil || body.Pull != nil || body.Base != nil || body.UpTo != nil {
 			return no("a notebook needs a steward, a text and the version that it was made from, and nothing else")
 		}
+		text := store.NotebookText(string(*body.Text))
 		s, err := h.Store.Steward(ctx, string(*body.Steward))
 		switch {
 		case errors.Is(err, store.ErrNoSteward):
@@ -93,10 +94,10 @@ func (h *Hub) newTap(ctx context.Context, body api.NewTap) (t store.Tap, err err
 			return t, err
 		case s.Notebook.Version != int64(*body.Seen):
 			return no("%s", store.ErrNotebookMoved)
-		case s.Notebook.Text == string(*body.Text):
+		case s.Notebook.Text == text:
 			return no("this is what the notebook says already")
 		}
-		t.Steward, t.Text, t.Seen = s.Name, string(*body.Text), s.Notebook.Version
+		t.Steward, t.Text, t.Seen = s.Name, text, s.Notebook.Version
 		return t, nil
 	}
 	if body.Repo == nil || body.Steward != nil || body.Text != nil || body.Seen != nil {

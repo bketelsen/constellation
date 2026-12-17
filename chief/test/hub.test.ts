@@ -83,7 +83,7 @@ test("the chief only asks for another text of a notebook", async () => {
   const { changeId, ...body } = JSON.parse(String(asks.asked[0]!.init.body)) as Record<string, unknown>;
   assert.deepEqual([asks.asked[0]!.url, typeof changeId, body], ["http://hub/v1/taps", "string", { kind: "notebook", steward: "apps", text: "Small.", seen: 3 }]);
   const saves = setup(new Response("{}"));
-  await saves.use("save_steward", { steward: "apps", projects: ["web"] });
+  await saves.use("save_steward", { steward: "apps", join: ["web"], leave: [] });
   assert.equal(saves.asked[0]!.url, "http://hub/v1/stewards/apps");
 });
 

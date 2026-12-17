@@ -3442,14 +3442,18 @@ func (j *SaveNotebook) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Browser or chief -> Hub, POST /v1/stewards/{steward}: make a steward with these
-// projects, or give it these. The answer is the StewardPage.
+// Browser or chief -> Hub, POST /v1/stewards/{steward}: let projects join a
+// steward, which is made when there is none with this name, or leave it. The
+// others stay. The answer is the StewardPage.
 type SaveSteward struct {
 	// As in RetryDelivery.
 	ChangeID events.Ulid `json:"changeId"`
 
-	// All that it has from now on. A new one needs at least one.
-	Projects []project.Name `json:"projects"`
+	// A new steward needs at least one.
+	Join []project.Name `json:"join"`
+
+	// Leave corresponds to the JSON schema field "leave".
+	Leave []project.Name `json:"leave"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -3461,16 +3465,22 @@ func (j *SaveSteward) UnmarshalJSON(value []byte) error {
 	if _, ok := raw["changeId"]; raw != nil && !ok {
 		return fmt.Errorf("field changeId in SaveSteward: required")
 	}
-	if _, ok := raw["projects"]; raw != nil && !ok {
-		return fmt.Errorf("field projects in SaveSteward: required")
+	if _, ok := raw["join"]; raw != nil && !ok {
+		return fmt.Errorf("field join in SaveSteward: required")
+	}
+	if _, ok := raw["leave"]; raw != nil && !ok {
+		return fmt.Errorf("field leave in SaveSteward: required")
 	}
 	type Plain SaveSteward
 	var plain Plain
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	if len(plain.Projects) > 100 {
-		return fmt.Errorf("field %s length: must be <= %d", "projects", 100)
+	if len(plain.Join) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "join", 100)
+	}
+	if len(plain.Leave) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "leave", 100)
 	}
 	*j = SaveSteward(plain)
 	return nil

@@ -6,7 +6,6 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 )
@@ -94,13 +93,14 @@ func stewards(ctx context.Context, q querier, where string, args ...any) (all []
 	return all, rows.Err()
 }
 
-// SaveSteward makes a steward, or gives it these projects. The same request again, by the id of the change, does nothing.
-func (s *Store) SaveSteward(ctx context.Context, w Steward, author string, c Change) error {
+// SaveSteward makes a steward if there is none with this name, and lets projects of its kind join or leave it. The others stay, so two
+// changes at the same time do not undo each other. The same request again, by the id of the change, does nothing.
+func (s *Store) SaveSteward(ctx context.Context, name string, private bool, join, leave []string, author string, c Change) error {
 	return s.tx(ctx, func(tx *tx) error {
 		if _, done, err := s.changeMade(ctx, tx, c); err != nil || done {
 			return err
 		}
-		old, err := steward(ctx, tx, "WHERE s.name = ?", w.Name)
+		old, err := steward(ctx, tx, "WHERE s.name = ?", name)
 		switch {
 		case errors.Is(err, ErrNoSteward):
 			var n int
@@ -110,23 +110,21 @@ func (s *Store) SaveSteward(ctx context.Context, w Steward, author string, c Cha
 			if n >= MaxStewards {
 				return ErrManyStewards
 			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO stewards (name, private, author, created_at) VALUES (?, ?, ?, ?)", w.Name, w.Private, author, s.clock.Now().UnixMilli()); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO stewards (name, private, author, created_at) VALUES (?, ?, ?, ?)", name, private, author, s.clock.Now().UnixMilli()); err != nil {
 				return err
 			}
 		case err != nil:
 			return err
-		case old.Private != w.Private && len(w.Projects) > 0:
+		case old.Private != private && len(join) > 0:
 			return ErrStewardKind
 		}
-		for _, p := range old.Projects {
-			if !slices.Contains(w.Projects, p) {
-				if _, err := tx.ExecContext(ctx, "DELETE FROM steward_projects WHERE project_id = ?", p); err != nil {
-					return err
-				}
+		for _, p := range leave {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM steward_projects WHERE project_id = ? AND steward = ?", p, name); err != nil {
+				return err
 			}
 		}
-		for _, p := range w.Projects {
-			res, err := tx.ExecContext(ctx, "INSERT INTO steward_projects (project_id, steward) VALUES (?, ?) ON CONFLICT (project_id) DO UPDATE SET steward = steward WHERE steward = excluded.steward", p, w.Name)
+		for _, p := range join {
+			res, err := tx.ExecContext(ctx, "INSERT INTO steward_projects (project_id, steward) VALUES (?, ?) ON CONFLICT (project_id) DO UPDATE SET steward = steward WHERE steward = excluded.steward", p, name)
 			if err != nil {
 				return err
 			}
@@ -136,9 +134,12 @@ func (s *Store) SaveSteward(ctx context.Context, w Steward, author string, c Cha
 				return fmt.Errorf("%w: %s", ErrStewardTaken, p)
 			}
 		}
-		return s.keepChange(ctx, tx, c, w.Name)
+		return s.keepChange(ctx, tx, c, name)
 	})
 }
+
+// NotebookText is a text as a notebook keeps it: without the ends of lines after the last one, which no difference shows.
+func NotebookText(text string) string { return strings.TrimRight(text, "\r\n") }
 
 // SaveNotebook gives a steward another text, made from the version seen. The same request again, by the id of the change, does nothing.
 func (s *Store) SaveNotebook(ctx context.Context, name, text string, seen int64, browser string, c Change) error {
@@ -153,7 +154,7 @@ func (s *Store) SaveNotebook(ctx context.Context, name, text string, seen int64,
 		if old.Notebook.Version != seen {
 			return ErrNotebookMoved
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO notebooks (steward, version, text, browser, at) VALUES (?, ?, ?, ?, ?)", name, seen+1, text, browser, s.clock.Now().UnixMilli()); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notebooks (steward, version, text, browser, at) VALUES (?, ?, ?, ?, ?)", name, seen+1, NotebookText(text), browser, s.clock.Now().UnixMilli()); err != nil {
 			return err
 		}
 		return s.keepChange(ctx, tx, c, name)
@@ -186,7 +187,7 @@ func NotebookDiff(old, text string) string {
 		if text == "" {
 			return nil
 		}
-		return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+		return strings.Split(text, "\n")
 	}
 	return "--- now\n+++ then\n" + unified(lines(old), lines(text))
 }

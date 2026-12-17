@@ -119,7 +119,7 @@ type Merges interface {
 
 // Stewards is what a paired browser and the chief can ask about stewards, see delivery.Engine.
 type Stewards interface {
-	SaveSteward(ctx context.Context, name string, projects []string, author, changeID string) error
+	SaveSteward(ctx context.Context, name string, join, leave []string, author, changeID string) error
 	FreeProjects(ctx context.Context) ([]string, error)
 	StewardRepos(ctx context.Context, s store.Steward) ([]delivery.StewardRepo, error)
 }

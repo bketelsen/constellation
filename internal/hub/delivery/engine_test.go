@@ -570,7 +570,7 @@ func TestWhatAReviewerKnows(t *testing.T) {
 func TestTheNotebookOfTheSteward(t *testing.T) {
 	w := newWorld(t)
 	w.level = "L2"
-	w.ok(w.db.SaveSteward(ctx, store.Steward{Name: "apps", Projects: []string{"web"}}, "chief", store.Change{}))
+	w.ok(w.db.SaveSteward(ctx, "apps", false, []string{"web"}, nil, "chief", store.Change{}))
 	w.ok(w.db.SaveNotebook(ctx, "apps", "Ask before a new package.", 0, "phone", store.Change{}))
 	has := func(n int) bool { return strings.Contains(w.asked[n].prompt, "Ask before a new package.") }
 	w.gh.down = true

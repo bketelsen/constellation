@@ -408,18 +408,22 @@ export interface StewardRepo {
   without?: string;
 }
 /**
- * Browser or chief -> Hub, POST /v1/stewards/{steward}: make a steward with these projects, or give it these. The answer is the StewardPage.
+ * Browser or chief -> Hub, POST /v1/stewards/{steward}: let projects join a steward, which is made when there is none with this name, or leave it. The others stay. The answer is the StewardPage.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "SaveSteward".
  */
 export interface SaveSteward {
   /**
-   * All that it has from now on. A new one needs at least one.
+   * A new steward needs at least one.
    *
    * @maxItems 100
    */
-  projects: project.Name[];
+  join: project.Name[];
+  /**
+   * @maxItems 100
+   */
+  leave: project.Name[];
   /**
    * As in RetryDelivery.
    */

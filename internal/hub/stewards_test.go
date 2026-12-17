@@ -53,9 +53,9 @@ func TestStewards(t *testing.T) {
 	f.hub.Stewards, f.hub.Merges = engine, engine
 	id := func() string { return ulid.MustNew(ulid.Timestamp(f.clock.Now()), rand.Reader).String() }
 	var page api.StewardPage
-	save := func(name, projects, change string) (int, string) {
+	save := func(name, join, change string, leave ...string) (int, string) {
 		t.Helper()
-		status, answer := f.request("POST", "/v1/stewards/"+name, token, `{"changeId":"`+change+`","projects":[`+projects+`]}`)
+		status, answer := f.request("POST", "/v1/stewards/"+name, token, `{"changeId":"`+change+`","join":[`+join+`],"leave":[`+strings.Join(leave, ",")+`]}`)
 		if status == http.StatusOK {
 			page = api.StewardPage{}
 			f.ok(json.Unmarshal([]byte(answer), &page))
@@ -91,7 +91,7 @@ func TestStewards(t *testing.T) {
 		status            int
 		says              string
 	}{
-		"a private repository beside a public one": {"apps", `"web","plans"`, 409, "acme/plans is private"},
+		"a private repository beside a public one": {"apps", `"plans"`, 409, "acme/plans is private"},
 		"both kinds in a new one":                  {"more", `"plans","api"`, 409, "acme/api is public"},
 		"a project of another steward":             {"more", `"web"`, 409, "another steward has this project: web"},
 		"a project that is not at GitHub":          {"more", `"local"`, 409, "no such project"},
@@ -108,7 +108,8 @@ func TestStewards(t *testing.T) {
 		t.Errorf("while GitHub does not answer: %d", status)
 	}
 	github.down = false
-	if status, answer := save("apps", `"api","web"`, id()); status != http.StatusOK || fmt.Sprint(page.Steward.Projects) != "[api web]" {
+	// Only what is named changes, so whoever has not seen that another project has joined does not take it away.
+	if status, answer := save("apps", `"api"`, id()); status != http.StatusOK || fmt.Sprint(page.Steward.Projects) != "[api web]" {
 		t.Errorf("another project: %d %s", status, answer)
 	}
 
@@ -145,7 +146,7 @@ func TestStewards(t *testing.T) {
 		"one that is not there":     `"steward":"none","seen":0,"text":"x"`,
 		"no version":                `"steward":"apps","text":"x"`,
 		"an old version":            `"steward":"apps","seen":0,"text":"x"`,
-		"what it says already":      `"steward":"apps","seen":1,"text":"Small pull requests.\nNo new packages.\n"`,
+		"what it says already":      `"steward":"apps","seen":1,"text":"Small pull requests.\nNo new packages.\n\n"`,
 		"a repository beside it":    `"steward":"apps","seen":1,"text":"x","repo":"acme/web"`,
 		"a merge rule in its place": `"steward":"apps","seen":1,"text":"x","base":"main","upTo":"L4"`,
 	} {
@@ -182,7 +183,7 @@ func TestStewards(t *testing.T) {
 		}
 	}
 	page = api.StewardPage{}
-	if browser("GET", "/v1/stewards/apps", "", &page); page.Steward.Notebook.Version != 2 || page.Steward.Notebook.Text != "Small pull requests.\nSecurity first.\n" || *page.Steward.Notebook.Browser != "phone" || len(page.Older) != 1 || len(page.Taps) != 0 {
+	if browser("GET", "/v1/stewards/apps", "", &page); page.Steward.Notebook.Version != 2 || page.Steward.Notebook.Text != "Small pull requests.\nSecurity first." || *page.Steward.Notebook.Browser != "phone" || len(page.Older) != 1 || len(page.Taps) != 0 {
 		t.Errorf("after the tap: %+v", page)
 	}
 
@@ -215,7 +216,7 @@ func TestStewards(t *testing.T) {
 	if browser("GET", "/v1/stewards/apps", "", &page); page.Repos[0].Without != nil || page.Repos[1].Without == nil || *page.Repos[1].Without != "the repository is private now, and this steward is for public ones" {
 		t.Errorf("the repositories are %+v", page.Repos)
 	}
-	if status, answer := save("apps", ``, id()); status != http.StatusOK || page.Steward.Kind != api.StewardKindPublic {
+	if status, answer := save("apps", ``, id(), `"web"`, `"api"`, `"plans"`); status != http.StatusOK || len(page.Steward.Projects) != 0 || page.Steward.Kind != api.StewardKindPublic {
 		t.Errorf("without projects: %d %s", status, answer)
 	}
 	var all api.StewardList

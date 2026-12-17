@@ -39,10 +39,10 @@ func (e *Engine) githubRepos(ctx context.Context) (repos map[string]string, name
 	return repos, names, nil
 }
 
-// SaveSteward makes a steward with these projects, or gives it these. All their repositories are public at GitHub, or all are
-// private, because the notebook of the steward gets into the texts of their pull requests.
-func (e *Engine) SaveSteward(ctx context.Context, name string, projects []string, author, changeID string) error {
-	c := store.Change{ID: changeID, Request: fmt.Sprintf("steward %s %q", name, projects)}
+// SaveSteward lets projects join a steward, which it makes when there is none, or leave it. All that join are public at GitHub, or
+// all are private, as the steward is, because the notebook of the steward gets into the texts of their pull requests.
+func (e *Engine) SaveSteward(ctx context.Context, name string, join, leave []string, author, changeID string) error {
+	c := store.Change{ID: changeID, Request: fmt.Sprintf("steward %s %q %q", name, join, leave)}
 	if _, done, err := e.Store.ChangeMade(ctx, c); err != nil || done {
 		return err
 	}
@@ -51,14 +51,14 @@ func (e *Engine) SaveSteward(ctx context.Context, name string, projects []string
 	if err != nil && !isNew {
 		return err
 	}
-	if isNew && len(projects) == 0 {
+	if isNew && len(join) == 0 {
 		return &Hindrance{Why: "a new steward needs at least one project"}
 	}
 	repos, _, err := e.githubRepos(ctx)
 	if err != nil {
 		return err
 	}
-	for i, p := range projects {
+	for i, p := range join {
 		if repos[p] == "" {
 			return fmt.Errorf("%w: %s", ErrNotAtGitHub, p)
 		}
@@ -73,7 +73,7 @@ func (e *Engine) SaveSteward(ctx context.Context, name string, projects []string
 			return fmt.Errorf("%w: %s is %s", store.ErrStewardKind, repos[p], kind(private))
 		}
 	}
-	return e.Store.SaveSteward(ctx, store.Steward{Name: name, Private: old.Private, Projects: projects}, author, c)
+	return e.Store.SaveSteward(ctx, name, old.Private, join, leave, author, c)
 }
 
 // FreeProjects returns the projects at GitHub that no steward has, by name.

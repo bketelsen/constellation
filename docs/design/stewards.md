@@ -33,8 +33,9 @@ Nobody talks with a steward. The chief knows its ideas and its notebook, and ans
 
 The owner and the chief create it and change its projects. Nobody removes one: without a project it does nothing. The Hub keeps at most 50. It gives an agent no new access. Only the owner changes the [notebook](#the-notebook).
 
-A project of the other kind cannot join. The Hub asks GitHub for the kind when a project joins, before an agent gets the notebook, and before an idea becomes an issue. A repository that has become public, or private, gets no look, its ideas
-cannot be picked, the next steps of its deliveries go without the notebook, and the page of the steward says so. While GitHub does not answer, such a step waits. What an agent has written before that stays, so the deliveries of a repository should end before it becomes public.
+A project of the other kind cannot join. The Hub asks GitHub for the kind when a project joins, when it puts a step that gets the notebook into the queue, and before an idea becomes an issue. A repository that has become public, or private, gets no look, its ideas
+cannot be picked, the next steps of its deliveries go without the notebook, and the page of the steward says so. While GitHub does not answer, such a step waits, and after the [limit for an event](deliveries.md#one-next-step) the delivery needs the owner.
+A step that is in the queue already keeps the notebook that it has. What an agent has written before that stays, so the deliveries of a repository should end before it becomes public.
 
 ### A look
 

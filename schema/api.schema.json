@@ -217,12 +217,13 @@
       }
     },
     "SaveSteward": {
-      "description": "Browser or chief -> Hub, POST /v1/stewards/{steward}: make a steward with these projects, or give it these. The answer is the StewardPage.",
+      "description": "Browser or chief -> Hub, POST /v1/stewards/{steward}: let projects join a steward, which is made when there is none with this name, or leave it. The others stay. The answer is the StewardPage.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["projects", "changeId"],
+      "required": ["join", "leave", "changeId"],
       "properties": {
-        "projects": { "type": "array", "uniqueItems": true, "maxItems": 100, "items": { "$ref": "project.schema.json#/$defs/Name" }, "description": "All that it has from now on. A new one needs at least one." },
+        "join": { "type": "array", "uniqueItems": true, "maxItems": 100, "items": { "$ref": "project.schema.json#/$defs/Name" }, "description": "A new steward needs at least one." },
+        "leave": { "type": "array", "uniqueItems": true, "maxItems": 100, "items": { "$ref": "project.schema.json#/$defs/Name" } },
         "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
       }
     },

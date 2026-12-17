@@ -118,12 +118,8 @@ func (h *Hub) serveSaveSteward(w http.ResponseWriter, r *http.Request, token sto
 		http.Error(w, "the name of a steward has only small letters, digits and -, and at most 40 characters", http.StatusBadRequest)
 		return
 	}
-	projects := []string{}
-	for _, p := range body.Projects {
-		projects = append(projects, string(p))
-	}
 	h.changeSteward(w, r, token, name, "projects", func(ctx context.Context) error {
-		return h.Stewards.SaveSteward(ctx, name, projects, token.Name, string(body.ChangeID))
+		return h.Stewards.SaveSteward(ctx, name, plain(body.Join), plain(body.Leave), token.Name, string(body.ChangeID))
 	})
 }
 
@@ -185,6 +181,13 @@ func notebookOf(n store.Notebook) api.Notebook {
 	out := api.Notebook{Version: int(n.Version), Text: api.NotebookText(n.Text)}
 	if n.Version > 0 {
 		out.Browser, out.At = &n.Browser, &n.At
+	}
+	return out
+}
+
+func plain(all []project.Name) (out []string) {
+	for _, n := range all {
+		out = append(out, string(n))
 	}
 	return out
 }

@@ -582,7 +582,7 @@ Only a paired browser can use these, for the same reason as [issues](#issues-in-
 | --- | --- | --- |
 | `GET /v1/stewards` | a paired browser or the token of the kind `chief` | 200 with a `StewardList`, which also has the projects at GitHub that no steward has |
 | `GET /v1/stewards/{steward}` | the same | 200 with a `StewardPage`. The Hub asks GitHub for the kind of each repository, and says it when it gets no answer. 404: there is none |
-| `POST /v1/stewards/{steward}` with a `SaveSteward` | the same | 200 with the `StewardPage` after it: a new one, or other projects. 400: the name is not allowed. 409: another steward has a project, it is not at GitHub, or not of the steward's kind, a new one has no project, there are 50, or the id of the change is refused. 502: GitHub does not tell the kind |
+| `POST /v1/stewards/{steward}` with a `SaveSteward` | the same | 200 with the `StewardPage` after it. The projects in `join` join, and the steward is made when there is none. Those in `leave` leave, and the others stay. 400: the name is not allowed. 409: another steward has a project, it is not at GitHub, or not of the steward's kind, a new one has no project, there are 50, or the id of the change is refused. 502: GitHub does not tell the kind |
 | `POST /v1/stewards/{steward}/notebook` with a `SaveNotebook` | a paired browser | 200 with the `StewardPage` after it. 400: the text is too long. 403: a token. 409: there is none, the notebook has another version than `seen`, or the id of the change is refused |
 
 ### Taps in the API

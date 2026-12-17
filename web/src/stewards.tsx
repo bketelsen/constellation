@@ -22,7 +22,7 @@ export function StewardsPage({ value: list, now, actions }: { value: StewardList
   const taken = list.stewards.some((s) => s.name === name);
   const projects = chosen.filter((p) => list.free.includes(p));
   const make = async () => {
-    if (await actions.ask(key, `/v1/stewards/${name}`, { projects })) location.hash = `#steward/${name}`;
+    if (await actions.ask(key, `/v1/stewards/${name}`, { join: projects, leave: [] })) location.hash = `#steward/${name}`;
   };
   return (
     <main>
@@ -146,8 +146,11 @@ function Group({ value, now, actions }: { value: Value; now: Now; actions: Actio
   const [chosen, setChosen] = useState<string[]>();
   const key = `steward ${steward.name}`;
   const action = actions.get(key);
-  const save = async () => {
-    if (await actions.ask(key, `/v1/stewards/${steward.name}`, { projects: chosen })) setChosen(undefined);
+  // Only what the owner has changed, so a change from elsewhere meanwhile stays.
+  const [before, setBefore] = useState<string[]>([]);
+  const save = async (after: string[]) => {
+    const [join, leave] = [after.filter((p) => !before.includes(p)), before.filter((p) => !after.includes(p))];
+    if (await actions.ask(key, `/v1/stewards/${steward.name}`, { join, leave })) setChosen(undefined);
   };
   return (
     <section>
@@ -164,12 +167,12 @@ function Group({ value, now, actions }: { value: Value; now: Now; actions: Actio
           <>
             <Projects all={[...new Set([...steward.projects, ...free])].sort()} chosen={chosen} off={waits(action)} choose={setChosen} />
             <p>
-              <button type="button" disabled={now === undefined || waits(action)} onClick={() => void save()}>Save the group</button>{" "}
+              <button type="button" disabled={now === undefined || waits(action)} onClick={() => void save(chosen)}>Save the group</button>{" "}
               <button type="button" className="plain" disabled={waits(action)} onClick={() => setChosen(undefined)}>Leave it as it was</button>
             </p>
           </>
         )
-        : <p><button type="button" className="plain" disabled={now === undefined || waits(action) || unsure(action)} onClick={() => setChosen(steward.projects)}>Change the group</button></p>}
+        : <p><button type="button" className="plain" disabled={now === undefined || waits(action) || unsure(action)} onClick={() => { setBefore(steward.projects); setChosen(steward.projects); }}>Change the group</button></p>}
       <Said action={action} />
     </section>
   );

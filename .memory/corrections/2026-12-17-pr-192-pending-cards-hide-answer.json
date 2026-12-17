@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "web",
+  "correction": "Do not cap the height of the pending cards in the chief chat to keep the end of an answer in view: chief.md says a card shows the chief's words all of it without scrolling inside of it, so the owner reads the whole text before the tap. Search the design docs for such a statement before a change to how a card is laid out. Cards taller than the view are the owner's decision, not a scrolling fix.",
+  "evidence": "bketelsen/constellation#192, review at c725a78: The 25dvh cap on the pending cards goes beyond the issue and breaks a rule in chief.md",
+  "promoted_to": "docs/design/chief.md"
+}

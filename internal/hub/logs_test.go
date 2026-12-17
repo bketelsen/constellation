@@ -56,7 +56,7 @@ func TestLogs(t *testing.T) {
 	f := start(t, hub.Limits{Global: 1}, func(c *hub.Config) { c.Logs = logs })
 	token := f.client("laptop")
 	for i := 1; i <= 5; i++ {
-		fmt.Fprintf(logs, "line %d\n", i)
+		_, _ = fmt.Fprintf(logs, "line %d\n", i)
 	}
 
 	if _, code := f.logStream("", "", ""); code != http.StatusUnauthorized {
@@ -76,7 +76,7 @@ func TestLogs(t *testing.T) {
 			t.Fatalf("got %s, want %s", got, want)
 		}
 	}
-	fmt.Fprint(logs, "line 6\n")
+	_, _ = fmt.Fprint(logs, "line 6\n")
 	if got := next(); got != g+`6 "line 6"` {
 		t.Fatalf("a new line: got %s", got)
 	}
@@ -90,6 +90,25 @@ func TestLogs(t *testing.T) {
 	}
 }
 
+// With follow=false the answer ends after the lines that are there, also for the chief, whose tool reads it.
+func TestLogsOfNow(t *testing.T) {
+	logs := logbuf.New()
+	f := start(t, hub.Limits{Global: 1}, func(c *hub.Config) { c.Logs = logs })
+	token, err := auth.NewChief(t.Context(), f.db, "chief")
+	f.ok(err)
+	_, _ = fmt.Fprint(logs, "one\ntwo\nthree\n")
+	g := logs.Generation()
+	if status, body := f.request(http.MethodGet, "/v1/logs?last=2&follow=false", token, ""); status != http.StatusOK ||
+		string(body) != ": connected\n\nid: "+g+"-2\ndata: \"two\"\n\nid: "+g+"-3\ndata: \"three\"\n\n" {
+		t.Errorf("status %d, %q", status, body)
+	}
+	for _, query := range []string{"follow=no", "follow=", "follow=false&follow=true"} {
+		if status, _ := f.request(http.MethodGet, "/v1/logs?"+query, token, ""); status != http.StatusBadRequest {
+			t.Errorf("%s: status %d", query, status)
+		}
+	}
+}
+
 // After a restart the ids begin again. An id of the old log, even one that the new log has reached,
 // must not make the Hub skip lines: the client gets a reset and the whole log.
 func TestLogsAfterRestart(t *testing.T) {
@@ -98,7 +117,7 @@ func TestLogsAfterRestart(t *testing.T) {
 	f := start(t, hub.Limits{Global: 1}, func(c *hub.Config) { c.Logs = logs })
 	token := f.client("laptop")
 	for i := 1; i <= 5; i++ {
-		fmt.Fprintf(logs, "new %d\n", i)
+		_, _ = fmt.Fprintf(logs, "new %d\n", i)
 	}
 	req, err := http.NewRequest(http.MethodGet, f.url+"/v1/logs?last=2", nil)
 	f.ok(err)
@@ -106,7 +125,7 @@ func TestLogsAfterRestart(t *testing.T) {
 	req.Header.Set("Last-Event-ID", old.Generation()+"-3")
 	resp, err := http.DefaultClient.Do(req)
 	f.ok(err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	sc := bufio.NewScanner(resp.Body)
 	var seen []string
 	for len(seen) < 4 && sc.Scan() {
@@ -154,7 +173,7 @@ func TestLogsRevokedDuringBacklog(t *testing.T) {
 	f := start(t, hub.Limits{Global: 1}, func(c *hub.Config) { c.Logs = logs })
 	token := f.client("laptop")
 	for i := 0; i < logbuf.Capacity; i++ {
-		fmt.Fprintf(logs, "line %d\n", i)
+		_, _ = fmt.Fprintf(logs, "line %d\n", i)
 	}
 	ctx, end := context.WithCancel(context.Background())
 	defer end()

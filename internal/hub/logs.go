@@ -18,7 +18,7 @@ const defaultLogLines = 100
 
 // serveLogs streams the lines that hubd logged, as server-sent events: the last
 // ?last=N lines (100 by default, at most what the Hub keeps), oldest first, and
-// then each new one. The data of a message is the line as a JSON string and
+// then each new one; with ?follow=false it ends after the lines that are there now. The data of a message is the line as a JSON string and
 // its id is the generation of the log and the number of the line; a client that sends it back as Last-Event-ID
 // gets the lines after it, so it can stop and go on without a gap. It answers
 // 404 for a Hub that does not keep its log.
@@ -36,6 +36,14 @@ func (h *Hub) serveLogs(w http.ResponseWriter, r *http.Request, token store.Toke
 			return
 		}
 		n = v
+	}
+	follow := true
+	if q, ok := r.URL.Query()["follow"]; ok {
+		if len(q) != 1 || q[0] != "true" && q[0] != "false" {
+			http.Error(w, "follow must be true or false, once", http.StatusBadRequest)
+			return
+		}
+		follow = q[0] == "true"
 	}
 	var pos int64
 	resume := false
@@ -96,6 +104,9 @@ func (h *Hub) serveLogs(w http.ResponseWriter, r *http.Request, token store.Toke
 		}
 		if err != nil {
 			break
+		}
+		if !follow {
+			return
 		}
 		next := h.Clock.Now().Add(keepalive)
 	wait:

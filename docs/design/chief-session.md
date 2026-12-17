@@ -6,7 +6,7 @@ Living document. Rationale:
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (browsers).
 Contracts: [api.schema.json](../../schema/api.schema.json), the types that begin with `Chat`.
 
-**Built, and not yet in use.** There is a chat with a session of Claude that operates the Hub, opens pull requests of its own, and asks the owner for a tap, and it [can be installed](deployment.md#the-chief-session). No production Hub has it yet. The [chief of ADR-0030](chief.md) goes when the owner has used this one, see [step 6](#steps).
+**In use since 2026-12-17.** There is a chat with a session of Claude that operates the Hub, opens pull requests of its own, and asks the owner for a tap. It is [installed](deployment.md#the-chief-session) beside the Hub. The [chief of ADR-0030](chief.md) goes when the owner has used this one, see [step 6](#steps).
 
 ## Overview
 
@@ -95,7 +95,7 @@ The session has all tools of Claude Code, and the server `constellation` with th
 
 | Tools | What they do |
 | --- | --- |
-| read | the home page, deliveries with findings, the transcripts of their tasks, issues, projects, runners, merge rules |
+| read | the home page, deliveries with findings, the transcripts of their tasks, issues, projects, runners, merge rules, and [the log of the Hub](hub-core.md#the-log-of-hubd), all or the lines with some words |
 | work | start an issue, stop, retry with a note, put one first, refine, pause the Hub |
 | issues | open one, which starts it, and change its text as [a refinement does](chief.md#refining-an-issue) |
 | projects | add and change one. What [weakens a project](hub-core.md#projects) waits for a tap |
@@ -180,7 +180,7 @@ Each is a pull request or a few, and leaves something that works.
    each endpoint that is not for it (test of all endpoints).
 4. **GitHub** (done): tokens and pushes. *Done when:* the chief opens a pull request with a change of its own, and can neither merge it nor push to the base branch, shown on a real repository.
 5. **Taps** (done): merge, merge rules and new access. *Done when:* nothing of these happens without a paired browser, whatever the session sends (test).
-6. **Production, and the old chief goes:** the user, the unit, the firewall and the updater (built), the sign-in by the owner, and reading the log of the Hub, which is missing until [issue 167](https://github.com/bketelsen/constellation/issues/167) is done. *Done when:* the owner runs Constellation from the
+6. **Production, and the old chief goes:** the user, the unit, the firewall and the updater (built), the sign-in by the owner, and reading the log of the Hub (done). The owner uses it since 2026-12-17, and the old chief is still there. *Done when:* the owner runs Constellation from the
    chat for a day, and the tables, the loop in the runner and the page of ADR-0030 are gone.
 
 ## Operational notes

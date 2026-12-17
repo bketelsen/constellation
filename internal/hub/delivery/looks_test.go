@@ -522,3 +522,17 @@ func TestALookAtARepositoryThatChangesItsKind(t *testing.T) {
 		t.Errorf("the look is %+v, with the ideas %+v", k, l.ideas())
 	}
 }
+
+// A project that leaves its steward while a look runs: nobody looks after it for that steward any more.
+func TestALookAtAProjectThatLeaves(t *testing.T) {
+	l := newLookout(t)
+	l.ok(l.ask())
+	l.looks.Pass(ctx)
+	l.ok(l.db.SaveSteward(ctx, "apps", false, nil, []string{"api"}, "chief", store.Change{}))
+	l.returns(runner.StepResult{Ideas: []runner.Idea{idea("too late")}})
+	all, err := l.db.Looks(ctx, "apps", 2)
+	l.ok(err)
+	if k := all[1]; k.State != api.LookStateFailed || !strings.Contains(k.Why, "left the steward") || len(l.ideas()) != 0 {
+		t.Errorf("the look is %+v, with the ideas %+v", k, l.ideas())
+	}
+}

@@ -48,7 +48,7 @@ A look reads one repository. A steward with two projects makes two looks, one af
 - **When it is due:** when the owner or the chief asks for one now, or (planned) at the time of the schedule. A time that passed while the Hub was off or drained is made up for once. One that has
   not begun after 24 hours is dropped, also when its task is still in the queue. While GitHub does not answer, the Hub asks again each minute.
 - **When there is none,** and the page says why: the steward has 20 open ideas already, or the repository is not any more [of the kind](#a-steward) of the steward. With the schedule (planned) also when nothing is new in the repository since the last look that had a result: no commit on the base branch, no issue, no idea that the owner has decided on, no delivery that has ended or stopped, and no check on the base branch that fails now and did not then.
-- **A project that gets another repository** while its look runs gets nothing from it, and neither does a repository that has become public or private meanwhile.
+- **A project that gets another repository or leaves the steward** while its look runs gets nothing from it, and neither does a repository that has become public or private meanwhile.
 - **A look that fails** is tried once more with the next model. After that the page says why, and nothing happens until the next one. One whose task somebody has cancelled is not tried again. It never needs the owner.
 
 What it gets from the Hub:

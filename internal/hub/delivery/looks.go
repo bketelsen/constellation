@@ -45,7 +45,10 @@ type Looks struct {
 	again map[string]time.Time // when to ask GitHub again for a look
 }
 
-const anotherRepo = "the project has got another repository meanwhile"
+const (
+	anotherRepo = "the project has got another repository meanwhile"
+	hasLeft     = "the project has left the steward"
+)
 
 const (
 	lookTries  = 2
@@ -149,6 +152,8 @@ func (l *Looks) advance(ctx context.Context, k store.Look) (next time.Time, err 
 			w, err := l.Engine.Store.Steward(ctx, k.Steward)
 			if err != nil {
 				return next, err
+			} else if !slices.Contains(w.Projects, k.Project) {
+				return next, l.end(ctx, k, store.LookEnd{State: api.LookStateFailed, Why: hasLeft})
 			}
 			ask, cancel := context.WithTimeout(ctx, gathering)
 			defer cancel()
@@ -198,7 +203,7 @@ func (l *Looks) begin(ctx context.Context, k store.Look) error {
 		return err
 	}
 	if !slices.Contains(w.Projects, k.Project) {
-		return stop(api.LookStateDropped, "the project has left the steward")
+		return stop(api.LookStateDropped, hasLeft)
 	}
 	p, err := e.Store.Project(ctx, k.Project, 0)
 	if errors.Is(err, store.ErrNoProject) {

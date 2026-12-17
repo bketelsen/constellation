@@ -1,7 +1,7 @@
 {
   "date": "2026-12-16",
   "scope": "deploy/chief/",
-  "correction": "The firewall of the chief must name each destination on its own machine and on private networks: a port or a range of ports is not enough, because a program of somebody else can listen there. And the Hub must not have to wait for the chief when it stops.",
-  "evidence": "bketelsen/constellation#185, cross-vendor review: the chief reached programs of other users on the ports 32768 to 60999 and port 53 of each private address, and a chief that does not stop held up the restart of the Hub",
-  "promoted_to": "test/deploy.test.mjs, \"the firewall of the chief opens nothing on its machine or a private network that is not named\" and \"the chief starts only behind its firewall, and with the Hub\""
+  "correction": "The firewall of the chief must name each destination on its own machine and on private networks: a port or a range of ports is not enough, because a program of somebody else can listen there. A rule for what arrives must know the connection itself, not only its ports. And the Hub must not have to wait for the chief when it stops.",
+  "evidence": "bketelsen/constellation#185, cross-vendor review: the chief reached programs of other users on the ports 32768 to 60999 and port 53 of each private address, and a chief that does not stop held up the restart of the Hub. Second review: the first fix knew a connection only by its ports, and could refuse one of somebody else",
+  "promoted_to": "test/deploy.test.mjs, \"the firewall of the chief sees only what its user sends\", \"the firewall of the chief opens nothing on its machine or a private network that is not named\" and \"the chief starts only behind its firewall, and with the Hub\""
 }

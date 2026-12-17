@@ -20,13 +20,6 @@ table inet constellation_chief {
   set resolvers6 {
     type ipv6_addr
   }
-  # The connections that this user begins on the machine itself, for the moment that they take to arrive.
-  set begun {
-    typeof tcp sport . tcp dport
-    flags dynamic, timeout
-    timeout 2s
-    size 65535
-  }
   # Only what this user sends gets here. A packet of the kernel itself has no user, and must never be stopped.
   chain output {
     type filter hook output priority 0; policy accept;
@@ -37,8 +30,9 @@ table inet constellation_chief {
     ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept
     ip6 daddr @resolvers6 meta l4proto { tcp, udp } th dport 53 accept
     ip daddr 127.0.0.1 tcp dport 7717 accept comment "the Hub"
-    # What its own programs listen on, such as in a test. The chain "arrives" looks whose program it is.
-    oifname "lo" tcp flags & (syn | ack) == syn tcp dport 32768-60999 update @begun { tcp sport . tcp dport } accept
+    # What its own programs listen on, such as in a test. The request for a connection gets a mark, which it keeps
+    # on "lo", and the chain "arrives" looks whose program it is. Without a right of root, no user can set a mark.
+    oifname "lo" tcp flags & (syn | ack) == syn tcp dport 32768-60999 meta mark set 0x1d0e accept
     oifname "lo" tcp flags & (syn | ack) != syn tcp dport 32768-60999 accept
     ip daddr @allowed accept
     ip6 daddr @allowed6 accept
@@ -48,7 +42,7 @@ table inet constellation_chief {
   }
   chain arrives {
     type filter hook input priority 0; policy accept;
-    iifname "lo" tcp flags & (syn | ack) == syn tcp sport . tcp dport @begun goto own
+    iifname "lo" meta mark 0x1d0e goto own
   }
   chain own {
     socket cgroupv2 level 2 "system.slice/constellation-chief.service" accept

@@ -1308,6 +1308,9 @@ test("the owner reads the log of the Hub, and pauses it", async () => {
     const at = words.map((w) => text.indexOf(w));
     assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!)), `${words} in ${text}`);
   };
+  // On a phone, as the test of the other pages: a finger needs 44 px.
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   await page.goto(`${url}/#`);
   await tell({ log: "the first line" });
   await page.getByRole("link", { name: "Hub log" }).click();
@@ -1341,6 +1344,7 @@ test("the owner reads the log of the Hub, and pauses it", async () => {
 
   await page.getByRole("link", { name: "All deliveries" }).click();
   await focused("h1", "Constellation");
+  await devtools.detach(); // which ends what it has changed
   await same();
 });
 

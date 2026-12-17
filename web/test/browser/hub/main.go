@@ -535,9 +535,19 @@ func (e deliveries) RetryByClient(ctx context.Context, id, note, changeID string
 	return e.Retry(ctx, id, note, changeID)
 }
 
-// Reopen leaves the browser tests with a page that has no end to take back, so it takes up nothing.
+// Reopen takes up a cancelled or closed delivery again, and leaves out what an engine does for that.
 func (e deliveries) Reopen(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
-	return store.Delivery{}, delivery.ErrNotEnded
+	return e.change(ctx, id, store.Change{ID: changeID, Request: "reopen " + id + " " + note}, func(d *store.Delivery) error {
+		if d.State != events.DeliveryStateStateCancelled && d.State != events.DeliveryStateStateClosed {
+			return delivery.ErrNotEnded
+		}
+		if note == "" {
+			return delivery.ErrNoReopenNote
+		}
+		d.State, d.WaitsFor, d.Reason, d.Round = events.DeliveryStateStateChecking, events.DeliveryStateWaitsForEvent, "asked for: "+note, d.Round+1
+		d.Until, d.Resume = time.Now().Add(time.Hour), ""
+		return nil
+	})
 }
 
 func (e deliveries) ReopenByChief(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
@@ -573,10 +583,11 @@ func (e deliveries) change(ctx context.Context, id string, c store.Change, f fun
 	if err != nil || done {
 		return d, err
 	}
+	ended := d.WaitsFor == events.DeliveryStateWaitsForNothing
 	if err := f(&d); err != nil {
 		return d, err
 	}
-	return e.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Change: c})
+	return e.db.SaveDelivery(ctx, store.DeliveryChange{Delivery: d, Change: c, Reopen: ended && d.WaitsFor != events.DeliveryStateWaitsForNothing})
 }
 
 // taken is a push service that takes each message.

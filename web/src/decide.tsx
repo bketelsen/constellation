@@ -12,6 +12,7 @@ export function Decide({ value: d, fresh, actions }: { value: Delivery; fresh: b
   const waits = action?.state === "sending" || action?.state === "late" || action?.state === "done";
   const off = !fresh || waits;
   const retry = () => void actions.ask(id, `/v1/deliveries/${id}/retry`, { note });
+  const reopen = () => void actions.ask(id, `/v1/deliveries/${id}/reopen`, { note });
   const cancel = () => {
     setSure(false);
     void actions.ask(id, `/v1/deliveries/${id}/cancel`, {});
@@ -27,7 +28,19 @@ export function Decide({ value: d, fresh, actions }: { value: Delivery; fresh: b
     was.current = sure;
   }, [sure]);
   const said = <div role="status">{action && <p className={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>;
-  if (status.waitsFor === "nothing") return <section ref={whole} tabIndex={-1}>{said}</section>;
+  if (status.waitsFor === "nothing") {
+    // A merge cannot be taken back. A cancel or a closed pull request can: the work is still on its branch.
+    if (status.state === "merged") return <section ref={whole} tabIndex={-1}>{said}</section>;
+    return (
+      <section className="decide" ref={whole} tabIndex={-1}>
+        <label htmlFor="note">What must be done differently?</label>
+        <textarea id="note" rows={3} maxLength={10_000} value={note} disabled={waits} onChange={(e) => actions.write(id, e.currentTarget.value)} />
+        <p className="quiet">The coder goes on from the branch and the pull request, with this note and a full set of coding rounds.</p>
+        <p><button type="button" disabled={off || note.trim() === ""} onClick={reopen}>Take it up again</button></p>
+        {said}
+      </section>
+    );
+  }
   const ready = status.state === "ready";
   const who = d.plan || ready ? "the coder" : "the agent";
   return (

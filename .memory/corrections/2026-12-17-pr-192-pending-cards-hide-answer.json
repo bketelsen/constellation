@@ -1,7 +1,7 @@
 {
   "date": "2026-12-17",
   "scope": "web",
-  "correction": "In the chief chat, pending cards that are taller than the view must not take the end of the conversation: send scrolls to the end and the scroller follows it, so the sent message and the growing answer above the cards would be out of view. The cards take at most 40dvh and scroll inside.",
+  "correction": "In the chief chat, pending cards that are taller than the view must not take the end of the conversation: send scrolls to the end and the scroller follows it, so the sent message and the growing answer above the cards would be out of view. The cards take at most 25dvh, so that they leave room on a short screen, and scroll inside.",
   "evidence": "bketelsen/constellation#192, review at 6a6754a: Sending can hide the message and the chief's answer behind pending cards",
   "promoted_to": "web/test/browser/chat.test.ts"
 }

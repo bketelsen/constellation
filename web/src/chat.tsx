@@ -210,7 +210,7 @@ function Talk({ id, known, elsewhere, ask, children }: { id: string; known: bool
               {conversation.items.map((item) => <MessageScrollerItem key={item.key}><Part item={item} calls={item.kind === "calls" ? item.calls.length + item.calls.filter((c) => c.result).length : 0} works={conversation.works} /></MessageScrollerItem>)}
               {conversation.draft && <MessageScrollerItem key="draft"><Words text={conversation.draft} /></MessageScrollerItem>}
               {waiting.map((m) => <MessageScrollerItem key={m.id}><Mine text={m.text} waits /></MessageScrollerItem>)}
-              {children && <MessageScrollerItem key="waits"><div className="max-h-[40dvh] overflow-y-auto">{children}</div></MessageScrollerItem>}
+              {children && <MessageScrollerItem key="waits"><div className="max-h-[25dvh] overflow-y-auto">{children}</div></MessageScrollerItem>}
               {conversation.works && !conversation.draft && <MessageScrollerItem key="works"><TraceLine status="running" role="status"><TraceTitle>Works</TraceTitle></TraceLine></MessageScrollerItem>}
             </MessageScrollerContent>
           </MessageScrollerViewport>

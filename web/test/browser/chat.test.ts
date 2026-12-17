@@ -403,6 +403,8 @@ test("cards taller than the screen do not hide the owner's message and the answe
   }
   await agent().result();
   await page.getByRole("article", { name: "Merge acme/web#37" }).waitFor({ timeout: 5_000 });
+  await page.setViewportSize({ width: 667, height: 375 }); // a phone in landscape
+  t.after(() => page.setViewportSize({ width: 375, height: 812 }));
   await field().fill("Now answer at length");
   await button("Send").click();
   await until(() => agent().said.some((m) => m.text === "Now answer at length"));
@@ -420,10 +422,7 @@ test("cards taller than the screen do not hide the owner's message and the answe
   for (let i = 1; i <= 12; i++) {
     await agent().words(`Reply ${i}.\n\n`);
     await shows(`Reply ${i}.`);
-    await page.waitForFunction((text) => {
-      const r = [...document.querySelectorAll("p")].find((x) => x.textContent === text)?.getBoundingClientRect();
-      return r !== undefined && r.bottom <= innerHeight && r.top >= 0;
-    }, `Reply ${i}.`, { timeout: 5_000 });
+    for (const end = Date.now() + 5_000; !(await inView(`Reply ${i}.`)); await new Promise((done) => setTimeout(done, 10))) assert.ok(Date.now() < end, `Reply ${i} is not in the view`);
   }
   await agent().result();
   assert.deepEqual(problems, []);

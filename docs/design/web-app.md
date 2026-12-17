@@ -79,7 +79,7 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
   because work then stands still for a reason that no single card explains.
 
 **The chat,** `/#chat`, is there when [the Hub knows a service of the chief](chief-session.md#between-the-page-and-the-service), and then takes the place of the chief's page. It
-follows the conversation as its events come, keeps what was typed and not sent, and shows the tool calls folded. It stays at the end while an answer grows, and a message that the owner sends brings the view back to the end; once the owner scrolls up it leaves the view alone, and the "Scroll to end" button brings them back. At its end are the cards of what the chief asks the owner for, and the changes of projects that wait; they take at most 40% of the screen and scroll inside, so the end of the answer above them stays in view.
+follows the conversation as its events come, keeps what was typed and not sent, and shows the tool calls folded. It stays at the end while an answer grows, and a message that the owner sends brings the view back to the end; once the owner scrolls up it leaves the view alone, and the "Scroll to end" button brings them back. At its end are the cards of what the chief asks the owner for, and the changes of projects that wait; they take at most a quarter of the screen height and scroll inside, so the end of the answer above them stays in view.
 
 **The chief's page,** `/#chief`, is there when [the Hub has a chief](chief.md#the-program). The owner asks a
 question and reads the answer while it is written. A delivery or a waiting change of a project

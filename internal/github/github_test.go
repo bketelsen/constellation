@@ -875,7 +875,9 @@ func TestReopenPull(t *testing.T) {
 	}
 	// GitHub's own reason comes back.
 	s, app := newServer(t)
-	s.graph = func(string, obj) any { return repository(obj{"pullRequest": obj{"id": "P", "number": 4, "state": "CLOSED"}}) }
+	s.graph = func(string, obj) any {
+		return repository(obj{"pullRequest": obj{"id": "P", "number": 4, "state": "CLOSED"}})
+	}
 	s.answers["PATCH /repos/acme/web/pulls/4"] = answer{422, nil, obj{"message": "Validation Failed: head branch was deleted"}}
 	if err := app.ReopenPull(ctx, repo, 4); err == nil || !strings.Contains(err.Error(), "head branch was deleted") {
 		t.Errorf("error %v does not say why", err)

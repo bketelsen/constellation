@@ -19,6 +19,11 @@ type GitHub interface {
 	OpenPull(ctx context.Context, repo string, p NewPull) (*Pull, error)
 	// DescribePull changes the title and the text.
 	DescribePull(ctx context.Context, repo string, number int, title, body string) error
+	// ReopenPull opens a pull request again that was closed without a merge. It does nothing when it is open
+	// already, and it fails with GitHub's reason when GitHub does not open it.
+	ReopenPull(ctx context.Context, repo string, number int) error
+	// OpenIssue returns an open issue, or ErrNoIssue.
+	OpenIssue(ctx context.Context, repo string, number int) (OpenIssue, error)
 	// EndDraft makes a draft an ordinary pull request. This can start more of CI.
 	EndDraft(ctx context.Context, repo string, number int) error
 	// ShowReady shows that this commit waits for the owner, with the label

@@ -83,6 +83,9 @@ type Deliveries interface {
 	RetryShown(ctx context.Context, id, note, changeID string, shown time.Time) (store.Delivery, error)
 	RetryByClient(ctx context.Context, id, note, changeID string) (store.Delivery, error)
 	RetryByChief(ctx context.Context, id, note, changeID string) (store.Delivery, error)
+	Reopen(ctx context.Context, id, note, changeID string) (store.Delivery, error)
+	ReopenByClient(ctx context.Context, id, note, changeID string) (store.Delivery, error)
+	ReopenByChief(ctx context.Context, id, note, changeID string) (store.Delivery, error)
 	Cancel(ctx context.Context, id, changeID string) (store.Delivery, error)
 	First(ctx context.Context, id, changeID string) (store.Delivery, error)
 }
@@ -197,6 +200,7 @@ func (h *Hub) routes(mux interface {
 	mux.HandleFunc("GET /v1/deliveries", h.guardOwner(h.serveDeliveries, auth.Chief))
 	mux.HandleFunc("GET /v1/deliveries/{delivery}", h.guardOwner(h.serveDelivery, auth.Chief))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/retry", h.guardOwner(h.serveRetry, auth.Chief))
+	mux.HandleFunc("POST /v1/deliveries/{delivery}/reopen", h.guardOwner(h.serveReopen, auth.Chief))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/cancel", h.guardOwner(h.serveCancel, auth.Chief))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/first", h.guardOwner(h.serveFirst, auth.Chief))
 	mux.HandleFunc("GET /v1/issues", h.guardIssues(h.serveIssues, auth.Chief))

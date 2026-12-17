@@ -32,6 +32,8 @@ var (
 	// ErrWrongRepo is returned for an approval of an issue in another repository
 	// than its project has.
 	ErrWrongRepo = errors.New("the issue is not in the project's repository")
+	// ErrOtherOpen is returned for the reopening of a delivery of an issue that has another open delivery.
+	ErrOtherOpen = errors.New("the issue has another open delivery")
 )
 
 // Approval is what the owner approved: an issue as it read at that moment.
@@ -145,6 +147,9 @@ type DeliveryChange struct {
 	Change Change
 	// Try is what a merge rule does about the head, if it does something now.
 	Try *MergeTry
+	// Reopen says that the delivery was cancelled or closed and is open again in this change. It goes to the
+	// end of the order. Without it, a delivery that has ended is only stored for its label.
+	Reopen bool
 }
 
 // Admit stores a delivery for an approved issue. It waits until then for the
@@ -235,6 +240,18 @@ func (s *Store) SaveDelivery(ctx context.Context, c DeliveryChange) (Delivery, e
 		if err := s.keepChange(ctx, tx, c.Change, d.ID); err != nil {
 			return err
 		}
+		if c.Reopen {
+			if old[0].WaitsFor != events.DeliveryStateWaitsForNothing || old[0].State == events.DeliveryStateStateMerged {
+				return ErrStale
+			}
+			var other string
+			err := tx.QueryRowContext(ctx, "SELECT id FROM deliveries WHERE repo = ? COLLATE NOCASE AND issue = ? AND waits_for <> 'nothing' AND id <> ?", old[0].Approval.Repo, old[0].Approval.Issue, d.ID).Scan(&other)
+			if err == nil {
+				return ErrOtherOpen
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
 		if task != nil {
 			if d.TaskID, err = s.createTask(ctx, tx, task.Task, &task.Step, UserStarted); err != nil {
 				return err
@@ -282,7 +299,15 @@ func (s *Store) SaveDelivery(ctx context.Context, c DeliveryChange) (Delivery, e
 			d.Level, d.Plan, findings, d.Head, d.PullTitle, d.PullBody, d.Pull, formatList(d.Coders), formatList(d.Trying), d.Labelled, stepUntil, d.Steered, d.ID); err != nil {
 			return err
 		}
-		if old[0].WaitsFor != events.DeliveryStateWaitsForNothing {
+		if c.Reopen {
+			if _, err := tx.ExecContext(ctx, "UPDATE deliveries SET place = (SELECT max(place) + 1 FROM deliveries) WHERE id = ?", d.ID); err != nil {
+				return err
+			}
+			if err := orderChanged(ctx, tx); err != nil {
+				return err
+			}
+		}
+		if old[0].WaitsFor != events.DeliveryStateWaitsForNothing || c.Reopen {
 			if err := s.reportDelivery(ctx, tx, d.ID, d); err != nil {
 				return err
 			}

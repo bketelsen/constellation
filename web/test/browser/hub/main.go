@@ -535,6 +535,19 @@ func (e deliveries) RetryByClient(ctx context.Context, id, note, changeID string
 	return e.Retry(ctx, id, note, changeID)
 }
 
+// Reopen leaves the browser tests with a page that has no end to take back, so it takes up nothing.
+func (e deliveries) Reopen(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return store.Delivery{}, delivery.ErrNotEnded
+}
+
+func (e deliveries) ReopenByChief(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return e.Reopen(ctx, id, note, changeID)
+}
+
+func (e deliveries) ReopenByClient(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return e.Reopen(ctx, id, note, changeID)
+}
+
 func (e deliveries) Cancel(ctx context.Context, id, changeID string) (store.Delivery, error) {
 	return e.change(ctx, id, store.Change{ID: changeID, Request: "cancel " + id}, func(d *store.Delivery) error {
 		if d.WaitsFor == events.DeliveryStateWaitsForNothing {

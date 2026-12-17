@@ -98,6 +98,27 @@ func (h *Hub) serveRetry(w http.ResponseWriter, r *http.Request, token store.Tok
 	})
 }
 
+// serveReopen lets a delivery go on that was cancelled, or whose pull request was closed. The body is a
+// ReopenDelivery of schema/api.schema.json.
+func (h *Hub) serveReopen(w http.ResponseWriter, r *http.Request, token store.Token) {
+	var reopen api.ReopenDelivery
+	if !readBody(w, r, wire.API, 128<<10, &reopen) {
+		return
+	}
+	h.changeDelivery(w, r, token, "reopen", reopen.ChangeID, func(ctx context.Context, changeID string) (_ string, err error) {
+		id, note := r.PathValue("delivery"), strings.TrimSpace(reopen.Note)
+		switch {
+		case token.Kind == auth.Chief:
+			_, err = h.Deliveries.ReopenByChief(ctx, id, note, changeID)
+		case token.Kind != auth.Browser:
+			_, err = h.Deliveries.ReopenByClient(ctx, id, note, changeID)
+		default:
+			_, err = h.Deliveries.Reopen(ctx, id, note, changeID)
+		}
+		return id, err
+	})
+}
+
 // serveCancel ends a delivery and its task. The body is a CancelDelivery, or nothing.
 func (h *Hub) serveCancel(w http.ResponseWriter, r *http.Request, token store.Token) {
 	if changeID, ok := changeIn(w, r); ok {
@@ -155,6 +176,8 @@ func (h *Hub) changeDelivery(w http.ResponseWriter, r *http.Request, token store
 	id, err := change(ctx, once)
 	switch {
 	case errors.Is(err, delivery.ErrNotWaiting), errors.Is(err, delivery.ErrMovedOn), errors.Is(err, delivery.ErrNoNote), errors.Is(err, delivery.ErrEnded),
+		errors.Is(err, delivery.ErrNotEnded), errors.Is(err, delivery.ErrNoReopenNote), errors.Is(err, delivery.ErrPullMerged), errors.Is(err, delivery.ErrIssueClosed),
+		errors.Is(err, delivery.ErrProjectChanged), errors.Is(err, delivery.ErrBranchGone), errors.Is(err, store.ErrOtherOpen),
 		errors.Is(err, store.ErrStale), errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange), errors.Is(err, delivery.ErrIssueChanged),
 		errors.Is(err, delivery.ErrNewRepo), errors.Is(err, delivery.ErrOpened), errors.Is(err, delivery.ErrOpening), errors.Is(err, delivery.ErrNobodyKnows), errors.Is(err, delivery.ErrOnlyOpened):
 		http.Error(w, err.Error(), http.StatusConflict)

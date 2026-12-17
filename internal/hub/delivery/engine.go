@@ -18,6 +18,7 @@ import (
 
 	"github.com/bketelsen/constellation/internal/clock"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/internal/repourl"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 	"github.com/bketelsen/constellation/pkg/schema/sidecar"
@@ -36,6 +37,19 @@ var (
 	ErrNoNote = errors.New("the delivery is ready: say what must change")
 	// ErrEnded is returned for a change of a delivery that has ended.
 	ErrEnded = errors.New("the delivery has already ended")
+	// ErrNotEnded is returned for the reopening of a delivery that is open or merged.
+	ErrNotEnded = errors.New("only a delivery that was cancelled or whose pull request was closed can be taken up again: this one is open or merged")
+	// ErrNoReopenNote is returned for the reopening of a delivery without a note.
+	ErrNoReopenNote = errors.New("say what to do differently: a delivery is not taken up again without a note")
+	// ErrPullMerged is returned for the reopening of a delivery whose pull request was merged in the meantime.
+	ErrPullMerged = errors.New("its pull request was merged in the meantime, so the delivery cannot be taken up again")
+	// ErrIssueClosed is returned for the reopening of a delivery of an issue that is closed.
+	ErrIssueClosed = errors.New("the issue is closed, so its delivery cannot be taken up again")
+	// ErrProjectChanged is returned for the reopening of a delivery whose project is gone, or has another repository or base
+	// branch than at the approval.
+	ErrProjectChanged = errors.New("the project is gone or has another repository or base branch than when the issue was approved, so the delivery cannot be taken up again")
+	// ErrBranchGone is returned for the reopening of a delivery that had a commit whose branch is gone.
+	ErrBranchGone = errors.New("the branch of the delivery is gone, so it cannot be taken up again")
 	// ErrUnsure is returned for a change with an id when the Hub could not find out whether an
 	// earlier request with this id made the change.
 	ErrUnsure = errors.New("the Hub cannot tell whether this was done before, so ask again")
@@ -261,6 +275,8 @@ type move struct {
 	change store.Change
 	// try is what a merge rule does about the head, if this move is that.
 	try *store.MergeTry
+	// reopen says that the delivery was over and is open again with this move.
+	reopen bool
 }
 
 // advance moves one delivery until it has to wait, and returns until when.
@@ -384,11 +400,11 @@ func (e *Engine) save(ctx context.Context, m *move) (store.Delivery, error) {
 		}
 		m.task.Task.Prompt = prompt(m.Delivery, m.task.Step.Kind, append(results, m.results...), m.failed)
 	}
-	d, err := e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Task: m.task, Results: m.results, GivesUp: m.givesUp, Change: m.change, Try: m.try})
+	d, err := e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Task: m.task, Results: m.results, GivesUp: m.givesUp, Change: m.change, Try: m.try, Reopen: m.reopen})
 	if errors.Is(err, store.ErrSpecTooLarge) {
 		stopped := needsOwner(m.Delivery, "the prompt is too long: "+err.Error(), m.State)
 		stopped.results, stopped.change, m = m.results, m.change, stopped
-		d, err = e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Results: m.results, Change: m.change})
+		d, err = e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Results: m.results, Change: m.change, Reopen: m.reopen})
 	}
 	if err != nil {
 		return d, err
@@ -504,6 +520,109 @@ func (e *Engine) retry(ctx context.Context, id, note, changeID string, shown tim
 	})
 }
 
+// Reopen lets a delivery go on that was cancelled, or whose pull request was closed, with the full number of rounds
+// and a note for the coder. It continues on the same branch and the same pull request, which the Hub opens again at GitHub
+// first: the engine ends an open delivery whose pull request is closed. It goes to the end of the order. When it
+// refuses, nothing is changed in the store or at GitHub. The same request again, with the id of a change, reopens it once.
+func (e *Engine) Reopen(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return e.reopen(ctx, id, note, changeID, false)
+}
+
+// ReopenByClient is a Reopen with a client token. Whoever has one need not be the owner, so no rule merges the
+// delivery after it.
+func (e *Engine) ReopenByClient(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return e.reopen(ctx, id, note, changeID, true)
+}
+
+// ReopenByChief is a Reopen that the chief makes. No rule merges the delivery after it.
+func (e *Engine) ReopenByChief(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return e.reopen(ctx, id, note, changeID, true)
+}
+
+func (e *Engine) reopen(ctx context.Context, id, note, changeID string, steered bool) (store.Delivery, error) {
+	return e.changing(ctx, id, store.Change{ID: changeID, Request: "reopen " + id + " " + note}, true, func(d store.Delivery) (*move, error) {
+		if d.State != events.DeliveryStateStateCancelled && d.State != events.DeliveryStateStateClosed {
+			return nil, ErrNotEnded
+		}
+		if note == "" {
+			return nil, ErrNoReopenNote
+		}
+		// Everything that can refuse comes before the first change at GitHub, and that before the store.
+		if open, err := e.Store.OpenDelivery(ctx, d.Approval.Repo, d.Approval.Issue); err != nil {
+			return nil, err
+		} else if open != "" && open != d.ID {
+			return nil, store.ErrOtherOpen
+		}
+		p, err := e.Store.Project(ctx, d.Approval.Project, 0)
+		if errors.Is(err, store.ErrNoProject) {
+			return nil, ErrProjectChanged
+		} else if err != nil {
+			return nil, err
+		}
+		if repo := repourl.GitHub(p.Spec.Repo); !strings.EqualFold(repo, d.Approval.Repo) || p.Spec.Branch != d.Base {
+			return nil, ErrProjectChanged
+		}
+		limited, cancel := context.WithTimeout(ctx, patience)
+		defer cancel()
+		if _, err := e.GitHub.OpenIssue(limited, d.Approval.Repo, d.Approval.Issue); errors.Is(err, ErrNoIssue) {
+			return nil, ErrIssueClosed
+		} else if err != nil {
+			return nil, fmt.Errorf("look at the issue: %w", err)
+		}
+		results, err := e.Store.DeliveryResults(ctx, d.ID)
+		if err != nil {
+			return nil, err
+		}
+		head, err := e.GitHub.Head(limited, d.Approval.Repo, Branch(d))
+		if err != nil {
+			return nil, fmt.Errorf("look at the branch: %w", err)
+		}
+		had := d.Head != "" || slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head != "" })
+		if head == "" && had {
+			return nil, ErrBranchGone
+		}
+		if d.Pull != 0 {
+			pull, err := e.GitHub.Pull(limited, d.Approval.Repo, Branch(d), d.Pull)
+			if err != nil {
+				return nil, fmt.Errorf("look at the pull request: %w", err)
+			}
+			if pull == nil {
+				return nil, fmt.Errorf("GitHub shows no pull request %d", d.Pull)
+			}
+			if pull.State == PullMerged {
+				return nil, ErrPullMerged
+			}
+			if pull.State == PullClosed {
+				// Asked again after a stop right here, GitHub shows it open and nothing is done twice.
+				if err := e.GitHub.ReopenPull(limited, d.Approval.Repo, d.Pull); err != nil {
+					return nil, fmt.Errorf("GitHub does not open pull request %d again: %w", d.Pull, err)
+				}
+			}
+		}
+		d.Findings = append(d.Findings, runner.Finding{Title: "From the owner", Detail: note})
+		d.Round, d.Tries, d.Steered = 0, 0, d.Steered || steered
+		if head == "" {
+			if strict(d.Level) && d.Plan == "" {
+				return e.start(d, runner.StepKindPlan), nil
+			}
+			return e.code(d), nil
+		}
+		// The newest commit of the branch can be one that nobody reported, which is then handled as such.
+		var evidence []store.DeliveryResult
+		if d, evidence, err = e.found(limited, d, ""); err != nil {
+			return nil, fmt.Errorf("look at the branch: %w", err)
+		}
+		if d.Head != head {
+			d, evidence = unknown(d, results, head)
+		} else {
+			d.Coders, d.Trying = with(d.Coders, d.Trying...), nil
+		}
+		m := e.code(d)
+		m.results = evidence
+		return m, nil
+	})
+}
+
 // Cancel ends a delivery. A pull request that it has stays open, without the label. One that the Hub has
 // merged, without getting the answer, ends as merged.
 func (e *Engine) Cancel(ctx context.Context, id, changeID string) (store.Delivery, error) {
@@ -555,6 +674,12 @@ func (e *Engine) First(ctx context.Context, id, changeID string) (store.Delivery
 // change applies what the owner asked for. It waits for what the engine does with
 // the delivery at this moment.
 func (e *Engine) change(ctx context.Context, id string, c store.Change, f func(store.Delivery) (*move, error)) (store.Delivery, error) {
+	return e.changing(ctx, id, c, false, f)
+}
+
+// changing is change for a delivery that is open, or for one that has ended when reopen is set: a change that
+// takes up a delivery again has to be made on an ended one, and it only.
+func (e *Engine) changing(ctx context.Context, id string, c store.Change, reopen bool, f func(store.Delivery) (*move, error)) (store.Delivery, error) {
 	defer e.poke()
 	_, release, err := e.hold(ctx, id)
 	if err != nil {
@@ -573,14 +698,17 @@ func (e *Engine) change(ctx context.Context, id string, c store.Change, f func(s
 	if err != nil || done {
 		return d, err
 	}
-	if d.WaitsFor == events.DeliveryStateWaitsForNothing {
+	if !reopen && d.WaitsFor == events.DeliveryStateWaitsForNothing {
 		return d, ErrEnded
+	}
+	if reopen && d.WaitsFor != events.DeliveryStateWaitsForNothing {
+		return d, ErrNotEnded
 	}
 	m, err := f(d)
 	if err != nil {
 		return d, err
 	}
-	m.change = c
+	m.change, m.reopen = c, reopen
 	return e.save(ctx, m)
 }
 

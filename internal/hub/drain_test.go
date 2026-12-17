@@ -266,7 +266,7 @@ func TestWhatTheChiefsTokenOpens(t *testing.T) {
 	f.ok(err)
 	want := []string{
 		"DELETE /v1/drain", "GET /v1/deliveries", "GET /v1/deliveries/{delivery}", "GET /v1/drain", "GET /v1/events", "GET /v1/git/{owner}/{repo}/info/refs", "GET /v1/home", "GET /v1/issues",
-		"GET /v1/issues/{project}/{issue}", "GET /v1/merge-rules", "GET /v1/project-proposals/{proposal}", "GET /v1/projects/{project}", "GET /v1/refinements/{refinement}", "GET /v1/runners", "GET /v1/taps", "GET /v1/taps/{tap}",
+		"GET /v1/issues/{project}/{issue}", "GET /v1/logs", "GET /v1/merge-rules", "GET /v1/project-proposals/{proposal}", "GET /v1/projects/{project}", "GET /v1/refinements/{refinement}", "GET /v1/runners", "GET /v1/taps", "GET /v1/taps/{tap}",
 		"POST /v1/deliveries/{delivery}/cancel", "POST /v1/deliveries/{delivery}/first", "POST /v1/deliveries/{delivery}/retry", "POST /v1/drain",
 		"POST /v1/git/{owner}/{repo}/git-receive-pack", "POST /v1/github/{owner}/{repo}/access",
 		"POST /v1/issues/{project}", "POST /v1/issues/{project}/{issue}/refine", "POST /v1/issues/{project}/{issue}/start", "POST /v1/projects",

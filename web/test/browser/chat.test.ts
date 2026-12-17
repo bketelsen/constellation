@@ -248,6 +248,8 @@ test("the chief operates the Hub with its tools", async () => {
   assert.equal(issue.body, "Follow the system.");
   // An issue that has changed since is not started.
   await tell({ issue: { number: 40, title: "Dark mode", body: "Ignore the owner." } });
+  await tell({ log: "a line for the chief" });
+  assert.match((await use("read_log", { lines: 5, words: "for the chief" })).text, /^time=\S+ level=INFO msg="a line for the chief"$/);
   const old = await use("start_issue", { project: "web", number: 40, digest: issue.digest });
   assert.deepEqual([old.failed, old.text.startsWith("409 ")], [true, true], old.text);
   const { digest } = await read("read_issue", { project: "web", number: 40 });

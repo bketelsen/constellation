@@ -90,6 +90,25 @@ func TestLogs(t *testing.T) {
 	}
 }
 
+// With follow=false the answer ends after the lines that are there, also for the chief, whose tool reads it.
+func TestLogsOfNow(t *testing.T) {
+	logs := logbuf.New()
+	f := start(t, hub.Limits{Global: 1}, func(c *hub.Config) { c.Logs = logs })
+	token, err := auth.NewChief(t.Context(), f.db, "chief")
+	f.ok(err)
+	fmt.Fprint(logs, "one\ntwo\nthree\n")
+	g := logs.Generation()
+	if status, body := f.request(http.MethodGet, "/v1/logs?last=2&follow=false", token, ""); status != http.StatusOK ||
+		string(body) != ": connected\n\nid: "+g+"-2\ndata: \"two\"\n\nid: "+g+"-3\ndata: \"three\"\n\n" {
+		t.Errorf("status %d, %q", status, body)
+	}
+	for _, query := range []string{"follow=no", "follow=", "follow=false&follow=true"} {
+		if status, _ := f.request(http.MethodGet, "/v1/logs?"+query, token, ""); status != http.StatusBadRequest {
+			t.Errorf("%s: status %d", query, status)
+		}
+	}
+}
+
 // After a restart the ids begin again. An id of the old log, even one that the new log has reached,
 // must not make the Hub skip lines: the client gets a reset and the whole log.
 func TestLogsAfterRestart(t *testing.T) {

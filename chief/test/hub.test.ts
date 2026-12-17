@@ -58,6 +58,23 @@ test("a transcript ends where the stream is quiet, and keeps its newest part", a
   assert.deepEqual(await setup(new Response(": connected\n\n")).use("read_transcript", { task }), [false, "this task has no transcript"]);
 });
 
+test("the log has the newest lines, or those with some words", async () => {
+  const body = (...lines: string[]) => new Response(`: connected\n\n${lines.map((text, i) => `id: a-${i + 1}\ndata: ${JSON.stringify(text)}\n\n`).join("")}`);
+  const lines = ["level=WARN msg=one", 'level=WARN msg="two\tparts"', "level=INFO msg=three"];
+  const all = setup(body(...lines));
+  assert.deepEqual(await all.use("read_log", { lines: 3, words: "" }), [false, lines.join("\n")]);
+  assert.equal(all.asked[0]!.url, "http://hub/v1/logs?last=3&follow=false");
+  // The words are looked for in all that the Hub keeps.
+  const some = setup(body(...lines));
+  assert.deepEqual(await some.use("read_log", { lines: 1, words: "level=warn" }), [false, lines[1]]);
+  assert.equal(some.asked[0]!.url, "http://hub/v1/logs?last=1000&follow=false");
+  assert.deepEqual(await setup(body(...lines)).use("read_log", { lines: 9, words: "four" }), [false, "none of the 3 lines that the Hub keeps has that"]);
+  assert.deepEqual(await setup(body()).use("read_log", { lines: 9, words: "" }), [false, "the log has no lines yet"]);
+  const [, long] = await setup(body(...Array.from({ length: 30 }, (_, i) => `${i} ${"x".repeat(4_000)}`))).use("read_log", { lines: 30, words: "" });
+  assert.match(String(long), /^\(1[56] older lines are left out\)\n1[56] x[^]*\n29 x+$/);
+  assert.deepEqual(await setup(new Response("this Hub does not keep its log", { status: 404 })).use("read_log", { lines: 5, words: "" }), [true, "404 this Hub does not keep its log"]);
+});
+
 test("the state of now is there also without the Hub", async () => {
   assert.equal(await now(setup(new Error("refused")).hub, clock), "<constellation>\nNow it is 2026-12-16T12:00:00.000Z.\nThe Hub could not be asked: the Hub does not answer: refused\n</constellation>");
 });

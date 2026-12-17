@@ -17,7 +17,7 @@ const repository = /^\/?([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+?)(?:\.git)?(?
 /** A token is used again for so long. */
 const fresh = 45 * 60_000;
 
-/** Gives the sign-in for an address, and undefined for one that is not ours to sign in to. */
+/** Gives the sign-in for the host and the path of an https address, or of the Hub, and undefined for one that is not ours to sign in to. */
 export function signIns(hub: Hub, clock: () => Date): (host: string, path: string) => Promise<SignIn | undefined> {
   const kept = new Map<string, { password: string; until: number }>();
   return async (host, path) => {
@@ -62,13 +62,13 @@ export function install(folder: string, socket: string, hub: Hub, environment: N
   };
 }
 
-/** Which repository a command of gh is about, as gh itself finds it. */
-export function about(args: string[], remote: () => string): string | undefined {
-  const named = args.findIndex((a) => a === "-R" || a === "--repo");
+/** Which repository a command of gh is about, as gh itself finds it. named is GH_REPO. */
+export function about(args: string[], remote: () => string, named?: string): string | undefined {
+  const flag = args.findIndex((a) => a === "-R" || a === "--repo");
   const short = args.find((a) => /^(-R.|--repo=)/.test(a))?.replace(/^(-R=?|--repo=)/, "");
   const inPath = (args[0] === "api" || args[0] === "repo") && args.map((a) => /^\/?(?:repos\/)?([^/\s]+\/[^/\s?]+)/.exec(a)?.[1]).find((r) => r);
   const address = args.map((a) => /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)/.exec(a)?.[1]).find((r) => r);
-  const found = (named >= 0 ? args[named + 1] : short) ?? (address || inPath || remote().replace(/^.*github\.com[:/]/, ""));
+  const found = (flag >= 0 ? args[flag + 1] : short) ?? (address || inPath || named || remote().replace(/^.*github\.com[:/]/, ""));
   return repository.exec(found.replace(/^https:\/\/github\.com\/|^github\.com\//, ""))?.[1];
 }
 
@@ -89,14 +89,20 @@ async function main([program, ...args]: string[]): Promise<number> {
   if (program === "git-credential") {
     if (args[0] !== "get") return 0; // nothing is stored
     const asked = new Map(readFileSync(0, "utf8").split("\n").map((l) => l.split(/=(.*)/s, 2) as [string, string]));
-    const found = await fromService(asked.get("host") ?? "", asked.get("path") ?? "");
+    const host = asked.get("host") ?? "";
+    // A token for GitHub must not travel where others can read it. The Hub is on this machine, or at https too.
+    if (asked.get("protocol") !== "https" && host === "github.com") return 0;
+    const found = await fromService(host, asked.get("path") ?? "");
     if (found) process.stdout.write(`username=${found.username}\npassword=${found.password}\n`);
     return 0;
   }
-  const repo = about(args, () => spawnSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" }).stdout?.trim() ?? "");
+  const repo = about(args, () => spawnSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" }).stdout?.trim() ?? "", process.env.GH_REPO);
   const found = repo ? await fromService("github.com", repo) : undefined;
-  const PATH = (process.env.PATH ?? "").split(delimiter).filter((p) => p !== process.env.CHIEF_BIN).join(delimiter);
-  const { status, error } = spawnSync("gh", args, { stdio: "inherit", env: { ...process.env, PATH, ...(found ? { GH_TOKEN: found.password } : {}) } });
+  const { GH_TOKEN: _, GITHUB_TOKEN: __, ...rest } = process.env;
+  const bin = process.env.CHIEF_BIN ?? "";
+  const PATH = (process.env.PATH ?? "").split(delimiter).filter((p) => p !== bin).join(delimiter);
+  // Never with a sign-in of the machine, which could merge.
+  const { status, error } = spawnSync("gh", args, { stdio: "inherit", env: { ...rest, PATH, GH_CONFIG_DIR: join(bin, "gh-config"), ...(found ? { GH_TOKEN: found.password } : {}) } });
   if (error) console.error(`gh does not start: ${error.message}`);
   return status ?? 1;
 }

@@ -34,7 +34,7 @@ Nobody talks with a steward. The chief knows its ideas and its notebook, and ans
 The owner and the chief create and change it. It gives an agent no new access. Only the owner changes the [notebook](#the-notebook).
 
 A project of the other kind cannot join. The Hub asks GitHub for the kind when a project joins, before an agent gets the notebook, and before an idea becomes an issue. A repository that has become public, or private, gets no look, its ideas
-cannot be picked, the steps of its deliveries go on without the notebook, and the page of the steward says so.
+cannot be picked, the next steps of its deliveries go without the notebook, and the page of the steward says so. What an agent has written before that stays, so the deliveries of a repository should end before it becomes public.
 
 ### A look
 
@@ -45,7 +45,7 @@ A look reads one repository. A steward with two projects makes two looks, one af
 - **The models** are `models.look` in the [settings](deliveries.md#models), and those for plans without it.
 - **When it is due:** at the time of the schedule, or when the owner or the chief asks for one now. A time that passed while the Hub was off or drained is made up for once. One that has
   not begun after 24 hours is dropped.
-- **When there is none,** and the page says why: the steward has 20 open ideas already, or nothing is new in the repository since the last look that had a result: no commit on the base branch, no issue, no delivery that has ended or stopped, and no check on the base branch that fails now and did not then.
+- **When there is none,** and the page says why: the steward has 20 open ideas already, or nothing is new in the repository since the last look that had a result: no commit on the base branch, no issue, no idea that the owner has decided on, no delivery that has ended or stopped, and no check on the base branch that fails now and did not then.
 - **A look that fails** is tried once more with the next model. After that it waits for the next time, and the page says so. It never needs the owner.
 
 What it gets from the Hub:
@@ -142,7 +142,7 @@ Its [tools](chief-session.md#tools) get these. Each is a request of the page, wi
 
 - **Home** has one line "5 ideas" below what needs the owner, and the shift that runs with its progress. Ideas do not count as work that needs the owner, and nobody is notified of them.
 - **Ideas,** `/#ideas`: the list, with the steward, why, benefit and size. An idea opens to its text and evidence. The buttons are "Do this", "Later" and "No", which asks for a reason. With several
-  selected there is one button "Start 3 as a shift".
+  selected, "Start 3 as a shift" opens one page with the whole text of each, in their order, and the button that starts them is at its end. So nothing starts from the page whose text was not on it.
 - **A steward,** `/#steward/NAME`: the schedule, the notebook, the suggested lines, the last looks with their costs and transcripts, and "Look now".
 - **A shift,** `/#shift/ID`: its items while it runs, and the report after.
 

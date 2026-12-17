@@ -25,7 +25,7 @@
 - **It looks in steps of a new kind, `look`,** each at one repository: a task like a plan, on a runner, in a sandbox with a checkout of the base branch, with access to read and never
   to push. It starts fresh, with the notebook and the facts of the Hub about this repository.
 - **All that a look can do is return a result:** ideas, lines that it suggests for the notebook, and which of the older ideas are not so any more. The Hub stores them, and nothing starts.
-- **The Hub gives a look no text of an issue of a stranger.** It gives the text of an issue when the owner or the App wrote it and changed it last, and of the others the number, the title and the author.
+- **The Hub keeps the issues of strangers out of a look.** It gives the text of an issue when the owner or the App wrote it and changed it last, and of the others the number, the title and the author.
 - **An idea stays in the Hub** until it is picked. It is no issue at GitHub before that.
 - **The owner picks, on the page or in the chat.** The chief has tools that read the ideas and pick them, as it starts an issue today: when the owner asks
   for it, with the mark that it was the chief, and so without a merge by a rule. The end of a look does not wake the chief.
@@ -42,10 +42,12 @@
   about the ideas, into starting one. That is the same risk as with each issue that the chief reads, which ADR-0035 accepts: it can be stopped, it is in the records as done by the chief, and nothing of it is merged without a tap.
 - A misled look can return a bad idea, or suggest a bad line for the notebook. The owner has to read both. A bad line that was taken misleads each later plan, until somebody removes it.
 - "Remember that for updex" in the chat needs a tap, although it can be undone.
-- The sandbox has the network of the project, so a look can read the text of a stranger's issue by itself, although it is told not to.
+- The sandbox has the network of the project, so a look can read the text of a stranger's issue by itself, although it is told not to. And somebody who may write to the repository can change an issue of the owner, whose next change then hides that.
 - Looks use up the same plan as the coding agents, also when nobody picks anything. So a full list of ideas stops them.
 - The runners, the Hub, the page and the chief all learn something new. Runners from before this get no looks.
 - An idea that names a weakness must not become an issue of a public repository. The look marks it, the Hub then does not open one, and the mark can be missing.
+- A repository that becomes public while a delivery runs can get a plan into its pull request that an agent wrote with the notebook of a private steward. The Hub cannot take that back. Who makes a repository
+  public has to end its deliveries first.
 
 ## Alternatives considered
 

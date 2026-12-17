@@ -56,6 +56,8 @@ type Config struct {
 	// to push to it. It is nil for a Hub without deliveries. It can be set until Handler
 	// is served.
 	GitAccess func(ctx context.Context, repo string, push bool) (runner.GitAccess, error)
+	// ChiefAccess is the same for the chief, nil and settable like GitAccess. What it gives to push is only for the Hub.
+	ChiefAccess func(ctx context.Context, repo string, push bool) (runner.GitAccess, error)
 	// Deliveries moves the deliveries, nil and settable like GitAccess.
 	Deliveries Deliveries
 	// Issues shows and starts issues, nil and settable like GitAccess.
@@ -216,6 +218,9 @@ func (h *Hub) routes(mux interface {
 	mux.HandleFunc("GET /v1/chat/{conversation}/events", h.guardChat(h.serveChatEvents))
 	mux.HandleFunc("POST /v1/chat/{conversation}/messages", h.guardChat(h.serveToChat))
 	mux.HandleFunc("POST /v1/chat/{conversation}/stop", h.guardChat(h.serveToChat))
+	mux.HandleFunc("POST /v1/github/{owner}/{repo}/access", h.guard(auth.Chief, h.serveChiefAccess))
+	mux.HandleFunc("GET /v1/git/{owner}/{repo}/info/refs", h.gitPassword(h.guard(auth.Chief, h.serveChiefPush)))
+	mux.HandleFunc("POST /v1/git/{owner}/{repo}/git-receive-pack", h.gitPassword(h.guard(auth.Chief, h.serveChiefPush)))
 	mux.HandleFunc("GET /v1/push", h.guardBrowser(h.servePush))
 	mux.HandleFunc("POST /v1/push", h.guardBrowser(h.serveSubscribe))
 	mux.HandleFunc("DELETE /v1/push", h.guardBrowser(h.serveUnsubscribe))

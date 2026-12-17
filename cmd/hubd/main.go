@@ -245,7 +245,7 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 		if work, err = newDeliveries(db, deliveriesFile, "", h.Wake, logger); err != nil {
 			return err
 		}
-		h.GitAccess, h.Deliveries, h.Browsers.Users = work.app.Access, work.engine, work.users
+		h.GitAccess, h.ChiefAccess, h.Deliveries, h.Browsers.Users = work.app.Access, work.app.ChiefAccess, work.engine, work.users
 		h.Issues = &delivery.Desk{Engine: work.engine, GitHub: work.app}
 		h.Pulls = work.pulls
 		h.Chief = work.chief

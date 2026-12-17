@@ -244,42 +244,6 @@ test("a transcript that the Hub has removed", async () => {
   await same();
 });
 
-test("a cancelled or closed delivery is taken up again, a merged one is not", async () => {
-  await deliver(21, "Merged one", "merged");
-  await page.getByRole("link", { name: "Merged one" }).click();
-  await page.locator("article.merged").waitFor({ timeout: 5_000 });
-  assert.equal(await page.getByRole("button", { name: "Take it up again" }).count() + (await page.locator("textarea").count()), 0);
-  await page.goBack();
-  await deliver(22, "Closed one", "closed");
-  await page.getByRole("link", { name: "Closed one" }).click();
-  const take = page.getByRole("button", { name: "Take it up again" });
-  await take.waitFor();
-  assert.equal(await take.isDisabled(), true, "it needs a note");
-  assert.equal(await page.getByRole("button", { name: "Send it back" }).count(), 0);
-  await page.goBack();
-  await deliver(20, "Cancelled one", "cancelled");
-  await page.getByRole("link", { name: "Cancelled one" }).click();
-  await take.waitFor();
-  assert.equal(await take.isDisabled(), true, "it needs a note");
-  await page.getByLabel("What must be done differently?").fill("Use <b>less</b> memory.");
-  assert.equal(await take.isDisabled(), false);
-  const sent: string[] = [];
-  await page.route("**/reopen", (route) => {
-    sent.push(route.request().postData()!);
-    return route.continue();
-  });
-  await take.click();
-  await shows("Next: asked for: Use <b>less</b> memory.");
-  assert.match(sent[0]!, /^\{"note":"Use <b>less<\/b> memory\.","changeId":"[0-9A-Z]{26}"\}$/);
-  await page.locator("article.checking").waitFor({ timeout: 5_000 });
-  assert.equal(await take.count(), 0);
-  stored.set(20, { title: "Cancelled one", state: "checking" });
-  await page.unroute("**/reopen");
-  await page.goBack();
-  await page.getByRole("link", { name: "Cancelled one" }).waitFor();
-  await same();
-});
-
 test("the owner decides, and lost answers change nothing", async () => {
   const round = () => page.locator("main > article").first().innerText();
   await deliver(11, "Fifth", "ready");
@@ -1458,6 +1422,44 @@ test("the owner reads the log of the Hub, and pauses it", async () => {
   await page.getByRole("link", { name: "All deliveries" }).click();
   await focused("h1", "Constellation");
   await devtools.detach(); // which ends what it has changed
+  await same();
+});
+
+test("a cancelled or closed delivery is taken up again, a merged one is not", async () => {
+  await page.evaluate(() => void (location.hash = ""));
+  await shows("Start an issue");
+  await deliver(91, "Merged one", "merged");
+  await page.getByRole("link", { name: "Merged one" }).click();
+  await page.locator("article.merged").waitFor({ timeout: 5_000 });
+  assert.equal(await page.getByRole("button", { name: "Take it up again" }).count() + (await page.locator("textarea").count()), 0);
+  await page.goBack();
+  await deliver(92, "Closed one", "closed");
+  await page.getByRole("link", { name: "Closed one" }).click();
+  const take = page.getByRole("button", { name: "Take it up again" });
+  await take.waitFor();
+  assert.equal(await take.isDisabled(), true, "it needs a note");
+  assert.equal(await page.getByRole("button", { name: "Send it back" }).count(), 0);
+  await page.goBack();
+  await deliver(93, "Cancelled one", "cancelled");
+  await page.getByRole("link", { name: "Cancelled one" }).click();
+  await take.waitFor();
+  assert.equal(await take.isDisabled(), true, "it needs a note");
+  await page.getByLabel("What must be done differently?").fill("Use <b>less</b> memory.");
+  assert.equal(await take.isDisabled(), false);
+  const sent: string[] = [];
+  await page.route("**/reopen", (route) => {
+    sent.push(route.request().postData()!);
+    return route.continue();
+  });
+  await take.click();
+  await shows("Next: asked for: Use <b>less</b> memory.");
+  assert.match(sent[0]!, /^\{"note":"Use <b>less<\/b> memory\.","changeId":"[0-9A-Z]{26}"\}$/);
+  await page.locator("article.checking").waitFor({ timeout: 5_000 });
+  assert.equal(await take.count(), 0);
+  stored.set(93, { title: "Cancelled one", state: "checking" });
+  await page.unroute("**/reopen");
+  await page.goBack();
+  await page.getByRole("link", { name: "Cancelled one" }).waitFor();
   await same();
 });
 

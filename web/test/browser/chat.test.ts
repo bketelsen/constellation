@@ -273,7 +273,11 @@ test("an owner who scrolled up stays where they are while the answer grows, and 
   await atEnd();
   await page.mouse.move(180, 300);
   await page.mouse.wheel(0, -600);
-  await page.waitForTimeout(300);
+  await page.waitForFunction(() => {
+    let e = document.querySelector('[role="log"]')!.parentElement!;
+    while (e.scrollHeight <= e.clientHeight && e.parentElement) e = e.parentElement;
+    return e.scrollHeight - e.clientHeight - e.scrollTop > 100;
+  }, undefined, { timeout: 5_000 });
   const before = await away();
   assert.ok(before.px > 100, `it did not scroll up: ${before.px}`);
   for (let i = 11; i <= 20; i++) await agent().words(`More ${i}.\n\n`);

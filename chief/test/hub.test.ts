@@ -36,6 +36,21 @@ test("a change whose answer got lost is asked again with the same id", async () 
   assert.equal(new Headers(asked[0]!.init.headers).get("Authorization"), "Bearer cst_chief_x");
 });
 
+test("reopen_delivery sends its note with an id, next to retry_delivery", async () => {
+  const { asked, use } = setup(new Response("{}"), new Response("{}"));
+  assert.deepEqual(await use("reopen_delivery", { delivery: task, note: "Use the other one." }), [false, "{}"]);
+  assert.equal(asked[0]!.url, `http://hub/v1/deliveries/${task}/reopen`);
+  assert.match(String(asked[0]!.init.body), /^\{"note":"Use the other one\.","changeId":"[0-9A-Z]{26}"\}$/);
+  assert.deepEqual(await use("retry_delivery", { delivery: task }), [false, "{}"]);
+  assert.equal(asked[1]!.url, `http://hub/v1/deliveries/${task}/retry`);
+  const names = tools(setup().hub, clock).map((t) => t.name);
+  assert.ok(names.includes("reopen_delivery") && names.includes("retry_delivery"));
+  // The note is required.
+  const found = tools(setup().hub, clock).find((t) => t.name === "reopen_delivery")!;
+  assert.equal(found.inputSchema.note.safeParse(undefined).success, false);
+  assert.equal(found.inputSchema.note.safeParse("").success, false);
+});
+
 test("it says when nobody knows, and gives a refusal as it is", async () => {
   const lost = setup(...Array.from({ length: 4 }, () => new Error("reset")));
   assert.deepEqual(await lost.use("resume", {}), [true, "nobody knows whether the Hub has done it, so look before you try again: reset"]);

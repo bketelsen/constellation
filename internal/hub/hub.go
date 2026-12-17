@@ -80,6 +80,7 @@ type Deliveries interface {
 	Retry(ctx context.Context, id, note, changeID string) (store.Delivery, error)
 	RetryShown(ctx context.Context, id, note, changeID string, shown time.Time) (store.Delivery, error)
 	RetryByClient(ctx context.Context, id, note, changeID string) (store.Delivery, error)
+	RetryByChief(ctx context.Context, id, note, changeID string) (store.Delivery, error)
 	Cancel(ctx context.Context, id, changeID string) (store.Delivery, error)
 	First(ctx context.Context, id, changeID string) (store.Delivery, error)
 }

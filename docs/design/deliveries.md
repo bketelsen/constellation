@@ -138,7 +138,7 @@ The other ways to `needs_owner`:
 - **A note with a client token** is not surely the owner's, so no [merge rule](#merging-by-a-rule) merges that
   delivery after it, and none from before there were rules, because the Hub did not store this then.
 - **The chief** can start an issue too, with [a token of its own](chief-session.md#tools). The owner has asked it for work, and may not have read this text. So
-  no merge rule merges such a delivery, and none to which the chief has sent a note.
+  no merge rule merges such a delivery, and none that the chief has let go on, with a note or without one.
 - **Cancel** ends the delivery and its task. The pull request stays open. While the Hub waits for the answer to a
   [merge](#merging-by-a-rule), it asks GitHub first, and the delivery ends as merged if GitHub has done it by then.
 - **How.** [`hub delivery retry` and `hub delivery cancel`](cli.md#deliveries) do it, with a

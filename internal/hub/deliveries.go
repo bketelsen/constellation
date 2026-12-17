@@ -85,6 +85,8 @@ func (h *Hub) serveRetry(w http.ResponseWriter, r *http.Request, token store.Tok
 	h.changeDelivery(w, r, token, "retry", retry.ChangeID, func(ctx context.Context, changeID string) (_ string, err error) {
 		id, note := r.PathValue("delivery"), strings.TrimSpace(retry.Note)
 		switch {
+		case token.Kind == auth.Chief:
+			_, err = h.Deliveries.RetryByChief(ctx, id, note, changeID)
 		case token.Kind != auth.Browser:
 			_, err = h.Deliveries.RetryByClient(ctx, id, note, changeID)
 		case retry.UpdatedAt != nil:

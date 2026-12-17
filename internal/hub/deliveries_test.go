@@ -46,6 +46,12 @@ func (e *engine) RetryByClient(_ context.Context, id, note, changeID string) (st
 	return store.Delivery{}, e.err
 }
 
+func (e *engine) RetryByChief(_ context.Context, id, note, changeID string) (store.Delivery, error) {
+	e.ids = append(e.ids, changeID)
+	e.asked = append(e.asked, "retry by the chief "+id+" "+note)
+	return store.Delivery{}, e.err
+}
+
 func (e *engine) Cancel(ctx context.Context, id, changeID string) (store.Delivery, error) {
 	e.ids = append(e.ids, changeID)
 	e.asked = append(e.asked, "cancel "+id)

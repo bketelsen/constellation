@@ -39,6 +39,8 @@ test("a change whose answer got lost is asked again with the same id", async () 
 test("it says when nobody knows, and gives a refusal as it is", async () => {
   const lost = setup(...Array.from({ length: 4 }, () => new Error("reset")));
   assert.deepEqual(await lost.use("resume", {}), [true, "nobody knows whether the Hub has done it, so look before you try again: reset"]);
+  const pause = setup(new Error("reset"));
+  assert.deepEqual([(await pause.use("pause", { reason: "x", minutes: 5 }))[0], pause.asked.length], [true, 1]); // a second one would be longer
   const no = setup(new Response("it has ended\n", { status: 409 }));
   assert.deepEqual([await no.use("cancel_delivery", { delivery: task }), no.asked.length], [[true, "409 it has ended"], 1]);
   const away = setup(new Error("refused"));

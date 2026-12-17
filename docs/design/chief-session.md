@@ -88,8 +88,8 @@ log has the name of the token. The last row comes with [step 5](#steps).
 
 - **What the token opens** is named beside each endpoint in [`hub.go`](../../internal/hub/hub.go), and a test has the whole list: nothing that approves, merges, sets a merge rule, or
   pairs a browser. An endpoint that is added later is closed to it.
-- **What the chief starts** is marked. No [merge rule](deliveries.md#merging-by-a-rule) merges it, and neither a delivery to which the chief has sent a note.
-- **An answer that gets lost:** the tool asks again with the same id, as a page does, and the Hub does it once. After 4 tries it says that nobody knows.
+- **What the chief starts** is marked. No [merge rule](deliveries.md#merging-by-a-rule) merges it, and neither a delivery that the chief has let go on, also when a rule had begun to merge it.
+- **An answer that gets lost:** the tool asks again with the same id, as a page does, and the Hub does it once. After 4 tries it says that nobody knows. A pause is sent once, because a second one would begin anew.
 - **A change of a project** that needs an approval waits on the home page, and the tool says so.
 
 ### What needs a tap

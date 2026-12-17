@@ -21,7 +21,8 @@ const longest = 60_000;
 /** An answer of the Hub that is no success, in its words. */
 class Refused extends Error {}
 
-async function ask(hub: Hub, method: string, path: string, body?: object): Promise<string> {
+/** again says whether the same request twice does the same as once. */
+async function ask(hub: Hub, method: string, path: string, body?: object, again = true): Promise<string> {
   const change = method !== "GET";
   for (let n = 1; ; n++) {
     let why: string;
@@ -41,7 +42,7 @@ async function ask(hub: Hub, method: string, path: string, body?: object): Promi
       if (error instanceof Refused) throw error;
       why = String(error instanceof Error ? error.message : error);
     }
-    if (n === tries || !change) throw new Error(change ? `nobody knows whether the Hub has done it, so look before you try again: ${why}` : `the Hub does not answer: ${why}`);
+    if (n === tries || !change || !again) throw new Error(change ? `nobody knows whether the Hub has done it, so look before you try again: ${why}` : `the Hub does not answer: ${why}`);
     await (hub.wait ?? ((ms) => new Promise((done) => setTimeout(done, ms))))(2_000 * n);
   }
 }
@@ -128,7 +129,7 @@ export function tools(hub: Hub, clock: () => Date): SdkMcpToolDefinition<any>[] 
     tool("update_issue", "Give the issue of a refinement its new title and text at GitHub. What others wrote in it stays below. With start, a delivery of it begins.", { refinement: id, title: z.string().min(1).max(256), text: z.string().max(60_000), start: z.boolean() }, (a) => post(`/v1/refinements/${a.refinement}/update`, { title: a.title, text: a.text, start: a.start })),
     tool("end_refinement", "End a refinement and leave the issue as it is.", { refinement: id }, (a) => post(`/v1/refinements/${a.refinement}/end`)),
     tool("save_project", "Add a project, or save a new version of its settings. The Hub keeps all versions. A change that weakens a check, a limit or who may work on it waits for the owner's approval.", { spec: z.record(z.string(), z.unknown()).describe("The whole settings, in the form that read_project shows as spec"), reason: z.string().max(1000) }, (a) => answer(ask(hub, "POST", "/v1/projects", { spec: a.spec, reason: a.reason }))),
-    tool("pause", "Let the Hub start no new task, while those that run go on.", { reason: z.string().min(1).max(1000), minutes: z.number().int().min(1).max(1440) }, (a) => answer(ask(hub, "POST", "/v1/drain", { reason: a.reason, durationMs: a.minutes * 60_000 }))),
+    tool("pause", "Let the Hub start no new task, while those that run go on.", { reason: z.string().min(1).max(1000), minutes: z.number().int().min(1).max(1440) }, (a) => answer(ask(hub, "POST", "/v1/drain", { reason: a.reason, durationMs: a.minutes * 60_000 }, false))),
     tool("resume", "End a pause.", {}, () => answer(ask(hub, "DELETE", "/v1/drain"))),
   ];
 }

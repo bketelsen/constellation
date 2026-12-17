@@ -298,6 +298,32 @@ func TestWhatTheChiefStarts(t *testing.T) {
 	}
 }
 
+// A merge that a rule has begun and that was interrupted goes on when the owner lets the delivery go on, and not when the chief does.
+func TestTheChiefLetsAnInterruptedMergeGoOn(t *testing.T) {
+	for _, chief := range []bool{true, false} {
+		w := newWorld(t)
+		w.rule("L3")
+		id := w.admit()
+		w.untilTaken(id)
+		w.gh.down = true
+		w.run(id, needsOwner)
+		w.gh.down = false
+		retry := w.engine.Retry
+		if chief {
+			retry = w.engine.RetryByChief
+		}
+		_, err := retry(ctx, id, "", newID())
+		w.ok(err)
+		want, merges := merged, 1
+		if chief {
+			want, merges = ready, 0
+		}
+		if d := w.run(id, want); len(w.gh.merges) != merges {
+			t.Errorf("by the chief %t: %s %q, merges %v", chief, d.State, d.Reason, w.gh.merges)
+		}
+	}
+}
+
 // A client token can be that of an agent, and what its note asks for is not what the owner
 // approved. The same note from the owner's browser changes nothing for the rule.
 func TestANoteWithAClientToken(t *testing.T) {

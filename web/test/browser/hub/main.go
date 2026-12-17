@@ -497,6 +497,10 @@ func (e deliveries) RetryShown(ctx context.Context, id, note, changeID string, s
 	return e.Retry(ctx, id, note, changeID)
 }
 
+func (e deliveries) RetryByChief(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return e.Retry(ctx, id, note, changeID)
+}
+
 func (e deliveries) RetryByClient(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
 	return e.Retry(ctx, id, note, changeID)
 }

@@ -450,6 +450,12 @@ func (e *Engine) RetryByClient(ctx context.Context, id, note, changeID string) (
 	return e.retry(ctx, id, note, changeID, time.Time{}, note != "")
 }
 
+// RetryByChief is a Retry that the chief makes. No rule merges the delivery after it, with a note or without one: a merge
+// that a rule had begun would go on with it, and the chief may have been misled.
+func (e *Engine) RetryByChief(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
+	return e.retry(ctx, id, note, changeID, time.Time{}, true)
+}
+
 func (e *Engine) retry(ctx context.Context, id, note, changeID string, shown time.Time, steered bool) (store.Delivery, error) {
 	return e.change(ctx, id, store.Change{ID: changeID, Request: "retry " + id + " " + note}, func(d store.Delivery) (*move, error) {
 		if d.WaitsFor != events.DeliveryStateWaitsForOwner {

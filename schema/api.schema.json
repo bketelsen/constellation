@@ -77,6 +77,85 @@
         "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
       }
     },
+    "NewTap": {
+      "description": "Chief -> Hub, POST /v1/taps: ask the owner for a merge, or for another merge rule. The answer is the Tap, and nothing else happens.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["changeId", "kind", "repo"],
+      "properties": {
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." },
+        "kind": { "$ref": "#/$defs/TapKind" },
+        "repo": { "type": "string", "minLength": 1, "maxLength": 200, "description": "owner/name on GitHub, of a project." },
+        "pull": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "With merge. The Hub takes the commit that it has now." },
+        "base": { "type": "string", "minLength": 1, "maxLength": 255, "description": "With rule: the branch." },
+        "upTo": { "$ref": "#/$defs/MergeLevel", "description": "With rule: what the Hub may merge. Left out: nothing." }
+      }
+    },
+    "TapKind": { "type": "string", "enum": ["merge", "rule"], "description": "merge: merge a pull request. rule: change the merge rule of a branch." },
+    "Tap": {
+      "description": "What the chief has asked for and only a paired browser can let happen. It never changes but for the decision.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "repo", "base", "author", "createdAt", "state"],
+      "properties": {
+        "id": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "kind": { "$ref": "#/$defs/TapKind" },
+        "repo": { "type": "string", "minLength": 1 },
+        "base": { "type": "string", "minLength": 1, "description": "The branch that the pull request goes into, or that the rule is for." },
+        "pull": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "title": { "type": "string", "description": "Of the pull request, when it was asked for." },
+        "head": { "type": "string", "pattern": "^[0-9a-f]{40}$", "description": "The only commit that the tap merges." },
+        "upTo": { "$ref": "#/$defs/MergeLevel", "description": "Of a rule. Left out when it turns the rule off." },
+        "author": { "type": "string", "minLength": 1, "description": "Name of the token that asked." },
+        "createdAt": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" },
+        "state": { "enum": ["open", "done", "rejected"] },
+        "decidedBy": { "type": "string", "minLength": 1, "description": "Name of the browser. Left out while it is open." },
+        "decidedAt": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" }
+      }
+    },
+    "TapList": {
+      "description": "Hub -> chief or browser, the answer of GET /v1/taps: those that are open, and those that were decided in the last day, oldest first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["taps"],
+      "properties": { "taps": { "type": "array", "items": { "$ref": "#/$defs/Tap" } } }
+    },
+    "TapPage": {
+      "description": "Hub -> browser or chief, the answer of GET /v1/taps/{tap}, and of its approval or rejection: the card, which the Hub makes from its own records and from GitHub.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tap"],
+      "properties": {
+        "tap": { "$ref": "#/$defs/Tap" },
+        "pull": { "$ref": "#/$defs/TapPull" },
+        "now": { "$ref": "#/$defs/MergeLevel", "description": "Of a rule: what holds now. Left out when no rule does." },
+        "hindrance": { "type": "string", "minLength": 1, "description": "Why the tap would not do it now. Left out when it would." },
+        "outdated": { "type": "boolean", "description": "It can never be done any more, such as after another commit. The owner can only put it away." }
+      }
+    },
+    "TapPull": {
+      "description": "The pull request of a Tap as GitHub has it now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["by", "files", "additions", "removed", "level"],
+      "properties": {
+        "by": { "type": "string", "minLength": 1, "description": "As in PullLine." },
+        "files": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "additions": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "removed": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "level": { "type": "string", "pattern": "^L[1-4]$", "description": "The risk level, from the paths and the labels." },
+        "checks": { "enum": ["passed", "failed", "running"], "description": "Of the commit. Left out when it has none." }
+      }
+    },
+    "DecideTap": {
+      "description": "Browser -> Hub, POST /v1/taps/{tap}/approve and /reject: the owner's decision on exactly this one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["changeId"],
+      "properties": {
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
+      }
+    },
     "NewTask": {
       "description": "Client -> Hub, POST /v1/tasks: queue a task. It names the project; the Hub takes the spec from its registry and pins it at the first lease.",
       "type": "object",
@@ -371,6 +450,7 @@
         "drain": { "$ref": "#/$defs/Drain" },
         "otherPulls": { "type": "array", "items": { "$ref": "#/$defs/RepoPulls" }, "description": "The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out while the Hub waits for the first answer of GitHub, and when the Hub was started without -deliveries." },
         "proposals": { "type": "array", "items": { "$ref": "#/$defs/ProjectProposal" }, "description": "The changes of projects that wait for the owner's approval, oldest first. Left out when there is none." },
+        "taps": { "type": "array", "items": { "$ref": "#/$defs/Tap" }, "description": "What the chief has asked for and waits for the owner, oldest first. Left out when there is none." },
         "chiefOrder": { "$ref": "#/$defs/ChiefOrder", "description": "The newest order that the chief made, only while the old one can be put back." },
         "refinements": { "type": "array", "items": { "$ref": "#/$defs/RefinementLine" }, "description": "Those that go on, oldest first. Left out when there is none." }
       }
@@ -731,7 +811,9 @@
       "properties": {
         "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "The time of the answer, by the Hub's clock." },
         "app": { "type": "string", "description": "As in Home." },
-        "state": { "$ref": "#/$defs/ChatState" }
+        "state": { "$ref": "#/$defs/ChatState" },
+        "taps": { "type": "array", "items": { "$ref": "#/$defs/Tap" }, "description": "As in Home." },
+        "proposals": { "type": "array", "items": { "$ref": "#/$defs/ProjectProposal" }, "description": "As in Home." }
       }
     },
     "ChatState": {
@@ -777,8 +859,8 @@
         "at": { "type": "string", "format": "date-time" },
         "kind": {
           "type": "string",
-          "enum": ["message", "text", "tool", "result", "turn"],
-          "description": "message: words of the owner, with id. text: words of the chief. tool: a call, with id, name and text, its input. result: what the call with this id returned. turn: the chief has stopped working, with outcome."
+          "enum": ["message", "note", "text", "tool", "result", "turn"],
+          "description": "message: words of the owner, with id. note: what the service told the chief, such as that the owner has tapped. text: words of the chief. tool: a call, with id, name and text, its input. result: what the call with this id returned. turn: the chief has stopped working, with outcome."
         },
         "id": { "type": "string" },
         "text": { "type": "string" },

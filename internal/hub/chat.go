@@ -94,6 +94,15 @@ func (h *Hub) serveChat(w http.ResponseWriter, r *http.Request, token store.Toke
 		return
 	}
 	out := api.Chat{At: h.Clock.Now().UTC(), App: h.app.Version()}
+	waiting, err := h.Store.WaitingTaps(ctx)
+	if err == nil {
+		out.Proposals, err = h.Store.WaitingProposals(ctx)
+	}
+	if err != nil {
+		h.failed(w, token, "chat", err)
+		return
+	}
+	out.Taps = tapsOf(waiting)
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, chatLimit))
 	if err == nil {
 		err = wire.API.Decode(raw, &out.State)

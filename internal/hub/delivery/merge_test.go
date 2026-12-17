@@ -588,3 +588,16 @@ func TestSetMergeRule(t *testing.T) {
 func newID() string {
 	return ulid.MustNew(ulid.Timestamp(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)), rand.Reader).String()
 }
+
+// The card of a tap has the strictest level, of the paths or of a label.
+func TestLook(t *testing.T) {
+	for label, want := range map[string]string{"": "L3", "L4": "L3", "L1": "L1"} {
+		w := newWorld(t)
+		id := w.admit()
+		d := w.run(id, ready)
+		w.gh.asksFor = label
+		if got, err := w.engine.Look(ctx, repo, d.Pull); err != nil || got.Level != want {
+			t.Errorf("with the label %q: %+v, %v", label, got, err)
+		}
+	}
+}

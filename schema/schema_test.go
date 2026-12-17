@@ -52,6 +52,8 @@ var goTypes = map[string]func() any{
 	"api#ProjectProposalPage":   func() any { return new(api.ProjectProposalPage) },
 	"api#DecideProjectProposal": func() any { return new(api.DecideProjectProposal) },
 	"api#NewTask":               func() any { return new(api.NewTask) },
+	"api#NewTap":                func() any { return new(api.NewTap) },
+	"api#TapPage":               func() any { return new(api.TapPage) },
 	"api#TaskCreated":           func() any { return new(api.TaskCreated) },
 	"api#DeliveryList":          func() any { return new(api.DeliveryList) },
 	"api#DeliverySummary":       func() any { return new(api.DeliverySummary) },

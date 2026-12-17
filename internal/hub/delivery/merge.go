@@ -187,6 +187,28 @@ type Rule struct {
 	Rule       *store.MergeRule // nil when the Hub merges nothing there
 }
 
+// Look returns a pull request as the owner has to see it before they merge it with a tap, with the risk level of its paths.
+func (e *Engine) Look(ctx context.Context, repo string, number int) (Candidate, error) {
+	c, err := e.GitHub.Candidate(ctx, repo, number)
+	if err != nil || c.State != PullOpen {
+		return c, err
+	}
+	diff, err := e.GitHub.Diff(ctx, repo, c.Base, c.Head)
+	if err != nil {
+		return c, err
+	}
+	if level := e.Check(store.Delivery{Base: c.Base}, diff, nil).Level; c.Level == "" || level < c.Level {
+		c.Level = level
+	}
+	return c, nil
+}
+
+// MergeTapped merges a commit that the owner has just asked for. No rule has a part in it.
+func (e *Engine) MergeTapped(ctx context.Context, repo string, number int, base, commit string) error {
+	e.Logger.Info("the owner merges", "repo", repo, "pull", number, "commit", commit)
+	return e.GitHub.MergeTapped(ctx, repo, number, base, commit)
+}
+
 // MergeRules returns the branches of the projects, and the rules that hold. One that is missing merges
 // nothing any more, because this waits for a change of a rule that is not done.
 func (e *Engine) MergeRules(ctx context.Context) ([]Rule, error) {

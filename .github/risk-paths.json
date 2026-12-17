@@ -173,9 +173,9 @@
       "why": "auth: the guarded endpoints that show, start, retry and cancel deliveries, and what a paired browser gets"
     },
     {
-      "glob": "internal/hub/{merges.go,store/merges.go,store/merges.sql,delivery/merge.go}",
+      "glob": "internal/hub/{merges.go,taps.go,store/merges.go,store/merges.sql,store/taps.go,store/taps.sql,delivery/merge.go}",
       "level": "L1",
-      "why": "auth: who may let the Hub merge, and what it merges without the owner"
+      "why": "auth: who may let the Hub merge, what it merges without the owner, and what a tap of the owner does"
     },
     {
       "glob": "internal/hub/notify/**",

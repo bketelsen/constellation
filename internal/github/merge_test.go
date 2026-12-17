@@ -217,3 +217,68 @@ func TestMerge(t *testing.T) {
 		t.Error("it asks for a merge without the permission")
 	}
 }
+
+// tappable is what GitHub says of a pull request that the owner can merge with a tap, with a change.
+func tappable(change obj) func(string, obj) any {
+	p := obj{"number": 4, "state": "OPEN", "title": "fix: x", "isDraft": false, "baseRefName": "main", "headRefOid": sha, "mergeStateStatus": "CLEAN", "changedFiles": 3, "additions": 10, "deletions": 2,
+		"author": obj{"__typename": "User", "login": "bob", "databaseId": 2}, "labels": names("level:L2"), "reviewDecision": nil, "latestOpinionatedReviews": reviews(),
+		"commits": obj{"nodes": []obj{{"commit": obj{"statusCheckRollup": obj{"state": "SUCCESS"}}}}}}
+	maps.Copy(p, change)
+	delete(p, "squash")
+	return func(string, obj) any {
+		return repository(obj{"squashMergeAllowed": change["squash"] == nil, "pullRequest": p})
+	}
+}
+
+func TestMergeTapped(t *testing.T) {
+	s, app := newServer(t)
+	s.answers[mergePath] = answer{200, nil, obj{"merged": true}}
+	s.graph = tappable(nil)
+	want := delivery.Candidate{Title: "fix: x", By: "bob", State: delivery.PullOpen, Base: "main", Head: sha, Files: 3, Additions: 10, Removed: 2, Checks: delivery.ChecksPassed, Level: "L2"}
+	if got, err := app.Candidate(ctx, repo, 4); err != nil || got != want {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	checks := func(state string) obj {
+		return obj{"commits": obj{"nodes": []obj{{"commit": obj{"statusCheckRollup": obj{"state": state}}}}}}
+	}
+	for name, c := range map[string]struct {
+		change obj
+		why    string
+		stays  bool
+	}{
+		"it may":                  {},
+		"with hooks":              {change: obj{"mergeStateStatus": "HAS_HOOKS"}},
+		"without checks":          {change: obj{"commits": obj{"nodes": []obj{{"commit": obj{"statusCheckRollup": nil}}}}}},
+		"another commit":          {obj{"headRefOid": strings.Repeat("b", 40)}, "has changed", true},
+		"another commit, merged":  {obj{"headRefOid": strings.Repeat("b", 40), "state": "MERGED"}, "has changed", true},
+		"another base":            {obj{"baseRefName": "release"}, "has changed", true},
+		"closed":                  {obj{"state": "CLOSED"}, "closed", false},
+		"a draft":                 {obj{"isDraft": true}, "draft", false},
+		"no squash":               {obj{"squash": false}, "squash", false},
+		"changes asked for":       {obj{"latestOpinionatedReviews": reviews("CHANGES_REQUESTED")}, "asked for changes", false},
+		"a check failed":          {checks("FAILURE"), "has failed", false},
+		"a check runs":            {checks("PENDING"), "still run", false},
+		"a conflict":              {obj{"mergeStateStatus": "DIRTY"}, "conflict", false},
+		"behind":                  {obj{"mergeStateStatus": "BEHIND"}, "behind main", false},
+		"blocked":                 {obj{"mergeStateStatus": "BLOCKED"}, "blocks the merge", false},
+		"a check is not required": {obj{"mergeStateStatus": "UNSTABLE"}, "UNSTABLE", false},
+		"not known yet":           {obj{"mergeStateStatus": "UNKNOWN"}, "UNKNOWN", false},
+	} {
+		s.graph = tappable(c.change)
+		before := s.count(mergePath)
+		hindered(t, name, app.MergeTapped(ctx, repo, 4, "main", sha), c.why, c.stays)
+		if asked := s.count(mergePath) > before; asked != (c.why == "") {
+			t.Errorf("%s: asked %t", name, asked)
+		}
+	}
+	// The answer to the request before got lost.
+	s.graph = tappable(obj{"state": "MERGED"})
+	before := s.count(mergePath)
+	if err := app.MergeTapped(ctx, repo, 4, "main", sha); err != nil || s.count(mergePath) != before {
+		t.Errorf("merged before: %v", err)
+	}
+	// GitHub has the last word, such as for a changed workflow.
+	s.graph = tappable(nil)
+	s.answers[mergePath] = answer{403, nil, obj{"message": "refusing to allow a GitHub App to update workflow"}}
+	hindered(t, "refused", app.MergeTapped(ctx, repo, 4, "main", sha), "update workflow", true)
+}

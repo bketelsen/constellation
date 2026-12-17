@@ -298,6 +298,7 @@ func (w *world) wantKinds(want ...runner.StepKind) {
 
 // github is GitHub as the engine sees it, with one repository.
 type github struct {
+	asksFor  string // the level that a label of a pull request asks for
 	w        *world
 	heads    map[string]string // branch -> commit
 	lag      int               // so many looks still show the commit before the newest push
@@ -448,6 +449,15 @@ func (g *github) CI(ctx context.Context, repo string, number int, commit string)
 		return ci, nil
 	}
 	return delivery.CI{Tested: true}, nil
+}
+
+func (g *github) Candidate(_ context.Context, _ string, number int) (delivery.Candidate, error) {
+	p := g.pull(number)
+	return delivery.Candidate{Title: p.Title, State: p.State, Base: p.Base, Head: p.Head, Level: g.asksFor}, nil
+}
+
+func (g *github) MergeTapped(context.Context, string, int, string, string) error {
+	return errors.New("only the owner's tap does that")
 }
 
 func (g *github) Merge(_ context.Context, _ string, m delivery.Merge, ask func() error) error {

@@ -155,8 +155,14 @@ type Chat struct {
 	// The time of the answer, by the Hub's clock.
 	At time.Time `json:"at"`
 
+	// As in Home.
+	Proposals []ProjectProposal `json:"proposals,omitzero"`
+
 	// State corresponds to the JSON schema field "state".
 	State ChatState `json:"state"`
+
+	// As in Home.
+	Taps []Tap `json:"taps,omitzero"`
 }
 
 type ChatConversation struct {
@@ -245,8 +251,9 @@ type ChatEvent struct {
 	// ID corresponds to the JSON schema field "id".
 	ID *string `json:"id,omitzero"`
 
-	// message: words of the owner, with id. text: words of the chief. tool: a call,
-	// with id, name and text, its input. result: what the call with this id returned.
+	// message: words of the owner, with id. note: what the service told the chief,
+	// such as that the owner has tapped. text: words of the chief. tool: a call, with
+	// id, name and text, its input. result: what the call with this id returned.
 	// turn: the chief has stopped working, with outcome.
 	Kind ChatEventKind `json:"kind"`
 
@@ -269,6 +276,7 @@ type ChatEvent struct {
 type ChatEventKind string
 
 const ChatEventKindMessage ChatEventKind = "message"
+const ChatEventKindNote ChatEventKind = "note"
 const ChatEventKindResult ChatEventKind = "result"
 const ChatEventKindText ChatEventKind = "text"
 const ChatEventKindTool ChatEventKind = "tool"
@@ -276,6 +284,7 @@ const ChatEventKindTurn ChatEventKind = "turn"
 
 var enumValues_ChatEventKind = []interface{}{
 	"message",
+	"note",
 	"text",
 	"tool",
 	"result",
@@ -966,6 +975,31 @@ func (j *DecideProjectProposal) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Browser -> Hub, POST /v1/taps/{tap}/approve and /reject: the owner's decision on
+// exactly this one.
+type DecideTap struct {
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DecideTap) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in DecideTap: required")
+	}
+	type Plain DecideTap
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = DecideTap(plain)
+	return nil
+}
+
 // Hub -> client, the answer of GET /v1/deliveries/{delivery}: all that the Hub
 // keeps about one delivery.
 type Delivery struct {
@@ -1585,6 +1619,10 @@ type Home struct {
 
 	// How many runners are connected.
 	Runners int `json:"runners"`
+
+	// What the chief has asked for and waits for the owner, oldest first. Left out
+	// when there is none.
+	Taps []Tap `json:"taps,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -2168,6 +2206,70 @@ func (j *NewSession) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be <= %d", "code", 200)
 	}
 	*j = NewSession(plain)
+	return nil
+}
+
+// Chief -> Hub, POST /v1/taps: ask the owner for a merge, or for another merge
+// rule. The answer is the Tap, and nothing else happens.
+type NewTap struct {
+	// With rule: the branch.
+	Base *string `json:"base,omitzero"`
+
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind TapKind `json:"kind"`
+
+	// With merge. The Hub takes the commit that it has now.
+	Pull *int `json:"pull,omitzero"`
+
+	// owner/name on GitHub, of a project.
+	Repo string `json:"repo"`
+
+	// With rule: what the Hub may merge. Left out: nothing.
+	UpTo *MergeLevel `json:"upTo,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *NewTap) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in NewTap: required")
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in NewTap: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in NewTap: required")
+	}
+	type Plain NewTap
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
+	}
+	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) > 255 {
+		return fmt.Errorf("field %s length: must be <= %d", "base", 255)
+	}
+	if plain.Pull != nil && 9007199254740991 < *plain.Pull {
+		return fmt.Errorf("field %s: must be <= %v", "pull", 9007199254740991)
+	}
+	if plain.Pull != nil && 1 > *plain.Pull {
+		return fmt.Errorf("field %s: must be >= %v", "pull", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) > 200 {
+		return fmt.Errorf("field %s length: must be <= %d", "repo", 200)
+	}
+	*j = NewTap(plain)
 	return nil
 }
 
@@ -3371,6 +3473,344 @@ func (j *StartIssue) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = StartIssue(plain)
+	return nil
+}
+
+// What the chief has asked for and only a paired browser can let happen. It never
+// changes but for the decision.
+type Tap struct {
+	// Name of the token that asked.
+	Author string `json:"author"`
+
+	// The branch that the pull request goes into, or that the rule is for.
+	Base string `json:"base"`
+
+	// CreatedAt corresponds to the JSON schema field "createdAt".
+	CreatedAt time.Time `json:"createdAt"`
+
+	// DecidedAt corresponds to the JSON schema field "decidedAt".
+	DecidedAt *time.Time `json:"decidedAt,omitzero"`
+
+	// Name of the browser. Left out while it is open.
+	DecidedBy *string `json:"decidedBy,omitzero"`
+
+	// The only commit that the tap merges.
+	Head *string `json:"head,omitzero"`
+
+	// ID corresponds to the JSON schema field "id".
+	ID events.Ulid `json:"id"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind TapKind `json:"kind"`
+
+	// Pull corresponds to the JSON schema field "pull".
+	Pull *int `json:"pull,omitzero"`
+
+	// Repo corresponds to the JSON schema field "repo".
+	Repo string `json:"repo"`
+
+	// State corresponds to the JSON schema field "state".
+	State TapState `json:"state"`
+
+	// Of the pull request, when it was asked for.
+	Title *string `json:"title,omitzero"`
+
+	// Of a rule. Left out when it turns the rule off.
+	UpTo *MergeLevel `json:"upTo,omitzero"`
+}
+
+type TapKind string
+
+const TapKindMerge TapKind = "merge"
+const TapKindRule TapKind = "rule"
+
+var enumValues_TapKind = []interface{}{
+	"merge",
+	"rule",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TapKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_TapKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_TapKind, v)
+	}
+	*j = TapKind(v)
+	return nil
+}
+
+// Hub -> chief or browser, the answer of GET /v1/taps: those that are open, and
+// those that were decided in the last day, oldest first.
+type TapList struct {
+	// Taps corresponds to the JSON schema field "taps".
+	Taps []Tap `json:"taps"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TapList) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["taps"]; raw != nil && !ok {
+		return fmt.Errorf("field taps in TapList: required")
+	}
+	type Plain TapList
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = TapList(plain)
+	return nil
+}
+
+// Hub -> browser or chief, the answer of GET /v1/taps/{tap}, and of its approval
+// or rejection: the card, which the Hub makes from its own records and from
+// GitHub.
+type TapPage struct {
+	// Why the tap would not do it now. Left out when it would.
+	Hindrance *string `json:"hindrance,omitzero"`
+
+	// Of a rule: what holds now. Left out when no rule does.
+	Now *MergeLevel `json:"now,omitzero"`
+
+	// It can never be done any more, such as after another commit. The owner can only
+	// put it away.
+	Outdated *bool `json:"outdated,omitzero"`
+
+	// Pull corresponds to the JSON schema field "pull".
+	Pull *TapPull `json:"pull,omitzero"`
+
+	// Tap corresponds to the JSON schema field "tap".
+	Tap Tap `json:"tap"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TapPage) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["tap"]; raw != nil && !ok {
+		return fmt.Errorf("field tap in TapPage: required")
+	}
+	type Plain TapPage
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Hindrance != nil && utf8.RuneCountInString(string(*plain.Hindrance)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "hindrance", 1)
+	}
+	*j = TapPage(plain)
+	return nil
+}
+
+// The pull request of a Tap as GitHub has it now.
+type TapPull struct {
+	// Additions corresponds to the JSON schema field "additions".
+	Additions int `json:"additions"`
+
+	// As in PullLine.
+	By string `json:"by"`
+
+	// Of the commit. Left out when it has none.
+	Checks *TapPullChecks `json:"checks,omitzero"`
+
+	// Files corresponds to the JSON schema field "files".
+	Files int `json:"files"`
+
+	// The risk level, from the paths and the labels.
+	Level string `json:"level"`
+
+	// Removed corresponds to the JSON schema field "removed".
+	Removed int `json:"removed"`
+}
+
+type TapPullChecks string
+
+const TapPullChecksFailed TapPullChecks = "failed"
+const TapPullChecksPassed TapPullChecks = "passed"
+const TapPullChecksRunning TapPullChecks = "running"
+
+var enumValues_TapPullChecks = []interface{}{
+	"passed",
+	"failed",
+	"running",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TapPullChecks) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_TapPullChecks {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_TapPullChecks, v)
+	}
+	*j = TapPullChecks(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TapPull) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["additions"]; raw != nil && !ok {
+		return fmt.Errorf("field additions in TapPull: required")
+	}
+	if _, ok := raw["by"]; raw != nil && !ok {
+		return fmt.Errorf("field by in TapPull: required")
+	}
+	if _, ok := raw["files"]; raw != nil && !ok {
+		return fmt.Errorf("field files in TapPull: required")
+	}
+	if _, ok := raw["level"]; raw != nil && !ok {
+		return fmt.Errorf("field level in TapPull: required")
+	}
+	if _, ok := raw["removed"]; raw != nil && !ok {
+		return fmt.Errorf("field removed in TapPull: required")
+	}
+	type Plain TapPull
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.Additions {
+		return fmt.Errorf("field %s: must be <= %v", "additions", 9007199254740991)
+	}
+	if 0 > plain.Additions {
+		return fmt.Errorf("field %s: must be >= %v", "additions", 0)
+	}
+	if utf8.RuneCountInString(string(plain.By)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "by", 1)
+	}
+	if 9007199254740991 < plain.Files {
+		return fmt.Errorf("field %s: must be <= %v", "files", 9007199254740991)
+	}
+	if 0 > plain.Files {
+		return fmt.Errorf("field %s: must be >= %v", "files", 0)
+	}
+	if matched, _ := regexp.MatchString(`^L[1-4]$`, string(plain.Level)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Level", `^L[1-4]$`)
+	}
+	if 9007199254740991 < plain.Removed {
+		return fmt.Errorf("field %s: must be <= %v", "removed", 9007199254740991)
+	}
+	if 0 > plain.Removed {
+		return fmt.Errorf("field %s: must be >= %v", "removed", 0)
+	}
+	*j = TapPull(plain)
+	return nil
+}
+
+type TapState string
+
+const TapStateDone TapState = "done"
+const TapStateOpen TapState = "open"
+const TapStateRejected TapState = "rejected"
+
+var enumValues_TapState = []interface{}{
+	"open",
+	"done",
+	"rejected",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TapState) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_TapState {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_TapState, v)
+	}
+	*j = TapState(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Tap) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["author"]; raw != nil && !ok {
+		return fmt.Errorf("field author in Tap: required")
+	}
+	if _, ok := raw["base"]; raw != nil && !ok {
+		return fmt.Errorf("field base in Tap: required")
+	}
+	if _, ok := raw["createdAt"]; raw != nil && !ok {
+		return fmt.Errorf("field createdAt in Tap: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in Tap: required")
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in Tap: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in Tap: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in Tap: required")
+	}
+	type Plain Tap
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Author)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "author", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Base)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
+	}
+	if plain.DecidedBy != nil && utf8.RuneCountInString(string(*plain.DecidedBy)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "decidedBy", 1)
+	}
+	if plain.Head != nil {
+		if matched, _ := regexp.MatchString(`^[0-9a-f]{40}$`, string(*plain.Head)); !matched {
+			return fmt.Errorf("field %s pattern match: must match %s", "Head", `^[0-9a-f]{40}$`)
+		}
+	}
+	if plain.Pull != nil && 9007199254740991 < *plain.Pull {
+		return fmt.Errorf("field %s: must be <= %v", "pull", 9007199254740991)
+	}
+	if plain.Pull != nil && 1 > *plain.Pull {
+		return fmt.Errorf("field %s: must be >= %v", "pull", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	*j = Tap(plain)
 	return nil
 }
 

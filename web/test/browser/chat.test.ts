@@ -387,3 +387,44 @@ test("what cannot be undone waits for a tap", async (t) => {
   assert.equal(refused.status, 403);
   assert.deepEqual(problems, []);
 });
+
+test("cards taller than the screen do not hide the owner's message and the answer", async (t) => {
+  await page.evaluate((id) => void (location.hash = `#chat/${id}`), crypto.randomUUID());
+  await shows("Ask how the work goes");
+  await field().fill("Merge many");
+  await button("Send").click();
+  await until(() => agent().said[0]?.text === "Merge many");
+  const { id } = agent().start;
+  const taps = new Taps({ url, token }, (conversation, text) => chat.note(conversation, text));
+  t.after(() => taps.close());
+  for (let n = 30; n < 38; n++) {
+    await tell({ pull: { number: n, title: `fix: ${n}`, by: "chief[bot]" } });
+    await use("ask_merge", { repo: "acme/web", pull: n }, (tap) => taps.watch(id, tap));
+  }
+  await agent().result();
+  await page.getByRole("article", { name: "Merge acme/web#37" }).waitFor({ timeout: 5_000 });
+  await field().fill("Now answer at length");
+  await button("Send").click();
+  await until(() => agent().said.some((m) => m.text === "Now answer at length"));
+  /** Whether the text lies inside the view of the conversation. */
+  const inView = (what: string) => page.evaluate((text) => {
+    let e = document.querySelector('[role="log"]')!.parentElement!;
+    while (e.scrollHeight <= e.clientHeight && e.parentElement) e = e.parentElement;
+    const v = e.getBoundingClientRect();
+    const r = [...document.querySelectorAll("p, div")].filter((x) => x.children.length === 0 && x.textContent === text).at(-1)?.getBoundingClientRect();
+    return r !== undefined && r.top >= v.top - 1 && r.bottom <= v.bottom + 1;
+  }, what);
+  await shows("Now answer at length");
+  await page.waitForFunction(() => document.body.innerText.includes("Now answer at length"));
+  assert.ok(await inView("Now answer at length"), "the message of the owner is hidden");
+  for (let i = 1; i <= 12; i++) {
+    await agent().words(`Reply ${i}.\n\n`);
+    await shows(`Reply ${i}.`);
+    await page.waitForFunction((text) => {
+      const r = [...document.querySelectorAll("p")].find((x) => x.textContent === text)?.getBoundingClientRect();
+      return r !== undefined && r.bottom <= innerHeight && r.top >= 0;
+    }, `Reply ${i}.`, { timeout: 5_000 });
+  }
+  await agent().result();
+  assert.deepEqual(problems, []);
+});

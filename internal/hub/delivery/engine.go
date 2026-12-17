@@ -573,17 +573,11 @@ func (e *Engine) reopen(ctx context.Context, id, note, changeID string, steered 
 		if err != nil {
 			return nil, err
 		}
-		head, err := e.GitHub.Head(limited, d.Approval.Repo, Branch(d))
-		if err != nil {
-			return nil, fmt.Errorf("look at the branch: %w", err)
-		}
-		had := d.Head != "" || slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head != "" })
-		if head == "" && had {
-			return nil, ErrBranchGone
-		}
+		// The pull request is read first: GitHub can delete the branch of one that it merged, and that is the reason to give.
+		var pull *Pull
 		if d.Pull != 0 {
-			pull, err := e.GitHub.Pull(limited, d.Approval.Repo, Branch(d), d.Pull)
-			if err != nil {
+			var err error
+			if pull, err = e.GitHub.Pull(limited, d.Approval.Repo, Branch(d), d.Pull); err != nil {
 				return nil, fmt.Errorf("look at the pull request: %w", err)
 			}
 			if pull == nil {
@@ -592,13 +586,33 @@ func (e *Engine) reopen(ctx context.Context, id, note, changeID string, steered 
 			if pull.State == PullMerged {
 				return nil, ErrPullMerged
 			}
-			if pull.State == PullClosed {
-				// Asked again after a stop right here, GitHub shows it open and nothing is done twice.
-				if err := e.GitHub.ReopenPull(limited, d.Approval.Repo, d.Pull); err != nil {
+		}
+		head, err := e.GitHub.Head(limited, d.Approval.Repo, Branch(d))
+		if err != nil {
+			return nil, fmt.Errorf("look at the branch: %w", err)
+		}
+		had := d.Head != "" || slices.ContainsFunc(results, func(r store.DeliveryResult) bool { return r.Head != "" })
+		if head == "" && had {
+			return nil, ErrBranchGone
+		}
+		if pull != nil && pull.State == PullClosed {
+			// Asked again after a stop right here, GitHub shows it open and nothing is done twice.
+			if err := e.GitHub.ReopenPull(limited, d.Approval.Repo, d.Pull); err != nil {
+				// GitHub can have done it and lost the answer: what it shows now decides.
+				again, lookErr := e.GitHub.Pull(limited, d.Approval.Repo, Branch(d), d.Pull)
+				if lookErr != nil || again == nil || again.State != PullOpen {
 					return nil, fmt.Errorf("GitHub does not open pull request %d again: %w", d.Pull, err)
 				}
+				pull = again
 			}
 		}
+		// The label must be off before the work starts again: a delivery that was cancelled while it was ready still has it.
+		if pull != nil && pull.Ready {
+			if err := e.GitHub.HideReady(limited, d.Approval.Repo, d.Pull); err != nil {
+				return nil, fmt.Errorf("take the label from pull request %d: %w", d.Pull, err)
+			}
+		}
+		d.Labelled = false
 		d.Findings = append(d.Findings, runner.Finding{Title: "From the owner", Detail: note})
 		d.Round, d.Tries, d.Steered = 0, 0, d.Steered || steered
 		if head == "" {
@@ -608,10 +622,8 @@ func (e *Engine) reopen(ctx context.Context, id, note, changeID string, steered 
 			return e.code(d), nil
 		}
 		// The newest commit of the branch can be one that nobody reported, which is then handled as such.
+		// The head that was read above is the one to start from: a push since then is found by the next step.
 		var evidence []store.DeliveryResult
-		if d, evidence, err = e.found(limited, d, ""); err != nil {
-			return nil, fmt.Errorf("look at the branch: %w", err)
-		}
 		if d.Head != head {
 			d, evidence = unknown(d, results, head)
 		} else {

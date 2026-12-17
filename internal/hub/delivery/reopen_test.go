@@ -388,3 +388,56 @@ func TestReopenOnceAndLast(t *testing.T) {
 		t.Errorf("order %v, want the second one first", ids)
 	}
 }
+
+// GitHub opens the pull request and the answer is lost: the Hub looks again and goes on, so the owner is not refused with a pull request that is open.
+func TestReopenWithALostAnswer(t *testing.T) {
+	w := newWorld(t)
+	id := w.over(true)
+	w.gh.pulls[0].State = delivery.PullClosed
+	w.gh.lostReopen = true
+	if _, err := w.engine.Reopen(ctx, id, "Again.", newID()); err != nil {
+		t.Fatal(err)
+	}
+	if w.gh.pulls[0].State != delivery.PullOpen || w.get(id).State == cancelled || w.get(id).State == closed {
+		t.Errorf("pull request %s, delivery %s", w.gh.pulls[0].State, w.get(id).State)
+	}
+	w.run(id, ready)
+}
+
+// A pull request that GitHub merged can have lost its branch: the owner is told that it was merged.
+func TestReopenAMergedPullRequestWithoutBranch(t *testing.T) {
+	w := newWorld(t)
+	id := w.over(true)
+	w.gh.pulls[0].State = delivery.PullMerged
+	delete(w.gh.heads, w.gh.branches[0])
+	w.refused(id, delivery.ErrPullMerged, "Again.")
+}
+
+// A delivery that was cancelled while it was ready has the label: it is off before the coder works again.
+func TestReopenTakesTheLabelOff(t *testing.T) {
+	w := newWorld(t)
+	id := w.over(true)
+	if !w.gh.pulls[0].Ready {
+		t.Fatal("the pull request has no label to take off")
+	}
+	if _, err := w.engine.Reopen(ctx, id, "Again.", newID()); err != nil {
+		t.Fatal(err)
+	}
+	if w.gh.pulls[0].Ready || w.get(id).Labelled {
+		t.Errorf("the label is on while the coder works: %+v", *w.gh.pulls[0])
+	}
+}
+
+// A push between the two looks at the branch is not what the coder starts from: the one that was read is, and the next step finds the other.
+func TestReopenWithAPushWhileLooking(t *testing.T) {
+	w := newWorld(t)
+	id := w.over(true)
+	first := w.push(w.gh.branches[0])
+	w.gh.afterHead = func() { w.push(w.gh.branches[0]) }
+	if _, err := w.engine.Reopen(ctx, id, "Again.", newID()); err != nil {
+		t.Fatal(err)
+	}
+	if d := w.get(id); d.Head != first {
+		t.Errorf("the coder starts from %s, not from %s", d.Head, first)
+	}
+}

@@ -316,6 +316,8 @@ type github struct {
 	down        bool
 	ops         []string // each change that was made at GitHub
 	noReopen    string   // why GitHub does not open a pull request again
+	lostReopen  bool     // GitHub opens it, and the answer is lost
+	afterHead   func()   // runs once, right after a look at the head of a branch
 	issueClosed bool
 	files       []delivery.File
 	message     string   // of the last merge
@@ -414,6 +416,10 @@ func (g *github) ReopenPull(_ context.Context, _ string, number int) error {
 			return errors.New("the pull request is merged")
 		}
 		p.State = delivery.PullOpen
+		if g.lostReopen {
+			g.lostReopen = false
+			return errors.New("the answer is lost")
+		}
 		return nil
 	})
 }
@@ -463,7 +469,12 @@ func (g *github) Head(_ context.Context, _, branch string) (string, error) {
 	if g.hidden {
 		return g.old, nil
 	}
-	return g.heads[branch], nil
+	head := g.heads[branch]
+	if f := g.afterHead; f != nil {
+		g.afterHead = nil
+		f()
+	}
+	return head, nil
 }
 
 func (g *github) CI(ctx context.Context, repo string, number int, commit string) (delivery.CI, error) {

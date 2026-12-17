@@ -442,6 +442,16 @@ web app is not at this address. 404: there is no such file, or this `hubd` was b
 
 The endpoints below `/v1/chat` are for a paired browser and pass the chat with [the chief's service](chief-session.md#between-the-page-and-the-service) on. The Hub stores nothing of it.
 
+The endpoints below `/v1/github` and `/v1/git` are for the token of the kind `chief`, and for the repositories of projects ([GitHub](chief-session.md#github)):
+
+| Request | Answer |
+| --- | --- |
+| `POST /v1/github/{owner}/{repo}/access` | 200 with a `GitAccess`, whose token pushes and merges nothing |
+| `GET /v1/git/{owner}/{repo}/info/refs?service=git-receive-pack` | what git asks before a push, from GitHub. 403 for a fetch |
+| `POST /v1/git/{owner}/{repo}/git-receive-pack` | the push. Git shows the reason when a branch is refused. 403: it is no push of git |
+
+404: no project has the repository, or the Hub moves no deliveries. 502: GitHub gives no access, or refuses. The last two take the token as the password of any user, as git sends it. Without one they answer 401.
+
 The endpoints below `/v1/chief` are for a paired browser, and those below `/v1/runner/chief` for a runner
 that was registered with `-chief`. [Chief](chief.md#a-turn) has them all, with their answers. The Hub gives each question to one
 runner at a time, beside the scheduler: it is no task, takes no slot, and goes on during a drain. Without

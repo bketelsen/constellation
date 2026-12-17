@@ -7,6 +7,21 @@ import (
 	"github.com/bketelsen/constellation/pkg/schema/runner"
 )
 
+// The chief's token may write issues and pull requests, and nothing with which one can merge or push.
+func TestChiefAccess(t *testing.T) {
+	s, app := newServer(t)
+	s.answers["GET /users/robot[bot]"] = answer{200, nil, map[string]any{"id": 42}}
+	for _, push := range []bool{false, true} {
+		if got, err := app.ChiefAccess(ctx, repo, push); err != nil || got.Token == "" {
+			t.Errorf("got %+v, %v", got, err)
+		}
+	}
+	// The server takes the first one for the Hub's own, whose rights it has.
+	if want := []string{"map[contents:write]"}; !slices.Equal(s.access, want) || s.tokens != 2 {
+		t.Errorf("rights %q", s.access)
+	}
+}
+
 // Each runner gets a token of its own with only the rights that it needs. The Hub does
 // not use it, and does not give its own one away.
 func TestAccess(t *testing.T) {

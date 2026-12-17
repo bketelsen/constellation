@@ -26,6 +26,8 @@ export interface Settings {
   job: string;
   /** The Hub that it operates. Without it, it only talks. */
   hub?: Hub;
+  /** What its programs get beside the environment of the service. */
+  env?: Record<string, string>;
   log(line: string): void;
 }
 
@@ -36,6 +38,7 @@ export function options(start: Start, known: boolean, settings: Settings): Optio
     ...(known ? { resume: start.id } : { sessionId: start.id }),
     model: start.model,
     cwd: settings.folder,
+    ...(settings.env ? { env: { ...process.env, ...settings.env } } : {}),
     ...(settings.claude ? { pathToClaudeCodeExecutable: settings.claude } : {}),
     ...(hub
       ? {

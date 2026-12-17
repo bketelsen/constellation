@@ -4,6 +4,7 @@
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { claude } from "./agent.ts";
 import { Chat } from "./chat.ts";
+import { install, signIns } from "./github.ts";
 import { job } from "./job.ts";
 import { serve } from "./server.ts";
 
@@ -27,11 +28,11 @@ const chat = new Chat({
   folder: `${home}/conversations`,
   model: process.env.CHIEF_MODEL || "opus",
   now: () => new Date(),
-  start: (start) => claude(start, { folder, job, log, ...(program ? { claude: program } : {}), ...(hub ? { hub } : {}) }),
+  start: (start) => claude(start, { folder, job, log, ...(program ? { claude: program } : {}), ...(hub ? { hub, env: install(`${home}/bin`, socket, hub, process.env) } : {}) }),
   log,
 });
 rmSync(socket, { force: true }); // of a service that was killed
-const server = serve(chat, log);
+const server = serve(chat, log, hub && signIns(hub, () => new Date()));
 server.listen(socket, () => {
   chmodSync(socket, 0o660); // the folder says who gets here
   chat.recover();

@@ -218,6 +218,11 @@
       "why": "auth: the session with a shell on the Hub's machine, what it may do without asking, and who can talk with it"
     },
     {
+      "glob": "internal/hub/chiefgit.go",
+      "level": "L1",
+      "why": "auth: which token of GitHub the chief gets, and which branches the Hub pushes for it with a right that could also merge"
+    },
+    {
       "glob": "internal/hub/chat.go",
       "level": "L1",
       "why": "auth: what a browser gets from the chief's service, which the Hub does not trust, and who may talk with it"

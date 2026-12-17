@@ -14,6 +14,14 @@ var (
 	pushPermissions = map[string]string{"contents": "write", "workflows": "write"}
 )
 
+// What the chief gets (ADR-0035): the rights of the Hub itself. They merge nothing: that takes the right to write contents, as a push
+// does. So the Hub keeps chiefPush for itself and pushes for the chief. It cannot change a workflow, which could do with the
+// repository what its own token may.
+var (
+	chiefPermissions = hubPermissions
+	chiefPush        = map[string]string{"contents": "write"}
+)
+
 var errNoAccount = errors.New("GitHub does not name the App's account")
 
 // self is the App's own account, which the commits of agents are by.
@@ -24,6 +32,21 @@ type self struct {
 // Access gives a runner access to one repository, to read it or also to push to it
 // (ADR-0020). Each call makes a new token. Nothing keeps it.
 func (a *App) Access(ctx context.Context, repo string, push bool) (runner.GitAccess, error) {
+	if push {
+		return a.access(ctx, repo, pushPermissions)
+	}
+	return a.access(ctx, repo, readPermissions)
+}
+
+// ChiefAccess is for the chief, as Access is for a runner. The one with push is only for the Hub.
+func (a *App) ChiefAccess(ctx context.Context, repo string, push bool) (runner.GitAccess, error) {
+	if push {
+		return a.access(ctx, repo, chiefPush)
+	}
+	return a.access(ctx, repo, chiefPermissions)
+}
+
+func (a *App) access(ctx context.Context, repo string, permissions map[string]string) (runner.GitAccess, error) {
 	_, name, err := split(repo)
 	if err != nil {
 		return runner.GitAccess{}, err
@@ -31,10 +54,6 @@ func (a *App) Access(ctx context.Context, repo string, push bool) (runner.GitAcc
 	proof, err := a.proof()
 	if err != nil {
 		return runner.GitAccess{}, err
-	}
-	permissions := readPermissions
-	if push {
-		permissions = pushPermissions
 	}
 	t, err := a.mint(ctx, proof, repo, name, permissions)
 	if err != nil {

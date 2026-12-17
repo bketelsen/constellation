@@ -3,7 +3,8 @@
 Living document. Rationale:
 [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md) (what it is and may do),
 [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md) (the page),
-[ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (browsers).
+[ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (browsers),
+[ADR-0037](../adr/0037-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md) (taking a delivery up again).
 Contracts: [api.schema.json](../../schema/api.schema.json), the types that begin with `Chat`.
 
 **Built, and not yet in use.** There is a chat with a session of Claude that operates the Hub, opens pull requests of its own, and asks the owner for a tap, and it [can be installed](deployment.md#the-chief-session). No production Hub has it yet. The [chief of ADR-0030](chief.md) goes when the owner has used this one, see [step 6](#steps).
@@ -94,7 +95,7 @@ The session has all tools of Claude Code, and the server `constellation` with th
 | Tools | What they do |
 | --- | --- |
 | read | the home page, deliveries with findings, the transcripts of their tasks, issues, projects, runners, merge rules |
-| work | start an issue, stop, retry with a note, put one first, refine, pause the Hub |
+| work | start an issue, stop, retry with a note, take a cancelled or closed delivery up again with a note (`reopen_delivery`), put one first, refine, pause the Hub |
 | issues | open one, which starts it, and change its text as [a refinement does](chief.md#refining-an-issue) |
 | projects | add and change one. What [weakens a project](hub-core.md#projects) waits for a tap |
 | ask for a tap | [merge a pull request, set or end a merge rule](#what-needs-a-tap) |
@@ -104,7 +105,7 @@ log has the name of the token.
 
 - **What the token opens** is named beside each endpoint in [`hub.go`](../../internal/hub/hub.go), and a test has the whole list: nothing that approves, merges, sets a merge rule, or
   pairs a browser. It only can ask for those. An endpoint that is added later is closed to it.
-- **What the chief starts** is marked. No [merge rule](deliveries.md#merging-by-a-rule) merges it, and neither a delivery that the chief has let go on, also when a rule had begun to merge it.
+- **What the chief starts** is marked. No [merge rule](deliveries.md#merging-by-a-rule) merges it, and neither a delivery that the chief has let go on, also when a rule had begun to merge it, nor one that it has taken up again with `reopen_delivery`. That tool needs a note, as a [reopen](deliveries.md#who-may-start-retry-and-cancel) does. The [old chief](chief.md) of ADR-0030 has no such tool.
 - **An answer that gets lost:** the tool asks again with the same id, as a page does, and the Hub does it once. After 4 tries it says that nobody knows. A pause is sent once, because a second one would begin anew.
 - **A change of a project** that needs an approval waits on the home page, and the tool says so.
 
@@ -205,7 +206,7 @@ Each is a pull request or a few, and leaves something that works.
 
 ## References
 
-- Rationale: [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
+- Rationale: [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0037](../adr/0037-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md), [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json)
 - Beside it: [Chief](chief.md) (the one until then), [Web app](web-app.md), [Hub core](hub-core.md), [Deployment](deployment.md)
 - Built in: [Roadmap, Phase 5](../plans/roadmap.md#phase-5--the-chief)

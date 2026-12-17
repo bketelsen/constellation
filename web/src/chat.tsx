@@ -2,7 +2,7 @@
 // shown as text (docs/design/chief-session.md).
 import type { Chat, ChatEvent } from "@constellation/schema/api";
 import { ArrowUpIcon, HistoryIcon, PlusIcon, SquareIcon, TerminalIcon } from "lucide-react";
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -10,11 +10,14 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } fro
 import { Message, MessageContent } from "@/components/ui/message";
 import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from "@/components/ui/message-scroller";
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
+import type { Actions } from "./actions.ts";
 import { clock } from "./card.tsx";
 import { type Call, Conversation, type Item, about, shown as input } from "./chat.ts";
 import { Refused } from "./frame.tsx";
 import { change } from "./hub.ts";
+import { Proposals } from "./proposals.tsx";
 import { follow } from "./sse.ts";
+import { Taps } from "./taps.tsx";
 import type { Shown } from "./view.ts";
 import { clean } from "./words.ts";
 
@@ -27,7 +30,7 @@ interface Sent {
 const resend = 5_000;
 const patience = 15_000;
 
-export function ChatPage({ shown, id, notice, ask }: { shown: Shown<Chat>; id: string; notice: string | undefined; ask: () => void }) {
+export function ChatPage({ shown, id, notice, actions, ask }: { shown: Shown<Chat>; id: string; notice: string | undefined; actions: Actions; ask: () => void }) {
   if (shown.refused) return <div className="page mx-auto max-w-[46rem] p-4"><Refused {...shown.refused} missing="This Hub has no service of the chief" Heading="h1" /></div>;
   const state = shown.value?.state;
   return (
@@ -44,7 +47,14 @@ export function ChatPage({ shown, id, notice, ask }: { shown: Shown<Chat>; id: s
         {!shown.fresh && <p className={note}>{shown.asked === undefined ? "Asking the Hub." : `Not connected to the chief. This is from ${clock(shown.asked)}.`}</p>}
         {state?.limit && state.limit.status !== "allowed" && <p className={note}>{limit(state.limit)}</p>}
       </div>
-      {id && <Talk key={id} id={id} known={state?.conversations.some((c) => c.id === id) ?? false} elsewhere={state?.works !== undefined && state.works !== id ? state.works : undefined} ask={ask} />}
+      {id && <Talk key={id} id={id} known={state?.conversations.some((c) => c.id === id) ?? false} elsewhere={state?.works !== undefined && state.works !== id ? state.works : undefined} ask={ask}>
+        {shown.value && (shown.value.taps || shown.value.proposals) && (
+          <div className="page waits">
+            <Taps list={shown.value.taps ?? []} now={shown.fresh ? shown.value.at : undefined} actions={actions} />
+            <Proposals list={shown.value.proposals ?? []} now={shown.fresh ? shown.value.at : undefined} />
+          </div>
+        )}
+      </Talk>}
     </div>
   );
 }
@@ -97,7 +107,8 @@ function Others({ state, id }: { state: Chat["state"] | undefined; id: string })
   );
 }
 
-function Talk({ id, known, elsewhere, ask }: { id: string; known: boolean; elsewhere: string | undefined; ask: () => void }) {
+/** The children come after what was said: what waits for the owner. */
+function Talk({ id, known, elsewhere, ask, children }: { id: string; known: boolean; elsewhere: string | undefined; ask: () => void; children: ReactNode }) {
   const [, draw] = useState(0);
   const again = () => draw((n) => n + 1);
   const conversation = useRef(new Conversation()).current;
@@ -126,7 +137,7 @@ function Talk({ id, known, elsewhere, ask }: { id: string; known: boolean; elsew
       event: (data: string) => {
         const event = JSON.parse(data) as ChatEvent;
         conversation.apply(event);
-        if (event.kind === "message" || event.kind === "turn") ask();
+        if (event.kind === "message" || event.kind === "note" || event.kind === "turn" || (event.kind === "result" && conversation.asks(event.id))) ask();
         soon();
       },
       passing: (name: string, data: string) => {
@@ -198,10 +209,11 @@ function Talk({ id, known, elsewhere, ask }: { id: string; known: boolean; elsew
               {conversation.items.map((item) => <MessageScrollerItem key={item.key} scrollAnchor={item.kind === "message"}><Part item={item} calls={item.kind === "calls" ? item.calls.length + item.calls.filter((c) => c.result).length : 0} works={conversation.works} /></MessageScrollerItem>)}
               {conversation.draft && <MessageScrollerItem key="draft"><Words text={conversation.draft} /></MessageScrollerItem>}
               {waiting.map((m) => <MessageScrollerItem key={m.id} scrollAnchor><Mine text={m.text} waits /></MessageScrollerItem>)}
+              {children && <MessageScrollerItem key="waits">{children}</MessageScrollerItem>}
               {conversation.works && !conversation.draft && <MessageScrollerItem key="works"><TraceLine status="running" role="status"><TraceTitle>Works</TraceTitle></TraceLine></MessageScrollerItem>}
             </MessageScrollerContent>
           </MessageScrollerViewport>
-          <MessageScrollerButton size="icon-lg" />
+          <MessageScrollerButton size="icon-lg" className="size-11" />
         </MessageScroller>
       </MessageScrollerProvider>
       <div className="px-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
@@ -269,6 +281,7 @@ const ends = { stopped: "You stopped it", interrupted: "The service of the chief
 const Part = memo(function Part({ item, works }: { item: Item; /** It grows with each call and each result. */ calls: number; works: boolean }) {
   if (item.kind === "message") return <Mine text={item.text} />;
   if (item.kind === "text") return <Words text={item.text} />;
+  if (item.kind === "note") return <p className="text-sm text-muted-foreground">{clean(item.text)}</p>;
   if (item.kind === "end") return <p className={item.outcome === "failed" ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{ends[item.outcome]}{item.outcome === "failed" && item.text ? `: ${clean(item.text)}` : "."}</p>;
   return <Trace>{item.calls.map((c) => <Step key={c.id} call={c} works={works} />)}</Trace>;
 });

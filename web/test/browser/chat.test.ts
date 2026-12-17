@@ -11,6 +11,7 @@ import { type Browser, type Page, chromium } from "playwright-core";
 import { Chat } from "../../../chief/src/chat.ts";
 import { now, tools } from "../../../chief/src/hub.ts";
 import { serve } from "../../../chief/src/server.ts";
+import { Taps } from "../../../chief/src/taps.ts";
 import { Fake } from "../../../chief/test/fake.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "constellation-chat-"));
@@ -41,8 +42,8 @@ async function tell(command: object): Promise<void> {
 }
 
 /** Uses a tool of the chief, as its session does. */
-async function use(name: string, input: object = {}): Promise<{ text: string; failed: boolean }> {
-  const found = tools({ url, token }, () => new Date()).find((t) => t.name === name);
+async function use(name: string, input: object = {}, asked?: (tap: string) => void): Promise<{ text: string; failed: boolean }> {
+  const found = tools({ url, token }, () => new Date(), asked).find((t) => t.name === name);
   assert.ok(found, name);
   const { content, isError } = (await found.handler(input as never, {})) as { content: { text: string }[]; isError?: boolean };
   return { text: content[0]!.text, failed: isError ?? false };
@@ -62,9 +63,10 @@ function down(): void {
   chat.close();
 }
 
-/** On a phone nothing is wider than the screen, and a finger can hit each thing. */
+/** On a phone, when nothing moves any more, nothing is wider than the screen, and a finger can hit each thing. */
 async function fits(): Promise<void> {
-  const wrong = await page.evaluate(() => {
+  const wrong = await page.evaluate(async () => {
+    await Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})));
     const found = document.documentElement.scrollWidth > innerWidth ? [`the page is ${document.documentElement.scrollWidth} px wide`] : [];
     for (const e of document.querySelectorAll("header a, header button, header summary, header select, button")) {
       const { height, width } = e.getBoundingClientRect();
@@ -271,5 +273,64 @@ test("the chief operates the Hub with its tools", async () => {
   assert.equal((await read("home")).drain.on, true);
   await read("resume");
   for (const name of ["list_deliveries", "list_runners", "list_merge_rules"]) await read(name);
+  assert.deepEqual(problems, []);
+});
+
+test("what cannot be undone waits for a tap", async (t) => {
+  await page.evaluate((id) => void (location.hash = `#chat/${id}`), crypto.randomUUID());
+  await shows("Ask how the work goes");
+  await field().fill("Merge 12");
+  await button("Send").click();
+  await until(() => agent().said[0]?.text === "Merge 12");
+  const { id } = agent().start;
+  const taps = new Taps({ url, token }, (conversation, text) => chat.note(conversation, text));
+  t.after(() => taps.close());
+  await tell({ pull: { number: 12, title: "fix: the menu", by: "chief[bot]" } });
+  // As the session does it: the call, what the Hub answers, and the end of the turn.
+  const ask = async (call: string, name: string, input: object) => {
+    await agent().tool(call, `mcp__constellation__${name}`, input);
+    const { text, failed } = await use(name, input, (tap) => taps.watch(id, tap));
+    await agent().returns(call, text, failed);
+    await agent().result();
+    return text;
+  };
+  assert.match(await ask("m1", "ask_merge", { repo: "acme/web", pull: 12 }), /Nothing has happened yet/);
+  const card = page.getByRole("article", { name: "Merge acme/web#12" });
+  await card.getByText("Not yet: a check has failed.").waitFor({ timeout: 5_000 });
+  assert.equal(await card.getByRole("button", { name: "Merge" }).isDisabled(), true);
+  // The card asks again by itself.
+  await tell({ pull: { number: 12, title: "fix: the menu", by: "chief[bot]", passed: true } });
+  await page.clock.runFor(20_000);
+  await card.getByText("L2, 3 files, +120 −8, checks passed").waitFor({ timeout: 5_000 });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tap.png` });
+  await fits();
+  assert.match(await now({ url, token }, () => new Date()), /It waits for the owner: the merge of acme\/web#12/);
+  await taps.look();
+  assert.equal(agent().said.length, 1);
+  await card.getByRole("button", { name: "Merge" }).click();
+  await card.waitFor({ state: "detached", timeout: 5_000 });
+  await taps.look();
+  await shows("The owner tapped yes, and it is done: the merge of acme/web#12");
+  assert.match(agent().said[1]!.text, /^\(From the service, not from the owner:\) The owner tapped yes/);
+  await agent().text("It is merged.");
+  await agent().result();
+
+  // A rule, which the owner does not want. They answer on the home page.
+  await ask("m2", "ask_merge_rule", { repo: "acme/web", base: "main", upTo: "L4" });
+  await page.getByRole("link", { name: "← Constellation" }).click();
+  await page.locator("header").getByText("Merge rules").or(page.locator(".summary")).first().waitFor({ timeout: 5_000 });
+  const rule = page.getByRole("article", { name: "Merge rule of acme/web" });
+  await rule.getByText("From now on the Hub merges L4 without asking you").waitFor({ timeout: 5_000 });
+  await rule.getByText("Now it merges nothing by itself.").waitFor({ timeout: 5_000 });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tap-home.png` });
+  await rule.getByRole("button", { name: "No" }).click();
+  await rule.waitFor({ state: "detached", timeout: 5_000 });
+  await taps.look();
+  assert.match(agent().said.at(-1)!.text, /The owner said no[^]*the merge rule for main/);
+  await agent().result();
+  // The Hub refuses the token of the chief, whatever it sends.
+  const { taps: all } = await (await fetch(`${url}/v1/taps`, { headers: { Authorization: `Bearer ${token}` } })).json() as { taps: { id: string }[] };
+  const refused = await fetch(`${url}/v1/taps/${all[0]!.id}/approve`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}" });
+  assert.equal(refused.status, 403);
   assert.deepEqual(problems, []);
 });

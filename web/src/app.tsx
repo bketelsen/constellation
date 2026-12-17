@@ -115,7 +115,7 @@ function open(): void {
         // Without a name it is the conversation that works, or the newest, or a new one.
         const state = shown.value?.state;
         there ||= state ? (state.works ?? state.conversations[0]?.id ?? crypto.randomUUID()) : "";
-        return <ChatPage shown={shown} id={there} notice={notice} ask={() => view?.ask()} />;
+        return <ChatPage shown={shown} id={there} notice={notice} actions={actions} ask={() => view?.ask()} />;
       },
       () => "Chief",
     );
@@ -159,7 +159,7 @@ function open(): void {
       (value) => {
         const waiting = groups(value).needsYou.length;
         badge(waiting); // as a notification sets it, which counts deliveries only
-        const needs = waiting + (value.proposals?.length ?? 0);
+        const needs = waiting + (value.proposals?.length ?? 0) + (value.taps?.length ?? 0);
         return needs > 0 ? `(${needs}) Constellation` : "Constellation";
       },
     );

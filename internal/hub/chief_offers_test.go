@@ -78,8 +78,7 @@ func TestAStartKeepsItsRepository(t *testing.T) {
 	p, err := a.db.Project(context.Background(), "web", 0)
 	a.ok(err)
 	p.Spec.Repo = "https://github.com/acme/new"
-	_, _, err = a.db.ApplyProject(context.Background(), p.Spec, "ann", "")
-	a.ok(err)
+	a.apply(p.Spec)
 	_, _, err = a.db.Admit(context.Background(), store.Approval{Key: "other", By: "ann", Project: "web", Repo: "acme/new", Issue: 8, Title: "Other"}, a.clock.Now().Add(time.Hour))
 	a.ok(err)
 	if got := a.chief().Turns[0].Offers[0]; !got.Open || got.Delivery != nil || *got.Repo != "acme/web" {

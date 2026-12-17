@@ -20,6 +20,9 @@ export function entries(message: SDKMessage): Entry[] {
   return all;
 }
 
+/** Whether Claude did not take the sign-in. */
+export const signedOut = (message: SDKMessage) => message.type === "assistant" && (message.error === "authentication_failed" || message.error === "oauth_org_not_allowed");
+
 /** The words that were written since the last message, in the answer itself. */
 export function written(message: SDKMessage): string {
   if (message.type !== "stream_event" || message.parent_tool_use_id !== null) return "";

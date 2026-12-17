@@ -83,7 +83,12 @@ async function answer(chat: Chat, request: IncomingMessage, response: ServerResp
       break;
     case "POST /sign-in": {
       const asked = await body(request);
-      const found = typeof asked.host === "string" && typeof asked.path === "string" ? await signIn?.(asked.host, asked.path) : undefined;
+      const found =
+        typeof asked.host === "string" && typeof asked.path === "string"
+          ? await signIn?.(asked.host, asked.path).catch((error: unknown) => {
+              throw new Refused(502, String(error instanceof Error ? error.message : error)); // what the Hub says, for the shell that asks
+            })
+          : undefined;
       if (!found) throw new Refused(404, "there is no sign-in for this");
       return void response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(found));
     }

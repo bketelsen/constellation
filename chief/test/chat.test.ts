@@ -149,6 +149,13 @@ test("failures", async (t) => {
   chat.message(one, { id: "c", text: "Go" });
   await agents[1]!.send(undefined);
   assert.deepEqual(page.short().filter((e) => e.startsWith("turn")), ["turn You have reached your limit", "turn claude is not there", "turn the session has ended"]);
+  // Without a sign-in the owner reads how to get one, and the next message looks for it again.
+  chat.message(one, { id: "s", text: "Go" });
+  await agents[2]!.send({ type: "assistant", parent_tool_use_id: null, error: "authentication_failed", message: { content: [{ type: "text", text: "Please run /login" }] } });
+  await agents[2]!.result({ is_error: true, result: "Please run /login" });
+  assert.match(page.short().at(-1)!, /^turn Claude does not know the chief: [^]*chief-start sign-in$/);
+  assert.equal(page.short().some((e) => e.includes("/login")), false);
+  assert.equal(agents.splice(2, 1)[0]!.closed, true);
   // One that ends while it does nothing is no failure.
   chat.message(one, { id: "d", text: "Go" });
   await agents[2]!.result();

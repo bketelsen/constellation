@@ -57,7 +57,7 @@ test("git and gh sign in with what the service gives them", async (t) => {
   assert.equal(await run("git", ["remote", "get-url", "--push", "origin"], "", work), "0 http://127.0.0.1:8484/v1/git/acme/web.git");
   assert.equal(await run("gh", ["pr", "list"], "", work), "3 ghs_2 gh-config pr list");
   assert.equal(await run("gh", ["pr", "list", "-R", "acme/web"]), "3 ghs_2 gh-config pr list -R acme/web");
-  assert.match(await run("gh", ["pr", "list", "-R", "other/x"]), /the chief's service gives no sign-in/);
+  assert.match(await run("gh", ["pr", "list", "-R", "other/x"]), /the chief's service gives no sign-in: 404 no project has it/);
   assert.equal(await run("gh", ["version"]), "3 none gh-config version");
 });
 

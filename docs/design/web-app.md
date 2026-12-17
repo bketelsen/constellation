@@ -45,6 +45,9 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
 | Other pull requests | Open ones that no open delivery has, in the repository of each project | those that need a review, then the others, each oldest first |
 | Recent | The last 10 that have ended | newest first |
 
+- **Refining** is a short list below "Needs you", and is there only when an agent [refines an issue](chief.md#refining-an-issue):
+  its title, and whether the agent works, asks or has a draft. It does not count as work that needs the owner, and the
+  list of open issues says the same beside the issue.
 - A card has the repository, the issue, the title, and one sentence about the state. A ready
   one links straight to the pull request, and says why the Hub has not merged it when a rule would have. A stopped one shows the reason in full, because the
   reason is what the owner has to decide on.
@@ -132,8 +135,10 @@ repository, its title and its text, and the owner starts exactly that:
   from before an update of the Hub can have a digest of another form: its start is refused, and the
   page loads itself again with the issue as it is now.
 
-**Planned:** a button "Refine" beside the start, for an issue that says too little
-([Chief](chief.md#refining-an-issue)).
+- **"Refine this first"** is for an issue that says too little. It leads to a page of its own, at `/#refine/<id>`, where
+  an agent that has read the code asks questions and writes a draft
+  ([Chief](chief.md#refining-an-issue)). It reads only what the Hub has stored, so it follows the events. The owner's tap there changes the issue at GitHub, and starts it if they want. A title or a text that
+  the owner has changed stays in the tab until then, and characters that nobody sees are shown in the fields as they are in all texts.
 
 **Other actions:**
 
@@ -295,7 +300,7 @@ Each is a pull request or a few, and leaves something that works.
 
 ## References
 
-- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
+- Rationale: [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Chief](chief.md), the chat of Phase 5
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

@@ -1188,6 +1188,92 @@ test("the owner lets the Hub merge, and stops it", async () => {
   await same();
 });
 
+test("the owner refines an issue with an agent, and starts exactly what is on the screen", async () => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const issue = async (n: number) => page.evaluate(async (n) => (await (await fetch(`/v1/issues/web/${n}`)).json()) as { title: string; body: string }, n);
+  await tell({ issue: { number: 30, title: "Menu", body: "Menu broken" } });
+  await page.evaluate(() => void (location.hash = "issue/web/30"));
+  await button("Refine this first").click();
+  await shows("The agent works on it.");
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await fits("a refinement that works");
+  await tell({ refine: { asks: "On a tap,\nor on Escape too?" } });
+  await shows("or on Escape too?");
+  assert.equal(await button("Send").isDisabled(), true);
+  await page.evaluate(() => void (location.hash = ""));
+  await page.getByRole("link", { name: "Menu", exact: true }).click();
+  await page.getByLabel("Your answer").fill("On both.");
+  await button("Send").click();
+  await shows("The agent works on it.");
+  await tell({ refine: { fail: "the model is away" } });
+  await shows("This brought nothing: the model is away");
+  await button("Try again").click();
+  await shows("The agent works on it.");
+  const text = "The menu closes on a tap outside of it and on Escape.\n\nDone when a test shows both.";
+  await tell({ refine: { title: "Close the menu", text } });
+  await shows("There is a draft for you to read.");
+  const field = page.getByLabel("Text. The agent wrote it");
+  assert.equal(await field.inputValue(), text);
+  await shows("> Menu broken");
+  await fits("a draft");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/refine.png`, fullPage: true });
+  assert.deepEqual([(await issue(30)).title, await field.evaluate((e) => e.scrollHeight <= e.clientHeight + 2)], ["Menu", true]);
+
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+
+  // What the owner has written stays when the page is loaded again, and hides nothing.
+  await field.fill(`${text} \u202eNot by itself.`);
+  await page.reload();
+  assert.equal(await field.inputValue(), `${text} \\u202eNot by itself.`);
+  await field.fill(`${text} Not by itself.`);
+
+  // The next draft has no words of the one before, and those of the owner stay to be read.
+  await shows("The agent does not get what you changed in the draft.");
+  await page.getByLabel("Or say what the agent should change").fill("Shorter.");
+  await button("Send").click();
+  await shows("The agent works on it.");
+  await tell({ refine: { title: "Close the menu", text: "It closes on a tap and on Escape." } });
+  await page.locator("summary", { hasText: "An earlier draft, as you changed it: Close the menu" }).click();
+  await shows("Done when a test shows both. Not by itself.");
+  assert.equal(await field.inputValue(), "It closes on a tap and on Escape.");
+
+  // The answer of GitHub gets lost, and later that of the Hub is the one that counts.
+  await tell({ lose: true });
+  await button("Update and start").click();
+  await shows("The Hub has not answered yet.");
+  await page.clock.runFor(6_000);
+  await shows("The issue has the new text.");
+  await page.getByRole("link", { name: "Close the menu", exact: true }).waitFor({ timeout: 5_000 });
+  assert.deepEqual([await button("Update and start").count(), await button("Stop refining").count()], [0, 0]);
+  const now = await issue(30);
+  assert.deepEqual([now.title, now.body], ["Close the menu", "It closes on a tap and on Escape.\n\n---\n\nWritten by bob before this was refined:\n\n> Menu broken"]);
+  stored.set(30, { title: "Close the menu", state: "admitted" });
+
+  // An issue that has another text meanwhile stays as it is. The owner can stop.
+  await tell({ issue: { number: 36, title: "Guide", body: "Write one." } });
+  await page.evaluate(() => void (location.hash = "issue/web/36"));
+  await button("Refine this first").click();
+  await shows("The agent works on it.");
+  await tell({ refine: { title: "Write a guide", text: "How to install it." } });
+  await shows("There is a draft for you to read.");
+  await tell({ issue: { number: 36, title: "Guide", body: "Two of them." } });
+  await button("Only update").click();
+  await shows("so the Hub leaves it as it is");
+  assert.equal((await issue(36)).body, "Two of them.");
+  // Another browser starts it, so its text stays.
+  await deliver(36, "Guide", "verifying");
+  await shows("This issue has a delivery now, so its text stays as it is");
+  assert.deepEqual([await button("Update and start").isDisabled(), await button("Only update").isDisabled()], [true, true]);
+  await button("Stop refining").click();
+  await button("Yes, stop it").click();
+  await shows("The issue was left as it was.");
+  await page.evaluate(() => void (location.hash = ""));
+  await shows("Start an issue");
+  assert.equal(await page.getByRole("heading", { name: "Refining" }).count(), 0);
+  await same();
+});
+
 test("an issue stays in the repository where the owner read it", async () => {
   await page.unroute("**/start"); // no answer gets lost here
   await tell({ project: { name: "api", repo: "acme/api" } });

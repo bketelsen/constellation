@@ -23,6 +23,11 @@ func answerSchema(kind runner.StepKind) string {
 	switch kind {
 	case runner.StepKindPlan:
 		return fmt.Sprintf(schema, `"plan"`, `"plan": {"type": ["string", "null"], "description": "The plan. null only with blocked."}`)
+	case runner.StepKindRefine:
+		return `{"type": "object", "additionalProperties": false, "required": ["blocked", "title", "body"], "properties": {
+			"blocked": {"type": ["string", "null"], "description": "Your questions, when you need an answer of the owner first. Otherwise null."},
+			"title": {"type": ["string", "null"], "description": "The new title of the issue: one line. null only with questions."},
+			"body": {"type": ["string", "null"], "description": "The whole new text of the issue, in Markdown. null only with questions."}}}`
 	case runner.StepKindCode:
 		return fmt.Sprintf(schema, `"title", "body"`, `"title": {"type": ["string", "null"], "description": "The title of the pull request, as a Conventional Commit such as fix(api): keep the order of the results. null only with blocked."},
 			"body": {"type": ["string", "null"], "description": "The text of the pull request. null only with blocked."}`)
@@ -55,9 +60,9 @@ func readAnswer(kind runner.StepKind, text string) (*runner.StepResult, error) {
 		return &runner.StepResult{Kind: kind, Blocked: r.Blocked}, nil
 	case kind == runner.StepKindPlan && r.Plan == nil:
 		missing = "plan"
-	case kind == runner.StepKindCode && r.Title == nil:
+	case (kind == runner.StepKindCode || kind == runner.StepKindRefine) && r.Title == nil:
 		missing = "title"
-	case kind == runner.StepKindCode && r.Body == nil:
+	case (kind == runner.StepKindCode || kind == runner.StepKindRefine) && r.Body == nil:
 		missing = "body"
 	case (kind == runner.StepKindReview || kind == runner.StepKindAccept) && r.Verdict == nil:
 		missing = "verdict"

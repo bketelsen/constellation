@@ -6,6 +6,7 @@ import (
 
 	"github.com/bketelsen/constellation/internal/hub"
 	"github.com/bketelsen/constellation/internal/hub/store"
+	"github.com/bketelsen/constellation/internal/runner/sandbox"
 	"github.com/bketelsen/constellation/pkg/schema/events"
 	"github.com/bketelsen/constellation/pkg/schema/project"
 	"github.com/bketelsen/constellation/pkg/schema/runner"
@@ -104,6 +105,19 @@ func TestMatchProject(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A runner from before the step refine could not read its lease, so it gets none.
+func TestRefineNeedsARunnerThatKnowsIt(t *testing.T) {
+	s := spec("acme", "web")
+	s.Step = &runner.Step{Kind: runner.StepKindRefine}
+	r := hub.Runner{Trust: store.Trust{Isolation: project.RunnerIsolationSandbox}, Hello: runner.Hello{Labels: []project.Label{hub.LabelSandbox}}}
+	if got := hub.MatchProject(s, r).Reason; got != "no runner that can refine an issue, so one needs an update" {
+		t.Errorf("%q", got)
+	}
+	if r.Hello.Labels = append(r.Hello.Labels, sandbox.LabelRefine); hub.MatchProject(s, r).Reason != "" {
+		t.Error("a runner that knows it gets none either")
 	}
 }
 

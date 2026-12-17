@@ -57,7 +57,7 @@ func (h *Hub) issues(ctx context.Context) (api.IssueList, error) {
 			out.Error = new(p.Err.Error())
 		}
 		for _, i := range p.Issues {
-			out.Issues = append(out.Issues, api.IssueLine{Number: i.Number, Title: i.Title, CreatedAt: i.CreatedAt, Delivery: openOf(home.Deliveries, p.Repo, i.Number)})
+			out.Issues = append(out.Issues, api.IssueLine{Number: i.Number, Title: i.Title, CreatedAt: i.CreatedAt, Delivery: openOf(home.Deliveries, p.Repo, i.Number), Refinement: refinedIn(home.Refinements, p.Repo, i.Number)})
 		}
 		list.Projects = append(list.Projects, out)
 	}
@@ -103,7 +103,7 @@ func (h *Hub) issue(ctx context.Context, name string, number int) (api.Issue, er
 		return api.Issue{}, err
 	}
 	out := api.Issue{At: home.At, App: h.app.Version(), Project: project.Name(name), Repo: repo, Number: i.Number, Title: i.Title, Body: i.Body,
-		By: i.By, CreatedAt: i.CreatedAt, Digest: api.IssueDigest(i.Digest(repo)), Delivery: openOf(home.Deliveries, repo, i.Number)}
+		By: i.By, CreatedAt: i.CreatedAt, Digest: api.IssueDigest(i.Digest(repo)), Delivery: openOf(home.Deliveries, repo, i.Number), Refinement: refinedIn(home.Refinements, repo, i.Number)}
 	if i.Level != "" {
 		out.Level = new(api.IssueLevel(i.Level))
 	}

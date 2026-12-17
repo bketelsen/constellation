@@ -430,7 +430,7 @@ func TestLabelled(t *testing.T) {
 func TestOpenIssues(t *testing.T) {
 	s, app := newServer(t)
 	at := time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC)
-	seven := obj{"number": 7, "title": "t", "body": "b", "state": "OPEN", "createdAt": at, "author": person("bob"), "labels": names("level:L3", "risk:high")}
+	seven := obj{"number": 7, "title": "t", "body": "b", "state": "OPEN", "createdAt": at, "author": person("bob"), "editor": person("eve"), "labels": names("level:L3", "risk:high")}
 	s.graph = func(_ string, vars obj) any {
 		switch vars["number"] {
 		case nil:
@@ -449,7 +449,7 @@ func TestOpenIssues(t *testing.T) {
 		t.Errorf("%+v, %v, %v", issues, more, err)
 	}
 	got, err := app.OpenIssue(ctx, repo, 7)
-	if want := (delivery.OpenIssue{Number: 7, Title: "t", Body: "b", By: "bob", CreatedAt: at, Level: "L2"}); err != nil || got != want {
+	if want := (delivery.OpenIssue{Number: 7, Title: "t", Body: "b", By: "bob", EditedBy: "eve", CreatedAt: at, Level: "L2"}); err != nil || got != want {
 		t.Errorf("%+v, %v", got, err)
 	}
 	for _, n := range []int{8, 9} {
@@ -830,5 +830,25 @@ func TestMarkedIssue(t *testing.T) {
 	s.graph = func(string, obj) any { return obj{"errors": []obj{{"type": "FORBIDDEN", "message": "no"}}} }
 	if _, err := app.MarkedIssue(ctx, repo, "<!-- x -->"); err == nil {
 		t.Error("an error of GitHub looks like no issue")
+	}
+}
+
+func TestEditIssue(t *testing.T) {
+	s, app := newServer(t)
+	const path = "PATCH /repos/acme/web/issues/7"
+	var got obj
+	s.answers[path] = func(_ map[string][]string, in map[string]any) answer {
+		got = in
+		return answer{200, nil, obj{"number": 7}}
+	}
+	if err := app.EditIssue(ctx, repo, 7, "t", "b"); err != nil || fmt.Sprint(got) != "map[body:b title:t]" {
+		t.Errorf("%v with %v", err, got)
+	}
+	for status, refused := range map[int]bool{403: true, 410: true, 422: true, 408: false, 500: false, 502: false} {
+		s.answers[path] = answer{status, nil, obj{"message": "no"}}
+		err := app.EditIssue(ctx, repo, 7, "t", "b")
+		if h := new(*delivery.Hindrance); err == nil || errors.As(err, h) != refused {
+			t.Errorf("%d: %v", status, err)
+		}
 	}
 }

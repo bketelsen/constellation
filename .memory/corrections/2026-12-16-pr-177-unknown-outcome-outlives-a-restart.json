@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "refine",
+  "correction": "Whether an earlier try has changed something at GitHub is not kept in memory only. Where nobody knows, the Hub says so, and the page asks again.",
+  "evidence": "bketelsen/constellation#177, cross-review of head 459b87b",
+  "promoted_to": "internal/hub/delivery/refine_test.go"
+}

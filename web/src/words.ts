@@ -1,5 +1,5 @@
 // What the page says, without a browser.
-import type { ChiefTurn, DeliverySummary, Home, PullLine } from "@constellation/schema/api";
+import type { ChiefTurn, DeliverySummary, Home, PullLine, RefinementLine } from "@constellation/schema/api";
 
 export const states: Record<DeliverySummary["status"]["state"], string> = {
   admitted: "Starting",
@@ -176,4 +176,21 @@ export function clean(text: string): string {
       const code = c.codePointAt(0)!;
       return code > 0xffff ? `\\U${code.toString(16).padStart(8, "0")}` : `\\u${code.toString(16).padStart(4, "0")}`;
     });
+}
+
+/** So many rows show the whole text also on a phone, because the owner has to read all of what they approve. */
+export const rows = (text: string): number => text.split("\n").reduce((n, line) => n + 1 + Math.floor(line.length / 36), 1);
+
+export const refinementStates: Record<RefinementLine["state"], string> = {
+  working: "The agent works on it.",
+  asks: "The agent has a question for you.",
+  draft: "There is a draft for you to read.",
+  failed: "The last try brought nothing.",
+  updated: "The issue has the new text.",
+  ended: "This has ended.",
+};
+
+/** The refinement that an address is for. */
+export function refinementIn(hash: string): string | undefined {
+  return /^#refine\/([0-9A-Z]{26})$/.exec(hash)?.[1];
 }

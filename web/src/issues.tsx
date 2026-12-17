@@ -3,7 +3,8 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Actions } from "./actions.ts";
 import { Card, Link, type Now, Time } from "./card.tsx";
 import { issuePath } from "./hub.ts";
-import { clean, states } from "./words.ts";
+import { Refine } from "./refine.tsx";
+import { clean, refinementStates, states } from "./words.ts";
 
 /** The open issues of the projects. */
 export function IssuesPage({ value: list, now }: { value: IssueList; now: Now }) {
@@ -20,8 +21,8 @@ export function IssuesPage({ value: list, now }: { value: IssueList; now: Now })
             <ul class="steps">
               {p.issues.map((i) => (
                 <li key={i.number}>
-                  <a href={i.delivery ? `#delivery/${i.delivery.id}` : `#issue/${p.project}/${i.number}`}>{clean(i.title)}</a>
-                  <span class="quiet about">#{i.number}, <Time at={i.createdAt} now={now} />{i.delivery && `. It has a delivery: ${states[i.delivery.status.state]}`}</span>
+                  <a href={i.delivery ? `#delivery/${i.delivery.id}` : i.refinement ? `#refine/${i.refinement.id}` : `#issue/${p.project}/${i.number}`}>{clean(i.title)}</a>
+                  <span class="quiet about">#{i.number}, <Time at={i.createdAt} now={now} />{i.delivery && `. It has a delivery: ${states[i.delivery.status.state]}`}{!i.delivery && i.refinement && `. ${refinementStates[i.refinement.state]}`}</span>
                 </li>
               ))}
             </ul>
@@ -87,6 +88,7 @@ export function Approve({ value, now, actions, small }: { value: Issue; now: Now
           <p><button type="button" disabled={now === undefined || changed || waits} onClick={start}>Start this</button></p>
         </section>
       )}
+      {!value.delivery && !small && <Refine project={value.project} number={value.number} digest={read.digest} line={value.refinement} off={now === undefined || changed} actions={actions} />}
       <div role="status">{action && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"}>{clean(action.text)}</p>}</div>
     </>
   );

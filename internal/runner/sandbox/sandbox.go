@@ -43,6 +43,9 @@ var etc = []string{"alternatives", "ca-certificates", "group", "hosts", "ld.so.c
 // steps of a delivery.
 const Label = "sandbox"
 
+// LabelRefine is the label of a runner that also knows the step refine.
+const LabelRefine = "step:refine"
+
 // CommandEnv is the environment that the commands of an agent need, as NAME=value. A program
 // with a sign-in does not have it: what it starts outside of its own sandbox, such as a shell,
 // would run the files of a home, or the programs of a PATH, that the agent can write. So the

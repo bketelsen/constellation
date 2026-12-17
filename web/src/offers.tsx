@@ -7,7 +7,7 @@ import { Card, Link, type Now, Time } from "./card.tsx";
 import { env, issue } from "./hub.ts";
 import { Approve } from "./issues.tsx";
 import { type Shown, View } from "./view.ts";
-import { clean } from "./words.ts";
+import { clean, rows } from "./words.ts";
 
 /** The cards below an answer. Those of the newest one show the whole text of an issue at once. */
 export function Offers({ turn, chief, now, actions, newest }: { turn: ChiefTurn; chief: Chief; now: Now; actions: Actions; newest: boolean }) {
@@ -63,9 +63,6 @@ function Change({ o, d, about, name, fresh, actions }: { o: ChiefOffer; d: Deliv
     </section>
   );
 }
-
-/** So many rows show the whole text also on a phone, because the owner has to read all of what they approve. */
-const rows = (text: string) => text.split("\n").reduce((n, line) => n + 1 + Math.floor(line.length / 36), 1);
 
 /**
  * An issue that is not at GitHub yet. The owner reads it here, and nowhere else before it is public. So what they paste must not

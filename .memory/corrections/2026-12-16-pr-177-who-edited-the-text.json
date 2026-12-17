@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "refine",
+  "correction": "The author of an issue need not be the one who wrote its text of now. Before words are kept or left out by whose they are, the Hub also looks at who has edited them last.",
+  "evidence": "bketelsen/constellation#177, cross-review of head 5339307",
+  "promoted_to": "internal/hub/delivery/refine_test.go"
+}

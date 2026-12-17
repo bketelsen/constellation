@@ -16,7 +16,9 @@ type Home struct {
 	Draining   bool
 	Running    int                   // the tasks that hold a lease
 	Proposals  []api.ProjectProposal // as WaitingProposals
-	ChiefOrder *ChiefOrder           // the newest one, if the old order can come back
+	// Refinements are those that go on, oldest first.
+	Refinements []api.RefinementLine
+	ChiefOrder  *ChiefOrder // the newest one, if the old order can come back
 }
 
 // Home reads the open deliveries, up to ended of those that have ended, whether the Hub drains, and
@@ -36,6 +38,9 @@ func (s *Store) Home(ctx context.Context, ended int) (h Home, err error) {
 		return h, err
 	}
 	if h.Proposals, err = waitingProposals(ctx, tx); err != nil {
+		return h, err
+	}
+	if h.Refinements, err = refinementLines(ctx, tx); err != nil {
 		return h, err
 	}
 	orders, err := chiefOrders(ctx, tx, h.At.UnixMilli(), "WHERE o.at > ?", h.At.Add(-Day).UnixMilli())

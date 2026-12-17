@@ -1,5 +1,5 @@
 // The Hub, as the page asks it.
-import type { Chief, Delivery, Home, Issue, IssueList, MergeRules, Session } from "@constellation/schema/api";
+import type { Chief, Delivery, Home, Issue, IssueList, MergeRules, Refinement, Session } from "@constellation/schema/api";
 import type { Answer, Env } from "./view.ts";
 
 export const env: Env = {
@@ -40,6 +40,12 @@ export async function issue(project: string, number: number, signal: AbortSignal
   const response = await fetch(issuePath(project, number), { cache: "no-store", signal });
   // With 502 the Hub is there, and GitHub is not.
   if (response.status === 404 || response.status === 502) return { status: "refused", code: response.status, text: (await response.text()).trim() };
+  return answer(response);
+}
+
+export async function refinement(id: string, signal: AbortSignal): Promise<Answer<Refinement>> {
+  const response = await fetch(`/v1/refinements/${id}`, { cache: "no-store", signal });
+  if (response.status === 404) return { status: "refused", code: 404, text: "" };
   return answer(response);
 }
 

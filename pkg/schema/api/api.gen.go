@@ -13,6 +13,50 @@ import "regexp"
 import "time"
 import "unicode/utf8"
 
+// Browser -> Hub, POST /v1/refinements/{id}/answer: the words of the owner for the
+// agent. The answer is the RefinementLine.
+type AnswerRefinement struct {
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// Can be left out or empty only after a round that failed, which then runs again.
+	Note *string `json:"note,omitzero"`
+
+	// How many rounds the owner has seen. The Hub refuses the answer when there is
+	// another one since.
+	Round int `json:"round"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AnswerRefinement) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in AnswerRefinement: required")
+	}
+	if _, ok := raw["round"]; raw != nil && !ok {
+		return fmt.Errorf("field round in AnswerRefinement: required")
+	}
+	type Plain AnswerRefinement
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Note != nil && utf8.RuneCountInString(string(*plain.Note)) > 10000 {
+		return fmt.Errorf("field %s length: must be <= %d", "note", 10000)
+	}
+	if 9007199254740991 < plain.Round {
+		return fmt.Errorf("field %s: must be <= %v", "round", 9007199254740991)
+	}
+	if 1 > plain.Round {
+		return fmt.Errorf("field %s: must be >= %v", "round", 1)
+	}
+	*j = AnswerRefinement(plain)
+	return nil
+}
+
 // Client -> Hub, POST /v1/projects: save a project's spec. The first save creates
 // the project. A spec equal to the current version saves nothing. One that weakens
 // the project becomes a ProjectProposal, which is then the answer.
@@ -1057,6 +1101,31 @@ func (j *EndPush) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Browser -> Hub, POST /v1/refinements/{id}/end: the owner stops it, and the issue
+// stays as it is. The answer is the RefinementLine.
+type EndRefinement struct {
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *EndRefinement) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in EndRefinement: required")
+	}
+	type Plain EndRefinement
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = EndRefinement(plain)
+	return nil
+}
+
 // Hub -> browser, the answer of GET /v1/home: all that the home page shows. All of
 // it is from one moment, except otherPulls.
 type Home struct {
@@ -1092,6 +1161,9 @@ type Home struct {
 	// The changes of projects that wait for the owner's approval, oldest first. Left
 	// out when there is none.
 	Proposals []ProjectProposal `json:"proposals,omitzero"`
+
+	// Those that go on, oldest first. Left out when there is none.
+	Refinements []RefinementLine `json:"refinements,omitzero"`
 
 	// How many runners are connected.
 	Runners int `json:"runners"`
@@ -1172,6 +1244,9 @@ type Issue struct {
 	// Project corresponds to the JSON schema field "project".
 	Project project.Name `json:"project"`
 
+	// The one that goes on for this issue.
+	Refinement *RefinementLine `json:"refinement,omitzero"`
+
 	// owner/name on GitHub.
 	Repo string `json:"repo"`
 
@@ -1240,6 +1315,9 @@ type IssueLine struct {
 
 	// Number corresponds to the JSON schema field "number".
 	Number int `json:"number"`
+
+	// The one that goes on for this issue.
+	Refinement *RefinementLine `json:"refinement,omitzero"`
 
 	// Title corresponds to the JSON schema field "title".
 	Title string `json:"title"`
@@ -2297,6 +2375,308 @@ func (j *PushSubscription) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Browser -> Hub, POST /v1/issues/{project}/{number}/refine: the owner lets an
+// agent read this issue and the code. The answer is the RefinementLine, also of
+// the one that goes on for this text.
+type RefineIssue struct {
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// As in StartIssue.
+	Digest IssueDigest `json:"digest"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RefineIssue) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in RefineIssue: required")
+	}
+	if _, ok := raw["digest"]; raw != nil && !ok {
+		return fmt.Errorf("field digest in RefineIssue: required")
+	}
+	type Plain RefineIssue
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = RefineIssue(plain)
+	return nil
+}
+
+// Hub -> browser, the answer of GET /v1/refinements/{id}: what the owner and an
+// agent have said about an issue. GitHub is not asked for it.
+type Refinement struct {
+	// As in Home.
+	App string `json:"app"`
+
+	// The time of the answer, by the Hub's clock.
+	At time.Time `json:"at"`
+
+	// As title.
+	Body string `json:"body"`
+
+	// Who wrote the issue.
+	By string `json:"by"`
+
+	// The open delivery of the issue, if it has one.
+	Delivery *DeliverySummary `json:"delivery,omitzero"`
+
+	// ID corresponds to the JSON schema field "id".
+	ID events.Ulid `json:"id"`
+
+	// What the Hub puts below the new text: the words of somebody else who wrote the
+	// issue. Left out when there are none.
+	Keeps *string `json:"keeps,omitzero"`
+
+	// Number corresponds to the JSON schema field "number".
+	Number int `json:"number"`
+
+	// Project corresponds to the JSON schema field "project".
+	Project project.Name `json:"project"`
+
+	// owner/name on GitHub.
+	Repo string `json:"repo"`
+
+	// Oldest first, at least one.
+	Rounds []RefinementRound `json:"rounds"`
+
+	// State corresponds to the JSON schema field "state".
+	State RefinementState `json:"state"`
+
+	// That of the issue when it began.
+	Title string `json:"title"`
+
+	// With ended: true when GitHub's answer to an update got lost, and nobody knows
+	// whether the issue has the new text. Left out otherwise.
+	Unsure *bool `json:"unsure,omitzero"`
+
+	// With working: why no runner has begun.
+	Waits *string `json:"waits,omitzero"`
+}
+
+// One issue that the owner refines with an agent.
+type RefinementLine struct {
+	// ID corresponds to the JSON schema field "id".
+	ID events.Ulid `json:"id"`
+
+	// Number corresponds to the JSON schema field "number".
+	Number int `json:"number"`
+
+	// Project corresponds to the JSON schema field "project".
+	Project project.Name `json:"project"`
+
+	// owner/name on GitHub.
+	Repo string `json:"repo"`
+
+	// State corresponds to the JSON schema field "state".
+	State RefinementState `json:"state"`
+
+	// That of the issue when it began.
+	Title string `json:"title"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RefinementLine) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in RefinementLine: required")
+	}
+	if _, ok := raw["number"]; raw != nil && !ok {
+		return fmt.Errorf("field number in RefinementLine: required")
+	}
+	if _, ok := raw["project"]; raw != nil && !ok {
+		return fmt.Errorf("field project in RefinementLine: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in RefinementLine: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in RefinementLine: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in RefinementLine: required")
+	}
+	type Plain RefinementLine
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.Number {
+		return fmt.Errorf("field %s: must be <= %v", "number", 9007199254740991)
+	}
+	if 1 > plain.Number {
+		return fmt.Errorf("field %s: must be >= %v", "number", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	*j = RefinementLine(plain)
+	return nil
+}
+
+// What the owner said, and what the agent made of it. It has neither questions nor
+// a draft while the agent works, and when it brought nothing.
+type RefinementRound struct {
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// Why it brought nothing.
+	Failed *string `json:"failed,omitzero"`
+
+	// The words of the owner. Left out when they have only asked for it.
+	Note *string `json:"note,omitzero"`
+
+	// Questions corresponds to the JSON schema field "questions".
+	Questions *string `json:"questions,omitzero"`
+
+	// That of the draft, always there with title.
+	Text *string `json:"text,omitzero"`
+
+	// That of the draft.
+	Title *string `json:"title,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RefinementRound) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in RefinementRound: required")
+	}
+	type Plain RefinementRound
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Failed != nil && utf8.RuneCountInString(string(*plain.Failed)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "failed", 1)
+	}
+	if plain.Note != nil && utf8.RuneCountInString(string(*plain.Note)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "note", 1)
+	}
+	if plain.Questions != nil && utf8.RuneCountInString(string(*plain.Questions)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "questions", 1)
+	}
+	if plain.Title != nil && utf8.RuneCountInString(string(*plain.Title)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "title", 1)
+	}
+	*j = RefinementRound(plain)
+	return nil
+}
+
+type RefinementState string
+
+const RefinementStateAsks RefinementState = "asks"
+const RefinementStateDraft RefinementState = "draft"
+const RefinementStateEnded RefinementState = "ended"
+const RefinementStateFailed RefinementState = "failed"
+const RefinementStateUpdated RefinementState = "updated"
+const RefinementStateWorking RefinementState = "working"
+
+var enumValues_RefinementState = []interface{}{
+	"working",
+	"asks",
+	"draft",
+	"failed",
+	"updated",
+	"ended",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RefinementState) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_RefinementState {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_RefinementState, v)
+	}
+	*j = RefinementState(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Refinement) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in Refinement: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in Refinement: required")
+	}
+	if _, ok := raw["body"]; raw != nil && !ok {
+		return fmt.Errorf("field body in Refinement: required")
+	}
+	if _, ok := raw["by"]; raw != nil && !ok {
+		return fmt.Errorf("field by in Refinement: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in Refinement: required")
+	}
+	if _, ok := raw["number"]; raw != nil && !ok {
+		return fmt.Errorf("field number in Refinement: required")
+	}
+	if _, ok := raw["project"]; raw != nil && !ok {
+		return fmt.Errorf("field project in Refinement: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in Refinement: required")
+	}
+	if _, ok := raw["rounds"]; raw != nil && !ok {
+		return fmt.Errorf("field rounds in Refinement: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in Refinement: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in Refinement: required")
+	}
+	type Plain Refinement
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.By)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "by", 1)
+	}
+	if plain.Keeps != nil && utf8.RuneCountInString(string(*plain.Keeps)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "keeps", 1)
+	}
+	if 9007199254740991 < plain.Number {
+		return fmt.Errorf("field %s: must be <= %v", "number", 9007199254740991)
+	}
+	if 1 > plain.Number {
+		return fmt.Errorf("field %s: must be >= %v", "number", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	if plain.Waits != nil && utf8.RuneCountInString(string(*plain.Waits)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "waits", 1)
+	}
+	*j = Refinement(plain)
+	return nil
+}
+
 type RepoPulls struct {
 	// When GitHub was asked for these. Left out when it has not answered yet.
 	At *time.Time `json:"at,omitzero"`
@@ -2758,6 +3138,62 @@ func (j *TaskTokens) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "total", 0)
 	}
 	*j = TaskTokens(plain)
+	return nil
+}
+
+// Browser -> Hub, POST /v1/refinements/{id}/update: the owner lets the Hub change
+// the issue at GitHub to this title and text, with keeps below it. The answer is
+// the RefinementLine.
+type UpdateIssue struct {
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// Also start a delivery with exactly this.
+	Start bool `json:"start"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text string `json:"text"`
+
+	// One line, and not only spaces.
+	Title string `json:"title"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *UpdateIssue) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in UpdateIssue: required")
+	}
+	if _, ok := raw["start"]; raw != nil && !ok {
+		return fmt.Errorf("field start in UpdateIssue: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in UpdateIssue: required")
+	}
+	if _, ok := raw["title"]; raw != nil && !ok {
+		return fmt.Errorf("field title in UpdateIssue: required")
+	}
+	type Plain UpdateIssue
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Text)) > 60000 {
+		return fmt.Errorf("field %s length: must be <= %d", "text", 60000)
+	}
+	if matched, _ := regexp.MatchString(`^[^\r\n]*[^\s][^\r\n]*$`, string(plain.Title)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Title", `^[^\r\n]*[^\s][^\r\n]*$`)
+	}
+	if utf8.RuneCountInString(string(plain.Title)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "title", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Title)) > 256 {
+		return fmt.Errorf("field %s length: must be <= %d", "title", 256)
+	}
+	*j = UpdateIssue(plain)
 	return nil
 }
 

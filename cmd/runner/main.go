@@ -127,7 +127,7 @@ func run(ctx context.Context, token string, args []string, stderr io.Writer) err
 		if err != nil {
 			return err
 		}
-		*labels = strings.Join(append(own, *labels, sandbox.Label), ",")
+		*labels = strings.Join(append(own, *labels, sandbox.Label, sandbox.LabelRefine), ",")
 	} else if *hosts != "" || *programs != "" || *signIn != "" {
 		return errors.New("-hosts, -programs and -signin need -sandbox")
 	}

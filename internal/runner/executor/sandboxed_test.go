@@ -186,6 +186,16 @@ func TestSteps(t *testing.T) {
 	if err != nil || *result.Step.Plan != "Do it." || result.Step.Head != nil {
 		t.Errorf("%+v, %v", result, err)
 	}
+	// An agent that refines an issue has the code too, and what it commits goes nowhere.
+	s.asked = nil
+	result, err = s.e.Execute(t.Context(), s.task(runner.StepKindRefine, "", sidecartest.Bash(commit), sidecartest.Submit(`{"blocked":null,"title":"t","body":null}`), sidecartest.Submit(`{"blocked":null,"title":"t","body":"b"}`)), ignore)
+	if err != nil || *result.Step.Title != "t" || *result.Step.Body != "b" || result.Step.Head != nil || fmt.Sprint(s.asked) != "[false]" || s.tip(branch) != second {
+		t.Errorf("%+v, %v, asked %v", result, err, s.asked)
+	}
+	result, err = s.e.Execute(t.Context(), s.task(runner.StepKindRefine, "", sidecartest.Submit(`{"blocked":"Why?","title":null,"body":null}`)), ignore)
+	if err != nil || *result.Step.Blocked != "Why?" || result.Step.Title != nil {
+		t.Errorf("%+v, %v", result, err)
+	}
 	result, err = s.e.Execute(t.Context(), s.task(runner.StepKindCode, second, sidecartest.Bash(commit), sidecartest.Submit(`{"blocked":"Which colour?","title":null,"body":null}`)), ignore)
 	if err != nil || *result.Step.Blocked != "Which colour?" || s.tip(branch) != second {
 		t.Errorf("%+v, %v", result, err)

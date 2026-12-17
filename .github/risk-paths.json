@@ -78,6 +78,11 @@
       "why": "secrets and credentials: the private key of the GitHub App and its tokens, and who set a label"
     },
     {
+      "glob": "internal/hub/store/refinements.*",
+      "level": "L2",
+      "why": "publish: the issue that the owner read, and the words of its author that stay when the Hub changes it at GitHub"
+    },
+    {
       "glob": "internal/hub/store/new_issues.*",
       "level": "L2",
       "why": "publish: what keeps the Hub from opening an issue at GitHub twice"
@@ -163,7 +168,7 @@
       "why": "auth: the guarded endpoint that starts a task for a client token"
     },
     {
-      "glob": "internal/hub/{deliveries,home,issues}.go",
+      "glob": "internal/hub/{deliveries,home,issues,refine}.go",
       "level": "L1",
       "why": "auth: the guarded endpoints that show, start, retry and cancel deliveries, and what a paired browser gets"
     },

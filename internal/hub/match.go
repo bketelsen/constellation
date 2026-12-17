@@ -36,6 +36,10 @@ const (
 // steps of a delivery. The runner's flag -sandbox sets it, see sandbox.Label.
 const LabelSandbox = "sandbox"
 
+// LabelRefine is the label of a runner with -sandbox that also knows the step refine. One from before
+// that could not read the lease.
+const LabelRefine = "step:refine"
+
 // MatchProject is the Config.Match of hubd: the lease requirement of the
 // project's spec (design section 10.2). Isolation, owners and projects come only
 // from the trust that the Hub stored at registration, never from the runner's
@@ -61,6 +65,9 @@ func MatchProject(spec runner.TaskSpec, r Runner) Refusal {
 	boxed := slices.Contains(r.Hello.Labels, LabelSandbox)
 	if spec.Step != nil && (r.Trust.Isolation != project.RunnerIsolationSandbox || !boxed) {
 		return Refusal{"a step of a delivery needs a runner that is registered as sandbox and started with -sandbox", stepSandbox}
+	}
+	if spec.Step != nil && spec.Step.Kind == runner.StepKindRefine && !slices.Contains(r.Hello.Labels, LabelRefine) {
+		return Refusal{"no runner that can refine an issue, so one needs an update", stepSandbox}
 	}
 	// Another runner would ignore this part, and an older one stops at it.
 	if p.Sandbox != nil && !boxed {

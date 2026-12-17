@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "refine",
+  "correction": "A check that says GitHub has the text already compares what GitHub shows. Spaces at the beginning of a line make code of it, so only the ends of lines and of the text can differ.",
+  "evidence": "bketelsen/constellation#177, cross-review of head 459b87b",
+  "promoted_to": "internal/hub/delivery/refine_test.go"
+}

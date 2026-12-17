@@ -26,7 +26,9 @@ type Priority int
 
 // The priorities of design section 7.
 const (
-	UserStarted Priority = iota
+	// OwnerWaits is for what the owner waits for on the page. It runs before all of design section 7.
+	OwnerWaits Priority = iota - 1
+	UserStarted
 	ChiefDelegated
 	Scheduled
 )
@@ -142,7 +144,7 @@ func (s *Store) CreateTask(ctx context.Context, n api.NewTask, p Priority) (Task
 }
 
 func (s *Store) createTask(ctx context.Context, tx *tx, n api.NewTask, step *runner.Step, p Priority) (string, error) {
-	if p < UserStarted || p > Scheduled {
+	if p < OwnerWaits || p > Scheduled {
 		return "", fmt.Errorf("unknown priority %d", p)
 	}
 	provider := Provider(n.Model)
@@ -228,7 +230,7 @@ func (s *Store) TaskSummary(ctx context.Context, id string) (api.TaskSummary, bo
 func (s *Store) taskSummaries(ctx context.Context, withStep bool, where string, args ...any) ([]api.TaskSummary, []bool, error) {
 	step := "0"
 	if withStep {
-		step = "json_type(spec, '$.step') IS NOT NULL"
+		step = "json_type(spec, '$.step') IS NOT NULL AND spec ->> '$.step.kind' <> 'refine'"
 	}
 	rows, err := s.read.QueryContext(ctx, `SELECT id, project_id, state, reason, cancelling, created_at, `+step+` FROM tasks `+where, args...)
 	if err != nil {

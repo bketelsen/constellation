@@ -12,6 +12,13 @@ import type * as sidecar from "./sidecar.gen.ts";
  */
 export type MergeLevel = "L3" | "L4";
 /**
+ * working: the agent reads, or waits for a runner. asks: it has questions for the owner. draft: it has written a new text. failed: its last try brought nothing. updated: the owner has put the new text into the issue. ended: the owner has stopped it, or the issue had another text when they began anew.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "RefinementState".
+ */
+export type RefinementState = "working" | "asks" | "draft" | "failed" | "updated" | "ended";
+/**
  * Stands for the repository, the title and the text of an issue: a SHA-256 in hex. Only the Hub makes one, and a page sends back the one that it got.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
@@ -676,6 +683,10 @@ export interface Home {
    */
   proposals?: ProjectProposal[];
   chiefOrder?: ChiefOrder;
+  /**
+   * Those that go on, oldest first. Left out when there is none.
+   */
+  refinements?: RefinementLine[];
 }
 /**
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
@@ -747,6 +758,26 @@ export interface ChiefOrder {
    * When the owner has put the old order back.
    */
   undoneAt?: string;
+}
+/**
+ * One issue that the owner refines with an agent.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "RefinementLine".
+ */
+export interface RefinementLine {
+  id: events.Ulid;
+  project: project.Name;
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  number: number;
+  /**
+   * That of the issue when it began.
+   */
+  title: string;
+  state: RefinementState;
 }
 /**
  * Hub -> browser, the answer of GET /v1/push: what a browser needs to turn its notifications on, and whether they are.
@@ -1046,6 +1077,7 @@ export interface IssueLine {
   title: string;
   createdAt: string;
   delivery?: DeliverySummary1;
+  refinement?: RefinementLine1;
 }
 /**
  * Hub -> client: where a delivery is. The answer of POST /v1/deliveries/{delivery}/retry, of POST /v1/deliveries/{delivery}/cancel and of POST /v1/issues/{project}/{number}/start.
@@ -1076,6 +1108,23 @@ export interface DeliverySummary1 {
    * How many notes the delivery has: see Delivery.notes. Only a delivery that is ready has it, and only with at least one.
    */
   notes?: number;
+}
+/**
+ * One issue that the owner refines with an agent.
+ */
+export interface RefinementLine1 {
+  id: events.Ulid;
+  project: project.Name;
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  number: number;
+  /**
+   * That of the issue when it began.
+   */
+  title: string;
+  state: RefinementState;
 }
 /**
  * Hub -> browser, the answer of GET /v1/issues/{project}/{number}: an open issue as it is at GitHub now.
@@ -1111,6 +1160,7 @@ export interface Issue {
   level?: "L1" | "L2" | "L3" | "L4";
   digest: IssueDigest;
   delivery?: DeliverySummary2;
+  refinement?: RefinementLine2;
 }
 /**
  * Hub -> client: where a delivery is. The answer of POST /v1/deliveries/{delivery}/retry, of POST /v1/deliveries/{delivery}/cancel and of POST /v1/issues/{project}/{number}/start.
@@ -1143,6 +1193,23 @@ export interface DeliverySummary2 {
   notes?: number;
 }
 /**
+ * One issue that the owner refines with an agent.
+ */
+export interface RefinementLine2 {
+  id: events.Ulid;
+  project: project.Name;
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  number: number;
+  /**
+   * That of the issue when it began.
+   */
+  title: string;
+  state: RefinementState;
+}
+/**
  * Browser -> Hub, POST /v1/issues/{project}/{number}/start: the owner approves this issue and starts a delivery. The answer is the DeliverySummary of the delivery, or of the one that the issue already has.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
@@ -1153,6 +1220,184 @@ export interface StartIssue {
    * Stands for the repository, the title and the text of an issue: a SHA-256 in hex. Only the Hub makes one, and a page sends back the one that it got.
    */
   digest: string;
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
+}
+/**
+ * Hub -> browser, the answer of GET /v1/refinements/{id}: what the owner and an agent have said about an issue. GitHub is not asked for it.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Refinement".
+ */
+export interface Refinement {
+  /**
+   * The time of the answer, by the Hub's clock.
+   */
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
+  id: events.Ulid;
+  project: project.Name;
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  number: number;
+  /**
+   * That of the issue when it began.
+   */
+  title: string;
+  /**
+   * As title.
+   */
+  body: string;
+  /**
+   * Who wrote the issue.
+   */
+  by: string;
+  /**
+   * What the Hub puts below the new text: the words of somebody else who wrote the issue. Left out when there are none.
+   */
+  keeps?: string;
+  state: RefinementState;
+  /**
+   * With working: why no runner has begun.
+   */
+  waits?: string;
+  /**
+   * With ended: true when GitHub's answer to an update got lost, and nobody knows whether the issue has the new text. Left out otherwise.
+   */
+  unsure?: boolean;
+  /**
+   * Oldest first, at least one.
+   */
+  rounds: RefinementRound[];
+  delivery?: DeliverySummary3;
+}
+/**
+ * What the owner said, and what the agent made of it. It has neither questions nor a draft while the agent works, and when it brought nothing.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "RefinementRound".
+ */
+export interface RefinementRound {
+  at: string;
+  /**
+   * The words of the owner. Left out when they have only asked for it.
+   */
+  note?: string;
+  questions?: string;
+  /**
+   * That of the draft.
+   */
+  title?: string;
+  /**
+   * That of the draft, always there with title.
+   */
+  text?: string;
+  /**
+   * Why it brought nothing.
+   */
+  failed?: string;
+}
+/**
+ * Hub -> client: where a delivery is. The answer of POST /v1/deliveries/{delivery}/retry, of POST /v1/deliveries/{delivery}/cancel and of POST /v1/issues/{project}/{number}/start.
+ */
+export interface DeliverySummary3 {
+  /**
+   * Id of the delivery. Its events are in the stream delivery/<id>.
+   */
+  id: events.Ulid;
+  project: project.Name;
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  issue: number;
+  /**
+   * The issue's title, as the owner approved it.
+   */
+  title: string;
+  createdAt: string;
+  /**
+   * When the delivery last changed.
+   */
+  updatedAt: string;
+  status: events.DeliveryState;
+  task?: DeliveryTask;
+  /**
+   * How many notes the delivery has: see Delivery.notes. Only a delivery that is ready has it, and only with at least one.
+   */
+  notes?: number;
+}
+/**
+ * Browser -> Hub, POST /v1/issues/{project}/{number}/refine: the owner lets an agent read this issue and the code. The answer is the RefinementLine, also of the one that goes on for this text.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "RefineIssue".
+ */
+export interface RefineIssue {
+  /**
+   * Stands for the repository, the title and the text of an issue: a SHA-256 in hex. Only the Hub makes one, and a page sends back the one that it got.
+   */
+  digest: string;
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
+}
+/**
+ * Browser -> Hub, POST /v1/refinements/{id}/answer: the words of the owner for the agent. The answer is the RefinementLine.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "AnswerRefinement".
+ */
+export interface AnswerRefinement {
+  /**
+   * How many rounds the owner has seen. The Hub refuses the answer when there is another one since.
+   */
+  round: number;
+  /**
+   * Can be left out or empty only after a round that failed, which then runs again.
+   */
+  note?: string;
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
+}
+/**
+ * Browser -> Hub, POST /v1/refinements/{id}/update: the owner lets the Hub change the issue at GitHub to this title and text, with keeps below it. The answer is the RefinementLine.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "UpdateIssue".
+ */
+export interface UpdateIssue {
+  /**
+   * One line, and not only spaces.
+   */
+  title: string;
+  text: string;
+  /**
+   * Also start a delivery with exactly this.
+   */
+  start: boolean;
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
+}
+/**
+ * Browser -> Hub, POST /v1/refinements/{id}/end: the owner stops it, and the issue stays as it is. The answer is the RefinementLine.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "EndRefinement".
+ */
+export interface EndRefinement {
   /**
    * As in RetryDelivery.
    */

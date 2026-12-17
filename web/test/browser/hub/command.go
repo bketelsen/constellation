@@ -26,7 +26,10 @@ type command struct {
 		Number      int
 		Title, Body string
 	}
-	Lose bool      // GitHub opens the next new issue, and its answer gets lost
+	Lose   bool      // GitHub opens the next new issue, or changes one, and its answer gets lost
+	Refine *struct { // how the agent that refines an issue ends its round: with one of these
+		Asks, Title, Text, Fail string
+	}
 	Pull *struct { // an open pull request at GitHub: make it, or close it
 		Number    int
 		Title, By string

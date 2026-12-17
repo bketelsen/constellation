@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -20,6 +21,29 @@ type desk struct {
 	id    string
 	asked []delivery.Start
 	opens []delivery.NewIssue
+
+	refined string   // the id of the refinement
+	changes []string // of it
+}
+
+func (d *desk) Refine(_ context.Context, s delivery.Start) (string, error) {
+	d.changes = append(d.changes, fmt.Sprintf("refine %+v", s))
+	return d.refined, d.err
+}
+
+func (d *desk) Answer(_ context.Context, id string, rounds int, note, changeID string) error {
+	d.changes = append(d.changes, fmt.Sprintf("answer %s %d %q %s", id, rounds, note, changeID))
+	return d.err
+}
+
+func (d *desk) Update(_ context.Context, u delivery.Update) error {
+	d.changes = append(d.changes, fmt.Sprintf("update %+v", u))
+	return d.err
+}
+
+func (d *desk) End(_ context.Context, id, changeID string) error {
+	d.changes = append(d.changes, "end "+id+" "+changeID)
+	return d.err
 }
 
 func (d *desk) Open(_ context.Context, n delivery.NewIssue) (store.Delivery, error) {

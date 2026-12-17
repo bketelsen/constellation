@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "refine",
+  "correction": "A stop and a change of the same thing at GitHub wait for each other. A check before the request is not enough when the request takes seconds.",
+  "evidence": "bketelsen/constellation#177, cross-review of head bb813b1",
+  "promoted_to": "internal/hub/delivery/refine_test.go"
+}

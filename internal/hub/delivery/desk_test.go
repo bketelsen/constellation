@@ -31,6 +31,9 @@ type shelf struct {
 	opened []delivery.OpenIssue
 	next   func(open func() int) (int, error)
 	looks  int
+	// How often an issue was changed, and what becomes of the next change.
+	edits int
+	edit  func(edit func()) error
 }
 
 func (s *shelf) NewIssue(_ context.Context, repo, title, body string, asked func() error) (int, error) {
@@ -49,6 +52,22 @@ func (s *shelf) NewIssue(_ context.Context, repo, title, body string, asked func
 		return next(open)
 	}
 	return open(), nil
+}
+
+func (s *shelf) EditIssue(_ context.Context, repo string, number int, title, body string) error {
+	s.edits++
+	edit := func() {
+		name := fmt.Sprintf("%s#%d", repo, number)
+		i := s.all[name]
+		i.Title, i.Body = title, body
+		s.all[name] = i
+	}
+	if next := s.edit; next != nil {
+		s.edit = nil
+		return next(edit)
+	}
+	edit()
+	return nil
 }
 
 func (s *shelf) MarkedIssue(_ context.Context, repo, mark string) (int, error) {

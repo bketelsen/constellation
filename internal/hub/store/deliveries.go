@@ -191,6 +191,15 @@ func (s *Store) Admit(ctx context.Context, a Approval, until time.Time) (d Deliv
 	return d, created, err
 }
 
+// OpenDelivery returns the id of the open delivery of an issue, "" when there is none.
+func (s *Store) OpenDelivery(ctx context.Context, repo string, issue int) (id string, err error) {
+	err = s.read.QueryRowContext(ctx, "SELECT id FROM deliveries WHERE repo = ? COLLATE NOCASE AND issue = ? AND waits_for <> 'nothing'", repo, issue).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return id, err
+}
+
 // Approved says whether an approval with this key has been taken.
 func (s *Store) Approved(ctx context.Context, key string) (yes bool, err error) {
 	err = s.read.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM delivery_approvals WHERE approval = ?)", key).Scan(&yes)

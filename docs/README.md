@@ -45,6 +45,7 @@ Docs are split by the question they answer:
 - [0031 — Let the owner approve what weakens a project](adr/0031-let-the-owner-approve-what-weakens-a-project.md)
 - [0032 — Send notifications through channels](adr/0032-send-notifications-through-channels.md)
 - [0033 — Update the Hub when its runners have the release](adr/0033-update-the-hub-when-its-runners-have-the-release.md)
+- [0034 — Refine an issue in steps that read the code](adr/0034-refine-an-issue-in-steps-that-read-the-code.md)
 
 ### Org-wide decisions
 

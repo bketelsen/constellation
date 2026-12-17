@@ -1411,7 +1411,7 @@ type Step struct {
 	// The delivery's branch, which the runner pushes after a code step.
 	Branch string `json:"branch"`
 
-	// DeliveryID corresponds to the JSON schema field "deliveryId".
+	// With refine: the id of the refinement.
 	DeliveryID events.Ulid `json:"deliveryId"`
 
 	// The commit to start from. Without it, the newest one of base.
@@ -1426,6 +1426,7 @@ type StepKind string
 const StepKindAccept StepKind = "accept"
 const StepKindCode StepKind = "code"
 const StepKindPlan StepKind = "plan"
+const StepKindRefine StepKind = "refine"
 const StepKindReview StepKind = "review"
 
 var enumValues_StepKind = []interface{}{
@@ -1433,6 +1434,7 @@ var enumValues_StepKind = []interface{}{
 	"code",
 	"review",
 	"accept",
+	"refine",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -1458,10 +1460,11 @@ func (j *StepKind) UnmarshalJSON(value []byte) error {
 // What a step of a delivery ended with. The Hub refuses a result that lacks a
 // field that its kind needs.
 type StepResult struct {
-	// What only the owner can decide. The other fields are then not used.
+	// What only the owner can decide, or with refine what only they know. The other
+	// fields are then not used.
 	Blocked *string `json:"blocked,omitzero"`
 
-	// code: the pull request's text.
+	// code: the pull request's text. refine: the new text of the issue.
 	Body *string `json:"body,omitzero"`
 
 	// Findings corresponds to the JSON schema field "findings".
@@ -1481,7 +1484,7 @@ type StepResult struct {
 	// plan: the plan for the coder.
 	Plan *string `json:"plan,omitzero"`
 
-	// code: the pull request's title.
+	// code: the pull request's title. refine: the new title of the issue.
 	Title *string `json:"title,omitzero"`
 
 	// review, accept.

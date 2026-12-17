@@ -35,7 +35,7 @@ The owner and the chief create it and change its projects. Nobody removes one: w
 
 A project of the other kind cannot join. The Hub asks GitHub for the kind when a project joins, when it puts a step that gets the notebook into the queue, and before an idea becomes an issue. A repository that has become public, or private, gets no look, its ideas
 cannot be picked, the next steps of its deliveries go without the notebook, and the page of the steward says so. While GitHub does not answer, such a step waits, and after the [limit for an event](deliveries.md#one-next-step) the delivery needs the owner.
-A step that is in the queue already keeps the notebook that it has. What an agent has written before that stays, and the next looks get the titles of what [the last check](deliveries.md#what-each-agent-knows) found, so the deliveries of a repository should end before it becomes public.
+A step that is in the queue already keeps the notebook that it has. What an agent has written before that stays in the delivery, so the deliveries of a repository should end before it becomes public.
 
 ### A look
 
@@ -48,7 +48,7 @@ A look reads one repository. A steward with two projects makes two looks, one af
 - **When it is due:** when the owner or the chief asks for one now, or (planned) at the time of the schedule. A time that passed while the Hub was off or drained is made up for once. One that has
   not begun after 24 hours is dropped, also when its task is still in the queue. While GitHub does not answer, the Hub asks again each minute.
 - **When there is none,** and the page says why: the steward has 20 open ideas already, or the repository is not any more [of the kind](#a-steward) of the steward. With the schedule (planned) also when nothing is new in the repository since the last look that had a result: no commit on the base branch, no issue, no idea that the owner has decided on, no delivery that has ended or stopped, and no check on the base branch that fails now and did not then.
-- **A project that gets another repository** while its look runs gets nothing from it.
+- **A project that gets another repository** while its look runs gets nothing from it, and neither does a repository that has become public or private meanwhile.
 - **A look that fails** is tried once more with the next model. After that the page says why, and nothing happens until the next one. One whose task somebody has cancelled is not tried again. It never needs the owner.
 
 What it gets from the Hub:
@@ -58,7 +58,7 @@ What it gets from the Hub:
 | the notebook | all of it |
 | the open issues | number, title, author. The text only when the owner or the App wrote it and changed it last, which is all that GitHub tells without more requests. One that was [refined](chief.md#refining-an-issue) counts too, while it has the text that the owner approved |
 | the open pull requests | number, title, author, checks |
-| the last 20 deliveries of the repository | how each ended, its rounds, the titles of the findings, why it needed the owner |
+| the last 20 deliveries of the repository | how each ended, its rounds, the titles of the findings, why it needed the owner. None that began while the project had a steward of the other kind |
 | the newest run of CI on the base branch | which checks failed |
 | its open ideas and those for later, the open ones of the other repositories of the steward, and those that were declined in the last 180 days | title and text, or title and reason. Never one of a steward of the other kind |
 

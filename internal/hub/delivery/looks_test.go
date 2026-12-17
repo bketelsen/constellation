@@ -451,13 +451,23 @@ func TestALookKnowsNoIdeaOfTheOtherKind(t *testing.T) {
 	if !strings.Contains(l.asked[1].prompt, "only for its kind") {
 		t.Error("a look of the same steward does not know the idea")
 	}
+	work := func(issue int, title string) {
+		_, _, err := l.engine.Admit(ctx, store.Approval{Key: title, By: owner, Project: "api", Repo: "acme/api", Issue: issue, Title: title})
+		l.ok(err)
+	}
+	work(70, "with the old notebook")
 	l.ok(l.db.SaveSteward(ctx, "apps", false, nil, []string{"api"}, "chief", store.Change{}))
+	work(71, "with no notebook")
 	l.ok(l.db.SaveSteward(ctx, "own", true, []string{"api"}, nil, "chief", store.Change{}))
 	l.world.gh.private = true
 	l.ok(l.looks.Ask(ctx, "own", "phone", l.id()))
 	old := l.ideas()[0]
 	l.returns(runner.StepResult{Ideas: []runner.Idea{idea("only for its kind")}, Gone: []string{old.ID}})
-	if last := l.asked[2]; strings.Contains(last.prompt, "only for its kind") || !strings.Contains(last.prompt, "acme/api") {
+	last := l.asked[2]
+	if strings.Contains(last.prompt, "with the old notebook") || !strings.Contains(last.prompt, "with no notebook") {
+		t.Errorf("the past work is not what it may know:\n%s", last.prompt)
+	}
+	if strings.Contains(last.prompt, "only for its kind") || !strings.Contains(last.prompt, "acme/api") {
 		t.Errorf("the look of the other steward gets\n%s", last.prompt)
 	}
 	// The same title is a new idea there, and the old one is still open.
@@ -492,5 +502,23 @@ func TestALookIsStopped(t *testing.T) {
 	l.returns(runner.StepResult{Ideas: []runner.Idea{idea("a new one")}})
 	if len(l.ideas()) != 1 {
 		t.Errorf("the next look brings %+v", l.ideas())
+	}
+}
+
+// A repository that becomes private while an agent reads it: what it returns does not stay, because the steward also looks at public ones.
+func TestALookAtARepositoryThatChangesItsKind(t *testing.T) {
+	l := newLookout(t)
+	l.ok(l.ask())
+	l.agents = func(int, runner.Step) *runner.TaskDone {
+		l.world.gh.private = true
+		return returns(runner.StepResult{Kind: look, Ideas: []runner.Idea{idea("from private code")}, Lines: []string{"x"}})
+	}
+	l.looks.Pass(ctx)
+	l.work()
+	l.looks.Pass(ctx)
+	all, err := l.db.Looks(ctx, "apps", 2)
+	l.ok(err)
+	if k := all[1]; k.State != api.LookStateFailed || !strings.Contains(k.Why, "private now") || len(l.ideas()) != 0 {
+		t.Errorf("the look is %+v, with the ideas %+v", k, l.ideas())
 	}
 }

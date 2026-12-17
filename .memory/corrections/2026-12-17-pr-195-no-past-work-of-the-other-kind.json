@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "internal/hub/delivery",
+  "correction": "A look got why past deliveries had stopped, in words of agents that may have had the notebook of a private steward. The store now knows which deliveries a project had with each steward, and a look gets none from one of the other kind.",
+  "evidence": "bketelsen/constellation#195, fourth outside review of 2026-12-17, finding 2",
+  "promoted_to": "internal/hub/delivery/looks_test.go"
+}

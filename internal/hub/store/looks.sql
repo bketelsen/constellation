@@ -70,6 +70,17 @@ CREATE TABLE suggested_lines (
 ) STRICT;
 CREATE TRIGGER suggested_lines_stay BEFORE UPDATE OF id, steward, look_id, text, at ON suggested_lines BEGIN SELECT RAISE(ABORT, 'what was suggested never changes'); END;
 
+-- Which deliveries a project had when it left a steward. Their agents could read its notebook, so a steward of the other kind learns nothing of them.
+CREATE TABLE steward_left (
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  steward    TEXT NOT NULL REFERENCES stewards (name),
+  last       INTEGER NOT NULL -- ord of the newest delivery then
+) STRICT;
+CREATE INDEX steward_left_project ON steward_left (project_id);
+CREATE TRIGGER steward_projects_left AFTER DELETE ON steward_projects BEGIN
+  INSERT INTO steward_left SELECT OLD.project_id, OLD.steward, coalesce((SELECT max(ord) FROM deliveries), 0);
+END;
+
 -- As in refinements.sql. A look has no delivery either.
 DROP VIEW ended_work;
 CREATE VIEW ended_work (task_id, end_pos) AS

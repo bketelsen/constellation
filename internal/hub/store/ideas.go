@@ -236,9 +236,13 @@ type PastDelivery struct {
 	Asked, Stopped []string
 }
 
-// PastDeliveries returns the newest deliveries of a repository, newest first.
-func (s *Store) PastDeliveries(ctx context.Context, repo string, most int) (all []PastDelivery, err error) {
-	list, err := deliveries(ctx, s.read, "WHERE repo = ? COLLATE NOCASE ORDER BY ord DESC LIMIT ?", repo, most)
+// PastDeliveries returns the newest deliveries of a repository for a look of this steward, newest first. One whose agents could read the notebook
+// of a steward of the other kind stays out, because they can have written of it.
+func (s *Store) PastDeliveries(ctx context.Context, repo, steward string, most int) (all []PastDelivery, err error) {
+	list, err := deliveries(ctx, s.read, `WHERE repo = ?1 COLLATE NOCASE
+		AND NOT EXISTS (SELECT 1 FROM steward_projects p WHERE p.project_id = deliveries.project_id AND p.steward NOT IN `+sameKind+`)
+		AND NOT EXISTS (SELECT 1 FROM steward_left l WHERE l.project_id = deliveries.project_id AND l.last >= deliveries.ord AND l.steward NOT IN `+sameKind+`)
+		ORDER BY ord DESC LIMIT ?3`, repo, steward, most)
 	if err != nil {
 		return nil, err
 	}

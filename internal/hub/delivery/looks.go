@@ -145,6 +145,22 @@ func (l *Looks) advance(ctx context.Context, k store.Look) (next time.Time, err 
 			} else if !strings.EqualFold(repourl.GitHub(p.Spec.Repo), k.Repo) {
 				return next, l.end(ctx, k, store.LookEnd{State: api.LookStateFailed, Why: anotherRepo})
 			}
+			// What it has read goes to the looks at the other repositories of the steward, so it must still be of their kind.
+			w, err := l.Engine.Store.Steward(ctx, k.Steward)
+			if err != nil {
+				return next, err
+			}
+			ask, cancel := context.WithTimeout(ctx, gathering)
+			defer cancel()
+			private, err := l.Engine.GitHub.Private(ask, k.Repo)
+			switch {
+			case err != nil && over:
+				return next, l.end(ctx, k, store.LookEnd{State: api.LookStateFailed, Why: "GitHub has not said for a day whether the repository is still of the same kind"})
+			case err != nil:
+				return next, err
+			case private != w.Private:
+				return next, l.end(ctx, k, store.LookEnd{State: api.LookStateFailed, Why: otherKind(private, w.Private)})
+			}
 			return next, l.end(ctx, k, brought(k, *t.Result))
 		default:
 			failed = cmp.Or(t.Reason, "the agent returned no ideas in the form that the Hub reads")
@@ -157,6 +173,10 @@ func (l *Looks) advance(ctx context.Context, k store.Look) (next time.Time, err 
 		return next, l.end(ctx, k, store.LookEnd{State: api.LookStateDropped, Why: "it had not begun after 24 hours"})
 	}
 	return next, l.begin(ctx, k)
+}
+
+func otherKind(is, want bool) string {
+	return fmt.Sprintf("the repository is %s now, and this steward is for %s ones", kind(is), kind(want))
 }
 
 func (l *Looks) end(ctx context.Context, k store.Look, e store.LookEnd) error {
@@ -206,7 +226,7 @@ func (l *Looks) begin(ctx context.Context, k store.Look) error {
 	}
 	if private != w.Private {
 		// The notebook and the other ideas would get into texts for other readers.
-		return stop(api.LookStateFailed, fmt.Sprintf("the repository is %s now, and this steward is for %s ones", kind(private), kind(w.Private)))
+		return stop(api.LookStateFailed, otherKind(private, w.Private))
 	}
 	s.notebook = w.Notebook.Text
 	m, err := l.model(ctx, k)
@@ -291,7 +311,7 @@ func (l *Looks) gather(ctx context.Context, k store.Look, repo, branch string) (
 	if s.base, err = l.GitHub.BaseChecks(ctx, repo, branch); err != nil {
 		return s, private, err
 	}
-	if s.past, err = l.Engine.Store.PastDeliveries(ctx, repo, lookedBack); err != nil {
+	if s.past, err = l.Engine.Store.PastDeliveries(ctx, repo, k.Steward, lookedBack); err != nil {
 		return s, private, err
 	}
 	s.ideas, err = l.Engine.Store.KnownIdeas(ctx, repo, k.Steward)

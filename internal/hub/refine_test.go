@@ -101,7 +101,7 @@ func TestThePageOfARefinement(t *testing.T) {
 	if got := ends(&runner.StepResult{Kind: runner.StepKindPlan, Plan: new("x")}, ""); got.State != api.RefinementStateFailed || !strings.Contains(*got.Rounds[3].Failed, "neither questions nor a draft") {
 		t.Errorf("%+v", got)
 	}
-	f.ok(f.db.EndRefinement(ctx, r.ID, "Close it", "New.", store.Change{}))
+	f.ok(f.db.EndRefinement(ctx, r.ID, true, "Close it", "New.", store.Change{}))
 	var out api.Refinement
 	if got := get("/v1/refinements/"+r.ID, &out); got != 200 || out.State != api.RefinementStateUpdated || len(out.Rounds) != 4 {
 		t.Errorf("status %d, %+v", got, out)

@@ -2450,6 +2450,10 @@ type Refinement struct {
 	// That of the issue when it began.
 	Title string `json:"title"`
 
+	// With ended: true when GitHub's answer to an update got lost, and nobody knows
+	// whether the issue has the new text. Left out otherwise.
+	Unsure *bool `json:"unsure,omitzero"`
+
 	// With working: why no runner has begun.
 	Waits *string `json:"waits,omitzero"`
 }

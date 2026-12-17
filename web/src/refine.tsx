@@ -25,7 +25,7 @@ export function RefinePage({ value: r, now, actions }: { value: Refinement; now:
       <p class="summary" role="status">{refinementStates[r.state]}</p>
       {r.state === "working" && <p class="quiet">{r.waits ? `It waits: ${clean(r.waits)}.` : "It reads the code, which takes some minutes."} You can leave this page: the home page links here.</p>}
       {r.state === "updated" && !r.delivery && <p><a href={`#issue/${r.project}/${r.number}`} class="button">Show the issue</a></p>}
-      {r.state === "ended" && <p>The issue was left as it was. <a href={`#issue/${r.project}/${r.number}`}>Show the issue</a></p>}
+      {r.state === "ended" && <p>{r.unsure ? "GitHub's answer to an update got lost, so look whether the issue has the new text." : "The issue was left as it was."} <a href={`#issue/${r.project}/${r.number}`}>Show the issue</a></p>}
       {r.delivery && <Card d={r.delivery} now={now} />}
       {r.rounds.map((n, i) => (
         <section key={i} class="round">

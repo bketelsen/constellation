@@ -161,6 +161,9 @@ func (h *Hub) refinement(ctx context.Context, id string) (api.Refinement, error)
 	}
 	if !r.Open {
 		out.State, out.Waits = api.RefinementStateEnded, nil
+		if r.NewTitle != "" && !r.Updated {
+			out.Unsure = new(true)
+		}
 		if r.Updated {
 			out.State = api.RefinementStateUpdated
 		}

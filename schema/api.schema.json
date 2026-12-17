@@ -630,6 +630,7 @@
         "keeps": { "type": "string", "minLength": 1, "description": "What the Hub puts below the new text: the words of somebody else who wrote the issue. Left out when there are none." },
         "state": { "$ref": "#/$defs/RefinementState" },
         "waits": { "type": "string", "minLength": 1, "description": "With working: why no runner has begun." },
+        "unsure": { "type": "boolean", "description": "With ended: true when GitHub's answer to an update got lost, and nobody knows whether the issue has the new text. Left out otherwise." },
         "rounds": { "type": "array", "items": { "$ref": "#/$defs/RefinementRound" }, "description": "Oldest first, at least one." },
         "delivery": { "$ref": "#/$defs/DeliverySummary", "description": "The open delivery of the issue, if it has one." }
       }

@@ -1269,6 +1269,10 @@ export interface Refinement {
    */
   waits?: string;
   /**
+   * With ended: true when GitHub's answer to an update got lost, and nobody knows whether the issue has the new text. Left out otherwise.
+   */
+  unsure?: boolean;
+  /**
    * Oldest first, at least one.
    */
   rounds: RefinementRound[];

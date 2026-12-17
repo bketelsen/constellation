@@ -35,7 +35,8 @@ type Refinement struct {
 	Keeps   string
 	Browser string
 	// Open says that it goes on. Updated says that the issue has got NewTitle and NewBody from it. While it is
-	// open, they are what an update was about to write, and GitHub knows whether it has.
+	// open, they are what an update was about to write, and GitHub knows whether it has. When it has ended with
+	// them and is not updated, nobody knows.
 	Open, Updated     bool
 	NewTitle, NewBody string
 	Rounds            []RefinementRound
@@ -63,7 +64,7 @@ func (s *Store) BeginRefinement(ctx context.Context, r Refinement, t DeliveryTas
 			if digest == r.Digest {
 				return s.keepChange(ctx, tx, c, id)
 			}
-			if err := s.endRefinement(ctx, tx, id, "ended", "", ""); err != nil {
+			if err := s.endRefinement(ctx, tx, id, "UPDATE refinements SET state = 'ended' WHERE id = ? AND state = 'open'", id); err != nil {
 				return err
 			}
 		}
@@ -121,23 +122,23 @@ func (s *Store) WriteRefinement(ctx context.Context, id, title, body string) err
 	})
 }
 
-// EndRefinement ends a refinement and the task that it has. With a title the issue has got that and the body.
-// One that has ended stays as it is.
-func (s *Store) EndRefinement(ctx context.Context, id, title, body string, c Change) error {
+// EndRefinement ends a refinement and the task that it has. With updated the issue has got the title and the
+// body. Without it, it may have got them, and for sure not when they are empty. One that has ended stays as it is.
+func (s *Store) EndRefinement(ctx context.Context, id string, updated bool, title, body string, c Change) error {
 	state := "ended"
-	if title != "" {
+	if updated {
 		state = "updated"
 	}
 	return s.tx(ctx, func(tx *tx) error {
-		if err := s.endRefinement(ctx, tx, id, state, title, body); err != nil {
+		if err := s.endRefinement(ctx, tx, id, "UPDATE refinements SET state = ?, new_title = ?, new_body = ? WHERE id = ? AND state = 'open'", state, title, body, id); err != nil {
 			return err
 		}
 		return s.keepChange(ctx, tx, c, id)
 	})
 }
 
-func (s *Store) endRefinement(ctx context.Context, tx *tx, id, state, title, body string) error {
-	changed, err := update(ctx, tx, "UPDATE refinements SET state = ?, new_title = ?, new_body = ? WHERE id = ? AND state = 'open'", state, title, body, id)
+func (s *Store) endRefinement(ctx context.Context, tx *tx, id, end string, args ...any) error {
+	changed, err := update(ctx, tx, end, args...)
 	if err != nil || !changed {
 		return err
 	}

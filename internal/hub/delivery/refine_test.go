@@ -314,9 +314,23 @@ func TestTheEndOfARefinementWaitsForItsUpdate(t *testing.T) {
 }
 
 // GitHub's answer to an update is lost, and then somebody stops the refinement in another browser: the Hub says
-// what the issue has, and not that it was left alone.
+// what the issue has, or that nobody knows, and not that it was left alone.
 func TestTheEndAfterALostUpdate(t *testing.T) {
-	for _, made := range []bool{true, false} {
+	for _, c := range []struct {
+		made  bool
+		after func(o *opener)
+		known bool
+	}{
+		{true, nil, true},
+		{false, nil, true},
+		{true, func(o *opener) { delete(o.gh.all, "acme/web#7") }, false}, // closed
+		{true, func(o *opener) { o.put(delivery.OpenIssue{Title: "Menu", Body: "Theirs.", By: owner}) }, false},
+		{true, func(o *opener) {
+			o.save(project.ProjectSpec{Project: "web", Owner: "acme", Repo: "https://github.com/acme/new.git", Branch: "trunk"})
+			o.gh.all["acme/new#7"] = delivery.OpenIssue{Number: 7, Title: "Menu", Body: "Old.", By: owner}
+		}, false},
+	} {
+		made := c.made
 		o := newOpener(t)
 		o.put(delivery.OpenIssue{Title: "Menu", Body: "Old.", By: owner})
 		id := o.refine()
@@ -340,9 +354,12 @@ func TestTheEndAfterALostUpdate(t *testing.T) {
 			t.Errorf("made %t: it ended without a look at GitHub: %v", made, err)
 		}
 		delete(o.gh.down, "acme/web")
+		if c.after != nil {
+			c.after(o)
+		}
 		o.ok(o.desk.End(ctx, id, change))
-		if r, err := o.db.Refinement(ctx, id); err != nil || r.Open || r.Updated != made || made && r.NewBody != "New." {
-			t.Errorf("made %t: %+v, %v", made, r, err)
+		if r, err := o.db.Refinement(ctx, id); err != nil || r.Open || r.Updated != (made && c.known) || (r.NewBody == "New.") != (made || !c.known) {
+			t.Errorf("made %t, known %t: %+v, %v", made, c.known, r, err)
 		}
 	}
 }

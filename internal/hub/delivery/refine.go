@@ -173,7 +173,7 @@ func (d *Desk) Answer(ctx context.Context, id string, rounds int, note, changeID
 }
 
 // End stops a refinement. The issue stays as it is. When an update has got lost, the Hub looks at GitHub first,
-// and keeps that the issue has the new words if it has them.
+// and keeps that the issue has the new words, or that nobody knows.
 func (d *Desk) End(ctx context.Context, id, changeID string) error {
 	c := store.Change{ID: changeID, Request: "end " + id}
 	if _, done, err := d.Engine.Store.ChangeMade(ctx, c); done || err != nil {
@@ -191,15 +191,17 @@ func (d *Desk) End(ctx context.Context, id, changeID string) error {
 		if err != nil && !errors.Is(err, ErrNoIssue) && !errors.Is(err, store.ErrNoProject) {
 			return fmt.Errorf("%w: %w", ErrUnsure, err)
 		}
-		if err == nil && strings.EqualFold(repo, r.Repo) && issue.Title == r.NewTitle && same(issue.Body, r.NewBody) {
-			return d.end(ctx, id, r.NewTitle, r.NewBody, c)
+		its := err == nil && strings.EqualFold(repo, r.Repo)
+		if !its || issue.Digest(repo) != r.Digest {
+			// It is closed, is in the repository that the project had before, or somebody has changed it since.
+			return d.end(ctx, id, its && issue.Title == r.NewTitle && same(issue.Body, r.NewBody), r.NewTitle, r.NewBody, c)
 		}
 	}
-	return d.end(ctx, id, "", "", c)
+	return d.end(ctx, id, false, "", "", c)
 }
 
-func (d *Desk) end(ctx context.Context, id, title, body string, c store.Change) error {
-	err := d.Engine.Store.EndRefinement(ctx, id, title, body, c)
+func (d *Desk) end(ctx context.Context, id string, updated bool, title, body string, c store.Change) error {
+	err := d.Engine.Store.EndRefinement(ctx, id, updated, title, body, c)
 	if err != nil {
 		_, err = d.kept(ctx, c, err)
 	}
@@ -269,7 +271,7 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 		}
 	}
 	if !u.Start {
-		if err := d.end(ctx, r.ID, u.Title, body, c); err != nil {
+		if err := d.end(ctx, r.ID, true, u.Title, body, c); err != nil {
 			return fmt.Errorf("%w: %w", ErrUnsure, err) // the issue has the new text
 		}
 		return nil
@@ -280,7 +282,7 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 	if failed != nil && !errors.Is(failed, store.ErrWrongRepo) {
 		return fmt.Errorf("%w: %w", ErrUnsure, failed)
 	}
-	if err := d.end(ctx, r.ID, u.Title, body, c); err != nil {
+	if err := d.end(ctx, r.ID, true, u.Title, body, c); err != nil {
 		return fmt.Errorf("%w: %w", ErrUnsure, err) // the delivery is there
 	}
 	// A label can have started it with the words from before, in the moment after the look above.

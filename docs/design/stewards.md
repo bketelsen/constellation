@@ -48,6 +48,7 @@ A look reads one repository. A steward with two projects makes two looks, one af
 - **When it is due:** when the owner or the chief asks for one now, or (planned) at the time of the schedule. A time that passed while the Hub was off or drained is made up for once. One that has
   not begun after 24 hours is dropped, also when its task is still in the queue. While GitHub does not answer, the Hub asks again each minute.
 - **When there is none,** and the page says why: the steward has 20 open ideas already, or the repository is not any more [of the kind](#a-steward) of the steward. With the schedule (planned) also when nothing is new in the repository since the last look that had a result: no commit on the base branch, no issue, no idea that the owner has decided on, no delivery that has ended or stopped, and no check on the base branch that fails now and did not then.
+- **A project that gets another repository** while its look runs gets nothing from it.
 - **A look that fails** is tried once more with the next model. After that the page says why, and nothing happens until the next one. One whose task somebody has cancelled is not tried again. It never needs the owner.
 
 What it gets from the Hub:
@@ -93,7 +94,8 @@ open one of this repository. Hidden characters become [escapes](deliveries.md#on
 
 ### To pick
 
-One idea that is picked is a delivery at once. The Hub opens its issue as [for a new issue of today](chief.md#a-new-issue), with exactly the text on the screen, and starts it. One idea opens one issue, however often somebody asks. For an idea with
+One idea that is picked is a delivery at once. The Hub opens its issue as [for a new issue of today](chief.md#a-new-issue), with exactly the text on the screen, and starts it. Nobody can pick an idea twice. When the answer of GitHub is lost, the Hub looks for the issue first,
+as there, and after some minutes says that nobody knows: then look at GitHub before you ask again. The Hub asks GitHub at each pick whether the repository is still [of the kind](#a-steward) of the steward. For an idea with
 an issue the owner reads that issue first, and then it starts [as each issue](deliveries.md#who-may-start-retry-and-cancel). Whenever an issue of an idea starts, also by the label or from the list of issues, the idea is picked.
 
 When the owner tells the chief "do 1 and 3", the chief reads both texts and picks them with its tool, which has the digest of the text that it read, so one that has changed since is not picked. It says before that when one of them is an issue that a stranger wrote.

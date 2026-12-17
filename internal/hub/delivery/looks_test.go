@@ -385,6 +385,12 @@ func TestThePickOfAnIdea(t *testing.T) {
 		t.Errorf("one with an issue: %v", err)
 	}
 	p := pick("a fix")
+	// What a steward knows stays with repositories of its kind, so nothing is opened in one that has changed.
+	l.world.gh.private = true
+	if _, err := l.desk.Pick(ctx, p); !errors.Is(err, delivery.ErrIdeaKind) || len(l.opener.gh.opened) != 0 {
+		t.Errorf("in a repository of another kind: %v, and %d issues were opened", err, len(l.opener.gh.opened))
+	}
+	l.world.gh.private = false
 	d, err := l.desk.Pick(ctx, p)
 	l.ok(err)
 	if a := d.Approval; a.Title != p.Title || a.Body != p.Body || a.Repo != "acme/web" || d.Steered {
@@ -420,4 +426,18 @@ func TestThePickOfAnIdea(t *testing.T) {
 	l.ok(err)
 	state("Faster", api.IdeaStatePicked)
 	state("a hole", api.IdeaStateOpen)
+}
+
+// A project that gets another repository while its look runs gets no idea about the old one.
+func TestALookAtAnOldRepository(t *testing.T) {
+	l := newLookout(t)
+	l.ok(l.ask())
+	l.looks.Pass(ctx)
+	l.save(project.ProjectSpec{Project: "api", Owner: "acme", Repo: "https://github.com/acme/other.git", Branch: "trunk"})
+	l.returns(runner.StepResult{Ideas: []runner.Idea{idea("of the old one")}, Lines: []string{"x"}})
+	all, err := l.db.Looks(ctx, "apps", 2)
+	l.ok(err)
+	if k := all[1]; k.State != api.LookStateFailed || !strings.Contains(k.Why, "another repository") || len(l.ideas()) != 0 {
+		t.Errorf("the look is %+v, with the ideas %+v", k, l.ideas())
+	}
 }

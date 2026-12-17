@@ -45,6 +45,8 @@ type Looks struct {
 	again map[string]time.Time // when to ask GitHub again for a look
 }
 
+const anotherRepo = "the project has got another repository meanwhile"
+
 const (
 	lookTries  = 2
 	lookWaits  = 24 * time.Hour // for a runner
@@ -137,6 +139,12 @@ func (l *Looks) advance(ctx context.Context, k store.Look) (next time.Time, err 
 		case t.State == events.TaskStateCancelled:
 			return next, l.end(ctx, k, store.LookEnd{State: api.LookStateFailed, Why: "somebody has cancelled it"})
 		case t.State == events.TaskStateDone && t.Result != nil && t.Result.Kind == runner.StepKindLook && t.Result.Blocked == nil:
+			// A task that waits follows its project, so it can have read another repository than the one that the prompt was about.
+			if p, err := l.Engine.Store.Project(ctx, k.Project, 0); err != nil {
+				return next, err
+			} else if !strings.EqualFold(repourl.GitHub(p.Spec.Repo), k.Repo) {
+				return next, l.end(ctx, k, store.LookEnd{State: api.LookStateFailed, Why: anotherRepo})
+			}
 			return next, l.end(ctx, k, brought(k, *t.Result))
 		default:
 			failed = cmp.Or(t.Reason, "the agent returned no ideas in the form that the Hub reads")
@@ -183,7 +191,7 @@ func (l *Looks) begin(ctx context.Context, k store.Look) error {
 	case repo == "":
 		return stop(api.LookStateFailed, "the project has no repository at GitHub now")
 	case k.Repo != "" && !strings.EqualFold(k.Repo, repo):
-		return stop(api.LookStateFailed, "the project has got another repository meanwhile")
+		return stop(api.LookStateFailed, anotherRepo)
 	}
 	if len(k.Tasks) == 0 {
 		if n, err := e.Store.OpenIdeas(ctx, k.Steward); err != nil {
@@ -509,6 +517,8 @@ var (
 	ErrNotOpen     = errors.New("this idea is not open any more: look at it again")
 	ErrIdeaChanged = errors.New("the text of the idea has changed since you read it: read it again")
 	ErrHasIssue    = errors.New("this idea has an issue at GitHub: start that one")
+	// ErrIdeaKind is returned when the repository has become public, or private, since the look.
+	ErrIdeaKind = errors.New("its repository has become public, or private, since the steward looked, so what the steward knows does not go there")
 	// ErrWeakness is returned for an idea that names a weakness, because the issue would be public.
 	ErrWeakness = errors.New("it names a weakness, so it becomes no issue of a public repository")
 )
@@ -549,14 +559,19 @@ func (d *Desk) Pick(ctx context.Context, p Pick) (store.Delivery, error) {
 	case changed:
 		return store.Delivery{}, ErrIdeaChanged
 	}
-	if i.Weakness {
-		private, err := d.Engine.GitHub.Private(ctx, i.Repo)
-		if err != nil {
-			return store.Delivery{}, fmt.Errorf("%w: %w", ErrKindUnknown, err)
-		}
-		if !private {
-			return store.Delivery{}, ErrWeakness
-		}
+	// Its text can have what the steward knows of its other repositories, which are all of the same kind.
+	private, err := d.Engine.GitHub.Private(ctx, i.Repo)
+	if err != nil {
+		return store.Delivery{}, fmt.Errorf("%w: %w", ErrKindUnknown, err)
+	}
+	w, err := d.Engine.Store.Steward(ctx, i.Steward)
+	switch {
+	case err != nil:
+		return store.Delivery{}, err
+	case private != w.Private:
+		return store.Delivery{}, ErrIdeaKind
+	case i.Weakness && !private:
+		return store.Delivery{}, ErrWeakness
 	}
 	return d.Open(ctx, n)
 }

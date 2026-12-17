@@ -1,7 +1,0 @@
-{
-  "date": "2026-12-17",
-  "scope": "ci",
-  "correction": "The Hub adds a closing reference to the body of every pull request, so a partial pull request would close its issue on merge. Say in the body that the issue stays open, and have the owner remove the closing reference or reopen the issue.",
-  "evidence": "bketelsen/constellation#196, review at d79b127: Keep issue 154 open after this partial PR",
-  "promoted_to": "AGENTS.md"
-}

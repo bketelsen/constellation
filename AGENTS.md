@@ -71,13 +71,6 @@ when no test can catch it. The same PR adds 1 record file under
 `.memory/corrections/` (name `<date>-pr-<N>-<words>.json`; `evidence`: the PR
 and the review; `promoted_to`: the test or the rule). See `.memory/README.md`.
 
-**Partial issue work.** When a pull request does only part of what its issue lists
-(for example a build cache but not the profiling of slow tests), its body names each part
-left undone and the issue keeps those parts as an open list; it does not rely on the
-closing line alone. The Hub adds a closing line to every pull request, so the body
-says that the issue stays open and the owner removes that line or reopens the issue.
-No test can check this.
-
 **Stacked pull requests.** After moving commits between pull requests of a
 stack, compare the title and body of each pull request in the stack with its
 diff again, and fix any that no longer match. No test can check this.

@@ -1,7 +1,0 @@
-{
-  "date": "2026-12-17",
-  "scope": "ci",
-  "correction": "A change that does one part of an issue (the Go build cache) must not close it while the other parts (profiling the slowest tests of executor and session) are undone. Name the parts left and keep them open in the issue.",
-  "evidence": "bketelsen/constellation#196, review at 523c299: Complete the slow-test analysis before closing issue 154",
-  "promoted_to": "AGENTS.md"
-}

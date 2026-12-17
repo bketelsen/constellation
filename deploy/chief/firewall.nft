@@ -2,6 +2,7 @@
 # The chief's user reaches the internet and the Hub, and no private address. The service puts this in place before each
 # start, and touches no other table. The owner names more addresses in /etc/constellation/chief.nft, one in a line:
 #   add element inet constellation_chief allowed { 10.0.0.7 }
+# Name servers with a private address, other than the one of systemd on this machine, are there as elements of "resolvers".
 table inet constellation_chief
 delete table inet constellation_chief
 table inet constellation_chief {
@@ -13,20 +14,45 @@ table inet constellation_chief {
     type ipv6_addr
     flags interval
   }
+  set resolvers {
+    type ipv4_addr
+  }
+  set resolvers6 {
+    type ipv6_addr
+  }
+  # The connections that this user begins on the machine itself, for the moment that they take to arrive.
+  set begun {
+    typeof tcp sport . tcp dport
+    flags dynamic, timeout
+    timeout 2s
+    size 65535
+  }
   # Only what this user sends gets here. A packet of the kernel itself has no user, and must never be stopped.
   chain output {
     type filter hook output priority 0; policy accept;
     meta skuid "constellation-chief" goto chief
   }
   chain chief {
-    meta l4proto { tcp, udp } th dport 53 accept
-    # The Hub, and what its own programs listen on, such as in a test.
-    oifname "lo" tcp dport { 7717, 32768-60999 } accept
+    ip daddr 127.0.0.53 meta l4proto { tcp, udp } th dport 53 accept
+    ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept
+    ip6 daddr @resolvers6 meta l4proto { tcp, udp } th dport 53 accept
+    ip daddr 127.0.0.1 tcp dport 7717 accept comment "the Hub"
+    # What its own programs listen on, such as in a test. The chain "arrives" looks whose program it is.
+    oifname "lo" tcp flags & (syn | ack) == syn tcp dport 32768-60999 update @begun { tcp sport . tcp dport } accept
+    oifname "lo" tcp flags & (syn | ack) != syn tcp dport 32768-60999 accept
     ip daddr @allowed accept
     ip6 daddr @allowed6 accept
     fib daddr type local reject
     ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } reject
     ip6 daddr { ::1, fc00::/7, fe80::/10 } reject
+  }
+  chain arrives {
+    type filter hook input priority 0; policy accept;
+    iifname "lo" tcp flags & (syn | ack) == syn tcp sport . tcp dport @begun goto own
+  }
+  chain own {
+    socket cgroupv2 level 2 "system.slice/constellation-chief.service" accept
+    reject with tcp reset
   }
 }
 include "/etc/constellation/chief.nft*"

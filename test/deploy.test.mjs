@@ -39,8 +39,24 @@ test('the firewall of the chief sees only what its user sends', () => {
   const rules = readFileSync('deploy/chief/firewall.nft', 'utf8').replace(/#.*/g, '');
   const output = /chain output \{([^}]*)\}/.exec(rules)[1].trim().split('\n').map((l) => l.trim());
   assert.deepEqual(output, ['type filter hook output priority 0; policy accept;', 'meta skuid "constellation-chief" goto chief']);
-  assert.equal(rules.match(/hook/g).length, 1);
+  // What arrives is only looked at when this user has begun it.
+  const arrives = /chain arrives \{([^}]*)\}/.exec(rules)[1].trim().split('\n').map((l) => l.trim());
+  assert.deepEqual(arrives, ['type filter hook input priority 0; policy accept;', 'iifname "lo" tcp flags & (syn | ack) == syn tcp sport . tcp dport @begun goto own']);
+  assert.equal(rules.match(/hook/g).length, 2);
   assert.doesNotMatch(rules, /flush ruleset/);
+});
+
+test('the firewall of the chief opens nothing on its machine or a private network that is not named', () => {
+  const rules = readFileSync('deploy/chief/firewall.nft', 'utf8').replace(/#.*/g, '');
+  const chief = /chain chief \{\n([^]*?)\n  \}/.exec(rules)[1].split('\n').map((l) => l.trim());
+  const open = chief.filter((rule) => /\baccept\b/.test(rule) && !/^ip6? daddr (@|127\.0\.0\.(1|53) )/.test(rule));
+  // The programs of the chief reach each other. A new connection is noted, and is refused when it arrives at somebody else's program.
+  assert.deepEqual(open, [
+    'oifname "lo" tcp flags & (syn | ack) == syn tcp dport 32768-60999 update @begun { tcp sport . tcp dport } accept',
+    'oifname "lo" tcp flags & (syn | ack) != syn tcp dport 32768-60999 accept',
+  ]);
+  const own = /chain own \{\n([^]*?)\n  \}/.exec(rules)[1].split('\n').map((l) => l.trim());
+  assert.deepEqual(own, ['socket cgroupv2 level 2 "system.slice/constellation-chief.service" accept', 'reject with tcp reset']);
 });
 
 test('the chief starts only behind its firewall, and with the Hub', () => {
@@ -48,6 +64,9 @@ test('the chief starts only behind its firewall, and with the Hub', () => {
   assert.match(unit, /^ExecStartPre=\+\/usr\/sbin\/nft -f \/usr\/local\/lib\/constellation\/chief\.nft$/m);
   assert.match(unit, /^PartOf=constellation-hub\.service$/m);
   assert.match(unit, /^WantedBy=constellation-hub\.service$/m);
+  // A chief that does not stop must not hold up the Hub.
+  assert.doesNotMatch(unit, /^(After|Before|Requires|BindsTo)=.*constellation-hub/m);
+  assert.match(unit, /^TimeoutStopSec=15$/m);
   // The updater of the Hub brings all that it needs.
   const files = readFileSync('deploy/hub/files', 'utf8');
   for (const name of ['constellation-chief.service', 'chief.nft', 'chief-start', 'chief.tar.gz']) assert.match(files, new RegExp(`/${name.replaceAll('.', '\\.')} 0`));

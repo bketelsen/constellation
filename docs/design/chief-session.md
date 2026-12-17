@@ -44,7 +44,9 @@ The user is in no group of the Hub. It reads none of `/var/lib/constellation`, `
 
 **The firewall** ([`firewall.nft`](../../deploy/chief/firewall.nft)) is a table of its own, which the service sets before each start. Without `nft` the service does not start.
 
-- This user reaches the internet, name servers, and the Hub on its own machine. Every other address of this machine and of private networks is refused, but for ports from 32768 to 60999 of its own machine, on which its tests listen.
+- This user reaches the internet, the Hub, and the name servers that the machine used when the chief was installed. Every other address of this machine and of private networks is refused.
+- Its own programs reach each other on ports from 32768 to 60999, such as a test and its server. Where a program of somebody else listens on such a port, the connection is refused when it arrives, because that program is not in the
+  service's control group.
 - The owner names more addresses in `/etc/constellation/chief.nft`.
 - It matches only what this user sends. The other programs of the machine do not notice it.
 - A program that removes all rules of the machine later removes these too, until the service starts again.

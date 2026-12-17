@@ -2,9 +2,10 @@
 [Unit]
 Description=Constellation chief
 Documentation=https://github.com/bketelsen/constellation/blob/main/docs/design/chief-session.md
-# It stops and starts with the Hub, so an update of the Hub is one of the chief too.
+# It stops and starts with the Hub, so an update of the Hub is one of the chief too. There is no order between
+# them, so that the Hub never waits for the chief.
 PartOf=constellation-hub.service
-After=constellation-hub.service network-online.target
+After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=0
 
@@ -23,6 +24,7 @@ EnvironmentFile=/etc/constellation/chief.env
 ExecStartPre=+/usr/sbin/nft -f /usr/local/lib/constellation/chief.nft
 ExecStart=/usr/local/lib/constellation/chief-start
 KillMode=mixed
+TimeoutStopSec=15
 Restart=always
 RestartSec=30
 # Its builds and tests must not take the Hub's place.

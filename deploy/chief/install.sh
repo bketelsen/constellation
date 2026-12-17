@@ -17,6 +17,11 @@ getent passwd constellation-chief >/dev/null ||
   useradd --system --user-group --home-dir /var/lib/constellation-chief --shell /bin/bash constellation-chief
 usermod --append --groups constellation-chief constellation # for the socket; its home is closed to the group
 install -d -o constellation-chief -g constellation-chief -m 0700 /var/lib/constellation-chief
+if [ ! -e /etc/constellation/chief.nft ]; then
+  # It may ask the name servers of this machine, also where they have a private address.
+  sed -nE 's/^nameserver[[:space:]]+([0-9.]+)[[:space:]]*$/add element inet constellation_chief resolvers { \1 }/p; s/^nameserver[[:space:]]+([0-9a-fA-F:]*:[0-9a-fA-F:.]*)[[:space:]]*$/add element inet constellation_chief resolvers6 { \1 }/p' /etc/resolv.conf |
+    install -o root -g root -m 0644 /dev/stdin /etc/constellation/chief.nft
+fi
 if [ ! -e /etc/constellation/chief.env ]; then
   # The token goes from the Hub into the file, and to no screen.
   token=$(runuser -u constellation -- /usr/local/bin/hubd token chief -db /var/lib/constellation/hub.db chief)

@@ -176,7 +176,7 @@ The [Claude session](chief-session.md) that operates Constellation from the web 
 5. **Start both** with `sudo systemctl restart constellation-hub`. `journalctl -u constellation-chief` then ends with `the chief listens`, and the home page of the web app has the chat.
 
 - **Private addresses** that the chief may reach, such as a test machine, go into `/etc/constellation/chief.nft`, each in a line: `add element inet constellation_chief allowed { 10.0.0.7 }`. Then
-  `sudo systemctl restart constellation-chief`.
+  `sudo systemctl restart constellation-chief`. The script has put the name servers of the machine there, in the set `resolvers`. When the machine gets others with a private address, change them there too.
 - **The model** for a new start of the service is `CHIEF_MODEL` in `chief.env`. The chat can change it until then.
 - **Turn it off** with `sudo systemctl disable --now constellation-chief`, and take the flag out of `HUB_ARGS`. To end its access too, revoke its token:
   `sudo -u constellation hubd token revoke -db /var/lib/constellation/hub.db chief chief`. Its conversations stay in `/var/lib/constellation-chief`.

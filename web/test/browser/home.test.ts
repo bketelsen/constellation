@@ -1251,16 +1251,20 @@ test("the owner refines an issue with an agent, and starts exactly what is on th
   stored.set(30, { title: "Close the menu", state: "admitted" });
 
   // An issue that has another text meanwhile stays as it is. The owner can stop.
-  await tell({ issue: { number: 31, title: "Guide", body: "Write one." } });
-  await page.evaluate(() => void (location.hash = "issue/web/31"));
+  await tell({ issue: { number: 36, title: "Guide", body: "Write one." } });
+  await page.evaluate(() => void (location.hash = "issue/web/36"));
   await button("Refine this first").click();
   await shows("The agent works on it.");
   await tell({ refine: { title: "Write a guide", text: "How to install it." } });
   await shows("There is a draft for you to read.");
-  await tell({ issue: { number: 31, title: "Guide", body: "Two of them." } });
+  await tell({ issue: { number: 36, title: "Guide", body: "Two of them." } });
   await button("Only update").click();
   await shows("so the Hub leaves it as it is");
-  assert.equal((await issue(31)).body, "Two of them.");
+  assert.equal((await issue(36)).body, "Two of them.");
+  // Another browser starts it, so its text stays.
+  await deliver(36, "Guide", "verifying");
+  await shows("This issue has a delivery now, so its text stays as it is");
+  assert.deepEqual([await button("Update and start").isDisabled(), await button("Only update").isDisabled()], [true, true]);
   await button("Stop refining").click();
   await button("Yes, stop it").click();
   await shows("The issue was left as it was.");

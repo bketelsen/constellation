@@ -65,7 +65,7 @@ function Draft({ r, round, now, actions }: { r: Refinement; round: number; now: 
   const title = actions.written(`${name} title`) ?? r.rounds[round]!.title ?? "";
   const text = actions.written(name) ?? r.rounds[round]!.text ?? "";
   const send = (start: boolean) => void actions.ask(name, path, { title, text, start });
-  const off = now === undefined || waits || title.trim() === "";
+  const off = now === undefined || waits || r.delivery !== undefined || title.trim() === "";
   return (
     <section class="decide new">
       <h2 id={name}>The new text</h2>
@@ -74,9 +74,11 @@ function Draft({ r, round, now, actions }: { r: Refinement; round: number; now: 
       <label for={`${name} text`}>Text. The agent wrote it, and you can change it</label>
       <textarea id={`${name} text`} rows={rows(text)} maxLength={60_000} value={text} disabled={waits} onInput={(e) => actions.write(name, clean(e.currentTarget.value))} />
       {r.keeps !== undefined && <><p class="quiet">This stays below it, because {clean(r.by)} wrote the issue:</p><p class="text kept">{clean(r.keeps.trim())}</p></>}
-      <p class="quiet">Nothing has changed yet. Your tap replaces the title and the text at GitHub, if nobody else has changed them since.</p>
+      {r.delivery
+        ? <p>This issue has a delivery now, so its text stays as it is until that has ended.</p>
+        : <p class="quiet">Nothing has changed yet. Your tap replaces the title and the text at GitHub, if nobody else has changed them since.</p>}
       <p>
-        {!r.delivery && <><button type="button" disabled={off} aria-describedby={name} onClick={() => send(true)}>Update and start</button>{" "}</>}
+        <button type="button" disabled={off} aria-describedby={name} onClick={() => send(true)}>Update and start</button>{" "}
         <button type="button" class="plain" disabled={off} aria-describedby={name} onClick={() => send(false)}>Only update</button>
       </p>
       <Said action={action} />

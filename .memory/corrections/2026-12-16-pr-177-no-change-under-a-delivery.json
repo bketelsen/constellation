@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "refine",
+  "correction": "A change of an issue looks for an open delivery first, because its agent works from the words that it was started with. After a start the Hub compares those words with the ones on the screen.",
+  "evidence": "bketelsen/constellation#177, cross-review of head bb813b1",
+  "promoted_to": "internal/hub/delivery/refine_test.go"
+}

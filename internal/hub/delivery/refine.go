@@ -26,8 +26,10 @@ var (
 	ErrTooLong = errors.New("the text is too long for GitHub together with the words that stay below it")
 	// ErrIssueMoved is returned when the issue is not the one any more that the refinement began with.
 	ErrIssueMoved = errors.New("the issue or its repository is another one than when this began, so the Hub leaves it as it is: look at the issue, and begin anew there")
-	// ErrOnlyUpdated is returned when the issue has the new text, and no delivery could start.
-	ErrOnlyUpdated = errors.New("the issue has the new text, but it did not start: start it on its page")
+	// ErrDelivered is returned when an agent works from the text that the issue has now.
+	ErrDelivered = errors.New("the issue has a delivery now, so its text stays as it is until that has ended")
+	// ErrOnlyUpdated is returned when the issue has the new text, and no delivery has started with it.
+	ErrOnlyUpdated = errors.New("the issue has the new text, but no delivery has started with it: look at the issue")
 )
 
 // maxIssue is how many characters GitHub takes as the text of an issue, with some room.
@@ -52,6 +54,9 @@ func (d *Desk) Refine(ctx context.Context, s Start) (id string, err error) {
 	if issue.Digest(repo) != s.Digest {
 		return "", ErrIssueChanged
 	}
+	if err := d.free(ctx, repo, issue.Number, "", ""); err != nil {
+		return "", err
+	}
 	p, err := d.Engine.Store.Project(ctx, s.Project, 0)
 	if err != nil {
 		return "", err
@@ -70,6 +75,19 @@ func (d *Desk) Refine(ctx context.Context, s Start) (id string, err error) {
 	}
 	d.Engine.Wake()
 	return id, nil
+}
+
+// free returns ErrDelivered when the issue has an open delivery that was approved with other words than these.
+func (d *Desk) free(ctx context.Context, repo string, number int, title, body string) error {
+	id, err := d.Engine.Store.OpenDelivery(ctx, repo, number)
+	if err != nil || id == "" {
+		return err
+	}
+	o, err := d.Engine.Store.Delivery(ctx, id)
+	if err == nil && (o.Approval.Title != title || !same(o.Approval.Body, body)) {
+		err = ErrDelivered
+	}
+	return err
 }
 
 // kept returns the refinement of a change whose storing has failed, when it is there all the same.
@@ -155,6 +173,9 @@ func (d *Desk) End(ctx context.Context, id, changeID string) error {
 	if _, done, err := d.Engine.Store.ChangeMade(ctx, c); done || err != nil {
 		return unsure(c, err)
 	}
+	// Not while an update asks GitHub: what was stopped before that stays as it is.
+	d.starting.Lock()
+	defer d.starting.Unlock()
 	if _, err := d.Engine.Store.Refinement(ctx, id); err != nil {
 		return err
 	}
@@ -210,6 +231,12 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 		// An earlier try can have changed the issue, also one from before a restart of the Hub.
 		return fmt.Errorf("%w: %w", ErrUnsure, err)
 	}
+	if err := d.free(ctx, r.Repo, r.Issue, u.Title, body); err != nil {
+		if errors.Is(err, ErrDelivered) {
+			return err
+		}
+		return fmt.Errorf("%w: %w", ErrUnsure, err)
+	}
 	if !strings.EqualFold(repo, r.Repo) || issue.Title != u.Title || !same(issue.Body, body) {
 		if issue.Digest(repo) != r.Digest {
 			return ErrIssueMoved
@@ -226,7 +253,7 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 		return d.end(ctx, r.ID, u.Title, body, c)
 	}
 	// Once for this id, also when the Hub ends before the next line.
-	_, _, failed := d.Engine.Admit(ctx, store.Approval{Key: "browser:" + u.ChangeID, By: d.Engine.Owner, Browser: u.Browser,
+	started, _, failed := d.Engine.Admit(ctx, store.Approval{Key: "browser:" + u.ChangeID, By: d.Engine.Owner, Browser: u.Browser,
 		Project: r.Project, Repo: repo, Issue: r.Issue, Title: u.Title, Body: body, Level: issue.Level})
 	if failed != nil && !errors.Is(failed, store.ErrWrongRepo) {
 		return fmt.Errorf("%w: %w", ErrUnsure, failed)
@@ -234,7 +261,8 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 	if err := d.end(ctx, r.ID, u.Title, body, c); err != nil {
 		return fmt.Errorf("%w: %w", ErrUnsure, err) // the delivery is there
 	}
-	if failed != nil {
+	// A label can have started it with the words from before, in the moment after the look above.
+	if failed != nil || started.Approval.Title != u.Title || !same(started.Approval.Body, body) {
 		return ErrOnlyUpdated
 	}
 	return nil

@@ -381,6 +381,8 @@ button "Refine this first". It begins a conversation about this one issue, at `/
   whole text and names nobody, because nobody knows whose each word is.
 - **The same issue is refined once at a time.** "Refine this first" on an issue that has changed since ends the conversation that
   was there. "Stop refining" ends it too, with the task that runs.
+- **Not beside a delivery.** An agent that works on the issue has its text of now. So an issue with an open delivery is neither
+  refined nor changed, also when the delivery has started in another browser meanwhile.
 - **When the answer gets lost,** the page sends the same request again. The Hub looks at the issue, and changes it only
   when it does not have the new text yet.
 - **An answer takes minutes,** and waits for a free slot of a runner. It comes before the steps of deliveries that wait. The

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
@@ -218,6 +219,75 @@ func TestAnUpdateThatChangesOnlySpaces(t *testing.T) {
 	}
 }
 
+// An agent that works on the issue has its text of now, so that stays, whoever has started it.
+func TestAnIssueWithADeliveryIsNotRefined(t *testing.T) {
+	o := newOpener(t)
+	o.put(delivery.OpenIssue{Title: "Menu", Body: "Old.", By: owner})
+	id := o.refine()
+	o.drafts("Menu", "New.")
+	repo, shown, err := o.desk.Issue(ctx, "web", 7)
+	o.ok(err)
+	start := delivery.Start{Project: "web", Number: 7, Digest: shown.Digest(repo), Browser: "laptop", ChangeID: o.id()}
+	d, err := o.desk.Start(ctx, start)
+	o.ok(err)
+	for _, starts := range []bool{true, false} {
+		if err := o.desk.Update(ctx, o.update(id, "Menu", "New.", starts)); !errors.Is(err, delivery.ErrDelivered) || o.gh.edits != 0 {
+			t.Errorf("start %t: %v after %d changes", starts, err, o.gh.edits)
+		}
+	}
+	start.ChangeID = o.id()
+	if _, err := o.desk.Refine(ctx, start); !errors.Is(err, delivery.ErrDelivered) {
+		t.Errorf("it is refined: %v", err)
+	}
+	if got := o.get(d.ID).Approval; got.Body != "Old." {
+		t.Errorf("%+v", got)
+	}
+}
+
+// A label starts it with the words from before while GitHub gets the new ones.
+func TestAStartInTheMomentOfAnUpdate(t *testing.T) {
+	o := newOpener(t)
+	o.put(delivery.OpenIssue{Title: "Menu", Body: "Old.", By: owner})
+	id := o.refine()
+	o.drafts("Menu", "New.")
+	o.gh.edit = func(edit func()) error {
+		edit()
+		_, _, err := o.engine.Admit(ctx, store.Approval{Key: "label", By: owner, Project: "web", Repo: "acme/web", Issue: 7, Title: "Menu", Body: "Old."})
+		return err
+	}
+	if err := o.desk.Update(ctx, o.update(id, "Menu", "New.", true)); !errors.Is(err, delivery.ErrOnlyUpdated) {
+		t.Errorf("%v", err)
+	}
+	if got := o.state(id); len(o.open()) != 1 || got != api.RefinementStateDraft {
+		t.Errorf("%d deliveries, %s", len(o.open()), got)
+	}
+}
+
+// Who stops it while GitHub is asked waits for that, and a stopped one changes nothing.
+func TestTheEndOfARefinementWaitsForItsUpdate(t *testing.T) {
+	o := newOpener(t)
+	o.put(delivery.OpenIssue{Title: "Menu", Body: "Old.", By: owner})
+	id := o.refine()
+	o.drafts("Menu", "New.")
+	ended := make(chan error, 1)
+	o.gh.edit = func(edit func()) error {
+		go func() { ended <- o.desk.End(ctx, id, o.id()) }()
+		select {
+		case err := <-ended:
+			t.Errorf("it ended in the middle: %v", err)
+			ended <- err
+		case <-time.After(100 * time.Millisecond): // a slow machine can only miss the mistake, and never report one
+		}
+		edit()
+		return nil
+	}
+	o.ok(o.desk.Update(ctx, o.update(id, "Menu", "New.", false)))
+	o.ok(<-ended)
+	if r, err := o.db.Refinement(ctx, id); err != nil || !r.Updated {
+		t.Errorf("%+v, %v", r, err)
+	}
+}
+
 // What the owner did not read is not refined or changed, also when the project has another repository.
 func TestAnIssueThatIsAnotherOneNow(t *testing.T) {
 	o := newOpener(t)
@@ -290,8 +360,10 @@ func TestARefinementComesFirst(t *testing.T) {
 	o := newOpener(t)
 	d := o.admit()
 	o.pass()
-	o.put(delivery.OpenIssue{Title: "Menu", Body: "Old.", By: owner})
-	id := o.refine()
+	other := delivery.OpenIssue{Number: 8, Title: "Menu", Body: "Old.", By: owner}
+	o.gh.all = map[string]delivery.OpenIssue{"acme/web#8": other}
+	id, err := o.desk.Refine(ctx, delivery.Start{Project: "web", Number: 8, Digest: other.Digest("acme/web"), Browser: "phone", ChangeID: o.id()})
+	o.ok(err)
 	tasks, err := o.db.OpenTasks(ctx)
 	o.ok(err)
 	if len(tasks) != 2 || string(tasks[0].Spec.Step.DeliveryID) != id || string(tasks[1].Spec.Step.DeliveryID) != d {

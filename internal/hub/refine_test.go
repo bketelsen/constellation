@@ -151,7 +151,7 @@ func TestWhoRefines(t *testing.T) {
 		if got := f.fromPage("POST", c.path, c.body, phone).StatusCode; got != 200 || !slices.Equal(e.changes, []string{c.want}) {
 			t.Errorf("%s: status %d, %q, want %q", c.path, got, e.changes, c.want)
 		}
-		for err, want := range map[error]int{delivery.ErrIssueChanged: 409, delivery.ErrIssueMoved: 409, delivery.ErrNoIssue: 409, delivery.ErrNoAnswer: 409, delivery.ErrTooLong: 409, delivery.ErrOnlyUpdated: 409,
+		for err, want := range map[error]int{delivery.ErrIssueChanged: 409, delivery.ErrIssueMoved: 409, delivery.ErrNoIssue: 409, delivery.ErrNoAnswer: 409, delivery.ErrTooLong: 409, delivery.ErrOnlyUpdated: 409, delivery.ErrDelivered: 409,
 			store.ErrRefinementMoved: 409, store.ErrNoRefinement: 409, store.ErrOtherChange: 409, fmt.Errorf("%w: %w", delivery.ErrUnsure, delivery.ErrNoIssue): 500, errors.New("GitHub is down"): 502} {
 			if e.err = err; f.fromPage("POST", c.path, c.body, phone).StatusCode != want {
 				t.Errorf("%s: %v is not %d", c.path, err, want)

@@ -23,10 +23,12 @@ out=dist/$name
 rm -rf "$out" "$out.tar.gz"
 mkdir -p "$out" dist/download
 
-"${MAKE:-make}" --no-print-directory web sidecar
+"${MAKE:-make}" --no-print-directory web sidecar chief
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${version#v}" -o "$out/" ./cmd/hubd ./cmd/hub ./cmd/runner ./cmd/updater
 install -m 0755 sidecar/dist/constellation-sidecar "$out/constellation-sidecar"
 install -m 0644 sidecar/dist/sidecar.cjs.LEGAL.txt "$out/constellation-sidecar.LEGAL.txt"
+
+install -m 0644 chief/dist/chief.tar.gz "$out/chief.tar.gz"
 
 archive=dist/download/gh_${gh}_linux_$arch.tar.gz
 if ! echo "$gh_sum  $archive" | sha256sum --check --status 2>/dev/null; then

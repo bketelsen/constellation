@@ -149,7 +149,7 @@ const scratch = (t, programs, more = []) => {
   return dir;
 };
 
-for (const [role, programs] of [['hub', ['hubd', 'hub']], ['runner', ['runner', 'constellation-sidecar']]]) {
+for (const [role, programs] of [['hub', ['hubd', 'hub', 'chief.tar.gz']], ['runner', ['runner', 'constellation-sidecar']]]) {
   test(`the install script of the ${role} changes nothing when a file is missing`, (t) => {
     const sources = read(`deploy/${role}/files`).split('\n').filter((line) => line && !line.startsWith('#')).map((line) => line.split(' ')[0]);
     for (const missing of [...sources.filter((source) => !['updater', 'gh', 'VERSION', 'hubd', 'hub'].includes(source)), '']) {

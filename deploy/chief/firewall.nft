@@ -1,0 +1,32 @@
+#!/usr/sbin/nft -f
+# The chief's user reaches the internet and the Hub, and no private address. The service puts this in place before each
+# start, and touches no other table. The owner names more addresses in /etc/constellation/chief.nft, one in a line:
+#   add element inet constellation_chief allowed { 10.0.0.7 }
+table inet constellation_chief
+delete table inet constellation_chief
+table inet constellation_chief {
+  set allowed {
+    type ipv4_addr
+    flags interval
+  }
+  set allowed6 {
+    type ipv6_addr
+    flags interval
+  }
+  # Only what this user sends gets here. A packet of the kernel itself has no user, and must never be stopped.
+  chain output {
+    type filter hook output priority 0; policy accept;
+    meta skuid "constellation-chief" goto chief
+  }
+  chain chief {
+    meta l4proto { tcp, udp } th dport 53 accept
+    # The Hub, and what its own programs listen on, such as in a test.
+    oifname "lo" tcp dport { 7717, 32768-60999 } accept
+    ip daddr @allowed accept
+    ip6 daddr @allowed6 accept
+    fib daddr type local reject
+    ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } reject
+    ip6 daddr { ::1, fc00::/7, fe80::/10 } reject
+  }
+}
+include "/etc/constellation/chief.nft*"

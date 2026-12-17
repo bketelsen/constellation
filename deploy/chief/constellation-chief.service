@@ -1,0 +1,54 @@
+# The chief beside the Hub, see docs/design/chief-session.md. install.sh of deploy/chief turns it on.
+[Unit]
+Description=Constellation chief
+Documentation=https://github.com/bketelsen/constellation/blob/main/docs/design/chief-session.md
+# It stops and starts with the Hub, so an update of the Hub is one of the chief too.
+PartOf=constellation-hub.service
+After=constellation-hub.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=constellation-chief
+Group=constellation-chief
+StateDirectory=constellation-chief
+StateDirectoryMode=0700
+# The Hub's user is in this group, and reaches the socket.
+RuntimeDirectory=constellation-chief
+RuntimeDirectoryMode=0750
+WorkingDirectory=/var/lib/constellation-chief
+UMask=0077
+EnvironmentFile=/etc/constellation/chief.env
+# As root, and before anything of the chief runs.
+ExecStartPre=+/usr/sbin/nft -f /usr/local/lib/constellation/chief.nft
+ExecStart=/usr/local/lib/constellation/chief-start
+KillMode=mixed
+Restart=always
+RestartSec=30
+# Its builds and tests must not take the Hub's place.
+CPUWeight=50
+MemoryMax=50%
+OOMPolicy=continue
+
+CapabilityBoundingSet=
+LockPersonality=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=constellation-hub.service

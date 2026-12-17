@@ -164,6 +164,23 @@ for coding tasks too.
 **Before a step back to a version without the chief,** take both settings out: a runner of such a version does not
 start with `-chief` in `RUNNER_ARGS`, and a Hub does not start with `chief` in `models`.
 
+### The chief session
+
+The [Claude session](chief-session.md) that operates Constellation from the web app. It is off until all of this is done, on the Hub's machine. It needs `curl`, `git`, `nft`, `tar` and about 600 MB in `/var/lib`.
+
+1. **The Hub** has to be on a version that has it, and has to have run once.
+2. **Make its place** with `deploy/chief/install.sh` of this release: `sudo ./deploy/chief/install.sh`. It makes the user `constellation-chief` and the settings `/etc/constellation/chief.env` with a new token of the Hub, which no screen shows, and turns
+   the service on. It starts nothing. A second run changes nothing that is there.
+3. **Sign it in** to Claude, with your own account: `sudo -u constellation-chief /usr/local/lib/constellation/chief-start sign-in`. It shows an address, and takes the code that you get there.
+4. **Tell the Hub:** put `-chief-socket /run/constellation-chief/chief.sock` at the end of `HUB_ARGS` in `/etc/constellation/hub.env`.
+5. **Start both** with `sudo systemctl restart constellation-hub`. `journalctl -u constellation-chief` then ends with `the chief listens`, and the home page of the web app has the chat.
+
+- **Private addresses** that the chief may reach, such as a test machine, go into `/etc/constellation/chief.nft`, each in a line: `add element inet constellation_chief allowed { 10.0.0.7 }`. Then
+  `sudo systemctl restart constellation-chief`.
+- **The model** for a new start of the service is `CHIEF_MODEL` in `chief.env`. The chat can change it until then.
+- **Turn it off** with `sudo systemctl disable --now constellation-chief`, and take the flag out of `HUB_ARGS`. To end its access too, revoke its token:
+  `sudo -u constellation hubd token revoke -db /var/lib/constellation/hub.db chief chief`. Its conversations stay in `/var/lib/constellation-chief`.
+
 ### A new version
 
 The [updater](updater.md) installs each release once [it is turned on](updater.md#operational-notes), first on the runners and then on the Hub. Or by hand, as below. A release that
@@ -204,6 +221,6 @@ database.
 
 ## References
 
-- Rationale: [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md) (planned: a second service on the Hub's machine), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md), [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
-- Related: [Updater](updater.md), [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Deliveries](deliveries.md), [Chief](chief.md)
+- Rationale: [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md) (a second service on the Hub's machine), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md), [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
+- Related: [Updater](updater.md), [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Deliveries](deliveries.md), [Chief](chief.md), [Chief session](chief-session.md)
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

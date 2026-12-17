@@ -1,6 +1,6 @@
 NODE_MAJOR := $(shell node -p "process.versions.node.split('.')[0]" 2>/dev/null)
 
-.PHONY: verify check ci generate check-generated test-go test-ts web test-web sidecar test-sidecar test-keys release-files bump test-pi-result
+.PHONY: verify check ci generate check-generated test-go test-ts web test-web sidecar chief test-sidecar test-keys release-files bump test-pi-result
 
 verify:
 	@if ! command -v node >/dev/null 2>&1; then echo "FAIL: make verify requires Node.js 22 or later and make; run: mise install"; exit 1; fi
@@ -42,6 +42,10 @@ test-web: web
 # Builds the sidecar's single executable for this platform in sidecar/dist/.
 sidecar:
 	node sidecar/build/sea.mjs
+
+# Builds what a release has for the service of the chief in chief/dist/.
+chief:
+	node chief/build.mjs
 
 # Runs the session tests against a copy of that executable outside the
 # repository, with no Node in the PATH and no node_modules in reach. That copy

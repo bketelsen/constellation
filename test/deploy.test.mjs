@@ -32,3 +32,24 @@ test('token.sh keeps the old token when there is no new one', () => {
 test('only the Hub gets the signal to stop', () => {
   assert.match(readFileSync('deploy/hub/constellation-hub.service', 'utf8'), /^KillMode=mixed$/m);
 });
+
+// A packet that the kernel itself sends has no user. A rule for "not this user" does not match it, and then it would be refused, for the
+// whole machine.
+test('the firewall of the chief sees only what its user sends', () => {
+  const rules = readFileSync('deploy/chief/firewall.nft', 'utf8').replace(/#.*/g, '');
+  const output = /chain output \{([^}]*)\}/.exec(rules)[1].trim().split('\n').map((l) => l.trim());
+  assert.deepEqual(output, ['type filter hook output priority 0; policy accept;', 'meta skuid "constellation-chief" goto chief']);
+  assert.equal(rules.match(/hook/g).length, 1);
+  assert.doesNotMatch(rules, /flush ruleset/);
+});
+
+test('the chief starts only behind its firewall, and with the Hub', () => {
+  const unit = readFileSync('deploy/chief/constellation-chief.service', 'utf8');
+  assert.match(unit, /^ExecStartPre=\+\/usr\/sbin\/nft -f \/usr\/local\/lib\/constellation\/chief\.nft$/m);
+  assert.match(unit, /^PartOf=constellation-hub\.service$/m);
+  assert.match(unit, /^WantedBy=constellation-hub\.service$/m);
+  // The updater of the Hub brings all that it needs.
+  const files = readFileSync('deploy/hub/files', 'utf8');
+  for (const name of ['constellation-chief.service', 'chief.nft', 'chief-start', 'chief.tar.gz']) assert.match(files, new RegExp(`/${name.replaceAll('.', '\\.')} 0`));
+  assert.doesNotMatch(files, / hand$/m);
+});

@@ -121,6 +121,11 @@ With a made-up systemd, Hub, GitHub and clock, `TestKilledAtEachStep` kills the 
 change, and then the next one too, at every fifth of its changes. `TestFailureAtEachStep` lets each change fail once, and
 kills the updater after it.
 
+### The chief session on the Hub's machine
+
+The files of the [chief session](chief-session.md#the-service) are in `deploy/hub/files`. Where its service is turned on, systemd stops and starts it with the Hub, so the updater has nothing more to do for it. It does not look whether the
+chief is well: a chief that does not start brings no old version back, and the web app says that its service does not answer.
+
 ## Operational notes
 
 - **Turn it on,** for each machine by itself. It needs [a token](#the-token) of its own, which the Hub's machine makes:

@@ -8,7 +8,7 @@ import remarkGfm from "remark-gfm";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
 import { Message, MessageContent } from "@/components/ui/message";
-import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from "@/components/ui/message-scroller";
+import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport, useMessageScroller } from "@/components/ui/message-scroller";
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import type { Actions } from "./actions.ts";
 import { clock } from "./card.tsx";
@@ -202,13 +202,14 @@ function Talk({ id, known, elsewhere, ask, children }: { id: string; known: bool
   return (
     <>
       <MessageScrollerProvider defaultScrollPosition="end" autoScroll>
+        <ToEnd sent={sent.length} />
         <MessageScroller className="flex-1">
           <MessageScrollerViewport>
             <MessageScrollerContent className="p-4" role="log" aria-label="Conversation">
               {empty && <p className="m-auto max-w-sm text-center text-sm text-muted-foreground">Ask how the work goes, or say what to do. The chief has a shell on the Hub&apos;s machine and goes on when you close this page.</p>}
-              {conversation.items.map((item) => <MessageScrollerItem key={item.key} scrollAnchor={item.kind === "message"}><Part item={item} calls={item.kind === "calls" ? item.calls.length + item.calls.filter((c) => c.result).length : 0} works={conversation.works} /></MessageScrollerItem>)}
+              {conversation.items.map((item) => <MessageScrollerItem key={item.key}><Part item={item} calls={item.kind === "calls" ? item.calls.length + item.calls.filter((c) => c.result).length : 0} works={conversation.works} /></MessageScrollerItem>)}
               {conversation.draft && <MessageScrollerItem key="draft"><Words text={conversation.draft} /></MessageScrollerItem>}
-              {waiting.map((m) => <MessageScrollerItem key={m.id} scrollAnchor><Mine text={m.text} waits /></MessageScrollerItem>)}
+              {waiting.map((m) => <MessageScrollerItem key={m.id}><Mine text={m.text} waits /></MessageScrollerItem>)}
               {children && <MessageScrollerItem key="waits">{children}</MessageScrollerItem>}
               {conversation.works && !conversation.draft && <MessageScrollerItem key="works"><TraceLine status="running" role="status"><TraceTitle>Works</TraceTitle></TraceLine></MessageScrollerItem>}
             </MessageScrollerContent>
@@ -224,6 +225,17 @@ function Talk({ id, known, elsewhere, ask, children }: { id: string; known: bool
       </div>
     </>
   );
+}
+
+/** A message of the owner brings the view to the end, which the scroller then follows while the answer grows. */
+function ToEnd({ sent }: { sent: number }) {
+  const { scrollToEnd } = useMessageScroller();
+  const before = useRef(sent);
+  useLayoutEffect(() => {
+    if (sent > before.current) scrollToEnd();
+    before.current = sent;
+  }, [sent]);
+  return null;
 }
 
 function Field({ id, works, returned, send }: { id: string; works: boolean; returned: number; send: (text: string) => void }) {

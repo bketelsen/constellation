@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "hub",
+  "correction": "A failure of a reopen after GitHub has opened the pull request again (a lost look at it, or the label that stays) is an unsure outcome, not a refusal: the same request has to be sent again and finds the pull request open.",
+  "evidence": "bketelsen/constellation#189, review of head 60cf9d4d49d0bee241b989815afb0751daac4220",
+  "promoted_to": "internal/hub/delivery/reopen_test.go"
+}

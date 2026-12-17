@@ -673,6 +673,10 @@ export interface Home {
    * False when the Hub has no model for the chief, and so no GET /v1/chief.
    */
   chief: boolean;
+  /**
+   * True when the Hub knows a service of the chief, and so has GET /v1/chat. Left out otherwise.
+   */
+  chat?: boolean;
   drain: Drain;
   /**
    * The open pull requests that belong to no open delivery, as they were at the time that each repository has, for each repository of a project at GitHub. The Hub reads them in the background, so they are older than the rest. Left out while the Hub waits for the first answer of GitHub, and when the Hub was started without -deliveries.
@@ -1453,6 +1457,23 @@ export interface Session {
   name: string;
 }
 /**
+ * Hub -> browser, the answer of GET /v1/chat.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Chat".
+ */
+export interface Chat {
+  /**
+   * The time of the answer, by the Hub's clock.
+   */
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
+  state: ChatState;
+}
+/**
  * Service of the chief -> Hub -> browser: the conversations and what it does now (docs/design/chief-session.md).
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
@@ -1541,7 +1562,7 @@ export interface ChatEvent {
   outcome?: "done" | "stopped" | "failed" | "interrupted";
 }
 /**
- * Words that the chief writes now. They are not kept: the event text has them when they are complete, and ends the draft.
+ * Words that the chief writes now. They are not kept: the event text has them when they are complete. Each event that is no message ends the draft.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "ChatDraft".

@@ -97,6 +97,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		limits := flags.String("limits", "", "JSON `file` with the slot limits")
 		heartbeat := flags.Duration("heartbeat", 5*time.Second, "`time` between a runner's heartbeats; a lease ends three of them after the last one")
 		deliveries := flags.String("deliveries", "", "JSON `file` with the GitHub App, the owner and the models for deliveries; without it, labels on GitHub start nothing")
+		chat := flags.String("chief-socket", "", "`socket` of the chief's service, which the web app then talks with")
 		var keep int
 		flags.Func("keep-transcripts", "`days` to keep the transcript of a task after its work has ended, at least 7, counted while the Hub runs with this flag; older ones are removed for good. 0, or no flag, keeps all", func(text string) (err error) {
 			keep, err = keepDays(text)
@@ -122,7 +123,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				return err
 			}
 			node.Dir = filepath.Join(filepath.Dir(file), "tailnet")
-			return serve(ctx, db, *listen, node, *limits, *deliveries, *heartbeat, keep, stderr)
+			return serve(ctx, db, *listen, node, *limits, *deliveries, *chat, *heartbeat, keep, stderr)
 		})
 	case "token client", "token updater":
 		issue := auth.NewClient
@@ -222,7 +223,7 @@ func list(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
-func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Config, limitsFile, deliveriesFile string, heartbeat time.Duration, keep int, stderr io.Writer) error {
+func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Config, limitsFile, deliveriesFile, chat string, heartbeat time.Duration, keep int, stderr io.Writer) error {
 	limits := hub.Limits{Global: 4, Owner: 2, Project: 1}
 	if limitsFile != "" {
 		raw, err := os.ReadFile(limitsFile)
@@ -234,7 +235,7 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 		}
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Limits: limits, Version: version, Match: hub.MatchProject, Heartbeat: heartbeat})
+	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Limits: limits, Version: version, Match: hub.MatchProject, Heartbeat: heartbeat, Chat: chat})
 	if err != nil {
 		return err
 	}

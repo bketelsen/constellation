@@ -65,6 +65,8 @@ type Config struct {
 	// Chief is the model of Claude Code that answers the owner's questions, "" for a Hub without a
 	// chief and settable like GitAccess.
 	Chief string
+	// Chat is the socket of the chief's service, "" for a Hub without one and settable like GitAccess (ADR-0035).
+	Chat string
 	// Push is the channel for notifications to browsers, nil and settable like GitAccess.
 	Push *push.Channel
 	// Merges has the merge rules, nil and settable like GitAccess.
@@ -208,6 +210,11 @@ func (h *Hub) routes(mux interface {
 	mux.HandleFunc("POST /v1/chief/turns", h.guardChief(h.serveAskChief))
 	mux.HandleFunc("POST /v1/chief/turns/{turn}/stop", h.guardChief(h.serveStopChief))
 	mux.HandleFunc("POST /v1/chief/turns/{turn}/old-order", h.guardChief(h.serveOldOrder))
+	mux.HandleFunc("GET /v1/chat", h.guardChat(h.serveChat))
+	mux.HandleFunc("POST /v1/chat/model", h.guardChat(h.serveToChat))
+	mux.HandleFunc("GET /v1/chat/{conversation}/events", h.guardChat(h.serveChatEvents))
+	mux.HandleFunc("POST /v1/chat/{conversation}/messages", h.guardChat(h.serveToChat))
+	mux.HandleFunc("POST /v1/chat/{conversation}/stop", h.guardChat(h.serveToChat))
 	mux.HandleFunc("GET /v1/push", h.guardBrowser(h.servePush))
 	mux.HandleFunc("POST /v1/push", h.guardBrowser(h.serveSubscribe))
 	mux.HandleFunc("DELETE /v1/push", h.guardBrowser(h.serveUnsubscribe))

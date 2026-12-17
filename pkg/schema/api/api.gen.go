@@ -147,6 +147,18 @@ type CancelDelivery struct {
 	ChangeID *events.Ulid `json:"changeId,omitzero"`
 }
 
+// Hub -> browser, the answer of GET /v1/chat.
+type Chat struct {
+	// As in Home.
+	App string `json:"app"`
+
+	// The time of the answer, by the Hub's clock.
+	At time.Time `json:"at"`
+
+	// State corresponds to the JSON schema field "state".
+	State ChatState `json:"state"`
+}
+
 type ChatConversation struct {
 	// The time of its newest event.
 	At time.Time `json:"at"`
@@ -183,7 +195,7 @@ func (j *ChatConversation) UnmarshalJSON(value []byte) error {
 }
 
 // Words that the chief writes now. They are not kept: the event text has them when
-// they are complete, and ends the draft.
+// they are complete. Each event that is no message ends the draft.
 type ChatDraft struct {
 	// How much of the draft stays in front of text, in UTF-16 units.
 	From int `json:"from"`
@@ -519,6 +531,30 @@ func (j *ChatState) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = ChatState(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Chat) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in Chat: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in Chat: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in Chat: required")
+	}
+	type Plain Chat
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = Chat(plain)
 	return nil
 }
 
@@ -1510,6 +1546,10 @@ type Home struct {
 
 	// The time of the answer, by the Hub's clock.
 	At time.Time `json:"at"`
+
+	// True when the Hub knows a service of the chief, and so has GET /v1/chat. Left
+	// out otherwise.
+	Chat *bool `json:"chat,omitzero"`
 
 	// False when the Hub has no model for the chief, and so no GET /v1/chief.
 	Chief bool `json:"chief"`

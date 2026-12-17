@@ -17,7 +17,6 @@ await build({
   format: "esm",
   target: ["chrome123", "firefox121", "safari17.5"], // light-dark() in CSS
   jsx: "automatic",
-  jsxImportSource: "preact",
   legalComments: "eof",
   logLevel: "warning",
 });

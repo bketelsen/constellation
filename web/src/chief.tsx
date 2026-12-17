@@ -1,5 +1,5 @@
 import type { Chief, ChiefTurn } from "@constellation/schema/api";
-import { useState } from "preact/hooks";
+import { useState } from "react";
 import type { Actions } from "./actions.ts";
 import { Card, Link, type Now, Time } from "./card.tsx";
 import { Offers, Order, Said } from "./offers.tsx";
@@ -22,11 +22,11 @@ export function ChiefPage({ value, now, actions }: { value: Chief; now: Now; act
   };
   return (
     <main>
-      <h1 class="summary" tabIndex={-1}>Ask the chief</h1>
-      <label for="question">It reads what the Hub has. It can change the order of the work. All else waits for your tap.</label>
-      <textarea id="question" rows={3} maxLength={8000} value={question} disabled={sends} onInput={(e) => actions.write("chief", e.currentTarget.value)} />
+      <h1 className="summary" tabIndex={-1}>Ask the chief</h1>
+      <label htmlFor="question">It reads what the Hub has. It can change the order of the work. All else waits for your tap.</label>
+      <textarea id="question" rows={3} maxLength={8000} value={question} disabled={sends} onChange={(e) => actions.write("chief", e.currentTarget.value)} />
       {all.length > 0 && (
-        <p><label class="choice"><input type="checkbox" checked={fresh} disabled={sends} onChange={(e) => setFresh(e.currentTarget.checked)} /> Start anew, without what was said before</label></p>
+        <p><label className="choice"><input type="checkbox" checked={fresh} disabled={sends} onChange={(e) => setFresh(e.currentTarget.checked)} /> Start anew, without what was said before</label></p>
       )}
       <p><button type="button" disabled={now === undefined || sends || open || question.trim() === ""} onClick={() => void ask()}>Ask</button></p>
       <Said action={action} />
@@ -42,18 +42,18 @@ function Turn({ turn, chief, now, actions, busy, newest }: { turn: ChiefTurn; ch
   const state = turnState(turn, chief.runner);
   const cost = turnCost(turn);
   return (
-    <article class={`turn ${turn.state}`}>
-      <p class="quiet">You, <Time at={turn.at} now={now} />{turn.fresh && ", starting anew"}</p>
-      <h2 class="text">{clean(turn.question)}</h2>
+    <article className={`turn ${turn.state}`}>
+      <p className="quiet">You, <Time at={turn.at} now={now} />{turn.fresh && ", starting anew"}</p>
+      <h2 className="text">{clean(turn.question)}</h2>
       <Answer turn={turn} chief={chief} now={now} />
       {turn.order && <Order order={turn.order} deliveries={chief.deliveries} now={now} actions={actions} />}
       <Offers turn={turn} chief={chief} now={now} actions={actions} newest={newest} />
-      <div role="status">{state && <p class={turn.state === "failed" ? "bad text" : "quiet"}>{clean(state)}</p>}</div>
-      {turn.retryAt && <p class="quiet">Try again <Time at={turn.retryAt} now={now} />. Until then the Hub does not ask it.</p>}
-      {cost && <p class="quiet">{clean(cost)}</p>}
-      {opens(turn) && <p><button type="button" class="plain" disabled={waits} onClick={() => void actions.ask(key, `${turns}/${turn.id}/stop`, {})}>Stop</button></p>}
+      <div role="status">{state && <p className={turn.state === "failed" ? "bad text" : "quiet"}>{clean(state)}</p>}</div>
+      {turn.retryAt && <p className="quiet">Try again <Time at={turn.retryAt} now={now} />. Until then the Hub does not ask it.</p>}
+      {cost && <p className="quiet">{clean(cost)}</p>}
+      {opens(turn) && <p><button type="button" className="plain" disabled={waits} onClick={() => void actions.ask(key, `${turns}/${turn.id}/stop`, {})}>Stop</button></p>}
       {turn.state === "failed" && (
-        <p><button type="button" class="plain" disabled={now === undefined || waits || busy} onClick={() => void actions.ask(key, turns, { question: turn.question, fresh: turn.fresh })}>Ask again</button></p>
+        <p><button type="button" className="plain" disabled={now === undefined || waits || busy} onClick={() => void actions.ask(key, turns, { question: turn.question, fresh: turn.fresh })}>Ask again</button></p>
       )}
       <Said action={action} />
     </article>
@@ -69,7 +69,7 @@ function Answer({ turn, chief, now }: { turn: ChiefTurn; chief: Chief; now: Now 
   return (
     <>
       {parts.map((part, i) => {
-        if (!("card" in part)) return <p key={i} class="text answer">{part.text.map((t) => (typeof t === "string" ? clean(t) : <Name r={t} chief={chief} />))}</p>;
+        if (!("card" in part)) return <p key={i} className="text answer">{part.text.map((t) => (typeof t === "string" ? clean(t) : <Name r={t} chief={chief} />))}</p>;
         const r = part.card;
         const d = r.kind === "delivery" && chief.deliveries.find((d) => d.id === r.id);
         if (d) return <Card key={i} d={d} now={now} within={`${turn.id}-${i}-`} />;
@@ -77,7 +77,7 @@ function Answer({ turn, chief, now }: { turn: ChiefTurn; chief: Chief; now: Now 
         if (p) return <Proposal key={i} p={p} now={now} />;
         return <p key={i}><Name r={r} chief={chief} /></p>;
       })}
-      {checked && turn.state === "done" && !names && !turn.offers && !turn.order && <p class="quiet">This answer names no record of the Hub.</p>}
+      {checked && turn.state === "done" && !names && !turn.offers && !turn.order && <p className="quiet">This answer names no record of the Hub.</p>}
     </>
   );
 }

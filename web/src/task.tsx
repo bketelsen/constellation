@@ -1,5 +1,5 @@
 import type { DeliveryTaskRun } from "@constellation/schema/api";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { follow } from "./sse.ts";
 import { duration } from "./steps.ts";
 import { type Item, Transcript } from "./transcript.ts";
@@ -65,24 +65,24 @@ export function TaskTranscript({ task }: { task: DeliveryTaskRun }) {
   };
   return (
     <>
-      <div class="transcript" role="region" aria-label="Transcript" tabIndex={0} ref={box} onScroll={scrolled}>
+      <div className="transcript" role="region" aria-label="Transcript" tabIndex={0} ref={box} onScroll={scrolled}>
         {kept.transcript.items.map((item) => <Line key={item.key} item={item} />)}
       </div>
-      {!whole && <p class="quiet" role="status">The transcript is not complete yet.</p>}
+      {!whole && <p className="quiet" role="status">The transcript is not complete yet.</p>}
     </>
   );
 }
 
 function Line({ item }: { item: Item }) {
-  if (item.kind === "turn") return <p class="quiet">The agent starts</p>;
-  if (item.kind === "text") return <p class="text">{clean(item.text)}</p>;
+  if (item.kind === "turn") return <p className="quiet">The agent starts</p>;
+  if (item.kind === "text") return <p className="text">{clean(item.text)}</p>;
   const args = clean(item.args);
   return (
-    <details class="tool">
-      <summary>{item.status && item.status !== "ok" && <span class="bad">{item.status} </span>}<code>{clean(item.name)} {args.split("\n", 1)[0]!.slice(0, 120)}</code></summary>
+    <details className="tool">
+      <summary>{item.status && item.status !== "ok" && <span className="bad">{item.status} </span>}<code>{clean(item.name)} {args.split("\n", 1)[0]!.slice(0, 120)}</code></summary>
       <pre>{args}</pre>
       {item.output && <pre>{clean(item.output)}</pre>}
-      <p class="quiet">{item.status ? `${item.status}${item.ms ? `, ${duration(item.ms)}` : ""}` : "has not ended"}</p>
+      <p className="quiet">{item.status ? `${item.status}${item.ms ? `, ${duration(item.ms)}` : ""}` : "has not ended"}</p>
     </details>
   );
 }

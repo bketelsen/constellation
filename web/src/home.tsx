@@ -1,5 +1,5 @@
 import type { DeliverySummary, Home } from "@constellation/schema/api";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Actions } from "./actions.ts";
 import { Order } from "./offers.tsx";
 import { Notifications } from "./push.tsx";
@@ -12,20 +12,20 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
   const all = groups(home);
   return (
     <main>
-      <p class="summary" role="status">{sentence(all, home.proposals?.length)}</p>
+      <p className="summary" role="status">{sentence(all, home.proposals?.length)}</p>
       {home.drain.on && (
-        <p class="notice">
+        <p className="notice">
           The Hub drains and starts no task until {home.drain.until && <Time at={home.drain.until} now={now} />}: {clean(home.drain.reason ?? "")}. Still running: {home.drain.running}.
         </p>
       )}
-      {standstill(home).map((reason) => <p class="notice" key={reason}>{reason}</p>)}
+      {standstill(home).map((reason) => <p className="notice" key={reason}>{reason}</p>)}
       <Proposals list={home.proposals ?? []} now={now} />
       <Group title="Needs you" list={all.needsYou} now={now} />
       <Refining list={home.refinements ?? []} />
       {(home.movesDeliveries || home.chief) && (
         <p>
-          {home.movesDeliveries && <><a href="#issues" class="button">Start an issue</a>{" "}</>}
-          {home.chief && <><a href="#chief" class="button">Ask the chief</a>{" "}</>}
+          {home.movesDeliveries && <><a href="#issues" className="button">Start an issue</a>{" "}</>}
+          {home.chief && <><a href="#chief" className="button">Ask the chief</a>{" "}</>}
           {home.movesDeliveries && <a href="#rules">Merge rules</a>}
         </p>
       )}
@@ -50,26 +50,26 @@ function OtherPulls({ home, now }: { home: Home; now: Now }) {
     if (whole) list.current?.children[few]?.querySelector("a")?.focus();
   }, [whole]);
   const repos = home.otherPulls;
-  if (!repos) return <h2>Other pull requests <span class="quiet">not read yet</span></h2>;
+  if (!repos) return <h2>Other pull requests <span className="quiet">not read yet</span></h2>;
   const all = others(home);
   const oldest = repos.map((r) => r.at).filter((at) => at !== undefined).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   const notes = repos.filter((r) => r.error || r.more);
   return (
     <section>
-      <h2>Other pull requests <span class="quiet">{all.length || "nothing"}{oldest && <>, as of <Time at={oldest} now={now} /></>}</span></h2>
+      <h2>Other pull requests <span className="quiet">{all.length || "nothing"}{oldest && <>, as of <Time at={oldest} now={now} /></>}</span></h2>
       {all.length > 0 && (
-        <ul class="steps pulls" ref={list}>
+        <ul className="steps pulls" ref={list}>
           {(whole ? all : all.slice(0, few)).map((p) => (
             <li key={`${p.repo}#${p.number}`}>
               <Link to={`https://github.com/${p.repo}/pull/${p.number}`}>{clean(p.title)}</Link>
-              <span class="quiet about">{p.repo}#{p.number} by {clean(p.by)}, <Time at={p.createdAt} now={now} />: {pullState(p)}</span>
+              <span className="quiet about">{p.repo}#{p.number} by {clean(p.by)}, <Time at={p.createdAt} now={now} />: {pullState(p)}</span>
             </li>
           ))}
         </ul>
       )}
-      {all.length > few && !whole && <p><button type="button" class="plain" onClick={() => setWhole(true)}>Show all {all.length}</button></p>}
+      {all.length > few && !whole && <p><button type="button" className="plain" onClick={() => setWhole(true)}>Show all {all.length}</button></p>}
       {notes.map((r) => (
-        <p class={r.error ? "notice text" : "quiet"} key={r.repo ?? `project ${r.project}`}>
+        <p className={r.error ? "notice text" : "quiet"} key={r.repo ?? `project ${r.project}`}>
           {r.error ? `The pull requests of ${r.repo ?? `the project ${r.project}`} cannot be read now: ${clean(r.error)}` : <>Only the newest of <Link to={`https://github.com/${r.repo}/pulls`}>{r.repo}</Link> are here.</>}
         </p>
       ))}
@@ -79,10 +79,10 @@ function OtherPulls({ home, now }: { home: Home; now: Now }) {
 
 /** With actions, the owner can change the order of the list. */
 function Group({ title, list, now, actions }: { title: string; list: DeliverySummary[]; now: Now; actions?: Actions | undefined }) {
-  if (list.length === 0) return <h2>{title} <span class="quiet">nothing</span></h2>;
+  if (list.length === 0) return <h2>{title} <span className="quiet">nothing</span></h2>;
   return (
     <section>
-      <h2>{title} <span class="quiet">{list.length}</span></h2>
+      <h2>{title} <span className="quiet">{list.length}</span></h2>
       {list.map((d, i) => <Card key={d.id} d={d} now={now}>{actions && <First id={d.id} is={i === 0} fresh={now !== undefined} actions={actions} />}</Card>)}
     </section>
   );
@@ -94,8 +94,8 @@ function First({ id, is, fresh, actions }: { id: string; is: boolean; fresh: boo
   const waits = action?.state === "sending" || action?.state === "late" || action?.state === "done";
   return (
     <>
-      {!is && <p><button type="button" class="plain" disabled={!fresh || waits} aria-describedby={`title-${id}`} onClick={() => void actions.ask(key, `/v1/deliveries/${id}/first`, {})}>Do this first</button></p>}
-      {action && action.state !== "done" && <p class={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"} role="status">{clean(action.text)}</p>}
+      {!is && <p><button type="button" className="plain" disabled={!fresh || waits} aria-describedby={`title-${id}`} onClick={() => void actions.ask(key, `/v1/deliveries/${id}/first`, {})}>Do this first</button></p>}
+      {action && action.state !== "done" && <p className={action.state === "refused" || action.state === "unknown" ? "bad text" : "quiet"} role="status">{clean(action.text)}</p>}
     </>
   );
 }

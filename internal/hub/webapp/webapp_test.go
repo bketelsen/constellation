@@ -1,6 +1,7 @@
 package webapp
 
 import (
+	"compress/gzip"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -77,5 +78,43 @@ func TestServe(t *testing.T) {
 	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "make web") {
 		t.Errorf("without the app: %d, %s", w.Code, w.Body)
+	}
+}
+
+// The large files are compressed for a browser that says that it can read that, and for no other.
+func TestCompressed(t *testing.T) {
+	long := strings.Repeat("let a=1;", 1000)
+	files := fstest.MapFS{"index.html": {Data: []byte("<!DOCTYPE html>")}, "app.js": {Data: []byte(long)}, "app.css": {Data: []byte("a{}")}, "icon.svg": {Data: []byte("<svg/>")},
+		"icon.png": {Data: []byte("png")}, "sw.js": {Data: []byte("3")}, "manifest.webmanifest": {Data: []byte("{}")}}
+	mux := http.NewServeMux()
+	mux.Handle("GET /app/{file}", read(files, "1.2.3"))
+	ask := func(path, accepts, tag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Header.Set("Accept-Encoding", accepts)
+		r.Header.Set("If-None-Match", tag)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+	small, whole := ask("/app/app.js", "gzip, deflate, br", ""), ask("/app/app.js", "br", "")
+	if small.Header().Get("Content-Encoding") != "gzip" || small.Body.Len() >= len(long)/10 || small.Header().Get("Vary") != "Accept-Encoding" {
+		t.Errorf("%d bytes, %v", small.Body.Len(), small.Header())
+	}
+	tag := small.Header().Get("ETag")
+	from, err := gzip.NewReader(small.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(from); err != nil || string(got) != long {
+		t.Errorf("%d bytes, %v", len(got), err)
+	}
+	if whole.Header().Get("Content-Encoding") != "" || whole.Body.String() != long || whole.Header().Get("Vary") != "Accept-Encoding" {
+		t.Errorf("%d bytes, %v", whole.Body.Len(), whole.Header())
+	}
+	if tag == whole.Header().Get("ETag") || ask("/app/app.js", "gzip", tag).Code != http.StatusNotModified {
+		t.Errorf("the tags %s and %s", tag, whole.Header().Get("ETag"))
+	}
+	if icon := ask("/app/icon.png", "gzip", ""); icon.Header().Get("Content-Encoding") != "" || icon.Body.String() != "png" {
+		t.Errorf("the icon: %v", icon.Header())
 	}
 }

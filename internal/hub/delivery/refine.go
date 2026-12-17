@@ -250,7 +250,10 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 		}
 	}
 	if !u.Start {
-		return d.end(ctx, r.ID, u.Title, body, c)
+		if err := d.end(ctx, r.ID, u.Title, body, c); err != nil {
+			return fmt.Errorf("%w: %w", ErrUnsure, err) // the issue has the new text
+		}
+		return nil
 	}
 	// Once for this id, also when the Hub ends before the next line.
 	started, _, failed := d.Engine.Admit(ctx, store.Approval{Key: "browser:" + u.ChangeID, By: d.Engine.Owner, Browser: u.Browser,

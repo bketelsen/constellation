@@ -1,6 +1,7 @@
 package delivery_test
 
 import (
+	"database/sql"
 	"errors"
 	"strings"
 	"testing"
@@ -285,6 +286,30 @@ func TestTheEndOfARefinementWaitsForItsUpdate(t *testing.T) {
 	o.ok(<-ended)
 	if r, err := o.db.Refinement(ctx, id); err != nil || !r.Updated {
 		t.Errorf("%+v, %v", r, err)
+	}
+}
+
+// GitHub has the new text and the Hub cannot store that: the page has to ask again, with and without a start.
+func TestAnUpdateThatCannotBeStored(t *testing.T) {
+	for _, start := range []bool{false, true} {
+		o := newOpener(t)
+		o.put(delivery.OpenIssue{Title: "Menu", Body: "Old.", By: owner})
+		id := o.refine()
+		o.drafts("Menu", "New.")
+		raw, err := sql.Open("sqlite", o.path)
+		o.ok(err)
+		_, err = raw.ExecContext(ctx, "CREATE TRIGGER no BEFORE UPDATE ON refinements BEGIN SELECT RAISE(ABORT, 'no'); END")
+		o.ok(err)
+		u := o.update(id, "Menu", "New.", start)
+		if err := o.desk.Update(ctx, u); !errors.Is(err, delivery.ErrUnsure) || o.gh.edits != 1 {
+			t.Errorf("start %t: %v after %d changes", start, err, o.gh.edits)
+		}
+		_, err = raw.ExecContext(ctx, "DROP TRIGGER no")
+		o.ok(errors.Join(err, raw.Close()))
+		o.ok(o.desk.Update(ctx, u))
+		if got := len(o.open()); o.gh.edits != 1 || (got == 1) != start {
+			t.Errorf("start %t: %d changes and %d deliveries", start, o.gh.edits, got)
+		}
 	}
 }
 

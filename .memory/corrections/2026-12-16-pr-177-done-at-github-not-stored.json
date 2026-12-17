@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "refine",
+  "correction": "After a change at GitHub each failure of the Hub itself is an unknown outcome and no refusal, on every path and not only on the one that also starts a delivery.",
+  "evidence": "bketelsen/constellation#177, cross-review of head e761bfb",
+  "promoted_to": "internal/hub/delivery/refine_test.go"
+}

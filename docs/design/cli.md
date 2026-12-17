@@ -3,7 +3,7 @@
 Living document. Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md),
 [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md) (old transcripts),
 [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md) (changes of projects),
-[ADR-0037](../adr/0037-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md) (reopen).
+[ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md) (reopen).
 Contracts: [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
@@ -156,7 +156,7 @@ as `hub delivery list`, so an older one needs its id.
 
 ## References
 
-- Rationale: [ADR-0037](../adr/0037-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md)
+- Rationale: [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
 - The commands for deliveries: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

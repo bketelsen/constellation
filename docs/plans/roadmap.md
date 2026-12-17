@@ -5,8 +5,7 @@ The order in which Constellation is built, to reach the
 something that the owner can run and judge.
 
 **What is built:** Phase 1, as its design docs describe. Phase 2 was trials and left no
-code. Phase 3 is done, and Phase 4 is being built. Of Phase 5 the first step is there, off by
-default. Everything else in a later phase is planned. A choice there that has no ADR is tentative,
+code. Phase 3 is done, and Phase 4 is being built. Of Phase 5 the new chief is in use. Everything else in a later phase is planned. A choice there that has no ADR is tentative,
 and the phase that builds it writes the ADR first.
 
 ## Phase 1 — Hub, one runner, one agent
@@ -113,8 +112,8 @@ the steps, is in [Web app](../design/web-app.md), and follows
   unless the owner turns on automatic merges.
 - Sign-in, installation on a phone, and notifications for what needs the owner.
 - The [merge rules](../design/deliveries.md#merging-by-a-rule) for a repository and a risk level. They
-  start switched off ([ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)). Those for a plan
-  come with the slices of [Phase 6](#phase-6--stewards-and-shifts).
+  start switched off ([ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)). There is none for
+  a single [shift](#phase-6--stewards-and-shifts).
 - The Hub as a service on a machine that stays on, with each runner in a VM
   ([Deployment](../design/deployment.md)).
 - Releases, and an [updater](../design/updater.md) that installs them when no task runs
@@ -163,14 +162,17 @@ its six steps is in [Chief session](../design/chief-session.md). It replaces the
 
 ## Phase 6 — Stewards and shifts
 
-- **Stewards:** one for each group of repositories, with a notebook. A steward looks for
-  work at set times, reads only, and proposes with evidence, benefit and size. It also
-  takes over the plans and checks of `L1` and `L2` changes in its group.
-- **Proposals:** one ranked list. The owner approves a slice; the rest stays, is parked
-  or expires.
-- **Shifts:** an approved slice runs in order, within the limits of slots and open pull
-  requests for each repository, and ends with a report. The owner can let the Hub merge the
-  changes of one slice, a rule beside those of Phase 4.
+The design, with the steps, is in [Stewards](../design/stewards.md), and follows
+[ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md).
+
+- **Stewards:** one for each group of repositories, with a notebook. It looks for work at set times, in a
+  sandbox where it only reads, and returns ideas with evidence, benefit and size. Nobody talks with it: the chief
+  knows its ideas. The notebook is also there for the plans and checks of `L1` and `L2` changes in its group.
+- **Ideas:** one ranked list. The owner picks, on the page or in the chat; the rest stays, is parked
+  or ends after a time.
+- **Shifts:** what was picked together runs in order, within the limits of slots and open pull
+  requests for each repository, and ends with a report. The merge rules of Phase 4 stay as they are, without one
+  for a single shift.
 - **Done when:** a night shift with at least three approved items ends with a report in
   which each item is ready, blocked with a reason, or not started because of a limit, and
   the owner has managed the organization for two weeks with no other agent tool running.
@@ -191,6 +193,7 @@ work or leak a secret.
 - The plugin host's `task.queued` hook, its Go SDK and an example plugin.
 - Focused extra reviews for high-risk changes, if the single review misses too much.
 - Standing approval for routine work, such as patch updates.
+- A merge rule for the changes of one shift.
 - Incus instances as runners, created for one task.
 - macOS runners.
 
@@ -212,5 +215,5 @@ Decided by the owner on 2026-12-15:
 ## References
 
 - Vision: [Product vision](../design/vision.md)
-- Implements: [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md), [Deliveries](../design/deliveries.md), [Task sandbox](../design/task-sandbox.md), [Web app](../design/web-app.md), [Chief](../design/chief.md)
-- Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md)
+- Implements: [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md), [Deliveries](../design/deliveries.md), [Task sandbox](../design/task-sandbox.md), [Web app](../design/web-app.md), [Chief](../design/chief.md), [Stewards](../design/stewards.md)
+- Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md), [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md)

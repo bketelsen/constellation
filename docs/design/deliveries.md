@@ -3,7 +3,7 @@
 Living document. Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md),
 for merges by the Hub [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)
 for changes of a project [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md)
-and, for taking an end other than a merge back, [ADR-0037](../adr/0037-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md).
+and, for taking an end other than a merge back, [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md).
 Contracts: [runner.schema.json](../../schema/runner.schema.json) (`Step` and
 `StepResult`), [events.schema.json](../../schema/events.schema.json) (`delivery.state`),
 [api.schema.json](../../schema/api.schema.json) (`Delivery` and what belongs to it)
@@ -139,7 +139,7 @@ The other ways to `needs_owner`:
   to the steward when there is no plan yet. A `ready` delivery needs a note.
 - **Reopen** takes a delivery up again that is `cancelled` or `closed`. One that is `merged` cannot be, and neither can one whose
   pull request was merged in the meantime. A note is required. It goes to the coder as a finding "From the owner", with the findings
-  that were open at the end, and the delivery gets a full set of rounds ([ADR-0037](../adr/0037-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md)).
+  that were open at the end, and the delivery gets a full set of rounds ([ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md)).
   - It goes on with the same branch, the same pull request and the same approved title and text, and to the end of the [order](#the-order-of-the-work).
   - With a commit on the branch, the next step is `coding`, from the newest commit of the branch. That can be one that nobody
     reported, so the rules for such a commit apply: no result of an older commit counts, and every vendor that may have written it
@@ -240,7 +240,7 @@ Without a rule the Hub merges nothing by itself, and there is none until the own
 
 ### What each agent knows
 
-An agent starts fresh at each step, so its prompt has what the last ones found out:
+An agent starts fresh at each step, so its prompt has what the last ones found out. A notebook for the steward's steps is [planned](stewards.md#the-notebook).
 
 | Agent | Beside the issue as it was approved |
 | --- | --- |
@@ -473,7 +473,7 @@ each step. Each ends the same, with one pull request.
 
 ## References
 
-- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0037](../adr/0037-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md) (reopen), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (a start in the web app), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md) (merges by a rule), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md)
+- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (a start in the web app), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md) (merges by a rule), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md) (reopen), [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md) (stewards)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json), [api.schema.json](../../schema/api.schema.json), [schema/README.md](../../schema/README.md)
-- Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Chief](chief.md), [Command-line client](cli.md)
+- Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Chief](chief.md), [Stewards](stewards.md) (planned), [Command-line client](cli.md)
 - Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request), and merging by a rule in [Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

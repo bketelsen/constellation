@@ -1,4 +1,4 @@
-# 0037 — Let a cancelled or closed delivery go on from its branch
+# 0038 — Let a cancelled or closed delivery go on from its branch
 
 - **Status:** Accepted
 - **Date:** 2026-12-17

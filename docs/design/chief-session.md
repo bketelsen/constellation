@@ -4,7 +4,7 @@ Living document. Rationale:
 [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md) (what it is and may do),
 [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md) (the page),
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (browsers),
-[ADR-0037](../adr/0037-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md) (taking a delivery up again).
+[ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md) (taking a delivery up again).
 Contracts: [api.schema.json](../../schema/api.schema.json), the types that begin with `Chat`.
 
 **In use since 2026-12-17.** There is a chat with a session of Claude that operates the Hub, opens pull requests of its own, and asks the owner for a tap. It is [installed](deployment.md#the-chief-session) beside the Hub. The [chief of ADR-0030](chief.md) goes when the owner has used this one, see [step 6](#steps).
@@ -208,7 +208,7 @@ Each is a pull request or a few, and leaves something that works.
 
 ## References
 
-- Rationale: [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0037](../adr/0037-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md), [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
+- Rationale: [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md), [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md), [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md) (stewards)
 - Contracts: [api.schema.json](../../schema/api.schema.json)
-- Beside it: [Chief](chief.md) (the one until then), [Web app](web-app.md), [Hub core](hub-core.md), [Deployment](deployment.md)
+- Beside it: [Chief](chief.md) (the one until then), [Web app](web-app.md), [Hub core](hub-core.md), [Stewards](stewards.md#the-chief) (planned: the tools for their ideas), [Deployment](deployment.md)
 - Built in: [Roadmap, Phase 5](../plans/roadmap.md#phase-5--the-chief)

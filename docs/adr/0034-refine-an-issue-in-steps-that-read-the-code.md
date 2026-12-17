@@ -71,5 +71,5 @@
 
 ## References
 
-- Shapes: [Chief](../design/chief.md#refining-an-issue), [Deliveries](../design/deliveries.md), [Task sandbox](../design/task-sandbox.md), [Web app](../design/web-app.md), [Hub core](../design/hub-core.md), [Roadmap](../plans/roadmap.md#phase-5--the-chief)
+- Shapes: [Chief](../design/chief.md#refining-an-issue), [Deliveries](../design/deliveries.md), [Task sandbox](../design/task-sandbox.md), [Web app](../design/web-app.md), [Hub core](../design/hub-core.md), [Stewards](../design/stewards.md), [Roadmap](../plans/roadmap.md#phase-5--the-chief)
 - Builds on: [ADR-0018](0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), [ADR-0020](0020-give-a-runner-github-access-for-one-lease.md), [ADR-0030](0030-let-the-chief-read-and-prepare-and-the-owner-tap.md)

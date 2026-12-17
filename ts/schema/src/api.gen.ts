@@ -776,7 +776,7 @@ export interface RetryDelivery {
   changeId?: events.Ulid;
 }
 /**
- * Client -> Hub, POST /v1/deliveries/{delivery}/reopen: let a delivery go on that was cancelled, or whose pull request was closed, from its branch and with the same pull request (ADR-0037).
+ * Client -> Hub, POST /v1/deliveries/{delivery}/reopen: let a delivery go on that was cancelled, or whose pull request was closed, from its branch and with the same pull request (ADR-0038).
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "ReopenDelivery".

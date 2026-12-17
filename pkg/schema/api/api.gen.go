@@ -3208,7 +3208,7 @@ func (j *Refinement) UnmarshalJSON(value []byte) error {
 
 // Client -> Hub, POST /v1/deliveries/{delivery}/reopen: let a delivery go on that
 // was cancelled, or whose pull request was closed, from its branch and with the
-// same pull request (ADR-0037).
+// same pull request (ADR-0038).
 type ReopenDelivery struct {
 	// As in RetryDelivery.
 	ChangeID *events.Ulid `json:"changeId,omitzero"`

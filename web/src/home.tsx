@@ -30,7 +30,7 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
           {home.movesDeliveries && <><a href="#issues" className="button">Start an issue</a>{" "}</>}
           {home.chat && <><a href="#chat" className="button">Talk with the chief</a>{" "}</>}
           {home.chief && !home.chat && <><a href="#chief" className="button">Ask the chief</a>{" "}</>}
-          {home.movesDeliveries && <a href="#rules">Merge rules</a>}
+          {home.movesDeliveries && <><a href="#rules">Merge rules</a>{" "}<a href="#stewards">Stewards</a></>}
         </p>
       )}
       {home.chiefOrder && <Order order={home.chiefOrder} deliveries={home.deliveries} now={now} actions={actions} />}

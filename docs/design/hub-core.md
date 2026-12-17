@@ -575,6 +575,17 @@ Only a paired browser can use these, for the same reason as [issues](#issues-in-
   one that was.
 - `merges` of a `Delivery` says what rules did about its commits.
 
+### Stewards in the API
+
+[Stewards](stewards.md) and their notebooks. All four answer 404 when the Hub was started without `-deliveries`.
+
+| Request | Who | Answer |
+| --- | --- | --- |
+| `GET /v1/stewards` | a paired browser or the token of the kind `chief` | 200 with a `StewardList`, which also has the projects at GitHub that no steward has |
+| `GET /v1/stewards/{steward}` | the same | 200 with a `StewardPage`. The Hub asks GitHub for the kind of each repository, and says it when it gets no answer. 404: there is none |
+| `POST /v1/stewards/{steward}` with a `SaveSteward` | the same | 200 with the `StewardPage` after it. The projects in `join` join, and the steward is made when there is none. Those in `leave` leave, and the others stay. 400: the name is not allowed. 409: another steward has a project, it is not at GitHub, or not of the steward's kind, a new one has no project, there are 50, or the id of the change is refused. 502: GitHub does not tell the kind |
+| `POST /v1/stewards/{steward}/notebook` with a `SaveNotebook` | a paired browser | 200 with the `StewardPage` after it. 400: the text is too long. 403: a token. 409: there is none, the notebook has another version than `seen`, or the id of the change is refused |
+
 ### Taps in the API
 
 What the [chief](chief-session.md#what-needs-a-tap) has asked the owner for. Only a paired browser decides.
@@ -583,7 +594,7 @@ What the [chief](chief-session.md#what-needs-a-tap) has asked the owner for. Onl
 | --- | --- | --- |
 | `POST /v1/taps` with a `NewTap` | the token of the kind `chief` | 200 with the `Tap`, also when the same one waits already. Nothing has happened then. 400 or 409: it cannot be asked for, with the reason. 404: the Hub was started without `-deliveries` |
 | `GET /v1/taps` | a paired browser or that token | 200 with a `TapList`: those that wait, and those decided in the last 24 hours |
-| `GET /v1/taps/{tap}` | the same | 200 with a `TapPage`, the card: what GitHub says now, and why it cannot be done when it cannot. 404: there is none. 502: GitHub cannot be asked |
+| `GET /v1/taps/{tap}` | the same | 200 with a `TapPage`, the card: what GitHub says now, or what goes and comes in a notebook, and why it cannot be done when it cannot. 404: there is none. 502: GitHub cannot be asked |
 | `POST /v1/taps/{tap}/approve` with a `DecideTap`, for a merge with the `level` on the card | a paired browser | 200 with the `TapPage`: it is done. 403: a token. 409: it cannot be done now, with the reason, or was decided already. 500: the Hub cannot tell whether it is done |
 | `POST /v1/taps/{tap}/reject` with the same | a paired browser | 200 with the `TapPage`: nothing was done. 403 and 409 as above |
 
@@ -659,7 +670,7 @@ A browser of the owner has a session instead of a token
   session that it had. The Hub keeps only hashes, in tables of their own.
 - **What a session opens:** `GET /v1/home`, `GET /v1/events`, [`GET /v1/logs`](#the-log-of-hubd), `GET /v1/deliveries`,
   `GET /v1/deliveries/{delivery}`, a retry, a cancel and the order of a delivery, and
-  [issues](#issues-in-the-api), [merge rules](#merge-rules-in-the-api), [its notifications](#notifications), and [changes of projects that need
+  [issues](#issues-in-the-api), [merge rules](#merge-rules-in-the-api), [stewards](#stewards-in-the-api), [its notifications](#notifications), and [changes of projects that need
   an approval](#changes-that-need-an-approval). What changes a delivery or decides on such a change needs a `changeId` and a body of the type
   `application/json`, as each `POST` and `DELETE` does. All else takes only tokens. A session in the header `Authorization` gets 403, and a request with
   that header is never taken for one of a browser.
@@ -739,6 +750,6 @@ an address of this machine.
 
 - Rationale: [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md), [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0007](../adr/0007-keep-hub-state-in-sqlite-through-a-pure-go-driver.md), [ADR-0008](../adr/0008-connect-runners-over-a-versioned-websocket-with-fenced-leases.md), [ADR-0009](../adr/0009-harden-the-hub-against-runner-loss-and-restarts.md), [ADR-0010](../adr/0010-serve-a-state-snapshot-beside-the-event-stream.md), [ADR-0011](../adr/0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0012](../adr/0012-end-a-task-one-heartbeat-before-its-lease.md), [ADR-0013](../adr/0013-stamp-events-only-in-the-hub-client.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0032](../adr/0032-send-notifications-through-channels.md), [ADR-0033](../adr/0033-update-the-hub-when-its-runners-have-the-release.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json)
-- Beside it: [Plugin host](plugin-host.md), [Chief](chief.md), [Chief session](chief-session.md), and [Deployment](deployment.md), which puts the Hub on a machine, and the [Updater](updater.md) ([ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md))
+- Beside it: [Plugin host](plugin-host.md), [Stewards](stewards.md), [Chief](chief.md), [Chief session](chief-session.md), and [Deployment](deployment.md), which puts the Hub on a machine, and the [Updater](updater.md) ([ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md))
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
 - Built on it: [Deliveries](deliveries.md), from [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), in [Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

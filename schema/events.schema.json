@@ -448,11 +448,12 @@
       "type": "object",
       "additionalProperties": false,
       "description": "Something that the chief may only ask for, as it was asked and as the owner has decided (docs/design/chief-session.md).",
-      "required": ["tapId", "kind", "repo", "state", "by"],
+      "required": ["tapId", "kind", "state", "by"],
       "properties": {
         "tapId": { "$ref": "#/$defs/Ulid" },
-        "kind": { "enum": ["merge", "rule"] },
-        "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub." },
+        "kind": { "enum": ["merge", "rule", "notebook"] },
+        "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub. Left out of a notebook." },
+        "steward": { "type": "string", "minLength": 1, "description": "Whose notebook it is. Left out of the others." },
         "pull": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The pull request of a merge." },
         "state": { "enum": ["open", "done", "rejected"] },
         "by": { "type": "string", "minLength": 1, "description": "Who asked, or the browser that decided." }

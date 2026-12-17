@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "docs/design/stewards.md",
+  "correction": "The design said that the Hub asks whether a repository is public before an agent gets the notebook. It asks when it puts the step into the queue, and a step that waits there keeps its notebook when the repository changes meanwhile. A promise about a moment names the moment at which the code checks it.",
+  "evidence": "bketelsen/constellation#194, outside review of 2026-12-17, finding 1",
+  "promoted_to": "docs/design/stewards.md"
+}

@@ -234,6 +234,61 @@ test("a long conversation stays at its end", async () => {
   assert.deepEqual(problems, []);
 });
 
+/** How far the conversation is scrolled from its end, and whether it can scroll at all. */
+const away = () => page.evaluate(() => {
+  let e = document.querySelector('[role="log"]')!.parentElement!;
+  while (e.scrollHeight <= e.clientHeight && e.parentElement) e = e.parentElement;
+  return { px: Math.round(e.scrollHeight - e.clientHeight - e.scrollTop), scrolls: e.scrollHeight > e.clientHeight };
+});
+const atEnd = () => page.waitForFunction(() => {
+  let e = document.querySelector('[role="log"]')!.parentElement!;
+  while (e.scrollHeight <= e.clientHeight && e.parentElement) e = e.parentElement;
+  return e.scrollHeight - e.clientHeight - e.scrollTop < 8;
+}, undefined, { timeout: 5_000 });
+
+test("the end of an answer stays in view while it grows after the owner's message", async () => {
+  await field().fill("Tell me a lot");
+  await button("Send").click();
+  await until(() => agent().said.some((m) => m.text === "Tell me a lot"));
+  await shows("Tell me a lot");
+  const seen: number[] = [];
+  for (let i = 1; i <= 30; i++) {
+    await agent().words(`Part ${i} of the answer.\n\n`);
+    await shows(`Part ${i} of the answer.`);
+    seen.push((await away()).px);
+  }
+  await atEnd();
+  assert.ok((await away()).scrolls);
+  assert.ok(Math.max(...seen.slice(5)) < 100, `it was left behind: ${seen}`);
+  await agent().result();
+  assert.deepEqual(problems, []);
+});
+
+test("an owner who scrolled up stays where they are while the answer grows, and the button brings them back", async () => {
+  await field().fill("And more");
+  await button("Send").click();
+  await until(() => agent().said.some((m) => m.text === "And more"));
+  for (let i = 1; i <= 10; i++) await agent().words(`More ${i}.\n\n`);
+  await shows("More 10.");
+  await atEnd();
+  await page.mouse.move(180, 300);
+  await page.mouse.wheel(0, -600);
+  await page.waitForFunction(() => {
+    let e = document.querySelector('[role="log"]')!.parentElement!;
+    while (e.scrollHeight <= e.clientHeight && e.parentElement) e = e.parentElement;
+    return e.scrollHeight - e.clientHeight - e.scrollTop > 100;
+  }, undefined, { timeout: 5_000 });
+  const before = await away();
+  assert.ok(before.px > 100, `it did not scroll up: ${before.px}`);
+  for (let i = 11; i <= 20; i++) await agent().words(`More ${i}.\n\n`);
+  await shows("More 20.");
+  const after = await away();
+  assert.ok(after.px >= before.px, `it was pulled: ${before.px} to ${after.px}`);
+  await button("Scroll to end").click();
+  await atEnd();
+  await agent().result();
+});
+
 // The Hub's endpoints are the real ones here, so each tool has to ask them as they want it.
 test("the chief operates the Hub with its tools", async () => {
   await page.evaluate(() => void (location.hash = ""));

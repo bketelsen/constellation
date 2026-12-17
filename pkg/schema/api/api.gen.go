@@ -2218,8 +2218,9 @@ func (j *NewSession) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Chief -> Hub, POST /v1/taps: ask the owner for a merge, or for another merge
-// rule. The answer is the Tap, and nothing else happens.
+// Chief -> Hub, POST /v1/taps: ask the owner for a merge, for another merge rule,
+// or for another text of a notebook. The answer is the Tap, and nothing else
+// happens.
 type NewTap struct {
 	// With rule: the branch.
 	Base *string `json:"base,omitzero"`
@@ -2233,8 +2234,18 @@ type NewTap struct {
 	// With merge. The Hub takes the commit that it has now.
 	Pull *int `json:"pull,omitzero"`
 
-	// owner/name on GitHub, of a project.
-	Repo string `json:"repo"`
+	// With merge and rule: owner/name on GitHub, of a project.
+	Repo *string `json:"repo,omitzero"`
+
+	// With notebook: the version that the new text was made from. The Hub refuses
+	// when there is a newer one.
+	Seen *int `json:"seen,omitzero"`
+
+	// With notebook.
+	Steward *StewardName `json:"steward,omitzero"`
+
+	// With notebook: the whole new text.
+	Text *NotebookText `json:"text,omitzero"`
 
 	// With rule: what the Hub may merge. Left out: nothing.
 	UpTo *MergeLevel `json:"upTo,omitzero"`
@@ -2251,9 +2262,6 @@ func (j *NewTap) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["kind"]; raw != nil && !ok {
 		return fmt.Errorf("field kind in NewTap: required")
-	}
-	if _, ok := raw["repo"]; raw != nil && !ok {
-		return fmt.Errorf("field repo in NewTap: required")
 	}
 	type Plain NewTap
 	var plain Plain
@@ -2272,11 +2280,17 @@ func (j *NewTap) UnmarshalJSON(value []byte) error {
 	if plain.Pull != nil && 1 > *plain.Pull {
 		return fmt.Errorf("field %s: must be >= %v", "pull", 1)
 	}
-	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
 	}
-	if utf8.RuneCountInString(string(plain.Repo)) > 200 {
+	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) > 200 {
 		return fmt.Errorf("field %s length: must be <= %d", "repo", 200)
+	}
+	if plain.Seen != nil && 9007199254740991 < *plain.Seen {
+		return fmt.Errorf("field %s: must be <= %v", "seen", 9007199254740991)
+	}
+	if plain.Seen != nil && 0 > *plain.Seen {
+		return fmt.Errorf("field %s: must be >= %v", "seen", 0)
 	}
 	*j = NewTap(plain)
 	return nil
@@ -2328,6 +2342,68 @@ func (j *NewTask) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be >= %d", "prompt", 1)
 	}
 	*j = NewTask(plain)
+	return nil
+}
+
+// One version of the notebook of a steward, which its looks, plans and last checks
+// get.
+type Notebook struct {
+	// At corresponds to the JSON schema field "at".
+	At *time.Time `json:"at,omitzero"`
+
+	// The paired browser that wrote it. Left out of version 0.
+	Browser *string `json:"browser,omitzero"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text NotebookText `json:"text"`
+
+	// 0 is the empty one that nobody wrote.
+	Version int `json:"version"`
+}
+
+type NotebookText string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *NotebookText) UnmarshalJSON(value []byte) error {
+	type Plain NotebookText
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain)) > 8000 {
+		return fmt.Errorf("field %s length: must be <= %d", "", 8000)
+	}
+	*j = NotebookText(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Notebook) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in Notebook: required")
+	}
+	if _, ok := raw["version"]; raw != nil && !ok {
+		return fmt.Errorf("field version in Notebook: required")
+	}
+	type Plain Notebook
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Browser != nil && utf8.RuneCountInString(string(*plain.Browser)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "browser", 1)
+	}
+	if 9007199254740991 < plain.Version {
+		return fmt.Errorf("field %s: must be <= %v", "version", 9007199254740991)
+	}
+	if 0 > plain.Version {
+		return fmt.Errorf("field %s: must be >= %v", "version", 0)
+	}
+	*j = Notebook(plain)
 	return nil
 }
 
@@ -3358,6 +3434,94 @@ func (j *RunnerList) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Browser -> Hub, POST /v1/stewards/{steward}/notebook: the whole new text. The
+// answer is the StewardPage.
+type SaveNotebook struct {
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// The version that the new text was made from. The Hub refuses when there is a
+	// newer one.
+	Seen int `json:"seen"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text NotebookText `json:"text"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SaveNotebook) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in SaveNotebook: required")
+	}
+	if _, ok := raw["seen"]; raw != nil && !ok {
+		return fmt.Errorf("field seen in SaveNotebook: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in SaveNotebook: required")
+	}
+	type Plain SaveNotebook
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 9007199254740991 < plain.Seen {
+		return fmt.Errorf("field %s: must be <= %v", "seen", 9007199254740991)
+	}
+	if 0 > plain.Seen {
+		return fmt.Errorf("field %s: must be >= %v", "seen", 0)
+	}
+	*j = SaveNotebook(plain)
+	return nil
+}
+
+// Browser or chief -> Hub, POST /v1/stewards/{steward}: let projects join a
+// steward, which is made when there is none with this name, or leave it. The
+// others stay. The answer is the StewardPage.
+type SaveSteward struct {
+	// As in RetryDelivery.
+	ChangeID events.Ulid `json:"changeId"`
+
+	// A new steward needs at least one.
+	Join []project.Name `json:"join"`
+
+	// Leave corresponds to the JSON schema field "leave".
+	Leave []project.Name `json:"leave"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SaveSteward) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["changeId"]; raw != nil && !ok {
+		return fmt.Errorf("field changeId in SaveSteward: required")
+	}
+	if _, ok := raw["join"]; raw != nil && !ok {
+		return fmt.Errorf("field join in SaveSteward: required")
+	}
+	if _, ok := raw["leave"]; raw != nil && !ok {
+		return fmt.Errorf("field leave in SaveSteward: required")
+	}
+	type Plain SaveSteward
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if len(plain.Join) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "join", 100)
+	}
+	if len(plain.Leave) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "leave", 100)
+	}
+	*j = SaveSteward(plain)
+	return nil
+}
+
 // Hub -> browser, the answer of POST /v1/session.
 type Session struct {
 	// The name of the browser, for hubd token revoke browser.
@@ -3521,14 +3685,240 @@ func (j *StartIssue) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// It looks after a group of projects (docs/design/stewards.md).
+type Steward struct {
+	// Of all its repositories at GitHub. It never changes.
+	Kind StewardKind `json:"kind"`
+
+	// Name corresponds to the JSON schema field "name".
+	Name StewardName `json:"name"`
+
+	// Notebook corresponds to the JSON schema field "notebook".
+	Notebook Notebook `json:"notebook"`
+
+	// Projects corresponds to the JSON schema field "projects".
+	Projects []project.Name `json:"projects"`
+}
+
+type StewardKind string
+
+const StewardKindPrivate StewardKind = "private"
+const StewardKindPublic StewardKind = "public"
+
+var enumValues_StewardKind = []interface{}{
+	"public",
+	"private",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *StewardKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_StewardKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_StewardKind, v)
+	}
+	*j = StewardKind(v)
+	return nil
+}
+
+// Hub -> browser or chief, the answer of GET /v1/stewards.
+type StewardList struct {
+	// As in Home.
+	App string `json:"app"`
+
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// The projects at GitHub that no steward has.
+	Free []project.Name `json:"free"`
+
+	// By name.
+	Stewards []Steward `json:"stewards"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *StewardList) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in StewardList: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in StewardList: required")
+	}
+	if _, ok := raw["free"]; raw != nil && !ok {
+		return fmt.Errorf("field free in StewardList: required")
+	}
+	if _, ok := raw["stewards"]; raw != nil && !ok {
+		return fmt.Errorf("field stewards in StewardList: required")
+	}
+	type Plain StewardList
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = StewardList(plain)
+	return nil
+}
+
+type StewardName string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *StewardName) UnmarshalJSON(value []byte) error {
+	type Plain StewardName
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[a-z0-9][a-z0-9-]{0,39}$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^[a-z0-9][a-z0-9-]{0,39}$`)
+	}
+	*j = StewardName(plain)
+	return nil
+}
+
+// Hub -> browser or chief, the answer of GET /v1/stewards/{steward}, and of its
+// changes.
+type StewardPage struct {
+	// As in Home.
+	App string `json:"app"`
+
+	// At corresponds to the JSON schema field "at".
+	At time.Time `json:"at"`
+
+	// As in StewardList.
+	Free []project.Name `json:"free"`
+
+	// The last 10 versions before the one of now, newest first.
+	Older []Notebook `json:"older"`
+
+	// One for each of its projects.
+	Repos []StewardRepo `json:"repos"`
+
+	// Steward corresponds to the JSON schema field "steward".
+	Steward Steward `json:"steward"`
+
+	// The new text of its notebook that the chief has asked for and that waits. Left
+	// out when there is none.
+	Taps []Tap `json:"taps,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *StewardPage) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["app"]; raw != nil && !ok {
+		return fmt.Errorf("field app in StewardPage: required")
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in StewardPage: required")
+	}
+	if _, ok := raw["free"]; raw != nil && !ok {
+		return fmt.Errorf("field free in StewardPage: required")
+	}
+	if _, ok := raw["older"]; raw != nil && !ok {
+		return fmt.Errorf("field older in StewardPage: required")
+	}
+	if _, ok := raw["repos"]; raw != nil && !ok {
+		return fmt.Errorf("field repos in StewardPage: required")
+	}
+	if _, ok := raw["steward"]; raw != nil && !ok {
+		return fmt.Errorf("field steward in StewardPage: required")
+	}
+	type Plain StewardPage
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = StewardPage(plain)
+	return nil
+}
+
+type StewardRepo struct {
+	// Project corresponds to the JSON schema field "project".
+	Project project.Name `json:"project"`
+
+	// owner/name on GitHub. Left out when the project is not there.
+	Repo *string `json:"repo,omitzero"`
+
+	// Why its deliveries go without the notebook now, or why nobody knows. Left out
+	// when they have it.
+	Without *string `json:"without,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *StewardRepo) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["project"]; raw != nil && !ok {
+		return fmt.Errorf("field project in StewardRepo: required")
+	}
+	type Plain StewardRepo
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	if plain.Without != nil && utf8.RuneCountInString(string(*plain.Without)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "without", 1)
+	}
+	*j = StewardRepo(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Steward) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in Steward: required")
+	}
+	if _, ok := raw["name"]; raw != nil && !ok {
+		return fmt.Errorf("field name in Steward: required")
+	}
+	if _, ok := raw["notebook"]; raw != nil && !ok {
+		return fmt.Errorf("field notebook in Steward: required")
+	}
+	if _, ok := raw["projects"]; raw != nil && !ok {
+		return fmt.Errorf("field projects in Steward: required")
+	}
+	type Plain Steward
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = Steward(plain)
+	return nil
+}
+
 // What the chief has asked for and only a paired browser can let happen. It never
 // changes but for the decision.
 type Tap struct {
 	// Name of the token that asked.
 	Author string `json:"author"`
 
-	// The branch that the pull request goes into, or that the rule is for.
-	Base string `json:"base"`
+	// The branch that the pull request goes into, or that the rule is for. Left out
+	// of a notebook.
+	Base *string `json:"base,omitzero"`
 
 	// CreatedAt corresponds to the JSON schema field "createdAt".
 	CreatedAt time.Time `json:"createdAt"`
@@ -3551,11 +3941,17 @@ type Tap struct {
 	// Pull corresponds to the JSON schema field "pull".
 	Pull *int `json:"pull,omitzero"`
 
-	// Repo corresponds to the JSON schema field "repo".
-	Repo string `json:"repo"`
+	// Left out of a notebook.
+	Repo *string `json:"repo,omitzero"`
 
 	// State corresponds to the JSON schema field "state".
 	State TapState `json:"state"`
+
+	// Of a notebook.
+	Steward *StewardName `json:"steward,omitzero"`
+
+	// Of a notebook: the whole new text.
+	Text *NotebookText `json:"text,omitzero"`
 
 	// Of the pull request, when it was asked for.
 	Title *string `json:"title,omitzero"`
@@ -3567,11 +3963,13 @@ type Tap struct {
 type TapKind string
 
 const TapKindMerge TapKind = "merge"
+const TapKindNotebook TapKind = "notebook"
 const TapKindRule TapKind = "rule"
 
 var enumValues_TapKind = []interface{}{
 	"merge",
 	"rule",
+	"notebook",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -3623,6 +4021,9 @@ func (j *TapList) UnmarshalJSON(value []byte) error {
 // or rejection: the card, which the Hub makes from its own records and from
 // GitHub.
 type TapPage struct {
+	// Of a notebook: what goes and what comes, in the form of a ProjectProposalPage.
+	Diff *string `json:"diff,omitzero"`
+
 	// Why the tap would not do it now. Left out when it would.
 	Hindrance *string `json:"hindrance,omitzero"`
 
@@ -3809,9 +4210,6 @@ func (j *Tap) UnmarshalJSON(value []byte) error {
 	if _, ok := raw["author"]; raw != nil && !ok {
 		return fmt.Errorf("field author in Tap: required")
 	}
-	if _, ok := raw["base"]; raw != nil && !ok {
-		return fmt.Errorf("field base in Tap: required")
-	}
 	if _, ok := raw["createdAt"]; raw != nil && !ok {
 		return fmt.Errorf("field createdAt in Tap: required")
 	}
@@ -3820,9 +4218,6 @@ func (j *Tap) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["kind"]; raw != nil && !ok {
 		return fmt.Errorf("field kind in Tap: required")
-	}
-	if _, ok := raw["repo"]; raw != nil && !ok {
-		return fmt.Errorf("field repo in Tap: required")
 	}
 	if _, ok := raw["state"]; raw != nil && !ok {
 		return fmt.Errorf("field state in Tap: required")
@@ -3835,7 +4230,7 @@ func (j *Tap) UnmarshalJSON(value []byte) error {
 	if utf8.RuneCountInString(string(plain.Author)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "author", 1)
 	}
-	if utf8.RuneCountInString(string(plain.Base)) < 1 {
+	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
 	}
 	if plain.DecidedBy != nil && utf8.RuneCountInString(string(*plain.DecidedBy)) < 1 {
@@ -3852,7 +4247,7 @@ func (j *Tap) UnmarshalJSON(value []byte) error {
 	if plain.Pull != nil && 1 > *plain.Pull {
 		return fmt.Errorf("field %s: must be >= %v", "pull", 1)
 	}
-	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
 	}
 	*j = Tap(plain)

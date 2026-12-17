@@ -113,6 +113,8 @@ const id = z.string().regex(/^[0-9A-Z]{26}$/);
 const number = z.number().int().positive().describe("Number of the issue");
 const digest = z.string().describe("The digest that read_issue gave. The Hub refuses when the issue has changed since");
 
+const steward = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/).describe("Name of the steward");
+
 /** asked hears of each thing that the owner has to tap. */
 export function tools(hub: Hub, clock: () => Date, asked: (tap: Tap) => void = () => {}): SdkMcpToolDefinition<any>[] {
   const answer = async (what: Promise<string>) => {
@@ -157,6 +159,10 @@ export function tools(hub: Hub, clock: () => Date, asked: (tap: Tap) => void = (
     tool("save_project", "Add a project, or save a new version of its settings. The Hub keeps all versions. A change that weakens a check, a limit or who may work on it waits for the owner's approval.", { spec: z.record(z.string(), z.unknown()).describe("The whole settings, in the form that read_project shows as spec"), reason: z.string().max(1000) }, (a) => answer(ask(hub, "POST", "/v1/projects", { spec: a.spec, reason: a.reason }))),
     tool("ask_merge", "Ask the owner to merge a pull request, of a delivery or any other. They get a card with what GitHub says of it, and one tap merges exactly the commit that it has now.", { repo: z.string().describe("owner/name"), pull: z.number().int().positive() }, (a) => tap({ kind: "merge", repo: a.repo, pull: a.pull })),
     tool("ask_merge_rule", "Ask the owner to let the Hub merge into a branch by itself, up to a risk level, or to end that. They get a card, and one tap changes it.", { repo: z.string().describe("owner/name"), base: z.string().describe("The branch"), upTo: z.enum(["L3", "L4", "off"]) }, (a) => tap({ kind: "rule", repo: a.repo, base: a.base, ...(a.upTo === "off" ? {} : { upTo: a.upTo }) })),
+    tool("list_stewards", "The stewards: each looks after a group of projects, with a notebook that the agents get who plan and check a risky change there. It has the whole text and the version of each notebook, and the projects that no steward has.", {}, () => get("/v1/stewards"), reads),
+    tool("save_steward", "Let projects join a steward, which is made when there is none with this name, or leave it. Their repositories are all public at GitHub or all private.", { steward, join: z.array(project).max(100), leave: z.array(project).max(100) }, (a) => post(`/v1/stewards/${a.steward}`, { join: a.join, leave: a.leave })),
+    tool("ask_notebook", "Ask the owner to give a notebook another text. They get a card with what goes and what comes, and one tap saves it. A newer request for the same notebook takes the place of the one that waits, so put both into one text.",
+      { steward, text: z.string().max(8_000).describe("The whole new text, short: what the owner prefers there, the goals, what was tried, what breaks often"), version: z.number().int().min(0).describe("The version that list_stewards showed, which the new text is made from") }, (a) => tap({ kind: "notebook", steward: a.steward, text: a.text, seen: a.version })),
     tool("pause", "Let the Hub start no new task, while those that run go on.", { reason: z.string().min(1).max(1000), minutes: z.number().int().min(1).max(1440) }, (a) => answer(ask(hub, "POST", "/v1/drain", { reason: a.reason, durationMs: a.minutes * 60_000 }, false))),
     tool("resume", "End a pause.", {}, () => answer(ask(hub, "DELETE", "/v1/drain"))),
   ];

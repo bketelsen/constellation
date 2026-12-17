@@ -62,6 +62,26 @@ func (o Owner) name(a *actor) string {
 	return a.Login
 }
 
+// Private says whether a repository is private. An internal one of an enterprise is private too.
+func (a *App) Private(ctx context.Context, repo string) (bool, error) {
+	vars, err := variables(repo, nil)
+	if err != nil {
+		return false, err
+	}
+	var data struct {
+		Repository *struct {
+			Private bool `json:"isPrivate"`
+		} `json:"repository"`
+	}
+	if err := a.query(ctx, repo, `query($owner:String!,$name:String!){repository(owner:$owner,name:$name,followRenames:false){isPrivate}}`, vars, &data); err != nil {
+		return false, err
+	}
+	if data.Repository == nil {
+		return false, fmt.Errorf("GitHub does not show the repository %s", repo)
+	}
+	return data.Repository.Private, nil
+}
+
 // Head returns the newest commit of a branch, or "" when there is no such branch.
 func (a *App) Head(ctx context.Context, repo, branch string) (string, error) {
 	vars, err := variables(repo, map[string]any{"ref": "refs/heads/" + branch})

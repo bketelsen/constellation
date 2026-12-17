@@ -543,3 +543,23 @@ func TestReopenWithAnUnreportedCoderAndNoBranch(t *testing.T) {
 	clear(w.gh.heads)
 	w.refused(id, delivery.ErrBranchGone, "Again.")
 }
+
+// A prompt that is too large moves the reopened delivery to the owner, and it still counts as a reopen: it goes to the end of the order.
+func TestReopenWithATooLargePrompt(t *testing.T) {
+	w := newWorld(t)
+	first := w.over(true)
+	a := approval("label 2")
+	a.Issue = 8
+	second, _, err := w.engine.Admit(ctx, a)
+	w.ok(err)
+	d, err := w.engine.Reopen(ctx, first, strings.Repeat("x", 5<<20), newID())
+	w.ok(err)
+	if d.State != events.DeliveryStateStateNeedsOwner {
+		t.Fatalf("it is %s, not needs-owner", d.State)
+	}
+	ids, err := w.db.DeliveriesToMove(ctx)
+	w.ok(err)
+	if len(ids) == 2 && !slices.Equal(ids, []string{second.ID, first}) {
+		t.Errorf("order %v, want the second one first", ids)
+	}
+}

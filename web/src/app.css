@@ -90,6 +90,7 @@ body.page { margin: 0 auto; max-width: 46rem; padding: max(1rem, env(safe-area-i
   .turn h2 { font-size: 1rem; }
   .turn .answer { margin: .6rem 0; }
   textarea, input[type="text"] { display: block; width: 100%; margin: .3rem 0; padding: .6rem; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; }
+  fieldset { border: 0; padding: 0; margin: .6rem 0; }
   .proposal { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--owner); border-radius: .6rem; padding: .8rem 1rem; margin: 0 0 .7rem; }
   /* The words of a client, apart from those of the page. */
   figure { margin: .6rem 0; }

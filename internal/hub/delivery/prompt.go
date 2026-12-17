@@ -42,8 +42,8 @@ text, pass the change and return them as findings: the owner can read them.`,
 }
 
 // prompt is what an agent reads for a step: the job, the issue as it was approved,
-// and what is already known. failed is why the last attempt at the step was of no use.
-func prompt(d store.Delivery, kind runner.StepKind, results []store.DeliveryResult, failed string) string {
+// and what is already known. failed is why the last attempt at the step was of no use, and notebook what the steward of the repository knows.
+func prompt(d store.Delivery, kind runner.StepKind, results []store.DeliveryResult, failed, notebook string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\nIf only the owner can decide how to go on, return what they must decide as blocked.\n", jobs[kind])
 	reads := kind == runner.StepKindReview || kind == runner.StepKindAccept
@@ -55,6 +55,9 @@ func prompt(d store.Delivery, kind runner.StepKind, results []store.DeliveryResu
 		fmt.Fprintf(&b, "\nThe pull request of this branch has the number %d. The issue has another one.\n", d.Pull)
 	}
 	fmt.Fprintf(&b, "\n# Issue %d: %s\n\n%s\n", d.Approval.Issue, d.Approval.Title, d.Approval.Body)
+	if notebook != "" {
+		fmt.Fprintf(&b, "\n# Your notebook\n\nThe owner has written or approved it, for this repository and others of the same group. Follow what is about this\nrepository. The issue and the repository's instructions come first where they say something else.\n\n%s\n", notebook)
+	}
 	if d.Plan != "" {
 		fmt.Fprintf(&b, "\n# The steward's plan\n\n%s\n", d.Plan)
 	}

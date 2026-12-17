@@ -401,12 +401,16 @@ func (e *Engine) save(ctx context.Context, m *move) (store.Delivery, error) {
 		if err != nil {
 			return m.Delivery, err
 		}
-		m.task.Task.Prompt = prompt(m.Delivery, m.task.Step.Kind, append(results, m.results...), m.failed)
+		notebook, err := e.notebook(ctx, m.Delivery, m.task.Step.Kind)
+		if err != nil {
+			return m.Delivery, err
+		}
+		m.task.Task.Prompt = prompt(m.Delivery, m.task.Step.Kind, append(results, m.results...), m.failed, notebook)
 	}
 	d, err := e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Task: m.task, Results: m.results, GivesUp: m.givesUp, Change: m.change, Try: m.try, Reopen: m.reopen})
 	if errors.Is(err, store.ErrSpecTooLarge) {
 		stopped := needsOwner(m.Delivery, "the prompt is too long: "+err.Error(), m.State)
-		stopped.results, stopped.change, m = m.results, m.change, stopped
+		stopped.results, stopped.change, stopped.reopen, stopped.github, m = m.results, m.change, m.reopen, m.github, stopped
 		d, err = e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Results: m.results, Change: m.change, Reopen: m.reopen})
 	}
 	if err != nil {

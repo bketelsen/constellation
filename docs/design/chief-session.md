@@ -96,16 +96,17 @@ The session has all tools of Claude Code, and the server `constellation` with th
 
 | Tools | What they do |
 | --- | --- |
-| read | the home page, deliveries with findings, the transcripts of their tasks, issues, projects, runners, merge rules, and [the log of the Hub](hub-core.md#the-log-of-hubd), all or the lines with some words |
+| read | the home page, deliveries with findings, the transcripts of their tasks, issues, projects, runners, merge rules, [stewards with their notebooks](stewards.md), and [the log of the Hub](hub-core.md#the-log-of-hubd), all or the lines with some words |
 | work | start an issue, stop, retry with a note, take a cancelled or closed delivery up again with a note (`reopen_delivery`), put one first, refine, pause the Hub |
 | issues | open one, which starts it, and change its text as [a refinement does](chief.md#refining-an-issue) |
 | projects | add and change one. What [weakens a project](hub-core.md#projects) waits for a tap |
-| ask for a tap | [merge a pull request, set or end a merge rule](#what-needs-a-tap) |
+| stewards | [make one, and change its projects](stewards.md#a-steward) |
+| ask for a tap | [merge a pull request, set or end a merge rule, give a notebook another text](#what-needs-a-tap) |
 
 Each is a request of the web app, to the same endpoint, with the token of the kind `chief` that `hubd token chief NAME` prints. The Hub does it with the function that the page uses, and its
 log has the name of the token.
 
-- **What the token opens** is named beside each endpoint in [`hub.go`](../../internal/hub/hub.go), and a test has the whole list: nothing that approves, merges, sets a merge rule, or
+- **What the token opens** is named beside each endpoint in [`hub.go`](../../internal/hub/hub.go), and a test has the whole list: nothing that approves, merges, sets a merge rule, writes a notebook, or
   pairs a browser. It only can ask for those. An endpoint that is added later is closed to it.
 - **What the chief starts** is marked. No [merge rule](deliveries.md#merging-by-a-rule) merges it, and neither a delivery that the chief has let go on, also when a rule had begun to merge it, nor one that it has taken up again with `reopen_delivery`. That tool needs a note, as a [reopen](deliveries.md#who-may-start-retry-and-cancel) does. The [old chief](chief.md) of ADR-0030 has no such tool.
 - **An answer that gets lost:** the tool asks again with the same id, as a page does, and the Hub does it once. After 4 tries it says that nobody knows. A pause is sent once, because a second one would begin anew.
@@ -114,18 +115,19 @@ log has the name of the token.
 ### What needs a tap
 
 The Hub stores the request, and nothing happens. The chat and the [home page](web-app.md#what-the-owner-sees) show a card that the Hub draws from its own records and from GitHub. The chief has no words of its own on it,
-but the title of a pull request can be the chief's, or a stranger's, and stands there as GitHub has it.
+but the title of a pull request can be the chief's, or a stranger's, and stands there as GitHub has it. The text for a notebook is the chief's, and is what the owner decides on.
 
 | Kind | On the card | What the tap does |
 | --- | --- | --- |
 | `merge` | the pull request, who opened it, its commit, its size, level and checks | squashes exactly this commit into its base, with the title on the card and the address of the pull request as the message |
 | `rule` | the branch, what the Hub merges there now, and what from then on | sets or ends the [merge rule](deliveries.md#merging-by-a-rule) |
+| `notebook` | the steward, and each line that goes or comes | saves exactly this text as the [notebook](stewards.md#the-notebook) |
 
 - **Any level** can be merged with a tap, because it is the owner who decides. The level is the stricter one of what the changed paths say and what a label asks for.
 - **Not yet:** the button is off, with the reason, while checks run or have failed, somebody asked for changes, GitHub sees a conflict or blocks the merge, or a delivery has the pull request and is not `ready`. The card asks again
   by itself. A request for changes counts from somebody who may write to the repository. The Hub looks at all of it once more when the tap comes, and refuses when the level is a stricter one than on the card.
-- **Not any more:** with another commit, another base or another change of the rule, the card can only be put away. The chief can ask again.
-- **The same request again** gives the same card, and a new one for the same pull request or branch takes the place of the old one. When another conversation did that, the one that asked first is told. At most 20 wait.
+- **Not any more:** with another commit, another base, another change of the rule or of the notebook, the card can only be put away. The chief can ask again.
+- **The same request again** gives the same card, and a new one for the same pull request, branch or notebook takes the place of the old one. When another conversation did that, the one that asked first is told. At most 20 wait.
 - **One gap is left:** GitHub is told which commit to merge, and not into which branch. The Hub looks at the branch right before. Somebody who sets another base in the moment between the two gets the commit merged into that one. A merge by a rule has the same gap.
 - **A lost answer:** the page sends the same tap again, and a pull request that is merged already counts as done.
 - **The chief hears of it.** The service asks the Hub every 5 s while one waits, and tells the conversation that has asked for it, which goes on. That stands in the conversation as an event of the kind `note` and not as words of the owner. While another
@@ -133,7 +135,7 @@ but the title of a pull request can be the chief's, or a stranger's, and stands 
 - **New access** waits as a [change of a project](hub-core.md#changes-that-need-an-approval), which the chat shows below these cards.
 - **There is nothing to delete.** The Hub's API deletes nothing for good, and the chief's rights at GitHub delete only branches below `chief/`. A release stays with the owner's tag
   ([ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)).
-- **What was asked and decided** stays in the table of [`taps.sql`](../../internal/hub/store/taps.sql), with the browser that tapped, and each step is an event `tap.state`.
+- **What was asked and decided** stays in the table `taps` of [`stewards.sql`](../../internal/hub/store/stewards.sql), with the browser that tapped, and each step is an event `tap.state`.
 
 ### GitHub
 

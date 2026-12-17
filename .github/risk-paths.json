@@ -185,7 +185,7 @@
     {
       "glob": "internal/hub/{stewards.go,ideas.go,delivery/looks.go,store/stewards.go,store/stewards.sql,store/looks.go,store/looks.sql,store/ideas.go}",
       "level": "L1",
-      "why": "auth: who may write what agents get into their prompts, that it stays with repositories of one kind, what a look of a steward can bring into the Hub, who may pick it, and the table of what the owner's taps decide on"
+      "why": "auth: who writes what agents get into their prompts, what a steward's look brings into the Hub, who picks it, that repositories of one kind stay together, and the table of the owner's taps"
     },
     {
       "glob": "internal/hub/notify/**",

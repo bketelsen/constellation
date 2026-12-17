@@ -852,3 +852,32 @@ func TestEditIssue(t *testing.T) {
 		}
 	}
 }
+
+func TestReopenPull(t *testing.T) {
+	for state, want := range map[string]struct {
+		patched int
+		fails   bool
+	}{"CLOSED": {1, false}, "OPEN": {0, false}, "MERGED": {0, true}} {
+		s, app := newServer(t)
+		patched := 0
+		s.graph = func(string, obj) any {
+			return repository(obj{"pullRequest": obj{"id": "P", "number": 4, "state": state}})
+		}
+		s.answers["PATCH /repos/acme/web/pulls/4"] = func(_ map[string][]string, in map[string]any) answer {
+			if in["state"] == "open" {
+				patched++
+			}
+			return answer{200, nil, obj{}}
+		}
+		if err := app.ReopenPull(ctx, repo, 4); (err != nil) != want.fails || patched != want.patched {
+			t.Errorf("%s: patched %d times, %v", state, patched, err)
+		}
+	}
+	// GitHub's own reason comes back.
+	s, app := newServer(t)
+	s.graph = func(string, obj) any { return repository(obj{"pullRequest": obj{"id": "P", "number": 4, "state": "CLOSED"}}) }
+	s.answers["PATCH /repos/acme/web/pulls/4"] = answer{422, nil, obj{"message": "Validation Failed: head branch was deleted"}}
+	if err := app.ReopenPull(ctx, repo, 4); err == nil || !strings.Contains(err.Error(), "head branch was deleted") {
+		t.Errorf("error %v does not say why", err)
+	}
+}

@@ -1430,6 +1430,7 @@ test("a cancelled or closed delivery is taken up again, a merged one is not", as
   await shows("Start an issue");
   await deliver(91, "Merged one", "merged");
   await page.getByRole("link", { name: "Merged one" }).click();
+  await page.getByRole("link", { name: "Merged one" }).waitFor({ state: "detached", timeout: 5_000 }); // the list is gone
   await page.locator("article.merged").waitFor({ timeout: 5_000 });
   assert.equal(await page.getByRole("button", { name: "Take it up again" }).count() + (await page.locator("textarea").count()), 0);
   await page.goBack();

@@ -61,6 +61,8 @@ body.page { margin: 0 auto; max-width: 46rem; padding: max(1rem, env(safe-area-i
   article { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .8rem 1rem; margin: 0 0 .7rem; }
   article.ready, article.needs_owner { border-left: 4px solid var(--good); }
   article.needs_owner { border-left-color: var(--owner); }
+  article.tap { border-left: 4px solid var(--owner); }
+  article.tap .state { color: var(--owner); }
   .top { display: flex; flex-wrap: wrap; gap: .2rem .9rem; margin: 0; font-size: .9rem; }
   .state { font-weight: 600; }
   .needs_owner .state { color: var(--owner); }
@@ -126,6 +128,8 @@ body.page { margin: 0 auto; max-width: 46rem; padding: max(1rem, env(safe-area-i
   }
   footer { margin: 2rem 0 0; }
 }
+/* In the chat, what waits for the owner is at the end. */
+.waits h2 { margin-top: .4rem; }
 /* Words of the chief, which are Markdown. */
 .prose-chat {
   > * + * { margin-top: .7rem; }

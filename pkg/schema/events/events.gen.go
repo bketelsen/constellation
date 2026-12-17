@@ -519,6 +519,7 @@ const EventTypePluginState EventType = "plugin.state"
 const EventTypeProjectChanged EventType = "project.changed"
 const EventTypeProjectProposed EventType = "project.proposed"
 const EventTypeRoutineRun EventType = "routine.run"
+const EventTypeTapState EventType = "tap.state"
 const EventTypeTaskState EventType = "task.state"
 const EventTypeTextDelta EventType = "text.delta"
 const EventTypeThinkingDelta EventType = "thinking.delta"
@@ -553,6 +554,7 @@ var enumValues_EventType = []interface{}{
 	"workflow.step",
 	"plugin.state",
 	"delivery.state",
+	"tap.state",
 	"turn.finished",
 }
 
@@ -1519,6 +1521,164 @@ func (j *RoutineRun) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = RoutineRun(plain)
+	return nil
+}
+
+// Something that the chief may only ask for, as it was asked and as the owner has
+// decided (docs/design/chief-session.md).
+type TapState struct {
+	// Who asked, or the browser that decided.
+	By string `json:"by"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind TapStateKind `json:"kind"`
+
+	// The pull request of a merge.
+	Pull *int `json:"pull,omitzero"`
+
+	// owner/name on GitHub.
+	Repo string `json:"repo"`
+
+	// State corresponds to the JSON schema field "state".
+	State TapStateState `json:"state"`
+
+	// TapID corresponds to the JSON schema field "tapId".
+	TapID Ulid `json:"tapId"`
+}
+
+type TapStateKind string
+
+const TapStateKindMerge TapStateKind = "merge"
+const TapStateKindRule TapStateKind = "rule"
+
+var enumValues_TapStateKind = []interface{}{
+	"merge",
+	"rule",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TapStateKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_TapStateKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_TapStateKind, v)
+	}
+	*j = TapStateKind(v)
+	return nil
+}
+
+type TapStatePayload struct {
+	// Data corresponds to the JSON schema field "data".
+	Data TapState `json:"data"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TapStatePayload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["data"]; raw != nil && !ok {
+		return fmt.Errorf("field data in TapStatePayload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in TapStatePayload: required")
+	}
+	type Plain TapStatePayload
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Type != "tap.state" {
+		return fmt.Errorf("field %s: must be equal to %s", "type", "tap.state")
+	}
+	*j = TapStatePayload(plain)
+	return nil
+}
+
+type TapStateState string
+
+const TapStateStateDone TapStateState = "done"
+const TapStateStateOpen TapStateState = "open"
+const TapStateStateRejected TapStateState = "rejected"
+
+var enumValues_TapStateState = []interface{}{
+	"open",
+	"done",
+	"rejected",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TapStateState) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_TapStateState {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_TapStateState, v)
+	}
+	*j = TapStateState(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TapState) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["by"]; raw != nil && !ok {
+		return fmt.Errorf("field by in TapState: required")
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in TapState: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in TapState: required")
+	}
+	if _, ok := raw["state"]; raw != nil && !ok {
+		return fmt.Errorf("field state in TapState: required")
+	}
+	if _, ok := raw["tapId"]; raw != nil && !ok {
+		return fmt.Errorf("field tapId in TapState: required")
+	}
+	type Plain TapState
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.By)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "by", 1)
+	}
+	if plain.Pull != nil && 9007199254740991 < *plain.Pull {
+		return fmt.Errorf("field %s: must be <= %v", "pull", 9007199254740991)
+	}
+	if plain.Pull != nil && 1 > *plain.Pull {
+		return fmt.Errorf("field %s: must be >= %v", "pull", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	*j = TapState(plain)
 	return nil
 }
 

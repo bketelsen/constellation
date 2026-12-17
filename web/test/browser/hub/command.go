@@ -34,6 +34,7 @@ type command struct {
 		Number    int
 		Title, By string
 		Closed    bool
+		Passed    bool `json:"passed"` // its checks
 	}
 	Chief *struct { // the runner of the chief, and what its program does with the question that it has
 		Runner    *bool // connect it, or let it vanish

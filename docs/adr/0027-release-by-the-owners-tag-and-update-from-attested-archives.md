@@ -118,6 +118,6 @@
 
 ## References
 
-- Shapes: [Deployment](../design/deployment.md), [Updater](../design/updater.md), [Roadmap](../plans/roadmap.md)
+- Shapes: [Deployment](../design/deployment.md), [Updater](../design/updater.md), [Roadmap](../plans/roadmap.md), [Chief session](../design/chief-session.md)
 - Builds on: [ADR-0004](0004-ship-the-sidecar-as-a-node-single-executable.md), [ADR-0011](0011-add-runner-protocol-v2-for-resent-offers.md), [ADR-0023](0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md)
 - Amended in part by: [ADR-0033](0033-update-the-hub-when-its-runners-have-the-release.md), in when a machine takes a release

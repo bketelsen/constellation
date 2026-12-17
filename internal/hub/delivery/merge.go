@@ -187,6 +187,28 @@ type Rule struct {
 	Rule       *store.MergeRule // nil when the Hub merges nothing there
 }
 
+// Look returns a pull request as the owner has to see it before they merge it with a tap, with the risk level of its paths.
+func (e *Engine) Look(ctx context.Context, repo string, number int) (Candidate, error) {
+	c, err := e.GitHub.Candidate(ctx, repo, number)
+	if err != nil || c.State != PullOpen {
+		return c, err
+	}
+	diff, err := e.GitHub.Diff(ctx, repo, c.Base, c.Head)
+	if err != nil {
+		return c, err
+	}
+	if level := e.Check(store.Delivery{Base: c.Base}, diff, nil).Level; c.Level == "" || level < c.Level {
+		c.Level = level
+	}
+	return c, nil
+}
+
+// MergeTapped merges a commit that the owner has just asked for. No rule has a part in it.
+func (e *Engine) MergeTapped(ctx context.Context, repo string, number int, base, commit, title string) error {
+	e.Logger.Info("the owner merges", "repo", repo, "pull", number, "commit", commit)
+	return e.GitHub.MergeTapped(ctx, repo, number, base, commit, title)
+}
+
 // MergeRules returns the branches of the projects, and the rules that hold. One that is missing merges
 // nothing any more, because this waits for a change of a rule that is not done.
 func (e *Engine) MergeRules(ctx context.Context) ([]Rule, error) {
@@ -229,8 +251,11 @@ func (e *Engine) rules(ctx context.Context) (all []Rule, err error) {
 	return all, nil
 }
 
-// SetMergeRule turns the rule for a branch on, or off when upTo is empty. To turn it on takes the number
-// of its changes that the owner has seen. When it returns, the rule
+// NotSeen turns a rule off whatever it is now.
+const NotSeen = -1
+
+// SetMergeRule turns the rule for a branch on, or off when upTo is empty. It takes the number
+// of its changes that the owner has seen, which only for off can be NotSeen. When it returns, the rule
 // before it merges nothing any more. The same change again does nothing.
 func (e *Engine) SetMergeRule(ctx context.Context, repo, base, upTo string, seen int64, browser, changeID string) error {
 	e.ruling.Lock()
@@ -240,12 +265,14 @@ func (e *Engine) SetMergeRule(ctx context.Context, repo, base, upTo string, seen
 	if err != nil {
 		return err
 	}
-	if upTo != "" && !done {
+	if !done && (upTo != "" || seen != NotSeen) {
 		all, err := e.rules(ctx)
 		if err != nil {
 			return err
 		}
-		i := slices.IndexFunc(all, func(r Rule) bool { return strings.EqualFold(r.Repo, repo) && r.Base == base && len(r.Projects) > 0 })
+		i := slices.IndexFunc(all, func(r Rule) bool {
+			return strings.EqualFold(r.Repo, repo) && r.Base == base && (upTo == "" || len(r.Projects) > 0)
+		})
 		if i < 0 {
 			return ErrNoBranch
 		}

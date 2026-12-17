@@ -5,6 +5,7 @@ import { Order } from "./offers.tsx";
 import { Notifications } from "./push.tsx";
 import { Proposals } from "./proposals.tsx";
 import { Refining } from "./refine.tsx";
+import { Taps } from "./taps.tsx";
 import { Card, Link, type Now, Time } from "./card.tsx";
 import { clean, groups, others, pullState, sentence, standstill } from "./words.ts";
 
@@ -12,13 +13,14 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
   const all = groups(home);
   return (
     <main>
-      <p className="summary" role="status">{sentence(all, home.proposals?.length)}</p>
+      <p className="summary" role="status">{sentence(all, (home.proposals?.length ?? 0) + (home.taps?.length ?? 0))}</p>
       {home.drain.on && (
         <p className="notice">
           The Hub drains and starts no task until {home.drain.until && <Time at={home.drain.until} now={now} />}: {clean(home.drain.reason ?? "")}. Still running: {home.drain.running}.
         </p>
       )}
       {standstill(home).map((reason) => <p className="notice" key={reason}>{reason}</p>)}
+      <Taps list={home.taps ?? []} now={now} actions={actions} />
       <Proposals list={home.proposals ?? []} now={now} />
       <Group title="Needs you" list={all.needsYou} now={now} />
       <Refining list={home.refinements ?? []} />

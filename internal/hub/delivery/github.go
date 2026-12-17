@@ -38,6 +38,27 @@ type GitHub interface {
 	// the request it calls ask, and an error of that ends it. It returns a Hindrance when GitHub does
 	// not merge it. After any other error it can be merged all the same.
 	Merge(ctx context.Context, repo string, m Merge, ask func() error) error
+	// Candidate returns an open pull request as the owner has to see it before they merge it.
+	Candidate(ctx context.Context, repo string, number int) (Candidate, error)
+	// MergeTapped merges this commit of a pull request into this base, which the owner has asked for in this moment. It
+	// does nothing when it was merged already. It returns a Hindrance when it is not merged. After any other error it
+	// can be merged all the same.
+	MergeTapped(ctx context.Context, repo string, number int, base, commit, title string) error
+}
+
+// Candidate is a pull request that the owner can merge with a tap.
+type Candidate struct {
+	Title, By  string
+	State      PullState
+	Base, Head string
+	Files      int
+	Additions  int
+	Removed    int
+	Checks     Checks
+	// Level is the strictest risk level that a label asks for, or "". Look adds that of the paths.
+	Level string
+	// Hindrance is why GitHub or the Hub would not merge it now, or "".
+	Hindrance string
 }
 
 // Merge is what was checked of a pull request, and how it is merged.

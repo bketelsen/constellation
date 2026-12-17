@@ -121,22 +121,98 @@ func (a *App) mayMerge(ctx context.Context, repo string, m delivery.Merge) error
 	return nil
 }
 
+// candidate is what GitHub says of a pull request that the owner may merge with a tap.
+type candidate struct {
+	openPull
+	State     string `json:"state"`
+	BaseName  string `json:"baseRefName"`
+	Head      string `json:"headRefOid"`
+	Labels    labels `json:"labels"`
+	Merge     string `json:"mergeStateStatus"`
+	Files     int    `json:"changedFiles"`
+	Additions int    `json:"additions"`
+	Removed   int    `json:"deletions"`
+}
+
+// Candidate returns a pull request as the owner has to see it before they merge it.
+func (a *App) Candidate(ctx context.Context, repo string, number int) (delivery.Candidate, error) {
+	vars, err := variables(repo, map[string]any{"number": number})
+	if err != nil {
+		return delivery.Candidate{}, err
+	}
+	var data struct {
+		Repository *struct {
+			Squash      bool       `json:"squashMergeAllowed"`
+			PullRequest *candidate `json:"pullRequest"`
+		} `json:"repository"`
+	}
+	if err := a.query(ctx, repo, `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name,followRenames:false){squashMergeAllowed
+		pullRequest(number:$number){number title state isDraft baseRefName headRefOid mergeStateStatus changedFiles additions deletions author`+who+` labels(first:100){nodes{name}}
+		reviewDecision latestOpinionatedReviews(first:100,writersOnly:true){nodes{state}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}`, vars, &data); isStatus(err, http.StatusNotFound) {
+		return delivery.Candidate{}, &delivery.Hindrance{Why: fmt.Sprintf("GitHub shows no pull request %d in %s", number, repo), Stays: true}
+	} else if err != nil {
+		return delivery.Candidate{}, err
+	}
+	if data.Repository == nil || data.Repository.PullRequest == nil {
+		return delivery.Candidate{}, fmt.Errorf("GitHub does not show pull request %d of %s", number, repo)
+	}
+	p := data.Repository.PullRequest
+	c := delivery.Candidate{Title: p.Title, By: a.owner.name(p.Author), State: delivery.PullState(strings.ToLower(p.State)), Base: p.BaseName, Head: p.Head,
+		Files: p.Files, Additions: p.Additions, Removed: p.Removed, Checks: p.checks(), Level: p.Labels.level()}
+	switch {
+	case c.State == delivery.PullMerged:
+		c.Hindrance = "it is merged already"
+	case c.State != delivery.PullOpen:
+		c.Hindrance = "it is closed"
+	case p.IsDraft:
+		c.Hindrance = "it is a draft"
+	case !data.Repository.Squash:
+		c.Hindrance = "the repository does not allow squash merges, so merge it at GitHub"
+	case p.review() == delivery.ReviewChanges:
+		c.Hindrance = "somebody who may write to the repository asked for changes at GitHub"
+	case c.Checks == delivery.ChecksFailed:
+		c.Hindrance = "a check has failed"
+	case c.Checks == delivery.ChecksRunning:
+		c.Hindrance = "its checks still run"
+	case p.Merge == "DIRTY":
+		c.Hindrance = "it has a conflict with " + c.Base
+	case p.Merge == "BEHIND":
+		c.Hindrance = "it is behind " + c.Base + ", and a rule of that branch wants it up to date"
+	case p.Merge == "BLOCKED":
+		c.Hindrance = "a rule of " + c.Base + " at GitHub blocks the merge"
+	case p.Merge != "CLEAN" && p.Merge != "HAS_HOOKS":
+		c.Hindrance = fmt.Sprintf("GitHub does not say that it can be merged (%s)", p.Merge)
+	}
+	return c, nil
+}
+
+// MergeTapped squashes the commit of a pull request that the owner has just asked for into its base. The title is the one that they have
+// read: GitHub would take the newest words of the pull request, in which commands such as [skip ci] can stand.
+func (a *App) MergeTapped(ctx context.Context, repo string, number int, base, commit, title string) error {
+	token, err := a.merger(ctx, repo)
+	if err != nil {
+		return err
+	}
+	switch c, err := a.Candidate(ctx, repo, number); {
+	case err != nil:
+		return err
+	case c.Head != commit || c.Base != base:
+		return &delivery.Hindrance{Why: "the pull request has changed: it has another commit or another branch to go into", Stays: true}
+	case c.State == delivery.PullMerged:
+		return nil // such as by the request before this one, whose answer got lost
+	case c.Hindrance != "":
+		return &delivery.Hindrance{Why: c.Hindrance}
+	}
+	return a.squash(ctx, token, repo, number, map[string]any{"sha": commit, "merge_method": "squash",
+		"commit_title": fmt.Sprintf("%s (#%d)", title, number), "commit_message": fmt.Sprintf("https://github.com/%s/pull/%d", repo, number)})
+}
+
 // Merge squashes a pull request into its base. GitHub itself only makes sure that the commit is still the
 // newest one, so all else is looked at as late as possible. The call can be made again: GitHub merges a
 // pull request only once.
 func (a *App) Merge(ctx context.Context, repo string, m delivery.Merge, ask func() error) error {
-	_, name, err := split(repo)
+	token, err := a.merger(ctx, repo)
 	if err != nil {
-		return err
-	}
-	proof, err := a.proof()
-	if err != nil {
-		return err
-	}
-	t, err := a.mint(ctx, proof, repo, name, mergePermissions)
-	if isStatus(err, http.StatusUnprocessableEntity) {
-		return &delivery.Hindrance{Why: "the GitHub App needs the permission to write contents in this repository, which a merge takes, and does not have it", Stays: true}
-	} else if err != nil {
 		return err
 	}
 	if err := a.mayMerge(ctx, repo, m); err != nil {
@@ -148,10 +224,32 @@ func (a *App) Merge(ctx context.Context, repo string, m delivery.Merge, ask func
 	if err := ask(); err != nil {
 		return err
 	}
+	return a.squash(ctx, token, repo, m.Number, map[string]any{"sha": m.Commit, "merge_method": "squash", "commit_title": m.SquashTitle, "commit_message": m.SquashText})
+}
+
+// merger returns a token for one merge.
+func (a *App) merger(ctx context.Context, repo string) (string, error) {
+	_, name, err := split(repo)
+	if err != nil {
+		return "", err
+	}
+	proof, err := a.proof()
+	if err != nil {
+		return "", err
+	}
+	t, err := a.mint(ctx, proof, repo, name, mergePermissions)
+	if isStatus(err, http.StatusUnprocessableEntity) {
+		return "", &delivery.Hindrance{Why: "the GitHub App needs the permission to write contents in this repository, which a merge takes, and does not have it", Stays: true}
+	}
+	return t.value, err
+}
+
+// squash sends the request to merge, and says what came of it.
+func (a *App) squash(ctx context.Context, token, repo string, number int, how map[string]any) error {
 	var answer struct {
 		Merged bool `json:"merged"`
 	}
-	err = a.send(ctx, t.value, repo, "PUT", fmt.Sprintf("/repos/%s/pulls/%d/merge", repo, m.Number), map[string]any{"sha": m.Commit, "merge_method": "squash", "commit_title": m.SquashTitle, "commit_message": m.SquashText}, &answer)
+	err := a.send(ctx, token, repo, "PUT", fmt.Sprintf("/repos/%s/pulls/%d/merge", repo, number), how, &answer)
 	var said *Error
 	switch {
 	case err == nil && !answer.Merged:

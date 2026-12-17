@@ -73,6 +73,7 @@
         "workflow.step",
         "plugin.state",
         "delivery.state",
+        "tap.state",
         "turn.finished"
       ]
     },
@@ -99,6 +100,7 @@
         { "$ref": "#/$defs/WorkflowStepPayload" },
         { "$ref": "#/$defs/PluginStatePayload" },
         { "$ref": "#/$defs/DeliveryStatePayload" },
+        { "$ref": "#/$defs/TapStatePayload" },
         { "$ref": "#/$defs/TurnFinishedPayload" }
       ]
     },
@@ -204,6 +206,14 @@
       "properties": {
         "type": { "type": "string", "const": "memory.changed" },
         "data": { "$ref": "#/$defs/MemoryChanged" }
+      }
+    },
+    "TapStatePayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "tap.state" },
+        "data": { "$ref": "#/$defs/TapState" }
       }
     },
     "ProjectProposedPayload": {
@@ -432,6 +442,20 @@
         "scope": { "enum": ["global", "suite", "project"] },
         "key": { "type": "string", "minLength": 1 },
         "op": { "enum": ["set", "delete"] }
+      }
+    },
+    "TapState": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Something that the chief may only ask for, as it was asked and as the owner has decided (docs/design/chief-session.md).",
+      "required": ["tapId", "kind", "repo", "state", "by"],
+      "properties": {
+        "tapId": { "$ref": "#/$defs/Ulid" },
+        "kind": { "enum": ["merge", "rule"] },
+        "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub." },
+        "pull": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The pull request of a merge." },
+        "state": { "enum": ["open", "done", "rejected"] },
+        "by": { "type": "string", "minLength": 1, "description": "Who asked, or the browser that decided." }
       }
     },
     "ProjectProposed": {

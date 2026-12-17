@@ -49,7 +49,7 @@ func (h *Hub) home(ctx context.Context) (api.Home, error) {
 		chat = new(true)
 	}
 	out := api.Home{Chat: chat, At: home.At, App: h.app.Version(), Deliveries: home.Deliveries, OtherPulls: otherPulls(pulls, home.Deliveries),
-		Proposals: home.Proposals, Refinements: home.Refinements, MovesDeliveries: h.Deliveries != nil, Runners: runners, Drain: drainOf(home.Drain, home.Draining, home.Running), Chief: h.Chief != ""}
+		Proposals: home.Proposals, Refinements: home.Refinements, Taps: tapsOf(home.Taps), MovesDeliveries: h.Deliveries != nil, Runners: runners, Drain: drainOf(home.Drain, home.Draining, home.Running), Chief: h.Chief != ""}
 	// Without a chief nothing can put the order back.
 	if home.ChiefOrder != nil && h.Chief != "" {
 		out.ChiefOrder = chiefOrderOf(*home.ChiefOrder)

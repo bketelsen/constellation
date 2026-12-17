@@ -1,8 +1,9 @@
 // What the chief does with the Hub: the requests of the web app, with a token of the kind "chief". The Hub decides what it opens.
 import { createSdkMcpServer, type SdkMcpToolDefinition, tool } from "@anthropic-ai/claude-agent-sdk";
-import type { Home } from "@constellation/schema/api";
+import type { Home, Tap, TapList } from "@constellation/schema/api";
 import { ulid } from "@constellation/schema/ulid";
 import { z } from "zod";
+import { decided } from "./taps.ts";
 
 export interface Hub {
   url: string;
@@ -19,7 +20,7 @@ const tries = 4;
 const longest = 60_000;
 
 /** An answer of the Hub that is no success, in its words. */
-class Refused extends Error {}
+export class Refused extends Error {}
 
 /** again says whether the same request twice does the same as once. */
 export async function ask(hub: Hub, method: string, path: string, body?: object, again = true): Promise<string> {
@@ -85,6 +86,8 @@ export async function now(hub: Hub, clock: () => Date): Promise<string> {
     for (const { id, repo, issue, title, status } of open.slice(0, 20)) {
       lines.push(`- ${repo}#${issue} ${JSON.stringify(title)}: ${status.state}, waits for ${status.waitsFor}${status.reason ? ` (${status.reason})` : ""}, delivery ${id}`);
     }
+    const { taps } = JSON.parse(await ask(hub, "GET", "/v1/taps")) as TapList;
+    lines.push(...taps.map((t) => `- ${decided(t)}`));
   } catch (error) {
     lines.push(`The Hub could not be asked: ${String(error instanceof Error ? error.message : error)}`);
   }
@@ -96,7 +99,8 @@ const id = z.string().regex(/^[0-9A-Z]{26}$/);
 const number = z.number().int().positive().describe("Number of the issue");
 const digest = z.string().describe("The digest that read_issue gave. The Hub refuses when the issue has changed since");
 
-export function tools(hub: Hub, clock: () => Date): SdkMcpToolDefinition<any>[] {
+/** asked hears of each thing that the owner has to tap. */
+export function tools(hub: Hub, clock: () => Date, asked: (tap: Tap) => void = () => {}): SdkMcpToolDefinition<any>[] {
   const answer = async (what: Promise<string>) => {
     try {
       return { content: [{ type: "text" as const, text: await what }] };
@@ -106,6 +110,11 @@ export function tools(hub: Hub, clock: () => Date): SdkMcpToolDefinition<any>[] 
   };
   const get = (path: string) => answer(ask(hub, "GET", path));
   const post = (path: string, body: object = {}) => answer(ask(hub, "POST", path, { ...body, changeId: ulid(clock().getTime()) }));
+  const tap = (body: object) =>
+    answer(ask(hub, "POST", "/v1/taps", { ...body, changeId: ulid(clock().getTime()) }).then((text) => {
+      asked(JSON.parse(text) as Tap);
+      return `A card waits for the owner in this chat and on the home page. Nothing has happened yet. You get a message when they have decided, so do not wait or ask again.\n${text}`;
+    }));
   const reads = { annotations: { readOnlyHint: true } };
   return [
     tool("home", "What needs the owner, what moves, what has ended lately, pull requests that are not from Constellation, changes of projects that wait for an approval, runners, and whether the Hub is paused.", {}, () => get("/v1/home"), reads),
@@ -116,7 +125,7 @@ export function tools(hub: Hub, clock: () => Date): SdkMcpToolDefinition<any>[] 
     tool("read_issue", "One open issue with its text and its digest.", { project, number }, (a) => get(`/v1/issues/${a.project}/${a.number}`), reads),
     tool("read_project", "The settings of a project: its repository, checks, models, reviewers and limits.", { project }, (a) => get(`/v1/projects/${a.project}`), reads),
     tool("list_runners", "The machines that run agents and are connected now.", {}, () => get("/v1/runners"), reads),
-    tool("list_merge_rules", "What the Hub merges by itself. Only the owner can change that, on the page Merge rules.", {}, () => get("/v1/merge-rules"), reads),
+    tool("list_merge_rules", "What the Hub merges by itself. Only the owner can change that: see ask_merge_rule.", {}, () => get("/v1/merge-rules"), reads),
     tool("start_issue", "Start a delivery of an issue, which ends in a pull request. Read the issue first: agents work on exactly the text that it has.", { project, number, digest }, (a) => post(`/v1/issues/${a.project}/${a.number}/start`, { digest: a.digest })),
     tool("open_issue", "Open a new issue at GitHub and start a delivery of it at once.", { project, repo: z.string().describe("owner/name, as read_project has it"), title: z.string().min(1).max(256), text: z.string().max(60_000).describe("Markdown. What is wanted, and when it is done") },
       (a) => post(`/v1/issues/${a.project}`, { repo: a.repo, title: a.title, text: a.text, offer: ulid(clock().getTime()) })),
@@ -129,10 +138,12 @@ export function tools(hub: Hub, clock: () => Date): SdkMcpToolDefinition<any>[] 
     tool("update_issue", "Give the issue of a refinement its new title and text at GitHub. What others wrote in it stays below. With start, a delivery of it begins.", { refinement: id, title: z.string().min(1).max(256), text: z.string().max(60_000), start: z.boolean() }, (a) => post(`/v1/refinements/${a.refinement}/update`, { title: a.title, text: a.text, start: a.start })),
     tool("end_refinement", "End a refinement and leave the issue as it is.", { refinement: id }, (a) => post(`/v1/refinements/${a.refinement}/end`)),
     tool("save_project", "Add a project, or save a new version of its settings. The Hub keeps all versions. A change that weakens a check, a limit or who may work on it waits for the owner's approval.", { spec: z.record(z.string(), z.unknown()).describe("The whole settings, in the form that read_project shows as spec"), reason: z.string().max(1000) }, (a) => answer(ask(hub, "POST", "/v1/projects", { spec: a.spec, reason: a.reason }))),
+    tool("ask_merge", "Ask the owner to merge a pull request, of a delivery or any other. They get a card with what GitHub says of it, and one tap merges exactly the commit that it has now.", { repo: z.string().describe("owner/name"), pull: z.number().int().positive() }, (a) => tap({ kind: "merge", repo: a.repo, pull: a.pull })),
+    tool("ask_merge_rule", "Ask the owner to let the Hub merge into a branch by itself, up to a risk level, or to end that. They get a card, and one tap changes it.", { repo: z.string().describe("owner/name"), base: z.string().describe("The branch"), upTo: z.enum(["L3", "L4", "off"]) }, (a) => tap({ kind: "rule", repo: a.repo, base: a.base, ...(a.upTo === "off" ? {} : { upTo: a.upTo }) })),
     tool("pause", "Let the Hub start no new task, while those that run go on.", { reason: z.string().min(1).max(1000), minutes: z.number().int().min(1).max(1440) }, (a) => answer(ask(hub, "POST", "/v1/drain", { reason: a.reason, durationMs: a.minutes * 60_000 }, false))),
     tool("resume", "End a pause.", {}, () => answer(ask(hub, "DELETE", "/v1/drain"))),
   ];
 }
 
 /** Each session needs a server of its own. */
-export const server = (hub: Hub, clock: () => Date) => createSdkMcpServer({ name: "constellation", alwaysLoad: true, tools: tools(hub, clock) });
+export const server = (hub: Hub, clock: () => Date, asked: (tap: Tap) => void) => createSdkMcpServer({ name: "constellation", alwaysLoad: true, tools: tools(hub, clock, asked) });

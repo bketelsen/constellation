@@ -26,6 +26,8 @@
     {"name": "line of a refinement", "def": "RefinementLine", "value": {"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "project": "web", "repo": "acme/web", "number": 7, "title": "Menu", "state": "asks"}},
     {"name": "refinement", "def": "Refinement", "value": {"at": "2026-12-16T12:00:00Z", "app": "", "id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "project": "web", "repo": "acme/web", "number": 7, "title": "Menu", "body": "It stays open.", "by": "bob", "keeps": "\n\n> It stays open.", "state": "working", "waits": "no free slot", "rounds": [
       {"at": "2026-12-16T12:00:00Z", "questions": "On Escape too?"}, {"at": "2026-12-16T12:01:00Z", "note": "Yes.", "title": "Close the menu", "text": "On both."}, {"at": "2026-12-16T12:02:00Z", "failed": "the model is away"}]}},
+    {"name": "a merge that waits for a tap", "def": "TapPage", "value": {"tap": {"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "kind": "merge", "repo": "acme/web", "base": "main", "pull": 7, "title": "fix: x", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "author": "chief", "createdAt": "2026-12-16T12:00:00Z", "state": "open"}, "pull": {"by": "ann", "files": 1, "additions": 2, "removed": 0, "level": "L3", "checks": "running"}, "hindrance": "its checks still run"}},
+    {"name": "a request for a merge", "def": "NewTap", "value": {"changeId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "kind": "merge", "repo": "acme/web", "pull": 7}},
     {"name": "home with a refinement", "def": "Home", "value": {"at": "2026-12-16T12:00:00Z", "app": "", "deliveries": [], "movesDeliveries": true, "runners": 1, "chief": false, "drain": {"on": false, "running": 0}, "refinements": [{"id": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "project": "web", "repo": "acme/web", "number": 7, "title": "Menu", "state": "asks"}]}},
     {"name": "start", "def": "StartIssue", "value": {"digest": "abababababababababababababababababababababababababababababababab", "changeId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W"}},
     {"name": "new issue", "def": "NewIssue", "value": {"offer": "01JF8Z5Y0Q4M3V7K2N6P9R1T3A", "repo": "acme/web", "title": "Close the menu", "text": "", "changeId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W"}},
@@ -79,6 +81,7 @@
     {"name": "start with a digest that is none", "def": "StartIssue", "value": {"digest": "ab", "changeId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W"}},
     {"name": "cancel with an id that is none", "def": "CancelDelivery", "value": {"changeId": "1"}},
     {"name": "merge rule for risky changes", "def": "SetMergeRule", "goRejects": true, "value": {"repo": "acme/web", "base": "main", "seen": 3, "upTo": "L2", "changeId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W"}},
+    {"name": "a tap for a commit that the chief names", "def": "NewTap", "value": {"changeId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W", "kind": "merge", "repo": "acme/web", "pull": 7, "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
     {"name": "merge rule without an id", "def": "SetMergeRule", "value": {"repo": "acme/web", "base": "main", "seen": 3, "upTo": "L3"}},
     {"name": "merge rule that names its browser", "def": "SetMergeRule", "value": {"repo": "acme/web", "base": "main", "seen": 3, "upTo": "L3", "browser": "x", "changeId": "01JF8Z5Y0Q4M3V7K2N6P9R1T3W"}},
     {"name": "retry that names its author", "def": "RetryDelivery", "value": {"by": "ann"}},

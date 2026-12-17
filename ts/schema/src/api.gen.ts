@@ -5,6 +5,13 @@ import type * as runner from "./runner.gen.ts";
 import type * as sidecar from "./sidecar.gen.ts";
 
 /**
+ * merge: merge a pull request. rule: change the merge rule of a branch.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "TapKind".
+ */
+export type TapKind = "merge" | "rule";
+/**
  * The strictest risk level that a rule merges. L1 and L2 are always the owner's.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
@@ -141,6 +148,144 @@ export interface DecideProjectProposal {
    * As in RetryDelivery.
    */
   changeId: events.Ulid;
+}
+/**
+ * Chief -> Hub, POST /v1/taps: ask the owner for a merge, or for another merge rule. The answer is the Tap, and nothing else happens.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "NewTap".
+ */
+export interface NewTap {
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
+  kind: TapKind;
+  /**
+   * owner/name on GitHub, of a project.
+   */
+  repo: string;
+  /**
+   * With merge. The Hub takes the commit that it has now.
+   */
+  pull?: number;
+  /**
+   * With rule: the branch.
+   */
+  base?: string;
+  /**
+   * With rule: what the Hub may merge. Left out: nothing.
+   */
+  upTo?: "L3" | "L4";
+}
+/**
+ * What the chief has asked for and only a paired browser can let happen. It never changes but for the decision.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Tap".
+ */
+export interface Tap {
+  id: events.Ulid;
+  kind: TapKind;
+  repo: string;
+  /**
+   * The branch that the pull request goes into, or that the rule is for.
+   */
+  base: string;
+  pull?: number;
+  /**
+   * Of the pull request, when it was asked for.
+   */
+  title?: string;
+  /**
+   * The only commit that the tap merges.
+   */
+  head?: string;
+  /**
+   * Of a rule. Left out when it turns the rule off.
+   */
+  upTo?: "L3" | "L4";
+  /**
+   * Name of the token that asked.
+   */
+  author: string;
+  createdAt: string;
+  state: "open" | "done" | "rejected";
+  /**
+   * Name of the browser. Left out while it is open.
+   */
+  decidedBy?: string;
+  decidedAt?: string;
+}
+/**
+ * Hub -> chief or browser, the answer of GET /v1/taps: those that are open, and those that were decided in the last day, oldest first.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "TapList".
+ */
+export interface TapList {
+  taps: Tap[];
+}
+/**
+ * Hub -> browser or chief, the answer of GET /v1/taps/{tap}, and of its approval or rejection: the card, which the Hub makes from its own records and from GitHub.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "TapPage".
+ */
+export interface TapPage {
+  tap: Tap;
+  pull?: TapPull;
+  /**
+   * Of a rule: what holds now. Left out when no rule does.
+   */
+  now?: "L3" | "L4";
+  /**
+   * Why the tap would not do it now. Left out when it would.
+   */
+  hindrance?: string;
+  /**
+   * It can never be done any more, such as after another commit. The owner can only put it away.
+   */
+  outdated?: boolean;
+}
+/**
+ * The pull request of a Tap as GitHub has it now.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "TapPull".
+ */
+export interface TapPull {
+  /**
+   * As in PullLine.
+   */
+  by: string;
+  files: number;
+  additions: number;
+  removed: number;
+  /**
+   * The risk level, from the paths and the labels.
+   */
+  level: string;
+  /**
+   * Of the commit. Left out when it has none.
+   */
+  checks?: "passed" | "failed" | "running";
+}
+/**
+ * Browser -> Hub, POST /v1/taps/{tap}/approve and /reject: the owner's decision on exactly this one.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "DecideTap".
+ */
+export interface DecideTap {
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
+  /**
+   * The level on the card. To approve a merge it is needed, and the Hub refuses when the level is a stricter one now.
+   */
+  level?: string;
 }
 /**
  * Client -> Hub, POST /v1/tasks: queue a task. It names the project; the Hub takes the spec from its registry and pins it at the first lease.
@@ -686,6 +831,10 @@ export interface Home {
    * The changes of projects that wait for the owner's approval, oldest first. Left out when there is none.
    */
   proposals?: ProjectProposal[];
+  /**
+   * What the chief has asked for and waits for the owner, oldest first. Left out when there is none.
+   */
+  taps?: Tap[];
   chiefOrder?: ChiefOrder;
   /**
    * Those that go on, oldest first. Left out when there is none.
@@ -1472,6 +1621,14 @@ export interface Chat {
    */
   app: string;
   state: ChatState;
+  /**
+   * As in Home.
+   */
+  taps?: Tap[];
+  /**
+   * As in Home.
+   */
+  proposals?: ProjectProposal[];
 }
 /**
  * Service of the chief -> Hub -> browser: the conversations and what it does now (docs/design/chief-session.md).
@@ -1539,9 +1696,9 @@ export interface ChatEvent {
   seq: number;
   at: string;
   /**
-   * message: words of the owner, with id. text: words of the chief. tool: a call, with id, name and text, its input. result: what the call with this id returned. turn: the chief has stopped working, with outcome.
+   * message: words of the owner, with id. note: what the service told the chief, such as that the owner has tapped. text: words of the chief. tool: a call, with id, name and text, its input. result: what the call with this id returned. turn: the chief has stopped working, with outcome.
    */
-  kind: "message" | "text" | "tool" | "result" | "turn";
+  kind: "message" | "note" | "text" | "tool" | "result" | "turn";
   id?: string;
   text?: string;
   /**

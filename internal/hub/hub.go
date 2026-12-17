@@ -108,6 +108,8 @@ type Pulls interface {
 type Merges interface {
 	MergeRules(ctx context.Context) ([]delivery.Rule, error)
 	SetMergeRule(ctx context.Context, repo, base, upTo string, seen int64, browser, changeID string) error
+	Look(ctx context.Context, repo string, number int) (delivery.Candidate, error)
+	MergeTapped(ctx context.Context, repo string, number int, base, commit, title string) error
 }
 
 // Hub runs tasks on runners. Create it with New, serve Handler and call Run.
@@ -122,6 +124,8 @@ type Hub struct {
 	// offerMu orders task.cancel and lease.offer messages, so a cancellation
 	// cannot pass a resend between its store snapshot and its send.
 	offerMu sync.Mutex
+	// tapping keeps what a tap does and its record in one piece.
+	tapping sync.Mutex
 
 	mu     sync.Mutex
 	limits Limits
@@ -226,6 +230,11 @@ func (h *Hub) routes(mux interface {
 	mux.HandleFunc("DELETE /v1/push", h.guardBrowser(h.serveUnsubscribe))
 	mux.HandleFunc("GET /v1/merge-rules", h.guardMerges(h.serveMergeRules, auth.Chief))
 	mux.HandleFunc("POST /v1/merge-rules", h.guardMerges(h.serveSetMergeRule))
+	mux.HandleFunc("GET /v1/taps", h.guardMerges(h.serveTaps, auth.Chief))
+	mux.HandleFunc("POST /v1/taps", h.guard(auth.Chief, h.serveNewTap))
+	mux.HandleFunc("GET /v1/taps/{tap}", h.guardMerges(h.serveTap, auth.Chief))
+	mux.HandleFunc("POST /v1/taps/{tap}/approve", h.guardMerges(h.serveTapDone))
+	mux.HandleFunc("POST /v1/taps/{tap}/reject", h.guardMerges(h.serveTapRejected))
 	mux.HandleFunc("GET /{$}", h.servePage)
 	mux.HandleFunc("GET /app/{file}", h.servePage)
 }

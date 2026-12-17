@@ -12,6 +12,7 @@ export interface Call {
 export type Item =
   | { kind: "message"; key: number; id: string; text: string; at: string }
   | { kind: "text"; key: number; text: string }
+  | { kind: "note"; key: number; text: string }
   | { kind: "calls"; key: number; calls: Call[] }
   | { kind: "end"; key: number; outcome: "stopped" | "failed" | "interrupted"; text: string };
 
@@ -37,6 +38,9 @@ export class Conversation {
         this.messages.add(event.id ?? "");
         this.items.push({ kind: "message", key, id: event.id ?? "", text, at: event.at });
         break;
+      case "note":
+        this.items.push({ kind: "note", key, text });
+        break;
       case "text":
         this.items.push({ kind: "text", key, text });
         break;
@@ -55,6 +59,11 @@ export class Conversation {
       case "turn":
         if (event.outcome && event.outcome !== "done") this.items.push({ kind: "end", key, outcome: event.outcome, text });
     }
+  }
+
+  /** Whether the call with this id can have asked the owner for something. */
+  asks(id: string | undefined): boolean {
+    return this.items.some((i) => i.kind === "calls" && i.calls.some((c) => c.id === id && /^mcp__constellation__(ask_|save_project)/.test(c.name)));
   }
 
   write(draft: ChatDraft): void {

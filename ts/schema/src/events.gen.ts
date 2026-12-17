@@ -60,6 +60,7 @@ export type Payload =
   | WorkflowStepPayload
   | PluginStatePayload
   | DeliveryStatePayload
+  | TapStatePayload
   | TurnFinishedPayload;
 /**
  * ULID in Crockford base32 (26 characters, time-sortable).
@@ -115,6 +116,7 @@ export type EventType =
   | "workflow.step"
   | "plugin.state"
   | "delivery.state"
+  | "tap.state"
   | "turn.finished";
 
 /**
@@ -565,6 +567,37 @@ export interface DeliveryState {
    * The pull request's number.
    */
   pull?: number;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "TapStatePayload".
+ */
+export interface TapStatePayload {
+  type: "tap.state";
+  data: TapState;
+}
+/**
+ * Something that the chief may only ask for, as it was asked and as the owner has decided (docs/design/chief-session.md).
+ *
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "TapState".
+ */
+export interface TapState {
+  tapId: Ulid;
+  kind: "merge" | "rule";
+  /**
+   * owner/name on GitHub.
+   */
+  repo: string;
+  /**
+   * The pull request of a merge.
+   */
+  pull?: number;
+  state: "open" | "done" | "rejected";
+  /**
+   * Who asked, or the browser that decided.
+   */
+  by: string;
 }
 /**
  * This interface was referenced by `events.schema.json`'s JSON-Schema

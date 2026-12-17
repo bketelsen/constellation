@@ -479,7 +479,7 @@ func TestTheEndOfARuleWaitsForARequest(t *testing.T) {
 	ended := make(chan error, 2)
 	w.gh.merging = func() (bool, error) {
 		go func() {
-			err := w.engine.SetMergeRule(ctx, repo, "trunk", "", 0, "phone", newID())
+			err := w.engine.SetMergeRule(ctx, repo, "trunk", "", delivery.NotSeen, "phone", newID())
 			off.Store(true)
 			ended <- err
 		}()
@@ -560,6 +560,10 @@ func TestSetMergeRule(t *testing.T) {
 	if err := w.engine.SetMergeRule(ctx, repo, "trunk", "L4", 0, "phone", on); !errors.Is(err, store.ErrOtherChange) {
 		t.Errorf("the same id for another change: %v", err)
 	}
+	// Somebody who wanted to end one rule does not end another one.
+	if err := w.engine.SetMergeRule(ctx, repo, "trunk", "", 0, "phone", newID()); !errors.Is(err, delivery.ErrRuleChanged) {
+		t.Errorf("off, of an old rule: %v", err)
+	}
 	// Off counts also when the rule is off already.
 	seen, err := w.db.MergeRuleChanges(ctx, repo, "trunk")
 	w.ok(err)
@@ -587,4 +591,17 @@ func TestSetMergeRule(t *testing.T) {
 
 func newID() string {
 	return ulid.MustNew(ulid.Timestamp(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)), rand.Reader).String()
+}
+
+// The card of a tap has the strictest level, of the paths or of a label.
+func TestLook(t *testing.T) {
+	for label, want := range map[string]string{"": "L3", "L4": "L3", "L1": "L1"} {
+		w := newWorld(t)
+		id := w.admit()
+		d := w.run(id, ready)
+		w.gh.asksFor = label
+		if got, err := w.engine.Look(ctx, repo, d.Pull); err != nil || got.Level != want {
+			t.Errorf("with the label %q: %+v, %v", label, got, err)
+		}
+	}
 }

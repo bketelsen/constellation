@@ -6,7 +6,7 @@ Living document. Rationale:
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (browsers).
 Contracts: [api.schema.json](../../schema/api.schema.json), the types that begin with `Chat`.
 
-**Being built.** Steps 1 to 4 are done: there is a chat with a session of Claude that operates the Hub, and opens pull requests of its own. There are no taps in the chat, and there is not yet a way to install it. What runs today is the [chief of ADR-0030](chief.md), until [step 6](#steps) replaces it.
+**Being built.** Steps 1 to 5 are done: there is a chat with a session of Claude that operates the Hub, opens pull requests of its own, and asks the owner for a tap. There is not yet a way to install it. What runs today is the [chief of ADR-0030](chief.md), until [step 6](#steps) replaces it.
 Each step updates this document.
 
 ## Overview
@@ -81,22 +81,40 @@ The session has all tools of Claude Code, and the server `constellation` with th
 | work | start an issue, stop, retry with a note, put one first, refine, pause the Hub |
 | issues | open one, which starts it, and change its text as [a refinement does](chief.md#refining-an-issue) |
 | projects | add and change one. What [weakens a project](hub-core.md#projects) waits for a tap |
-| ask for a tap | merge a pull request, set a merge rule, delete |
+| ask for a tap | [merge a pull request, set or end a merge rule](#what-needs-a-tap) |
 
 Each is a request of the web app, to the same endpoint, with the token of the kind `chief` that `hubd token chief NAME` prints. The Hub does it with the function that the page uses, and its
-log has the name of the token. The last row comes with [step 5](#steps).
+log has the name of the token.
 
 - **What the token opens** is named beside each endpoint in [`hub.go`](../../internal/hub/hub.go), and a test has the whole list: nothing that approves, merges, sets a merge rule, or
-  pairs a browser. An endpoint that is added later is closed to it.
+  pairs a browser. It only can ask for those. An endpoint that is added later is closed to it.
 - **What the chief starts** is marked. No [merge rule](deliveries.md#merging-by-a-rule) merges it, and neither a delivery that the chief has let go on, also when a rule had begun to merge it.
 - **An answer that gets lost:** the tool asks again with the same id, as a page does, and the Hub does it once. After 4 tries it says that nobody knows. A pause is sent once, because a second one would begin anew.
 - **A change of a project** that needs an approval waits on the home page, and the tool says so.
 
 ### What needs a tap
 
-The Hub stores the request, and nothing happens. The page shows a card that the Hub draws from its own records and from GitHub: which pull request, its commit, its
-size, level and checks. The chief's words are not on it. The tap does what is on the card, for this commit only. A card that does not fit any more says so. The session goes on when the owner has
-tapped or said no.
+The Hub stores the request, and nothing happens. The chat and the [home page](web-app.md#what-the-owner-sees) show a card that the Hub draws from its own records and from GitHub. The chief has no words of its own on it,
+but the title of a pull request can be the chief's, or a stranger's, and stands there as GitHub has it.
+
+| Kind | On the card | What the tap does |
+| --- | --- | --- |
+| `merge` | the pull request, who opened it, its commit, its size, level and checks | squashes exactly this commit into its base, with the title on the card and the address of the pull request as the message |
+| `rule` | the branch, what the Hub merges there now, and what from then on | sets or ends the [merge rule](deliveries.md#merging-by-a-rule) |
+
+- **Any level** can be merged with a tap, because it is the owner who decides. The level is the stricter one of what the changed paths say and what a label asks for.
+- **Not yet:** the button is off, with the reason, while checks run or have failed, somebody asked for changes, GitHub sees a conflict or blocks the merge, or a delivery has the pull request and is not `ready`. The card asks again
+  by itself. A request for changes counts from somebody who may write to the repository. The Hub looks at all of it once more when the tap comes, and refuses when the level is a stricter one than on the card.
+- **Not any more:** with another commit, another base or another change of the rule, the card can only be put away. The chief can ask again.
+- **The same request again** gives the same card, and a new one for the same pull request or branch takes the place of the old one. When another conversation did that, the one that asked first is told. At most 20 wait.
+- **One gap is left:** GitHub is told which commit to merge, and not into which branch. The Hub looks at the branch right before. Somebody who sets another base in the moment between the two gets the commit merged into that one. A merge by a rule has the same gap.
+- **A lost answer:** the page sends the same tap again, and a pull request that is merged already counts as done.
+- **The chief hears of it.** The service asks the Hub every 5 s while one waits, and tells the conversation that has asked for it, which goes on. That stands in the conversation as an event of the kind `note` and not as words of the owner. While another
+  conversation works, the note waits. After a restart of the service nobody is told, but the [state of now](#what-it-knows) has what was decided in the last day.
+- **New access** waits as a [change of a project](hub-core.md#changes-that-need-an-approval), which the chat shows below these cards.
+- **There is nothing to delete.** The Hub's API deletes nothing for good, and the chief's rights at GitHub delete only branches below `chief/`. A release stays with the owner's tag
+  ([ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)).
+- **What was asked and decided** stays in the table of [`taps.sql`](../../internal/hub/store/taps.sql), with the browser that tapped, and each step is an event `tap.state`.
 
 ### GitHub
 
@@ -116,11 +134,11 @@ tapped or said no.
 - The prompt of Claude Code, with a page about its job: what Constellation is, what it may do, and what needs a tap.
 - The documentation of the release that is installed, as files that it reads when it needs them.
 - Its own memory, which it writes as this is done in Claude Code. The owner can read and change it on the page.
-- The state of now, which the session gets with each message and the page does not show: the time, the runners, and each open delivery with what it waits for.
+- The state of now, which the session gets with each message and the page does not show: the time, the runners, each open delivery with what it waits for, and the cards that wait or were decided in the last day.
 
 ### The page
 
-It is at `/#chat`, built from the chat components of shadcn/ui: the conversation, the traces of the tool calls, which are folded, cards for taps, and the
+It is at `/#chat`, built from the chat components of shadcn/ui: the conversation, the traces of the tool calls, which are folded, cards for taps, also of a change of a project, and the
 field for the next message. The header has the model, which the owner can change, and how much of the plan's limit is used. Links to issues, deliveries
 and pull requests lead to their pages.
 
@@ -143,7 +161,7 @@ Each is a pull request or a few, and leaves something that works.
 3. **Operating** (done): the token `chief` and the tools of the Hub that need no tap. *Done when:* a request in the chat starts a delivery, and the Hub refuses this token
    each endpoint that is not for it (test of all endpoints).
 4. **GitHub** (done): tokens and pushes. *Done when:* the chief opens a pull request with a change of its own, and can neither merge it nor push to the base branch, shown on a real repository.
-5. **Taps:** merge, merge rules, deletions and new access. *Done when:* nothing of these happens without a paired browser, whatever the session sends (test).
+5. **Taps** (done): merge, merge rules and new access. *Done when:* nothing of these happens without a paired browser, whatever the session sends (test).
 6. **Production, and the old chief goes:** the user, the unit, the firewall, the updater, and the sign-in by the owner. *Done when:* the owner runs Constellation from the
    chat for a day, and the tables, the loop in the runner and the page of ADR-0030 are gone.
 
@@ -165,7 +183,7 @@ Each is a pull request or a few, and leaves something that works.
 
 ## References
 
-- Rationale: [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md)
+- Rationale: [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json)
 - Beside it: [Chief](chief.md) (the one until then), [Web app](web-app.md), [Hub core](hub-core.md), [Deployment](deployment.md)
 - Built in: [Roadmap, Phase 5](../plans/roadmap.md#phase-5--the-chief)

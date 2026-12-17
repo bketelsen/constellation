@@ -149,13 +149,43 @@ func (i *issues) OpenPulls(context.Context, string) ([]delivery.OpenPull, bool, 
 	return slices.Clone(i.pulls), false, nil
 }
 
-func (i *issues) pull(number int, title, by string, closed bool) {
+func (i *issues) pull(number int, title, by string, closed, passed bool) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.pulls = slices.DeleteFunc(i.pulls, func(p delivery.OpenPull) bool { return p.Number == number })
 	if !closed {
-		i.pulls = append(i.pulls, delivery.OpenPull{Number: number, Title: title, By: by, CreatedAt: time.Now(), Review: delivery.ReviewNeeded, Checks: delivery.ChecksFailed})
+		p := delivery.OpenPull{Number: number, Title: title, By: by, CreatedAt: time.Now(), Review: delivery.ReviewNeeded, Checks: delivery.ChecksFailed}
+		if passed {
+			p.Checks = delivery.ChecksPassed
+		}
+		i.pulls = append(i.pulls, p)
 	}
+}
+
+// merges has the engine for the rules, and merges the pull requests above.
+type merges struct {
+	*delivery.Engine
+	at *issues
+}
+
+func (m merges) Look(_ context.Context, _ string, number int) (delivery.Candidate, error) {
+	m.at.mu.Lock()
+	defer m.at.mu.Unlock()
+	for _, p := range m.at.pulls {
+		if p.Number == number {
+			c := delivery.Candidate{Title: p.Title, By: p.By, State: delivery.PullOpen, Base: "main", Head: strings.Repeat("a", 40), Files: 3, Additions: 120, Removed: 8, Checks: p.Checks, Level: "L2"}
+			if p.Checks == delivery.ChecksFailed {
+				c.Hindrance = "a check has failed"
+			}
+			return c, nil
+		}
+	}
+	return delivery.Candidate{State: delivery.PullMerged, Hindrance: "it is merged already"}, nil
+}
+
+func (m merges) MergeTapped(_ context.Context, _ string, number int, _, _, _ string) error {
+	m.at.pull(number, "", "", true, false)
+	return nil
 }
 
 func (i *issues) OpenIssues(context.Context, string) ([]delivery.OpenIssue, bool, error) {
@@ -262,7 +292,7 @@ func (s *scripted) do(ctx context.Context, c command) error {
 		s.issues.mu.Unlock()
 		return nil
 	case c.Pull != nil:
-		s.issues.pull(c.Pull.Number, c.Pull.Title, c.Pull.By, c.Pull.Closed)
+		s.issues.pull(c.Pull.Number, c.Pull.Title, c.Pull.By, c.Pull.Closed, c.Pull.Passed)
 		return nil
 	case c.Project != nil:
 		return s.project(ctx, c.Project.Name, c.Project.Repo, c.Project.Broken)
@@ -567,7 +597,7 @@ func (s *scripted) start(ctx context.Context) error {
 		return err
 	}
 	h, err := hub.New(ctx, hub.Config{Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls, Push: browsers,
-		Match: hub.MatchProject, Chief: "sonnet", Chat: os.Getenv("CHIEF_SOCKET"), Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Merges: desk.Engine, Browsers: hub.Browsers{Local: []string{s.address}}})
+		Match: hub.MatchProject, Chief: "sonnet", Chat: os.Getenv("CHIEF_SOCKET"), Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Merges: merges{desk.Engine, s.issues}, Browsers: hub.Browsers{Local: []string{s.address}}})
 	if err != nil {
 		return err
 	}

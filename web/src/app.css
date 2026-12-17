@@ -1,7 +1,39 @@
+/* Tailwind CSS and shadcn/ui, for the pages that are built with their components (ADR-0036). */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./shadcn.css";
+@custom-variant dark (@media (prefers-color-scheme: dark));
+@theme inline {
+  --font-sans: system-ui, sans-serif;
+  --color-background: var(--back);
+  --color-foreground: var(--text);
+  --color-card: var(--card);
+  --color-card-foreground: var(--text);
+  --color-primary: var(--link);
+  --color-primary-foreground: var(--back);
+  --color-secondary: var(--soft);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--soft);
+  --color-muted-foreground: var(--quiet);
+  --color-accent: var(--soft);
+  --color-accent-foreground: var(--text);
+  --color-destructive: var(--owner);
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--link);
+  --radius-sm: .375rem;
+  --radius-md: .5rem;
+  --radius-lg: .625rem;
+  --radius-xl: .875rem;
+}
+@layer base {
+  * { border-color: var(--line); }
+}
 :root {
   color-scheme: light dark;
   --back: light-dark(#f4f6f9, #11151b);
   --card: light-dark(#fff, #1a2028);
+  --soft: light-dark(#e9edf3, #1f2833);
   --line: light-dark(#d8dee7, #2e3744);
   --text: light-dark(#18202b, #e6ebf2);
   --quiet: light-dark(#556072, #9aa7b8);
@@ -11,83 +43,99 @@
   --added: light-dark(#ddf3e4, #14301f);
   --removed: light-dark(#fbe3da, #40200f);
 }
-* { box-sizing: border-box; }
-body { margin: 0 auto; max-width: 46rem; padding: max(1rem, env(safe-area-inset-top) + .75rem) max(1rem, env(safe-area-inset-right)) calc(6.5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); background: var(--back); color: var(--text); font: 1rem/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
-header { font-size: .95rem; font-weight: 600; margin: 0 0 .6rem; color: var(--quiet); }
-h1 { font: inherit; margin: 0; }
-/* These get the focus from the page, not from a key, and cannot be used. */
-[tabindex="-1"]:focus { outline: none; }
-h2, .problem { font-size: 1rem; font-weight: 700; margin: 1.75rem 0 .6rem; }
-h3 { font-size: 1.05rem; margin: .4rem 0; }
-p { margin: .4rem 0; }
-a { color: var(--link); }
-code { font-size: .9em; }
-.summary { font-size: 1.5rem; line-height: 1.25; font-weight: 650; letter-spacing: -.01em; margin: 0 0 1rem; }
-.quiet { color: var(--quiet); font-size: .9rem; font-weight: 400; }
-article { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .8rem 1rem; margin: 0 0 .7rem; }
-article.ready, article.needs_owner { border-left: 4px solid var(--good); }
-article.needs_owner { border-left-color: var(--owner); }
-.top { display: flex; flex-wrap: wrap; gap: .2rem .9rem; margin: 0; font-size: .9rem; }
-.state { font-weight: 600; }
-.needs_owner .state { color: var(--owner); }
-.ready .state, .merged .state { color: var(--good); }
-.text { white-space: pre-wrap; }
-article h1 { margin: .4rem 0; font-size: 1.15rem; font-weight: 700; }
-h3 a { color: inherit; text-decoration-color: var(--line); text-underline-offset: .2em; }
-.good { color: var(--good); }
-.bad { color: var(--owner); }
-.steps { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: .6rem; }
-.steps > li { padding: .6rem 1rem; }
-.steps > li + li { border-top: 1px solid var(--line); }
-.steps article { padding: .5rem .8rem; background: var(--back); }
-.about { display: block; }
-summary { cursor: pointer; padding: .15rem 0; }
-.transcript { max-height: 70vh; overflow: auto; border-left: 2px solid var(--line); padding-left: .8rem; margin: .5rem 0; font-size: .92rem; }
-.tool summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-pre { white-space: pre-wrap; margin: .3rem 0; padding: .5rem; max-height: 20rem; overflow: auto; background: var(--back); font-size: .8rem; }
-/* Large enough for a thumb. */
-.button { display: inline-block; padding: .7rem 1rem; margin: .3rem 0; border-radius: .5rem; background: var(--link); color: var(--back); font-weight: 600; text-decoration: none; }
-button { font: inherit; font-weight: 600; padding: .65rem 1rem; border: 1px solid transparent; border-radius: .5rem; background: var(--link); color: var(--back); }
-button.bad { background: var(--owner); color: var(--back); }
-button.plain { background: none; border-color: var(--line); color: var(--text); }
-button:disabled { background: none; border: 1px dashed var(--quiet); color: var(--quiet); }
-.turn h2 { font-size: 1rem; }
-.turn .answer { margin: .6rem 0; }
-textarea, input[type="text"] { display: block; width: 100%; margin: .3rem 0; padding: .6rem; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; }
-.proposal { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--owner); border-radius: .6rem; padding: .8rem 1rem; margin: 0 0 .7rem; }
-/* The words of a client, apart from those of the page. */
-figure { margin: .6rem 0; }
-blockquote { margin: .3rem 0; border-left: 3px solid var(--line); padding-left: .8rem; }
-.diff { border: 1px solid var(--line); font-size: .9rem; }
-.diff > div { display: flex; }
-.diff > p { margin: 0; padding: .3rem .6rem; border-block: 1px solid var(--line); }
-.diff .sign { flex: none; width: 1.6rem; text-align: center; font-family: monospace; border-right: 1px solid var(--line); }
-.diff code { flex: 1; min-width: 0; white-space: pre-wrap; margin-left: .4rem; }
-.diff .added { background: var(--added); }
-.diff .removed { background: var(--removed); }
-mark { background: none; color: var(--quiet); border: 1px dashed var(--quiet); border-radius: .2rem; padding: 0 .3em; font: italic .85em system-ui, sans-serif; white-space: nowrap; }
-/* For screen readers only. */
-.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.notice { margin: 0 0 .8rem; border: 1px solid var(--owner); border-radius: .5rem; padding: .6rem 1rem; background: var(--card); }
-.order ol { margin: .4rem 0; padding-left: 1.4rem; }
-.turn .order { margin: .8rem 0; background: none; }
-.turn .decide { margin: .6rem 0; }
-main > .decide { margin-top: 1.2rem; }
-.round .mine { border-left: 4px solid var(--link); }
-.kept { border-left: 3px solid var(--line); padding-left: .8rem; color: var(--quiet); }
-/* Over the page, so that nothing moves under a finger when it comes or goes. */
-.bar { position: fixed; z-index: 1; bottom: max(.75rem, env(safe-area-inset-bottom)); left: max(1rem, env(safe-area-inset-left)); right: max(1rem, env(safe-area-inset-right)); max-width: 44rem; margin: 0 auto; }
-.bar .notice { margin: 0; box-shadow: 0 .2rem 1rem #0006; }
-/* A finger needs 44 px, also for what is only a line of text. A mouse does not, so a desktop keeps its short lines. */
-@media (pointer: coarse) {
-  nav a { display: inline-block; padding: .75rem 0; margin: -.75rem 0 -.35rem; }
-  p a:not(.button) { display: inline-block; padding: .75rem 0; }
-  .top { align-items: center; margin: -.8rem 0 0; }
-  h3 a { display: block; padding: .65rem 0; margin: -.4rem 0; }
-  .order li a { display: inline-block; padding: .75rem 0; }
-  .steps > li > a { display: block; padding: .85rem 0 .45rem; margin-top: -.6rem; }
-  section > details > summary, article > details > summary { padding: .7rem 0; }
-  .tool summary { padding: .75rem 0; }
-  .choice { display: inline-block; padding: .7rem 0; }
+body { background: var(--back); color: var(--text); font: 1rem/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+/* The pages with a style of their own, which move to the components one by one. */
+body.page { margin: 0 auto; max-width: 46rem; padding: max(1rem, env(safe-area-inset-top) + .75rem) max(1rem, env(safe-area-inset-right)) calc(6.5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));}
+.page {
+  header { font-size: .95rem; font-weight: 600; margin: 0 0 .6rem; color: var(--quiet); }
+  h1 { font: inherit; margin: 0; }
+  /* These get the focus from the page, not from a key, and cannot be used. */
+  [tabindex="-1"]:focus { outline: none; }
+  h2, .problem { font-size: 1rem; font-weight: 700; margin: 1.75rem 0 .6rem; }
+  h3 { font-size: 1.05rem; margin: .4rem 0; }
+  p { margin: .4rem 0; }
+  a { color: var(--link); }
+  code { font-size: .9em; }
+  .summary { font-size: 1.5rem; line-height: 1.25; font-weight: 650; letter-spacing: -.01em; margin: 0 0 1rem; }
+  .quiet { color: var(--quiet); font-size: .9rem; font-weight: 400; }
+  article { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .8rem 1rem; margin: 0 0 .7rem; }
+  article.ready, article.needs_owner { border-left: 4px solid var(--good); }
+  article.needs_owner { border-left-color: var(--owner); }
+  .top { display: flex; flex-wrap: wrap; gap: .2rem .9rem; margin: 0; font-size: .9rem; }
+  .state { font-weight: 600; }
+  .needs_owner .state { color: var(--owner); }
+  .ready .state, .merged .state { color: var(--good); }
+  .text { white-space: pre-wrap; }
+  article h1 { margin: .4rem 0; font-size: 1.15rem; font-weight: 700; }
+  h3 a { color: inherit; text-decoration-color: var(--line); text-underline-offset: .2em; }
+  .good { color: var(--good); }
+  .bad { color: var(--owner); }
+  .steps { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: .6rem; }
+  .steps > li { padding: .6rem 1rem; }
+  .steps > li + li { border-top: 1px solid var(--line); }
+  .steps article { padding: .5rem .8rem; background: var(--back); }
+  .about { display: block; }
+  summary { cursor: pointer; padding: .15rem 0; }
+  .transcript { max-height: 70vh; overflow: auto; border-left: 2px solid var(--line); padding-left: .8rem; margin: .5rem 0; font-size: .92rem; }
+  .tool summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  pre { white-space: pre-wrap; margin: .3rem 0; padding: .5rem; max-height: 20rem; overflow: auto; background: var(--back); font-size: .8rem; }
+  /* Large enough for a thumb. */
+  .button { display: inline-block; padding: .7rem 1rem; margin: .3rem 0; border-radius: .5rem; background: var(--link); color: var(--back); font-weight: 600; text-decoration: none; }
+  button { font: inherit; font-weight: 600; padding: .65rem 1rem; border: 1px solid transparent; border-radius: .5rem; background: var(--link); color: var(--back); }
+  button.bad { background: var(--owner); color: var(--back); }
+  button.plain { background: none; border-color: var(--line); color: var(--text); }
+  button:disabled { background: none; border: 1px dashed var(--quiet); color: var(--quiet); }
+  .turn h2 { font-size: 1rem; }
+  .turn .answer { margin: .6rem 0; }
+  textarea, input[type="text"] { display: block; width: 100%; margin: .3rem 0; padding: .6rem; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; }
+  .proposal { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--owner); border-radius: .6rem; padding: .8rem 1rem; margin: 0 0 .7rem; }
+  /* The words of a client, apart from those of the page. */
+  figure { margin: .6rem 0; }
+  blockquote { margin: .3rem 0; border-left: 3px solid var(--line); padding-left: .8rem; }
+  .diff { border: 1px solid var(--line); font-size: .9rem; }
+  .diff > div { display: flex; }
+  .diff > p { margin: 0; padding: .3rem .6rem; border-block: 1px solid var(--line); }
+  .diff .sign { flex: none; width: 1.6rem; text-align: center; font-family: monospace; border-right: 1px solid var(--line); }
+  .diff code { flex: 1; min-width: 0; white-space: pre-wrap; margin-left: .4rem; }
+  .diff .added { background: var(--added); }
+  .diff .removed { background: var(--removed); }
+  mark { background: none; color: var(--quiet); border: 1px dashed var(--quiet); border-radius: .2rem; padding: 0 .3em; font: italic .85em system-ui, sans-serif; white-space: nowrap; }
+  /* For screen readers only. */
+  .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .notice { margin: 0 0 .8rem; border: 1px solid var(--owner); border-radius: .5rem; padding: .6rem 1rem; background: var(--card); }
+  .order ol { margin: .4rem 0; padding-left: 1.4rem; }
+  .turn .order { margin: .8rem 0; background: none; }
+  .turn .decide { margin: .6rem 0; }
+  main > .decide { margin-top: 1.2rem; }
+  .round .mine { border-left: 4px solid var(--link); }
+  .kept { border-left: 3px solid var(--line); padding-left: .8rem; color: var(--quiet); }
+  /* Over the page, so that nothing moves under a finger when it comes or goes. */
+  .bar { position: fixed; z-index: 1; bottom: max(.75rem, env(safe-area-inset-bottom)); left: max(1rem, env(safe-area-inset-left)); right: max(1rem, env(safe-area-inset-right)); max-width: 44rem; margin: 0 auto; }
+  .bar .notice { margin: 0; box-shadow: 0 .2rem 1rem #0006; }
+  /* A finger needs 44 px, also for what is only a line of text. A mouse does not, so a desktop keeps its short lines. */
+  @media (pointer: coarse) {
+    nav a { display: inline-block; padding: .75rem 0; margin: -.75rem 0 -.35rem; }
+    p a:not(.button) { display: inline-block; padding: .75rem 0; }
+    .top { align-items: center; margin: -.8rem 0 0; }
+    h3 a { display: block; padding: .65rem 0; margin: -.4rem 0; }
+    .order li a { display: inline-block; padding: .75rem 0; }
+    .steps > li > a { display: block; padding: .85rem 0 .45rem; margin-top: -.6rem; }
+    section > details > summary, article > details > summary { padding: .7rem 0; }
+    .tool summary { padding: .75rem 0; }
+    .choice { display: inline-block; padding: .7rem 0; }
+  }
+  footer { margin: 2rem 0 0; }
 }
-footer { margin: 2rem 0 0; }
+/* Words of the chief, which are Markdown. */
+.prose-chat {
+  > * + * { margin-top: .7rem; }
+  h1, h2, h3, h4 { font-weight: 650; }
+  ul { list-style: disc; padding-left: 1.3rem; }
+  ol { list-style: decimal; padding-left: 1.5rem; }
+  li + li { margin-top: .25rem; }
+  a { color: var(--link); text-decoration: underline; text-underline-offset: .2em; }
+  :not(pre) > code { font-size: .88em; background: var(--soft); border-radius: .25rem; padding: .1em .3em; }
+  blockquote { border-left: 3px solid var(--line); padding-left: .8rem; color: var(--quiet); }
+  th, td { border: 1px solid var(--line); padding: .3rem .6rem; text-align: left; }
+  hr { border-color: var(--line); }
+}

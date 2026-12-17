@@ -1,0 +1,194 @@
+// The chat in a real browser, with the Hub and the chief's service between the page and a session that the test plays.
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { after, before, test } from "node:test";
+import { type Browser, type Page, chromium } from "playwright-core";
+import { Chat } from "../../../chief/src/chat.ts";
+import { serve } from "../../../chief/src/server.ts";
+import { Fake } from "../../../chief/test/fake.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "constellation-chat-"));
+const socket = join(dir, "chief.sock");
+const agents: Fake[] = [];
+const problems: string[] = [];
+let hub: ChildProcess;
+let browser: Browser;
+let page: Page;
+let chat: Chat;
+let server: Server;
+let url: string;
+
+const agent = () => agents.at(-1)!;
+const shows = (what: string) => page.getByText(what).first().waitFor({ timeout: 5_000 });
+const gone = (what: string) => page.getByText(what).first().waitFor({ state: "detached", timeout: 5_000 });
+const button = (name: string) => page.getByRole("button", { name, exact: true });
+const field = () => page.getByRole("textbox", { name: "Message to the chief" });
+const until = async (what: () => boolean) => {
+  for (const end = Date.now() + 5_000; !what(); await new Promise((done) => setTimeout(done, 10))) assert.ok(Date.now() < end, `not in time: ${what}`);
+};
+
+async function up(): Promise<void> {
+  chat = new Chat({ folder: join(dir, "conversations"), model: "opus", now: () => new Date(), start: (start) => (agents.push(new Fake(start)), agent()), log: () => {} });
+  server = serve(chat, () => {});
+  rmSync(socket, { force: true });
+  await new Promise<void>((done) => server.listen(socket, done));
+  chat.recover();
+}
+
+function down(): void {
+  server.close();
+  server.closeAllConnections();
+  chat.close();
+}
+
+/** On a phone nothing is wider than the screen, and a finger can hit each thing. */
+async function fits(): Promise<void> {
+  const wrong = await page.evaluate(() => {
+    const found = document.documentElement.scrollWidth > innerWidth ? [`the page is ${document.documentElement.scrollWidth} px wide`] : [];
+    for (const e of document.querySelectorAll("header a, header button, header summary, header select, button")) {
+      const { height, width } = e.getBoundingClientRect();
+      if (width > 0 && height < 43.9 && !e.matches("[data-active=false]")) found.push(`${e.outerHTML.slice(0, 120)}: ${height} px`);
+    }
+    return found;
+  });
+  assert.deepEqual(wrong, []);
+}
+
+before(async () => {
+  await up();
+  hub = spawn(process.env.SCRIPTED_HUB!, [dir], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, CHIEF_SOCKET: socket } });
+  const first = await createInterface({ input: hub.stdout! })[Symbol.asyncIterator]().next();
+  const { url: at, code } = JSON.parse(String(first.value)) as { url: string; code: string };
+  url = at;
+  browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chrome" });
+  page = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+  page.on("pageerror", (e) => problems.push(String(e)));
+  page.on("console", (m) => /Content Security Policy/.test(m.text()) && problems.push(m.text()));
+  await page.clock.install();
+  await page.goto(`${url}/#pair=${code}`);
+  await shows("This browser is paired");
+});
+
+after(async () => {
+  await browser?.close();
+  hub?.stdin!.end();
+  if (hub && hub.exitCode === null) await new Promise((done) => hub.once("exit", done));
+  down();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("the owner talks with the chief", async () => {
+  await page.getByRole("link", { name: "Talk with the chief" }).click();
+  await shows("Ask how the work goes");
+  assert.equal(await button("Send").isDisabled(), true);
+  await field().fill("What needs me?");
+  await button("Send").click();
+  await until(() => agents.length === 1 && agent().said[0]?.text === "What needs me?");
+  await shows("What needs me?");
+  await button("Stop").waitFor({ timeout: 5_000 });
+  await agent().words("Let me **lo");
+  await shows("Let me");
+  await agent().words("ok**.");
+  await page.locator("strong", { hasText: "look" }).waitFor({ timeout: 5_000 });
+  await agent().text("Let me **look**.");
+  await agent().tool("t1", "Bash", { command: "hub delivery list", description: "List the deliveries" });
+  await agent().returns("t1", "web#16 is ready");
+  await agent().tool("t2", "Bash", { command: "false" });
+  await agent().returns("t2", "it failed", true);
+  await button("List the deliveries").click();
+  await shows("web#16 is ready");
+  await agent().text("| PR | State |\n| --- | --- |\n| [web#16](https://github.com/acme/web/pull/16) | ready |\n\n[bad](javascript:alert(1)) ![alt](https://example.com/x.png) <img src=x onerror=document.title='bad'> a‮b");
+  await page.getByRole("link", { name: "web#16" }).waitFor({ timeout: 5_000 });
+  assert.deepEqual([await page.getByRole("link", { name: "bad" }).count(), await page.locator("img").count(), await page.title()], [0, 0, "Chief"]);
+  await shows("a\\u202eb");
+  await agent().result();
+  await button("Stop").waitFor({ state: "detached", timeout: 5_000 });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/chat.png` });
+  await fits();
+});
+
+test("it goes on while nobody looks, and a message is never lost or said twice", async () => {
+  await field().fill("Go on");
+  await button("Send").click();
+  await until(() => agent().said.length === 2);
+  await page.goto("about:blank");
+  await agent().text("While you were away.");
+  await page.goto(`${url}/#chat`);
+  await shows("While you were away.");
+  assert.equal(await page.getByText("Let me look.").count(), 1);
+  // The first try does not get there. The second one does, and the page hears nothing of that.
+  let tries = 0;
+  await page.route("**/messages", async (route) => {
+    if (++tries === 2) await route.fetch();
+    await (tries <= 2 ? route.abort() : route.continue());
+  });
+  await field().fill("Merge it");
+  await button("Send").click();
+  await shows("Not sent yet. Trying again.");
+  assert.equal(agent().said.length, 2);
+  await page.clock.runFor(5_000);
+  await until(() => agent().said.length === 3);
+  await gone("Not sent yet"); // its events say that it is there
+  assert.deepEqual([agent().said.length, await page.getByText("Merge it").count()], [3, 1]);
+  await page.unroute("**/messages");
+});
+
+test("the service ends and comes back", async () => {
+  await agent().tool("t3", "Bash", { command: "sleep 100", description: "Wait for the checks" });
+  await shows("Wait for the checks");
+  down();
+  await field().fill("Are you there?");
+  await button("Send").click();
+  await shows("the chief's service does not answer");
+  assert.equal(await field().inputValue(), "Are you there?");
+  await up();
+  await shows("The service of the chief ended in the middle.");
+  await until(() => agents.length === 2 && agent().said.length === 1);
+  assert.match(agent().said[0]!.text, /has started again/);
+  await button("Send").click();
+  await until(() => agent().said[1]?.text === "Are you there?");
+  await gone("the chief's service does not answer");
+});
+
+test("stop, and another conversation", async () => {
+  const before = await page.evaluate(() => location.hash);
+  await page.getByRole("link", { name: "New conversation" }).click();
+  await shows("The chief works in");
+  await field().fill("Something else");
+  await button("Send").click();
+  await shows("the chief works in another conversation");
+  await page.getByRole("link", { name: "another conversation" }).click();
+  await shows("Are you there?");
+  await button("Stop").click();
+  await until(() => agent().interrupts === 1);
+  await agent().result({ subtype: "error_during_execution", is_error: true, errors: ["aborted"] });
+  await shows("You stopped it.");
+  await page.getByRole("link", { name: "New conversation" }).click();
+  await shows("Ask how the work goes");
+  await field().fill("Something else");
+  await button("Send").click();
+  await until(() => agents.length === 3 && agent().said[0]?.text === "Something else");
+  await page.getByLabel("Other conversations").click();
+  await page.getByRole("link", { name: "What needs me?" }).click();
+  await shows("You stopped it.");
+  assert.notEqual(before, "");
+  await page.getByRole("combobox", { name: "Model" }).selectOption("sonnet");
+  await until(() => agent().named === "sonnet");
+  await fits();
+});
+
+test("a long conversation stays at its end", async () => {
+  await page.getByRole("link", { name: "another conversation" }).click();
+  await shows("Something else");
+  for (let i = 1; i <= 40; i++) await agent().text(`Line ${i} of many.`);
+  await agent().result();
+  await shows("Line 40 of many.");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/chat-long.png` });
+  await page.waitForFunction(() => [...document.querySelectorAll("p")].some((p) => p.textContent === "Line 40 of many." && p.getBoundingClientRect().bottom < innerHeight), undefined, { timeout: 5_000 });
+  assert.deepEqual(problems, []);
+});

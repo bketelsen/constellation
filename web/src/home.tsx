@@ -25,7 +25,8 @@ export function HomePage({ value: home, now, actions }: { value: Home; now: Now;
       {(home.movesDeliveries || home.chief) && (
         <p>
           {home.movesDeliveries && <><a href="#issues" className="button">Start an issue</a>{" "}</>}
-          {home.chief && <><a href="#chief" className="button">Ask the chief</a>{" "}</>}
+          {home.chat && <><a href="#chat" className="button">Talk with the chief</a>{" "}</>}
+          {home.chief && !home.chat && <><a href="#chief" className="button">Ask the chief</a>{" "}</>}
           {home.movesDeliveries && <a href="#rules">Merge rules</a>}
         </p>
       )}

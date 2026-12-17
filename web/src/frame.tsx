@@ -33,7 +33,7 @@ function Connection({ shown }: { shown: Shown<unknown> }) {
 }
 
 /** Its title is the one of the page, when the page has no other. */
-function Refused({ code, text, missing, Heading }: { code: number; text: string; missing: string | undefined; Heading: "h1" | "h2" }) {
+export function Refused({ code, text, missing, Heading }: { code: number; text: string; missing: string | undefined; Heading: "h1" | "h2" }) {
   if (code === 404) return <main><Heading className="problem" tabIndex={-1}>{missing}</Heading></main>;
   if (code === 502) return <main><Heading className="problem" tabIndex={-1}>GitHub does not answer</Heading><p className="text">{clean(text)}</p></main>;
   return (

@@ -3,7 +3,7 @@
 Living document. Rationale: [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md).
 Contracts: none yet. The schemas in `schema/` get the new types with [the steps](#steps).
 
-**Planned.** Nothing of this is built, and the decision waits for the owner. This document says what is to be built.
+**Planned.** Nothing of this is built. The owner has approved it on 2026-12-17. This document says what is to be built.
 
 ## Overview
 

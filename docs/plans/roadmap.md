@@ -163,7 +163,7 @@ its six steps is in [Chief session](../design/chief-session.md). It replaces the
 ## Phase 6 — Stewards and shifts
 
 The design, with the steps, is in [Stewards](../design/stewards.md), and follows
-[ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md), which waits for the owner.
+[ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md).
 
 - **Stewards:** one for each group of repositories, with a notebook. It looks for work at set times, in a
   sandbox where it only reads, and returns ideas with evidence, benefit and size. Nobody talks with it: the chief
@@ -216,4 +216,4 @@ Decided by the owner on 2026-12-15:
 
 - Vision: [Product vision](../design/vision.md)
 - Implements: [Hub core](../design/hub-core.md), [Runner and sidecar](../design/runner-sidecar.md), [Command-line client](../design/cli.md), [Plugin host](../design/plugin-host.md), [Deliveries](../design/deliveries.md), [Task sandbox](../design/task-sandbox.md), [Web app](../design/web-app.md), [Chief](../design/chief.md), [Stewards](../design/stewards.md)
-- Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md), [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md) (proposed)
+- Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0030](../adr/0030-let-the-chief-read-and-prepare-and-the-owner-tap.md), [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md)

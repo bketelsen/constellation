@@ -1,6 +1,6 @@
 # 0037 — Let stewards look in a sandbox and only return ideas
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 ## Context

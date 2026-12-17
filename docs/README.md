@@ -48,7 +48,7 @@ Docs are split by the question they answer:
 - [0034 — Refine an issue in steps that read the code](adr/0034-refine-an-issue-in-steps-that-read-the-code.md)
 - [0035 — Make the chief a Claude session that operates Constellation](adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md)
 - [0036 — Build the web app with React and shadcn/ui](adr/0036-build-the-web-app-with-react-and-shadcn-ui.md)
-- [0037 — Let stewards look in a sandbox and only return ideas](adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md) (proposed)
+- [0037 — Let stewards look in a sandbox and only return ideas](adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md)
 
 ### Org-wide decisions
 

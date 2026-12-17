@@ -72,7 +72,9 @@ export async function steward(name: string, signal: AbortSignal): Promise<Answer
 }
 
 export async function ideas(signal: AbortSignal): Promise<Answer<IdeaList>> {
-  return answer(await fetch("/v1/ideas", { cache: "no-store", signal }));
+  const response = await fetch("/v1/ideas", { cache: "no-store", signal });
+  if (response.status === 404) return { status: "refused", code: 404, text: "" };
+  return answer(response);
 }
 
 export async function idea(id: string, signal: AbortSignal): Promise<Answer<IdeaPage>> {

@@ -122,7 +122,7 @@ The other ways to `needs_owner`:
   with the session of a paired browser. This is an approval by the owner too, so a client token
   cannot do it, and what [the chief](chief-session.md) starts is marked. The page sends the digest of the repository, the title and the text that were on the screen, and
   the Hub reads the issue again: when it has changed or is closed, or the project has another
-  repository, nothing starts. A [new issue](chief.md#a-new-issue) that the owner opens from a draft of the chief starts in the same way, with the title and the text of the request, and so does an issue that the owner [has refined](chief.md#refining-an-issue). The store keeps
+  repository, nothing starts. A [new issue](chief.md#a-new-issue) that the owner opens from a draft of the chief starts in the same way, with the title and the text of the request, and so do an issue that the owner [has refined](chief.md#refining-an-issue) and an [idea of a steward](stewards.md#to-pick) that they pick. The store keeps
   the id of the request as the key of the approval, with the name of the browser. The labels of the
   issue give the expected level at that moment. The label `ready-for-agent` is not needed and not
   set. Unlike a label, a start names the project, so it also works in a repository of more than one.
@@ -407,10 +407,10 @@ each step. Each ends the same, with one pull request.
   refuses a key that other accounts of the machine can read.
 - `providers` says once for each provider which model codes (`code`) and which one reviews
   (`review`). `claude` and `codex` are the programs, whose vendors are known; any other name is
-  a provider of pi, and needs a `vendor`. The plan takes the `code` model of its provider, and
+  a provider of pi, and needs a `vendor`. The plan and [the look](stewards.md#a-look) take the `code` model of their provider, and
   the steward's check (`accept`) the `review` model. A provider can leave out a default, and
   then it has none.
-- `models` has a list for each kind of step, the preferred one first. An entry without an `id`
+- `models` has a list for each kind of step, the preferred one first. Without `look`, a look takes the list of the plan. An entry without an `id`
   is the default of its provider for that kind of step (`{ "runtime": "claude" }`, or
   `{ "provider": "deepseek" }` for pi); an entry with an `id` names its model, whatever the
   default is. The Hub refuses to start when an entry has no `id` and its provider has no default

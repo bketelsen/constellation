@@ -186,7 +186,7 @@ function open(): void {
   } else if (location.hash === "#ideas") {
     show<IdeaList>(
       ideas,
-      (shown) => <Frame key="ideas" shown={shown} notice={notice} back={{ to: "#", text: "All deliveries" }}>{(value, now) => <IdeasPage value={value} now={now} />}</Frame>,
+      (shown) => <Frame key="ideas" shown={shown} notice={notice} back={{ to: "#", text: "All deliveries" }} missing="This Hub runs no deliveries">{(value, now) => <IdeasPage value={value} now={now} />}</Frame>,
       () => "Ideas",
     );
   } else if (location.hash === "#stewards") {

@@ -33,6 +33,8 @@ A release has its program, the documentation and the names of the packages, in `
 - **It stops and starts with the Hub.** The updater puts its files in place together with those of the Hub, so an update of the Hub is one of the chief, with the same step back. What the chief does in that moment is cut off, and goes on after.
 - **Its programs are in its own home,** where the session can change them. That gives the session nothing that it does not have: it already runs as this user, and what counts is refused by the Hub and the firewall.
 - **At most half of the memory** of the machine, and no swap, is for it and what it starts. A program that takes more is ended, and not the service.
+- **The disk is shared with the Hub.** One file of the chief can have at most 20 GB. Nothing limits all of them together, so the chief can fill the disk, and then the Hub can save nothing until there is room. That is accepted, because the
+  session works for the owner, who can see what it does. A volume of its own for `/var/lib/constellation-chief` prevents it.
 
 | Place | What | Who can read it |
 | --- | --- | --- |
@@ -48,6 +50,7 @@ The user is in no group of the Hub. It reads none of `/var/lib/constellation`, `
 - Its own programs reach each other on ports from 32768 to 60999, such as a test and its server. Where a program of somebody else listens on such a port, the connection is refused when it arrives, because that program is not in the
   service's control group.
 - The owner names more addresses in `/etc/constellation/chief.nft`.
+- A neighbour on the same network that has a public address, as many have with IPv6, counts as the internet.
 - It matches only what this user sends. The other programs of the machine do not notice it.
 - A program that removes all rules of the machine later removes these too, until the service starts again.
 

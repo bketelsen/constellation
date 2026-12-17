@@ -31,6 +31,8 @@ RestartSec=30
 CPUWeight=50
 MemoryMax=50%
 MemorySwapMax=0
+# One file that grows without end must not fill the disk of the Hub.
+LimitFSIZE=20G
 OOMPolicy=continue
 
 CapabilityBoundingSet=

@@ -56,6 +56,9 @@ test('the firewall of the chief opens nothing on its machine or a private networ
     'oifname "lo" tcp flags & (syn | ack) == syn tcp dport 32768-60999 meta mark set 0x1d0e accept',
     'oifname "lo" tcp flags & (syn | ack) != syn tcp dport 32768-60999 accept',
   ]);
+  // What is left after these is the internet: not a private network, nor many machines at once.
+  const closed = chief.filter((rule) => rule.endsWith('reject')).join(' ');
+  for (const range of ['10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16', '224.0.0.0/3', '::1', 'fc00::/7', 'fe80::/10', 'ff00::/8']) assert.ok(closed.includes(` ${range}`), range);
   const own = /chain own \{\n([^]*?)\n  \}/.exec(rules)[1].split('\n').map((l) => l.trim());
   assert.deepEqual(own, ['socket cgroupv2 level 2 "system.slice/constellation-chief.service" accept', 'reject with tcp reset']);
 });

@@ -75,6 +75,18 @@ test("the log has the newest lines, or those with some words", async () => {
   assert.deepEqual(await setup(new Response("this Hub does not keep its log", { status: 404 })).use("read_log", { lines: 5, words: "" }), [true, "404 this Hub does not keep its log"]);
 });
 
+test("the chief only asks for another text of a notebook", async () => {
+  const card = { id: task, kind: "notebook", steward: "apps", text: "Small.", author: "chief", createdAt: "2026-12-16T12:00:00Z", state: "open" };
+  const asks = setup(new Response(JSON.stringify(card)));
+  const [failed, text] = await asks.use("ask_notebook", { steward: "apps", text: "Small.", version: 3 });
+  assert.equal(failed, false, String(text));
+  const { changeId, ...body } = JSON.parse(String(asks.asked[0]!.init.body)) as Record<string, unknown>;
+  assert.deepEqual([asks.asked[0]!.url, typeof changeId, body], ["http://hub/v1/taps", "string", { kind: "notebook", steward: "apps", text: "Small.", seen: 3 }]);
+  const saves = setup(new Response("{}"));
+  await saves.use("save_steward", { steward: "apps", projects: ["web"] });
+  assert.equal(saves.asked[0]!.url, "http://hub/v1/stewards/apps");
+});
+
 test("the state of now is there also without the Hub", async () => {
   assert.equal(await now(setup(new Error("refused")).hub, clock), "<constellation>\nNow it is 2026-12-16T12:00:00.000Z.\nThe Hub could not be asked: the Hub does not answer: refused\n</constellation>");
 });

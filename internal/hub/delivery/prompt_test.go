@@ -106,7 +106,7 @@ func TestAgentsKnowWhatTheHubAdds(t *testing.T) {
 		runner.StepKindReview: "the Hub adds the line that closes the issue, the risk level, which is L1, and the first paths that set it.",
 		runner.StepKindAccept: "the Hub adds the line that closes the issue, the risk level, which is L1, and the first paths that set it.",
 	} {
-		if got := prompt(d, kind, nil, ""); !strings.Contains(got, want) {
+		if got := prompt(d, kind, nil, "", ""); !strings.Contains(got, want) {
 			t.Errorf("%s does not say %q:\n%s", kind, want, got)
 		}
 	}

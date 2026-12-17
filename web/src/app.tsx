@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import type { Chat, Chief, Delivery, Home, Issue, IssueList, MergeRules, ProjectProposalPage, Refinement } from "@constellation/schema/api";
+import type { Chat, Chief, Delivery, Home, Issue, IssueList, MergeRules, ProjectProposalPage, Refinement, StewardList, StewardPage as StewardValue } from "@constellation/schema/api";
 import { Actions } from "./actions.ts";
 import { chatIn } from "./chat.ts";
 import { ChatPage } from "./chat.tsx";
@@ -14,10 +14,11 @@ import { LogsPage } from "./logs.tsx";
 import { ProposalPage, proposal, proposalIn } from "./proposals.tsx";
 import { RefinePage } from "./refine.tsx";
 import { RulesPage } from "./rules.tsx";
+import { StewardPage, StewardsPage } from "./stewards.tsx";
 import { type Answer, type Shown, View } from "./view.ts";
-import { Signals, change, chat, chief, delivery, env, home, issue, issues, pair, refinement, rules } from "./hub.ts";
+import { Signals, change, chat, chief, delivery, env, home, issue, issues, pair, refinement, rules, steward, stewards } from "./hub.ts";
 import { badge, opened } from "./push.tsx";
-import { clean, deliveryIn, groups, issueIn, opens, pairingCode, refinementIn } from "./words.ts";
+import { clean, deliveryIn, groups, issueIn, opens, pairingCode, refinementIn, stewardIn } from "./words.ts";
 
 const root = document.getElementById("app")!;
 const tree = createRoot(root);
@@ -76,6 +77,7 @@ function open(): void {
   const change = proposalIn(location.hash);
   const refined = refinementIn(location.hash);
   const talk = chatIn(location.hash);
+  const keeper = stewardIn(location.hash);
   document.body.className = talk === undefined ? "page" : "";
   signalled = !one && talk === undefined && location.hash !== "#issues" && location.hash !== "#chief" && location.hash !== "#logs";
   if (location.hash === "#logs") {
@@ -158,6 +160,22 @@ function open(): void {
       ),
       () => "Chief",
       (value) => value.turns.some(opens),
+    );
+  } else if (keeper) {
+    show<StewardValue>(
+      (signal) => steward(keeper, signal),
+      (shown) => (
+        <Frame key={location.hash} shown={shown} notice={notice} back={{ to: "#stewards", text: "Stewards" }} missing="The Hub does not have this steward">
+          {(value, now) => <StewardPage value={value} now={now} actions={actions} />}
+        </Frame>
+      ),
+      (value) => `Steward ${value.steward.name}`,
+    );
+  } else if (location.hash === "#stewards") {
+    show<StewardList>(
+      stewards,
+      (shown) => <Frame key="stewards" shown={shown} notice={notice} back={{ to: "#", text: "All deliveries" }} missing="This Hub runs no deliveries">{(value, now) => <StewardsPage value={value} now={now} actions={actions} />}</Frame>,
+      () => "Stewards",
     );
   } else if (location.hash === "#rules") {
     show<MergeRules>(

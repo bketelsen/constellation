@@ -38,10 +38,12 @@ type Tap struct {
 	Pull        int
 	Title, Head string
 	// UpTo and Seen are of a rule: what the Hub may merge, "" for nothing, and how often the rule had changed.
-	UpTo      string
-	Seen      int64
-	Author    string
-	CreatedAt time.Time
+	UpTo string
+	Seen int64
+	// Steward and Text are of a notebook: whose it is, and the whole new text, which was made from the version Seen.
+	Steward, Text string
+	Author        string
+	CreatedAt     time.Time
 	// Outcome is "" while it waits, and By the browser that decided.
 	Outcome, By string
 	DecidedAt   time.Time
@@ -49,7 +51,7 @@ type Tap struct {
 }
 
 func taps(ctx context.Context, q querier, where string, args ...any) (all []Tap, err error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, kind, repo, base, coalesce(pull, 0), title, coalesce(head, ''), coalesce(up_to, ''), coalesce(seen, 0), author, created_at,
+	rows, err := q.QueryContext(ctx, `SELECT id, kind, repo, base, coalesce(pull, 0), title, coalesce(head, ''), coalesce(up_to, ''), coalesce(seen, 0), coalesce(steward, ''), coalesce(text, ''), author, created_at,
 		coalesce(outcome, ''), coalesce(decided_by, ''), decided_at, coalesce(change_id, '') FROM taps `+where, args...)
 	if err != nil {
 		return nil, err
@@ -59,7 +61,7 @@ func taps(ctx context.Context, q querier, where string, args ...any) (all []Tap,
 		var t Tap
 		var created int64
 		var decided sql.NullInt64
-		if err := rows.Scan(&t.ID, &t.Kind, &t.Repo, &t.Base, &t.Pull, &t.Title, &t.Head, &t.UpTo, &t.Seen, &t.Author, &created, &t.Outcome, &t.By, &decided, &t.changeID); err != nil {
+		if err := rows.Scan(&t.ID, &t.Kind, &t.Repo, &t.Base, &t.Pull, &t.Title, &t.Head, &t.UpTo, &t.Seen, &t.Steward, &t.Text, &t.Author, &created, &t.Outcome, &t.By, &decided, &t.changeID); err != nil {
 			return nil, err
 		}
 		t.CreatedAt = time.UnixMilli(created).UTC()
@@ -94,7 +96,7 @@ func tap(ctx context.Context, q querier, id string) (Tap, error) {
 	return Tap{}, ErrNoTap
 }
 
-// AskTap stores what the chief asks for. It replaces what still waits for the same pull request or branch,
+// AskTap stores what the chief asks for. It replaces what still waits for the same pull request, branch or notebook,
 // unless that is the same. The same request again, by the id of the change, returns what it has made.
 func (s *Store) AskTap(ctx context.Context, t Tap, c Change) (asked Tap, err error) {
 	err = s.tx(ctx, func(tx *tx) error {
@@ -109,9 +111,9 @@ func (s *Store) AskTap(ctx context.Context, t Tap, c Change) (asked Tap, err err
 			return err
 		}
 		n := len(waiting)
-		res, err := tx.ExecContext(ctx, `DELETE FROM taps WHERE outcome IS NULL AND kind = ? AND repo = ? COLLATE NOCASE AND coalesce(pull, 0) = ? AND (kind = 'merge' OR base = ?)
-			AND NOT (base = ? AND coalesce(head, '') = ? AND coalesce(up_to, '') = ? AND coalesce(seen, 0) = ? AND author = ?)`,
-			string(t.Kind), t.Repo, t.Pull, t.Base, t.Base, t.Head, t.UpTo, t.Seen, t.Author)
+		res, err := tx.ExecContext(ctx, `DELETE FROM taps WHERE outcome IS NULL AND kind = ? AND repo = ? COLLATE NOCASE AND coalesce(pull, 0) = ? AND (kind = 'merge' OR base = ?) AND coalesce(steward, '') = ?
+			AND NOT (base = ? AND coalesce(head, '') = ? AND coalesce(up_to, '') = ? AND coalesce(seen, 0) = ? AND coalesce(text, '') = ? AND author = ?)`,
+			string(t.Kind), t.Repo, t.Pull, t.Base, t.Steward, t.Base, t.Head, t.UpTo, t.Seen, t.Text, t.Author)
 		if err != nil {
 			return err
 		}
@@ -119,7 +121,7 @@ func (s *Store) AskTap(ctx context.Context, t Tap, c Change) (asked Tap, err err
 		if err != nil {
 			return err
 		}
-		same, err := taps(ctx, tx, "WHERE outcome IS NULL AND kind = ? AND repo = ? COLLATE NOCASE AND coalesce(pull, 0) = ? AND (kind = 'merge' OR base = ?)", string(t.Kind), t.Repo, t.Pull, t.Base)
+		same, err := taps(ctx, tx, "WHERE outcome IS NULL AND kind = ? AND repo = ? COLLATE NOCASE AND coalesce(pull, 0) = ? AND (kind = 'merge' OR base = ?) AND coalesce(steward, '') = ?", string(t.Kind), t.Repo, t.Pull, t.Base, t.Steward)
 		if err != nil {
 			return err
 		}
@@ -133,14 +135,17 @@ func (s *Store) AskTap(ctx context.Context, t Tap, c Change) (asked Tap, err err
 		now := s.clock.Now().UnixMilli()
 		asked = t
 		asked.ID, asked.CreatedAt = ulid.Make().String(), time.UnixMilli(now).UTC()
-		var pull, head, upTo, seen any
-		if t.Kind == api.TapKindMerge {
+		var pull, head, upTo, seen, steward, text any
+		switch t.Kind {
+		case api.TapKindMerge:
 			pull, head = t.Pull, t.Head
-		} else {
+		case api.TapKindRule:
 			upTo, seen = t.UpTo, t.Seen
+		default:
+			seen, steward, text = t.Seen, t.Steward, t.Text
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO taps (id, kind, repo, base, pull, title, head, up_to, seen, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-			asked.ID, string(t.Kind), t.Repo, t.Base, pull, t.Title, head, upTo, seen, t.Author, now); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO taps (id, kind, repo, base, pull, title, head, up_to, seen, steward, text, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			asked.ID, string(t.Kind), t.Repo, t.Base, pull, t.Title, head, upTo, seen, steward, text, t.Author, now); err != nil {
 			return err
 		}
 		if err := s.keepChange(ctx, tx, c, asked.ID); err != nil {
@@ -186,7 +191,13 @@ func (s *Store) DecideTap(ctx context.Context, id string, done bool, browser, ch
 }
 
 func (s *Store) tapChanged(ctx context.Context, tx *tx, t Tap, state events.TapStateState, by string) error {
-	data := events.TapState{TapID: events.Ulid(t.ID), Kind: events.TapStateKind(t.Kind), Repo: t.Repo, State: state, By: by}
+	data := events.TapState{TapID: events.Ulid(t.ID), Kind: events.TapStateKind(t.Kind), State: state, By: by}
+	if t.Repo != "" {
+		data.Repo = &t.Repo
+	}
+	if t.Steward != "" {
+		data.Steward = &t.Steward
+	}
 	if t.Pull > 0 {
 		data.Pull = &t.Pull
 	}

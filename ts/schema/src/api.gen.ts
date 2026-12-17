@@ -5,12 +5,22 @@ import type * as runner from "./runner.gen.ts";
 import type * as sidecar from "./sidecar.gen.ts";
 
 /**
- * merge: merge a pull request. rule: change the merge rule of a branch.
+ * merge: merge a pull request. rule: change the merge rule of a branch. notebook: give the notebook of a steward another text.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "TapKind".
  */
-export type TapKind = "merge" | "rule";
+export type TapKind = "merge" | "rule" | "notebook";
+/**
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "StewardName".
+ */
+export type StewardName = string;
+/**
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "NotebookText".
+ */
+export type NotebookText = string;
 /**
  * The strictest risk level that a rule merges. L1 and L2 are always the owner's.
  *
@@ -150,7 +160,7 @@ export interface DecideProjectProposal {
   changeId: events.Ulid;
 }
 /**
- * Chief -> Hub, POST /v1/taps: ask the owner for a merge, or for another merge rule. The answer is the Tap, and nothing else happens.
+ * Chief -> Hub, POST /v1/taps: ask the owner for a merge, for another merge rule, or for another text of a notebook. The answer is the Tap, and nothing else happens.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "NewTap".
@@ -162,9 +172,9 @@ export interface NewTap {
   changeId: events.Ulid;
   kind: TapKind;
   /**
-   * owner/name on GitHub, of a project.
+   * With merge and rule: owner/name on GitHub, of a project.
    */
-  repo: string;
+  repo?: string;
   /**
    * With merge. The Hub takes the commit that it has now.
    */
@@ -177,6 +187,18 @@ export interface NewTap {
    * With rule: what the Hub may merge. Left out: nothing.
    */
   upTo?: "L3" | "L4";
+  /**
+   * With notebook.
+   */
+  steward?: string;
+  /**
+   * With notebook: the whole new text.
+   */
+  text?: string;
+  /**
+   * With notebook: the version that the new text was made from. The Hub refuses when there is a newer one.
+   */
+  seen?: number;
 }
 /**
  * What the chief has asked for and only a paired browser can let happen. It never changes but for the decision.
@@ -187,11 +209,14 @@ export interface NewTap {
 export interface Tap {
   id: events.Ulid;
   kind: TapKind;
-  repo: string;
   /**
-   * The branch that the pull request goes into, or that the rule is for.
+   * Left out of a notebook.
    */
-  base: string;
+  repo?: string;
+  /**
+   * The branch that the pull request goes into, or that the rule is for. Left out of a notebook.
+   */
+  base?: string;
   pull?: number;
   /**
    * Of the pull request, when it was asked for.
@@ -205,6 +230,14 @@ export interface Tap {
    * Of a rule. Left out when it turns the rule off.
    */
   upTo?: "L3" | "L4";
+  /**
+   * Of a notebook.
+   */
+  steward?: string;
+  /**
+   * Of a notebook: the whole new text.
+   */
+  text?: string;
   /**
    * Name of the token that asked.
    */
@@ -240,6 +273,10 @@ export interface TapPage {
    */
   now?: "L3" | "L4";
   /**
+   * Of a notebook: what goes and what comes, in the form of a ProjectProposalPage.
+   */
+  diff?: string;
+  /**
    * Why the tap would not do it now. Left out when it would.
    */
   hindrance?: string;
@@ -270,6 +307,140 @@ export interface TapPull {
    * Of the commit. Left out when it has none.
    */
   checks?: "passed" | "failed" | "running";
+}
+/**
+ * One version of the notebook of a steward, which its looks, plans and last checks get.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Notebook".
+ */
+export interface Notebook {
+  /**
+   * 0 is the empty one that nobody wrote.
+   */
+  version: number;
+  text: NotebookText;
+  /**
+   * The paired browser that wrote it. Left out of version 0.
+   */
+  browser?: string;
+  at?: string;
+}
+/**
+ * It looks after a group of projects (docs/design/stewards.md).
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "Steward".
+ */
+export interface Steward {
+  name: StewardName;
+  /**
+   * Of all its repositories at GitHub. It never changes.
+   */
+  kind: "public" | "private";
+  projects: project.Name[];
+  notebook: Notebook;
+}
+/**
+ * Hub -> browser or chief, the answer of GET /v1/stewards.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "StewardList".
+ */
+export interface StewardList {
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
+  /**
+   * By name.
+   */
+  stewards: Steward[];
+  /**
+   * The projects at GitHub that no steward has.
+   */
+  free: project.Name[];
+}
+/**
+ * Hub -> browser or chief, the answer of GET /v1/stewards/{steward}, and of its changes.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "StewardPage".
+ */
+export interface StewardPage {
+  at: string;
+  /**
+   * As in Home.
+   */
+  app: string;
+  steward: Steward;
+  /**
+   * One for each of its projects.
+   */
+  repos: StewardRepo[];
+  /**
+   * As in StewardList.
+   */
+  free: project.Name[];
+  /**
+   * The last 10 versions before the one of now, newest first.
+   */
+  older: Notebook[];
+  /**
+   * The new text of its notebook that the chief has asked for and that waits. Left out when there is none.
+   */
+  taps?: Tap[];
+}
+/**
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "StewardRepo".
+ */
+export interface StewardRepo {
+  project: project.Name;
+  /**
+   * owner/name on GitHub. Left out when the project is not there.
+   */
+  repo?: string;
+  /**
+   * Why its deliveries go without the notebook now, or why nobody knows. Left out when they have it.
+   */
+  without?: string;
+}
+/**
+ * Browser or chief -> Hub, POST /v1/stewards/{steward}: make a steward with these projects, or give it these. The answer is the StewardPage.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "SaveSteward".
+ */
+export interface SaveSteward {
+  /**
+   * All that it has from now on. A new one needs at least one.
+   *
+   * @maxItems 100
+   */
+  projects: project.Name[];
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
+}
+/**
+ * Browser -> Hub, POST /v1/stewards/{steward}/notebook: the whole new text. The answer is the StewardPage.
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "SaveNotebook".
+ */
+export interface SaveNotebook {
+  text: NotebookText;
+  /**
+   * The version that the new text was made from. The Hub refuses when there is a newer one.
+   */
+  seen: number;
+  /**
+   * As in RetryDelivery.
+   */
+  changeId: events.Ulid;
 }
 /**
  * Browser -> Hub, POST /v1/taps/{tap}/approve and /reject: the owner's decision on exactly this one.

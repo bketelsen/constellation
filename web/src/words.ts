@@ -57,6 +57,9 @@ export function sentence({ needsYou, moving }: Groups, proposals = 0): string {
   return `${needs}, ${moves}`;
 }
 
+/** The name of the steward in the address of its page. */
+export const stewardIn = (hash: string): string | undefined => /^#steward\/([a-z0-9][a-z0-9-]{0,39})$/.exec(hash)?.[1];
+
 /** How far a time is from another, such as "5 min ago". */
 export function distance(at: string, from: string): string {
   const ms = Date.parse(at) - Date.parse(from);

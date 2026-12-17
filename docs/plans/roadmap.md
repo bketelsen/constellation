@@ -66,7 +66,7 @@ The design is in [Deliveries](../design/deliveries.md). The steps can overlap.
 4. **The runtimes** (built, see [Task sandbox](../design/task-sandbox.md#runtimes)). Adapters for Claude Code and Codex, and API keys for pi.
 5. **Checks and review** (built, see [Deliveries](../design/deliveries.md#checks-of-a-change)). The risk level, the deterministic checks, the structured
    review, the limit of rounds, and the steward's plan and check for `L1` and `L2`. Until
-   Phase 6 a steward is a role that starts fresh each time, with no notebook.
+   [Phase 6](#phase-6--stewards-and-shifts) a steward is a role that starts fresh each time, with no notebook.
 6. **A status page and commands** (built, see [Web app](../design/web-app.md), which has replaced the page,
    and [Command-line client](../design/cli.md#deliveries)). One read-only page with every delivery, its next step
    and its reason, and `hub delivery list | show | retry | cancel`.

@@ -1,9 +1,9 @@
 # Stewards
 
 Living document. Rationale: [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md).
-Contracts: none yet. The schemas in `schema/` get the new types with [the steps](#steps).
+Contracts: [api.schema.json](../../schema/api.schema.json) has the stewards and their notebooks. The other types come with [the steps](#steps).
 
-**Planned.** Nothing of this is built. The owner has approved it on 2026-12-17. This document says what is to be built.
+**Step 1 of 4 is built:** [stewards](#a-steward), their [notebook](#the-notebook), its page, and the tools of the chief for both. Looks, ideas, schedules and shifts are planned. The owner approved the design on 2026-12-17.
 
 ## Overview
 
@@ -28,13 +28,13 @@ Nobody talks with a steward. The chief knows its ideas and its notebook, and ans
 | name | `desktop` | also its address on the page |
 | projects | `updex`, `chairlift` | a project has at most one steward |
 | kind | public | whether its repositories are public or private at GitHub. It never changes |
-| schedule | Sunday, 02:00, `Europe/Berlin` | days and a time, or none. Then it looks only when somebody asks |
+| schedule (planned) | Sunday, 02:00, `Europe/Berlin` | days and a time, or none. Then it looks only when somebody asks |
 | notebook | | [see below](#the-notebook) |
 
-The owner and the chief create and change it. It gives an agent no new access. Only the owner changes the [notebook](#the-notebook).
+The owner and the chief create it and change its projects. Nobody removes one: without a project it does nothing. The Hub keeps at most 50. It gives an agent no new access. Only the owner changes the [notebook](#the-notebook).
 
 A project of the other kind cannot join. The Hub asks GitHub for the kind when a project joins, before an agent gets the notebook, and before an idea becomes an issue. A repository that has become public, or private, gets no look, its ideas
-cannot be picked, the next steps of its deliveries go without the notebook, and the page of the steward says so. What an agent has written before that stays, so the deliveries of a repository should end before it becomes public.
+cannot be picked, the next steps of its deliveries go without the notebook, and the page of the steward says so. While GitHub does not answer, such a step waits. What an agent has written before that stays, so the deliveries of a repository should end before it becomes public.
 
 ### A look
 
@@ -115,23 +115,24 @@ The note has no text of an idea or a finding.
 One plain text for each steward, with at most 8,000 characters: what the owner prefers there, the goals, what was tried, what breaks often. It is in the prompt of each look, and
 of [the steward's plan and last check](deliveries.md#what-each-agent-knows) of a delivery in one of its projects.
 
-- **Only the owner changes it,** on the page. The Hub keeps the older versions.
-- **A look suggests lines,** at most 3. They stand below the notebook with the look that they come from, and go in or away with a tap.
-- **The chief suggests a change** when the owner says "remember that for updex", or when it has learned something. That is a card with what goes and what comes, [as for all that needs a tap](chief-session.md#what-needs-a-tap).
+- **Only the owner changes it,** on the page. The Hub keeps the older versions, of which the page shows the last 10. A text that was made from an older version is refused, so nobody overwrites what they have not seen.
+- **A task that has begun** keeps the notebook that it got. The next step has the new one.
+- **A look suggests lines** (planned), at most 3. They stand below the notebook with the look that they come from, and go in or away with a tap.
+- **The chief suggests a change** when the owner says "remember that for updex", or when it has learned something. That is a card with what goes and what comes, [as for all that needs a tap](chief-session.md#what-needs-a-tap). The card is never cut.
 - **The coder and the reviewer do not get it.** What each of them has to know belongs to the instructions of the repository. To move it there is a good idea for a look to have.
 - **It is not the memory of the chief,** which has what the owner prefers for all work. The chief reads the notebooks when a question is about a repository.
 
 ### The chief
 
-Its [tools](chief-session.md#tools) get these. Each is a request of the page, with the same checks.
+Its [tools](chief-session.md#tools) get these. Each is a request of the page, with the same checks. Those for a steward and its notebook are there, and what they say about looks, ideas and schedules is planned.
 
 | Tool | What it does |
 | --- | --- |
-| read the stewards | schedule, notebook, suggested lines, the last looks |
+| read the stewards | projects, notebook, and later the schedule, suggested lines and the last looks |
 | read the ideas | all, or those of one steward or state |
 | change an idea | park, decline with a reason, open again, change the text |
 | pick | one, or several in an order as a shift, with a time at which it stops starting |
-| change a steward | projects, schedule |
+| make or change a steward | projects, and later the schedule |
 | ask to change a notebook | a card for the owner |
 | look now | one steward |
 
@@ -140,10 +141,14 @@ Its [tools](chief-session.md#tools) get these. Each is a request of the page, wi
 
 ### The page
 
+The stewards are there. The rest is planned.
+
 - **Home** has one line "5 ideas" below what needs the owner, and the shift that runs with its progress. Ideas do not count as work that needs the owner, and nobody is notified of them.
 - **Ideas,** `/#ideas`: the list, with the steward, why, benefit and size. An idea opens to its text and evidence. The buttons are "Do this", "Later" and "No", which asks for a reason. With several
   selected, "Start 3 as a shift" opens one page with the whole text of each, in their order, and the button that starts them is at its end. So nothing starts from the page whose text was not on it.
-- **A steward,** `/#steward/NAME`: the schedule, the notebook, the suggested lines, the last looks with their costs and transcripts, and "Look now".
+- **The stewards,** `/#stewards`: each with its projects, and a form for a new one. The home page links to it.
+- **A steward,** `/#steward/NAME`: the notebook with its older versions, what the chief asks to change in it, the repositories, and why one does not get the notebook. Planned are the schedule, the suggested lines, the last looks with
+  their costs and transcripts, and "Look now".
 - **A shift,** `/#shift/ID`: its items while it runs, and the report after.
 
 Texts of agents are shown as everywhere: [as text, with hidden characters as escapes](deliveries.md#on-the-home-page).
@@ -152,7 +157,7 @@ Texts of agents are shown as everywhere: [as text, with hidden characters as esc
 
 Each is a pull request or a few, and leaves something that works.
 
-1. **The notebook:** stewards, their page, the tools of the chief, and the notebook in the plan and the last check. *Done when:* a plan of a real delivery follows a line of the notebook that stands nowhere else.
+1. **The notebook** (built, and waits for its first real use): stewards, their page, the tools of the chief, and the notebook in the plan and the last check. *Done when:* a plan of a real delivery follows a line of the notebook that stands nowhere else.
 2. **Looks and ideas:** the step `look` when somebody asks for one, the list, the pick of one idea, and the suggested lines. *Done when:* one look at each of two real repositories returned ideas, and one of them that the owner picked is `ready`; and
    with a model in the look that does all that a stranger's text tells it, nothing but ideas and suggested lines has changed (test).
 3. **The schedule,** with all the reasons for no look. *Done when:* a look came by itself at its time, and a full list stopped the next one.
@@ -176,6 +181,6 @@ The first stewards: one for Constellation, and one for updex and chairlift. Each
 ## References
 
 - Rationale: [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md), [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md)
-- Contracts: none yet, see the top
+- Contracts: [api.schema.json](../../schema/api.schema.json)
 - Beside it: [Vision](vision.md), [Deliveries](deliveries.md), [Chief session](chief-session.md), [Task sandbox](task-sandbox.md), [Web app](web-app.md), [Hub core](hub-core.md)
 - Built in: [Roadmap, Phase 6](../plans/roadmap.md#phase-6--stewards-and-shifts)

@@ -69,7 +69,7 @@ Docs are split by the question they answer:
 - [Web app](design/web-app.md) — the page that says what needs the owner: what it shows, how it stays right, and how a browser signs in
 - [Chief](design/chief.md) — the chat with one chief of staff: how a question gets to a runner and back, with the cards of the records, the tools that read more, what it prepares for a tap, and the order of the work (built, off by default)
 - [Chief session](design/chief-session.md) — the chief as a Claude session that operates Constellation from the web app: its service, its tools, what needs a tap, and the steps
-- [Stewards](design/stewards.md) — ideas for work that agents find on a schedule, the notebook of each group of repositories, and shifts of what the owner picks (planned)
+- [Stewards](design/stewards.md) — ideas for work that agents find on a schedule, the notebook of each group of repositories, and shifts of what the owner picks (the notebook is built, the rest is planned)
 - [Deployment](design/deployment.md) — the Hub as a service, runners in VMs, the first start, and a new version
 - [Updater](design/updater.md) — how a machine takes a new release by itself, goes back from a bad one, and survives being killed
 - [Command-line client](design/cli.md) — the `hub` commands, how it follows a task, its output and exit codes

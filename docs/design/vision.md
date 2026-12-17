@@ -69,5 +69,5 @@ Open questions are in the [roadmap](../plans/roadmap.md#open-questions).
   [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md),
   [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md),
   [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md)
-- Beside it: [Stewards](stewards.md) (planned)
+- Beside it: [Stewards](stewards.md) (the notebook is built, the rest is planned)
 - Plan: [Roadmap](../plans/roadmap.md)

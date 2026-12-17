@@ -83,7 +83,7 @@ func TestTaps(t *testing.T) {
 
 	const merge12 = `"kind":"merge","repo":"Acme/Web","pull":12`
 	one, status, answer := ask(merge12)
-	if status != http.StatusOK || one.State != api.TapStateOpen || one.Repo != "acme/web" || *one.Title != "fix: x" || *one.Head != m.pull.Head || one.Author != "chief" {
+	if status != http.StatusOK || one.State != api.TapStateOpen || *one.Repo != "acme/web" || *one.Title != "fix: x" || *one.Head != m.pull.Head || one.Author != "chief" {
 		t.Fatalf("%d %s", status, answer)
 	}
 	if page := card(one); page.Hindrance != nil || page.Pull == nil || page.Pull.Level != "L3" || page.Pull.Files != 2 || *page.Pull.Checks != api.TapPullChecksPassed {

@@ -382,7 +382,11 @@ func (e *Engine) save(ctx context.Context, m *move) (store.Delivery, error) {
 		if err != nil {
 			return m.Delivery, err
 		}
-		m.task.Task.Prompt = prompt(m.Delivery, m.task.Step.Kind, append(results, m.results...), m.failed)
+		notebook, err := e.notebook(ctx, m.Delivery, m.task.Step.Kind)
+		if err != nil {
+			return m.Delivery, err
+		}
+		m.task.Task.Prompt = prompt(m.Delivery, m.task.Step.Kind, append(results, m.results...), m.failed, notebook)
 	}
 	d, err := e.Store.SaveDelivery(ctx, store.DeliveryChange{Delivery: m.Delivery, Task: m.task, Results: m.results, GivesUp: m.givesUp, Change: m.change, Try: m.try})
 	if errors.Is(err, store.ErrSpecTooLarge) {

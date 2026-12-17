@@ -566,6 +566,41 @@ func TestWhatAReviewerKnows(t *testing.T) {
 	}
 }
 
+// The steward's two steps get the notebook, as it is then. The others do not, and nobody does when the repository is of the other kind.
+func TestTheNotebookOfTheSteward(t *testing.T) {
+	w := newWorld(t)
+	w.level = "L2"
+	w.ok(w.db.SaveSteward(ctx, store.Steward{Name: "apps", Projects: []string{"web"}}, "chief", store.Change{}))
+	w.ok(w.db.SaveNotebook(ctx, "apps", "Ask before a new package.", 0, "phone", store.Change{}))
+	has := func(n int) bool { return strings.Contains(w.asked[n].prompt, "Ask before a new package.") }
+	w.gh.down = true
+	a := approval("label 1")
+	a.Level = "L2"
+	d, _, err := w.engine.Admit(ctx, a)
+	w.ok(err)
+	id := d.ID
+	w.pass()
+	if len(w.kinds()) != 0 || w.get(id).State != events.DeliveryStateStateAdmitted {
+		t.Fatalf("while GitHub does not say whether the repository is public, the steps are %v, and the delivery is %s: %s", w.kinds(), w.get(id).State, w.get(id).Reason)
+	}
+	w.gh.down = false
+	w.run(id, ready)
+	w.wantKinds(plan, code, review, accept)
+	for n, want := range []bool{true, false, false, true} {
+		if has(n) != want {
+			t.Errorf("step %d has the notebook: %t, want %t", n, has(n), want)
+		}
+	}
+	w.gh.private = true
+	_, err = w.engine.Retry(ctx, id, "Once more.", "")
+	w.ok(err)
+	w.run(id, ready)
+	w.wantKinds(plan, code, review, accept, code, review, accept)
+	if has(6) {
+		t.Error("a private repository has the notebook of a steward for public ones")
+	}
+}
+
 // What a review that passed the change only remarked on is nothing to settle.
 func TestAPassLeavesNothingToSettle(t *testing.T) {
 	w := newWorld(t)

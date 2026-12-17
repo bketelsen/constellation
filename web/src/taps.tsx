@@ -50,8 +50,8 @@ export function TapCard({ tap, now, actions }: { tap: Tap; now: Now; actions: Ac
   }, [tap.id, action?.state]);
   const sends = now === undefined || action?.state === "sending" || action?.state === "late" || action?.state === "done";
   const may = page !== undefined && !away && !page.hindrance && page.tap.state === "open";
-  const decide = (what: "approve" | "reject") => void actions.ask(key, `/v1/taps/${tap.id}/${what}`, {});
   const pull = page?.pull;
+  const decide = (what: "approve" | "reject") => void actions.ask(key, `/v1/taps/${tap.id}/${what}`, what === "approve" && pull ? { level: pull.level } : {});
   return (
     <article className="tap" aria-label={tap.kind === "merge" ? `Merge ${tap.repo}#${tap.pull}` : `Merge rule of ${tap.repo}`}>
       {tap.kind === "merge"

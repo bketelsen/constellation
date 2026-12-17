@@ -10,6 +10,7 @@ import { after, before, test } from "node:test";
 import { type Browser, type Page, chromium } from "playwright-core";
 import { Chat } from "../../../chief/src/chat.ts";
 import { now, tools } from "../../../chief/src/hub.ts";
+import type { Tap } from "@constellation/schema/api";
 import { serve } from "../../../chief/src/server.ts";
 import { Taps } from "../../../chief/src/taps.ts";
 import { Fake } from "../../../chief/test/fake.ts";
@@ -42,7 +43,7 @@ async function tell(command: object): Promise<void> {
 }
 
 /** Uses a tool of the chief, as its session does. */
-async function use(name: string, input: object = {}, asked?: (tap: string) => void): Promise<{ text: string; failed: boolean }> {
+async function use(name: string, input: object = {}, asked?: (tap: Tap) => void): Promise<{ text: string; failed: boolean }> {
   const found = tools({ url, token }, () => new Date(), asked).find((t) => t.name === name);
   assert.ok(found, name);
   const { content, isError } = (await found.handler(input as never, {})) as { content: { text: string }[]; isError?: boolean };

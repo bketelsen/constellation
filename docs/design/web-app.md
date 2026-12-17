@@ -22,7 +22,7 @@ off by default.
 
 One page, on a phone and on a desktop, says what needs the owner, what is moving and who has the
 next step. It shows what the Hub has stored, and it can start, retry and cancel, and approve a change of a project. The owner merges
-on GitHub, or lets the Hub do it by a [rule](#merge-rules).
+on GitHub, taps a merge that [the chief asks for](chief-session.md#what-needs-a-tap), or lets the Hub merge by a [rule](#merge-rules).
 
 ```
 phone, desktop ──HTTPS on the tailnet──► Hub (one program)

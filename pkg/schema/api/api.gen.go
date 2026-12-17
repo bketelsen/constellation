@@ -980,6 +980,10 @@ func (j *DecideProjectProposal) UnmarshalJSON(value []byte) error {
 type DecideTap struct {
 	// As in RetryDelivery.
 	ChangeID events.Ulid `json:"changeId"`
+
+	// The level on the card. To approve a merge it is needed, and the Hub refuses
+	// when the level is a stricter one now.
+	Level *string `json:"level,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -995,6 +999,11 @@ func (j *DecideTap) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := jsonint.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.Level != nil {
+		if matched, _ := regexp.MatchString(`^L[1-4]$`, string(*plain.Level)); !matched {
+			return fmt.Errorf("field %s pattern match: must match %s", "Level", `^L[1-4]$`)
+		}
 	}
 	*j = DecideTap(plain)
 	return nil

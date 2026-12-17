@@ -3,27 +3,41 @@ import { test } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Tap } from "@constellation/schema/api";
 import { Chat } from "../src/chat.ts";
 import { Taps } from "../src/taps.ts";
 import { Fake } from "./fake.ts";
 
-const one = { id: "01M9Z5WDFDYFVJEA317RDF5AG3", kind: "merge", repo: "acme/web", base: "main", pull: 7, title: "fix: x", head: "a".repeat(40), author: "chief", createdAt: "2026-12-16T12:00:00Z", state: "open" };
+const one: Tap = { id: "01M9Z5WDFDYFVJEA317RDF5AG3", kind: "merge", repo: "acme/web", base: "main", pull: 7, title: "fix: x", head: "a".repeat(40), author: "chief", createdAt: "2026-12-16T12:00:00Z", state: "open" };
 const conversation = "11111111-1111-4111-8111-111111111111";
 
 test("a conversation hears once of what the owner has decided", async () => {
-  let taps: object[] = [one];
+  let taps: Tap[] = [one];
   const said: string[] = [];
   let free = false;
   const watch = new Taps({ url: "http://hub", token: "x", fetch: async () => new Response(JSON.stringify({ taps })) }, (id, text) => (free && said.push(`${id} ${text}`), free));
-  watch.watch(conversation, one.id);
+  watch.watch(conversation, one);
   await watch.look();
+  watch.watch("another", one);
   taps = [{ ...one, state: "done", decidedBy: "phone", decidedAt: "2026-12-16T12:01:00Z" }];
   await watch.look(); // it works in another conversation
   assert.deepEqual(said, []);
   free = true;
   await watch.look();
   await watch.look();
-  assert.deepEqual(said, [`${conversation} The owner tapped yes, and it is done: the merge of acme/web#7, "fix: x", commit aaaaaaaaaaaa.`]);
+  const outcome = 'The owner tapped yes, and it is done: the merge of acme/web#7, "fix: x", commit aaaaaaaaaaaa.';
+  assert.deepEqual(said, [`${conversation} ${outcome}`, `another ${outcome}`]);
+
+  // Its own newer request says nothing about the old one, and that of another conversation does.
+  said.length = 0;
+  const [two, three] = [{ ...one, id: "01M9Z5WDFDYFVJEA317RDF5AG4" }, { ...one, id: "01M9Z5WDFDYFVJEA317RDF5AG5" }];
+  watch.watch(conversation, one);
+  watch.watch(conversation, two);
+  watch.watch("another", three);
+  taps = [three];
+  await watch.look();
+  assert.equal(said.length, 1);
+  assert.match(said[0]!, new RegExp(`^${conversation} Nobody has decided this, [^]*acme/web#7`));
   watch.close();
 });
 

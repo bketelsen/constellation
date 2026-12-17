@@ -2,6 +2,7 @@
 // CHIEF_HOME, its folder; CHIEF_SOCKET, where the Hub reaches it; CHIEF_MODEL; CHIEF_CLAUDE, the program of Claude Code; CHIEF_HUB, the address of
 // the Hub; and CHIEF_TOKEN, what "hubd token chief" has printed.
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
+import type { Tap } from "@constellation/schema/api";
 import { claude } from "./agent.ts";
 import { Chat } from "./chat.ts";
 import { install, signIns } from "./github.ts";
@@ -29,7 +30,7 @@ const chat = new Chat({
   folder: `${home}/conversations`,
   model: process.env.CHIEF_MODEL || "opus",
   now: () => new Date(),
-  start: (start) => claude(start, { folder, job, log, ...(program ? { claude: program } : {}), ...(hub ? { hub, asked: (conversation: string, tap: string) => taps?.watch(conversation, tap), env: install(`${home}/bin`, socket, hub, process.env) } : {}) }),
+  start: (start) => claude(start, { folder, job, log, ...(program ? { claude: program } : {}), ...(hub ? { hub, asked: (conversation: string, tap: Tap) => taps?.watch(conversation, tap), env: install(`${home}/bin`, socket, hub, process.env) } : {}) }),
   log,
 });
 const taps = hub && new Taps(hub, (conversation, text) => chat.note(conversation, text));

@@ -572,7 +572,7 @@ What the [chief](chief-session.md#what-needs-a-tap) has asked the owner for. Onl
 | `POST /v1/taps` with a `NewTap` | the token of the kind `chief` | 200 with the `Tap`, also when the same one waits already. Nothing has happened then. 400 or 409: it cannot be asked for, with the reason. 404: the Hub was started without `-deliveries` |
 | `GET /v1/taps` | a paired browser or that token | 200 with a `TapList`: those that wait, and those decided in the last 24 hours |
 | `GET /v1/taps/{tap}` | the same | 200 with a `TapPage`, the card: what GitHub says now, and why it cannot be done when it cannot. 404: there is none. 502: GitHub cannot be asked |
-| `POST /v1/taps/{tap}/approve` with a `DecideTap` | a paired browser | 200 with the `TapPage`: it is done. 403: a token. 409: it cannot be done now, with the reason, or was decided already. 500: the Hub cannot tell whether it is done |
+| `POST /v1/taps/{tap}/approve` with a `DecideTap`, for a merge with the `level` on the card | a paired browser | 200 with the `TapPage`: it is done. 403: a token. 409: it cannot be done now, with the reason, or was decided already. 500: the Hub cannot tell whether it is done |
 | `POST /v1/taps/{tap}/reject` with the same | a paired browser | 200 with the `TapPage`: nothing was done. 403 and 409 as above |
 
 - The [id of a change](#deliveries-in-the-api) has the same rules here.

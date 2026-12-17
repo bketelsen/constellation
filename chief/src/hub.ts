@@ -100,7 +100,7 @@ const number = z.number().int().positive().describe("Number of the issue");
 const digest = z.string().describe("The digest that read_issue gave. The Hub refuses when the issue has changed since");
 
 /** asked hears of each thing that the owner has to tap. */
-export function tools(hub: Hub, clock: () => Date, asked: (tap: string) => void = () => {}): SdkMcpToolDefinition<any>[] {
+export function tools(hub: Hub, clock: () => Date, asked: (tap: Tap) => void = () => {}): SdkMcpToolDefinition<any>[] {
   const answer = async (what: Promise<string>) => {
     try {
       return { content: [{ type: "text" as const, text: await what }] };
@@ -112,8 +112,7 @@ export function tools(hub: Hub, clock: () => Date, asked: (tap: string) => void 
   const post = (path: string, body: object = {}) => answer(ask(hub, "POST", path, { ...body, changeId: ulid(clock().getTime()) }));
   const tap = (body: object) =>
     answer(ask(hub, "POST", "/v1/taps", { ...body, changeId: ulid(clock().getTime()) }).then((text) => {
-      const { id } = JSON.parse(text) as Tap;
-      asked(id);
+      asked(JSON.parse(text) as Tap);
       return `A card waits for the owner in this chat and on the home page. Nothing has happened yet. You get a message when they have decided, so do not wait or ask again.\n${text}`;
     }));
   const reads = { annotations: { readOnlyHint: true } };
@@ -147,4 +146,4 @@ export function tools(hub: Hub, clock: () => Date, asked: (tap: string) => void 
 }
 
 /** Each session needs a server of its own. */
-export const server = (hub: Hub, clock: () => Date, asked: (tap: string) => void) => createSdkMcpServer({ name: "constellation", alwaysLoad: true, tools: tools(hub, clock, asked) });
+export const server = (hub: Hub, clock: () => Date, asked: (tap: Tap) => void) => createSdkMcpServer({ name: "constellation", alwaysLoad: true, tools: tools(hub, clock, asked) });

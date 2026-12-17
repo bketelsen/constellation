@@ -54,7 +54,7 @@ func (h *Hub) serveSetMergeRule(w http.ResponseWriter, r *http.Request, token st
 	if !readBody(w, r, wire.API, 4<<10, &body) {
 		return
 	}
-	upTo, seen := "", 0
+	upTo, seen := "", delivery.NotSeen
 	if body.UpTo != nil {
 		if body.Seen == nil {
 			http.Error(w, "to turn a rule on, the request has to say which changes the page has seen", http.StatusBadRequest)

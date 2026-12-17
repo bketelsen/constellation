@@ -282,6 +282,10 @@ export interface DecideTap {
    * As in RetryDelivery.
    */
   changeId: events.Ulid;
+  /**
+   * The level on the card. To approve a merge it is needed, and the Hub refuses when the level is a stricter one now.
+   */
+  level?: string;
 }
 /**
  * Client -> Hub, POST /v1/tasks: queue a task. It names the project; the Hub takes the spec from its registry and pins it at the first lease.

@@ -1,5 +1,6 @@
 // The session of Claude, behind what the rest of the service needs of it, so that tests can play one.
 import { getSessionInfo, query, type Query, type Options, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { Tap } from "@constellation/schema/api";
 import { type Hub, now, server } from "./hub.ts";
 
 export interface Agent extends AsyncIterable<SDKMessage> {
@@ -27,7 +28,7 @@ export interface Settings {
   /** The Hub that it operates. Without it, it only talks. */
   hub?: Hub;
   /** Hears of what a conversation has asked the owner to tap. */
-  asked?: (conversation: string, tap: string) => void;
+  asked?: (conversation: string, tap: Tap) => void;
   /** What its programs get beside the environment of the service. */
   env?: Record<string, string>;
   log(line: string): void;

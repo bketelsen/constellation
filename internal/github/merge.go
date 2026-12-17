@@ -169,7 +169,7 @@ func (a *App) Candidate(ctx context.Context, repo string, number int) (delivery.
 	case !data.Repository.Squash:
 		c.Hindrance = "the repository does not allow squash merges, so merge it at GitHub"
 	case p.review() == delivery.ReviewChanges:
-		c.Hindrance = "somebody asked for changes at GitHub"
+		c.Hindrance = "somebody who may write to the repository asked for changes at GitHub"
 	case c.Checks == delivery.ChecksFailed:
 		c.Hindrance = "a check has failed"
 	case c.Checks == delivery.ChecksRunning:

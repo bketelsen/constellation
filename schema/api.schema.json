@@ -153,7 +153,8 @@
       "additionalProperties": false,
       "required": ["changeId"],
       "properties": {
-        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." },
+        "level": { "type": "string", "pattern": "^L[1-4]$", "description": "The level on the card. To approve a merge it is needed, and the Hub refuses when the level is a stricter one now." }
       }
     },
     "NewTask": {

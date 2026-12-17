@@ -251,8 +251,11 @@ func (e *Engine) rules(ctx context.Context) (all []Rule, err error) {
 	return all, nil
 }
 
-// SetMergeRule turns the rule for a branch on, or off when upTo is empty. To turn it on takes the number
-// of its changes that the owner has seen. When it returns, the rule
+// NotSeen turns a rule off whatever it is now.
+const NotSeen = -1
+
+// SetMergeRule turns the rule for a branch on, or off when upTo is empty. It takes the number
+// of its changes that the owner has seen, which only for off can be NotSeen. When it returns, the rule
 // before it merges nothing any more. The same change again does nothing.
 func (e *Engine) SetMergeRule(ctx context.Context, repo, base, upTo string, seen int64, browser, changeID string) error {
 	e.ruling.Lock()
@@ -262,12 +265,14 @@ func (e *Engine) SetMergeRule(ctx context.Context, repo, base, upTo string, seen
 	if err != nil {
 		return err
 	}
-	if upTo != "" && !done {
+	if !done && (upTo != "" || seen != NotSeen) {
 		all, err := e.rules(ctx)
 		if err != nil {
 			return err
 		}
-		i := slices.IndexFunc(all, func(r Rule) bool { return strings.EqualFold(r.Repo, repo) && r.Base == base && len(r.Projects) > 0 })
+		i := slices.IndexFunc(all, func(r Rule) bool {
+			return strings.EqualFold(r.Repo, repo) && r.Base == base && (upTo == "" || len(r.Projects) > 0)
+		})
 		if i < 0 {
 			return ErrNoBranch
 		}

@@ -104,9 +104,10 @@ but the title of a pull request can be the chief's, or a stranger's, and stands 
 
 - **Any level** can be merged with a tap, because it is the owner who decides. The level is the stricter one of what the changed paths say and what a label asks for.
 - **Not yet:** the button is off, with the reason, while checks run or have failed, somebody asked for changes, GitHub sees a conflict or blocks the merge, or a delivery has the pull request and is not `ready`. The card asks again
-  by itself. The Hub looks at all of it once more when the tap comes.
+  by itself. A request for changes counts from somebody who may write to the repository. The Hub looks at all of it once more when the tap comes, and refuses when the level is a stricter one than on the card.
 - **Not any more:** with another commit, another base or another change of the rule, the card can only be put away. The chief can ask again.
-- **The same request again** gives the same card, and a new one for the same pull request or branch takes the place of the old one. At most 20 wait.
+- **The same request again** gives the same card, and a new one for the same pull request or branch takes the place of the old one. When another conversation did that, the one that asked first is told. At most 20 wait.
+- **One gap is left:** GitHub is told which commit to merge, and not into which branch. The Hub looks at the branch right before. Somebody who sets another base in the moment between the two gets the commit merged into that one. A merge by a rule has the same gap.
 - **A lost answer:** the page sends the same tap again, and a pull request that is merged already counts as done.
 - **The chief hears of it.** The service asks the Hub every 5 s while one waits, and tells the conversation that has asked for it, which goes on. That stands in the conversation as an event of the kind `note` and not as words of the owner. While another
   conversation works, the note waits. After a restart of the service nobody is told, but the [state of now](#what-it-knows) has what was decided in the last day.

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,12 +43,19 @@ func (h *Hub) serveNewTap(w http.ResponseWriter, r *http.Request, token store.To
 	if !readBody(w, r, wire.API, 4<<10, &body) {
 		return
 	}
-	t, err := h.newTap(r.Context(), body)
-	if err == nil {
+	// What the same request has made before counts, also when it could not be asked for any more.
+	change := store.Change{ID: string(body.ChangeID), Request: fmt.Sprintf("tap %s %s %d %s %s", body.Kind, body.Repo, deref(body.Pull), deref(body.Base), deref(body.UpTo))}
+	var t store.Tap
+	id, done, err := h.Store.ChangeMade(r.Context(), change)
+	if err == nil && done {
+		t, err = h.Store.Tap(r.Context(), id)
+	} else if err == nil {
+		t, err = h.newTap(r.Context(), body)
+	}
+	if err == nil && !done {
 		t.Author = token.Name
-		request := fmt.Sprintf("tap %s %s %d %s %s", t.Kind, t.Repo, t.Pull, t.Base, t.UpTo)
 		h.tapping.Lock()
-		t, err = h.Store.AskTap(r.Context(), t, store.Change{ID: string(body.ChangeID), Request: request})
+		t, err = h.Store.AskTap(r.Context(), t, change)
 		h.tapping.Unlock()
 	}
 	var no *delivery.Hindrance
@@ -115,6 +123,13 @@ func (h *Hub) newTap(ctx context.Context, body api.NewTap) (t store.Tap, err err
 	}
 	t.Pull, t.Title, t.Head, t.Base = *body.Pull, c.Title, c.Head, c.Base
 	return t, nil
+}
+
+func deref[T any](p *T) (v T) {
+	if p != nil {
+		v = *p
+	}
+	return v
 }
 
 func upTo(r delivery.Rule) string {
@@ -237,7 +252,7 @@ func (h *Hub) decideTap(w http.ResponseWriter, r *http.Request, token store.Toke
 	t, done, err := h.Store.TapMayChange(ctx, id, approve, changeID)
 	if err == nil && !done {
 		if approve {
-			err = h.doTap(ctx, t, token, changeID)
+			err = h.doTap(ctx, t, token, changeID, deref(body.Level))
 		}
 		if err == nil {
 			err = h.Store.DecideTap(ctx, id, approve, token.Name, changeID)
@@ -261,7 +276,7 @@ func (h *Hub) decideTap(w http.ResponseWriter, r *http.Request, token store.Toke
 	h.writeJSON(w, http.StatusOK, token, api.TapPage{Tap: tapOf(t)})
 }
 
-func (h *Hub) doTap(ctx context.Context, t store.Tap, token store.Token, changeID string) error {
+func (h *Hub) doTap(ctx context.Context, t store.Tap, token store.Token, changeID, level string) error {
 	if t.Kind == api.TapKindRule {
 		return h.Merges.SetMergeRule(ctx, t.Repo, t.Base, t.UpTo, t.Seen, token.Name, changeID)
 	}
@@ -269,6 +284,14 @@ func (h *Hub) doTap(ctx context.Context, t store.Tap, token store.Token, changeI
 		return err
 	} else if why != "" {
 		return &delivery.Hindrance{Why: why}
+	}
+	// A label, or the list of risky paths in the base, can have changed while the card was on the screen.
+	c, err := h.Merges.Look(ctx, t.Repo, t.Pull)
+	if err != nil {
+		return err
+	}
+	if c.State == delivery.PullOpen && (level == "" || c.Level < level) {
+		return &delivery.Hindrance{Why: fmt.Sprintf("its level is %s now, and the card has shown %s: look at it again", c.Level, cmp.Or(level, "none"))}
 	}
 	return h.Merges.MergeTapped(ctx, t.Repo, t.Pull, t.Base, t.Head)
 }

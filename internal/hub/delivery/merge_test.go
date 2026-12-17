@@ -479,7 +479,7 @@ func TestTheEndOfARuleWaitsForARequest(t *testing.T) {
 	ended := make(chan error, 2)
 	w.gh.merging = func() (bool, error) {
 		go func() {
-			err := w.engine.SetMergeRule(ctx, repo, "trunk", "", 0, "phone", newID())
+			err := w.engine.SetMergeRule(ctx, repo, "trunk", "", delivery.NotSeen, "phone", newID())
 			off.Store(true)
 			ended <- err
 		}()
@@ -559,6 +559,10 @@ func TestSetMergeRule(t *testing.T) {
 	}
 	if err := w.engine.SetMergeRule(ctx, repo, "trunk", "L4", 0, "phone", on); !errors.Is(err, store.ErrOtherChange) {
 		t.Errorf("the same id for another change: %v", err)
+	}
+	// Somebody who wanted to end one rule does not end another one.
+	if err := w.engine.SetMergeRule(ctx, repo, "trunk", "", 0, "phone", newID()); !errors.Is(err, delivery.ErrRuleChanged) {
+		t.Errorf("off, of an old rule: %v", err)
 	}
 	// Off counts also when the rule is off already.
 	seen, err := w.db.MergeRuleChanges(ctx, repo, "trunk")

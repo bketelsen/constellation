@@ -61,9 +61,10 @@ func TestTaps(t *testing.T) {
 		}
 		return tap, status, answer
 	}
+	shown := "L3" // the level on the card
 	decide := func(tap api.Tap, what, changeID string) (int, string) {
 		t.Helper()
-		resp := f.fromPage("POST", "/v1/taps/"+string(tap.ID)+"/"+what, `{"changeId":"`+changeID+`"}`, phone)
+		resp := f.fromPage("POST", "/v1/taps/"+string(tap.ID)+"/"+what, `{"changeId":"`+changeID+`","level":"`+shown+`"}`, phone)
 		body, err := io.ReadAll(resp.Body)
 		f.ok(err)
 		return resp.StatusCode, string(body)
@@ -138,6 +139,21 @@ func TestTaps(t *testing.T) {
 		t.Errorf("the old one: %d, merged %v", status, m.merged)
 	}
 
+	// While the card was on the screen, somebody has given it a stricter level.
+	m.pull.Level = "L1"
+	if status, answer := decide(two, "approve", id()); status != http.StatusConflict || !strings.Contains(answer, "its level is L1 now") || len(m.merged) != 0 {
+		t.Errorf("with a stricter level: %d %s", status, answer)
+	}
+	m.pull.Level = "L4" // this is no harm
+	// The request of the chief whose answer got lost gives the same card, also when the pull request is not open any more.
+	lost := `{"changeId":"` + id() + `",` + merge12 + `}`
+	_, first := f.request("POST", "/v1/taps", token, lost)
+	m.pull.State, m.pull.Hindrance = delivery.PullClosed, "it is closed"
+	if status, again := f.request("POST", "/v1/taps", token, lost); status != http.StatusOK || again != first {
+		t.Errorf("asked again after a lost answer: %d %s, want %s", status, again, first)
+	}
+	m.pull.State, m.pull.Hindrance = delivery.PullOpen, ""
+
 	// The answer of GitHub gets lost, and the page asks again with the same id.
 	change := id()
 	m.merging = errors.New("the connection broke")
@@ -204,7 +220,7 @@ func TestTaps(t *testing.T) {
 	if page := card(five); page.Now == nil || *page.Now != "L4" || page.Hindrance != nil {
 		t.Errorf("the card is %+v", page)
 	}
-	f.ok(m.SetMergeRule(t.Context(), "acme/web", "main", "", 0, "laptop", id()))
+	f.ok(m.SetMergeRule(t.Context(), "acme/web", "main", "", delivery.NotSeen, "laptop", id()))
 	if page := card(five); page.Outdated == nil {
 		t.Errorf("after another change: %+v", page)
 	}
@@ -278,7 +294,7 @@ func TestATapIsDoneInOnePiece(t *testing.T) {
 			t.Error("something came in between")
 		}
 	}
-	resp := f.fromPage("POST", "/v1/taps/"+string(tap.ID)+"/approve", `{"changeId":"`+id()+`"}`, phone)
+	resp := f.fromPage("POST", "/v1/taps/"+string(tap.ID)+"/approve", `{"changeId":"`+id()+`","level":"L3"}`, phone)
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("the tap: %d", resp.StatusCode)
 	}

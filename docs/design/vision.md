@@ -67,5 +67,7 @@ Open questions are in the [roadmap](../plans/roadmap.md#open-questions).
 
 - Decisions: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md),
   [ADR-0019](../adr/0019-run-vendor-agent-programs-beside-pi-in-a-sandbox.md),
-  [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)
+  [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md),
+  [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md) (proposed)
+- Beside it: [Stewards](stewards.md) (planned)
 - Plan: [Roadmap](../plans/roadmap.md)

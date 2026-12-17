@@ -482,3 +482,27 @@ func TestReopenLosingToAnAdmissionAfterGitHubChanged(t *testing.T) {
 		t.Fatalf("asked again: got %v, want a refusal", err)
 	}
 }
+
+// An earlier request opened the pull request again and did not store it. When the next one finds nothing to change at
+// GitHub and the store fails, the answer is still not final: asking again with the same id must stay possible.
+func TestReopenKeepsTheOutcomeUnsureOnAsking(t *testing.T) {
+	w := newWorld(t)
+	id := w.over(true)
+	w.gh.pulls[0].State = delivery.PullClosed
+	change := newID()
+	w.gh.sticks = true
+	if _, err := w.engine.Reopen(ctx, id, "Again.", change); !errors.Is(err, delivery.ErrUnsure) {
+		t.Fatalf("got %v, want an unsure outcome", err)
+	}
+	w.gh.sticks = false
+	cctx, cancel := context.WithCancel(ctx)
+	w.gh.looksAtHead = cancel
+	_, err := w.engine.Reopen(cctx, id, "Again.", change)
+	w.gh.looksAtHead = nil
+	if !errors.Is(err, delivery.ErrUnsure) {
+		t.Fatalf("got %v, want an unsure outcome", err)
+	}
+	if _, err := w.engine.Reopen(ctx, id, "Again.", change); err != nil {
+		t.Fatal(err)
+	}
+}

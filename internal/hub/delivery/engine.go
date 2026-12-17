@@ -736,7 +736,9 @@ func (e *Engine) changing(ctx context.Context, id string, c store.Change, reopen
 	}
 	m.change, m.reopen = c, reopen
 	saved, err := e.save(ctx, m)
-	if err != nil && m.github {
+	// A reopen that finds the pull request open again may follow an earlier request that opened it and failed to
+	// store: the failure of the store is not a final answer then either, and no other error of it is.
+	if err != nil && (m.github || reopen && !errors.Is(err, store.ErrOtherOpen) && !errors.Is(err, store.ErrStale)) {
 		if errors.Is(err, store.ErrOtherOpen) {
 			// Another delivery was admitted since the look. The asking again is refused for it before GitHub is
 			// touched; the pull request stays open without a label, as a cancel leaves it.

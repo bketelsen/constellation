@@ -310,6 +310,7 @@ type github struct {
 	refuses     bool     // every setting of the label
 	sticks      bool     // the label cannot be taken away
 	before      func(op string)
+	looksAtHead func()
 	look        func()                 // at each look at a pull request
 	ci          map[string]delivery.CI // what is not here has passed
 	realCI      func(ctx context.Context, repo string, number int, commit string) (delivery.CI, error)
@@ -465,6 +466,9 @@ func (g *github) HideReady(_ context.Context, _ string, number int) error {
 func (g *github) Head(_ context.Context, _, branch string) (string, error) {
 	if g.down {
 		return "", errDown
+	}
+	if g.looksAtHead != nil {
+		g.looksAtHead()
 	}
 	if g.hidden {
 		return g.old, nil

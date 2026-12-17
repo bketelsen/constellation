@@ -293,7 +293,7 @@ func (h *Hub) doTap(ctx context.Context, t store.Tap, token store.Token, changeI
 	if c.State == delivery.PullOpen && (level == "" || c.Level < level) {
 		return &delivery.Hindrance{Why: fmt.Sprintf("its level is %s now, and the card has shown %s: look at it again", c.Level, cmp.Or(level, "none"))}
 	}
-	return h.Merges.MergeTapped(ctx, t.Repo, t.Pull, t.Base, t.Head)
+	return h.Merges.MergeTapped(ctx, t.Repo, t.Pull, t.Base, t.Head, t.Title)
 }
 
 func tapsOf(all []store.Tap) (out []api.Tap) {

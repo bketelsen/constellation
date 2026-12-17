@@ -13,9 +13,10 @@ const conversation = "11111111-1111-4111-8111-111111111111";
 
 test("a conversation hears once of what the owner has decided", async () => {
   let taps: Tap[] = [one];
+  let old: Tap | undefined;
   const said: string[] = [];
   let free = false;
-  const watch = new Taps({ url: "http://hub", token: "x", fetch: async () => new Response(JSON.stringify({ taps })) }, (id, text) => (free && said.push(`${id} ${text}`), free));
+  const watch = new Taps({ url: "http://hub", token: "x", fetch: async (url) => (String(url).endsWith("/taps") ? new Response(JSON.stringify({ taps })) : old ? new Response(JSON.stringify({ tap: old })) : new Response("there is none", { status: 404 })) }, (id, text) => (free && said.push(`${id} ${text}`), free));
   watch.watch(conversation, one);
   await watch.look();
   watch.watch("another", one);
@@ -38,6 +39,13 @@ test("a conversation hears once of what the owner has decided", async () => {
   await watch.look();
   assert.equal(said.length, 1);
   assert.match(said[0]!, new RegExp(`^${conversation} Nobody has decided this, [^]*acme/web#7`));
+
+  // One that was decided so long ago that the list does not have it.
+  said.length = 0;
+  watch.watch(conversation, one);
+  [taps, old] = [[], { ...one, state: "rejected", decidedBy: "phone", decidedAt: "2026-12-16T12:01:00Z" }];
+  await watch.look();
+  assert.match(said[0]!, /The owner said no/);
   watch.close();
 });
 

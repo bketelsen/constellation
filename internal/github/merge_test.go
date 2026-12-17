@@ -232,7 +232,13 @@ func tappable(change obj) func(string, obj) any {
 
 func TestMergeTapped(t *testing.T) {
 	s, app := newServer(t)
-	s.answers[mergePath] = answer{200, nil, obj{"merged": true}}
+	s.answers[mergePath] = func(_ map[string][]string, in obj) answer {
+		want := obj{"sha": sha, "merge_method": "squash", "commit_title": "fix: x (#4)", "commit_message": "https://github.com/" + repo + "/pull/4"}
+		if !maps.Equal(in, want) {
+			t.Errorf("asked for %v", in)
+		}
+		return answer{200, nil, obj{"merged": true}}
+	}
 	s.graph = tappable(nil)
 	want := delivery.Candidate{Title: "fix: x", By: "bob", State: delivery.PullOpen, Base: "main", Head: sha, Files: 3, Additions: 10, Removed: 2, Checks: delivery.ChecksPassed, Level: "L2"}
 	if got, err := app.Candidate(ctx, repo, 4); err != nil || got != want {
@@ -266,7 +272,7 @@ func TestMergeTapped(t *testing.T) {
 	} {
 		s.graph = tappable(c.change)
 		before := s.count(mergePath)
-		hindered(t, name, app.MergeTapped(ctx, repo, 4, "main", sha), c.why, c.stays)
+		hindered(t, name, app.MergeTapped(ctx, repo, 4, "main", sha, "fix: x"), c.why, c.stays)
 		if asked := s.count(mergePath) > before; asked != (c.why == "") {
 			t.Errorf("%s: asked %t", name, asked)
 		}
@@ -274,11 +280,11 @@ func TestMergeTapped(t *testing.T) {
 	// The answer to the request before got lost.
 	s.graph = tappable(obj{"state": "MERGED"})
 	before := s.count(mergePath)
-	if err := app.MergeTapped(ctx, repo, 4, "main", sha); err != nil || s.count(mergePath) != before {
+	if err := app.MergeTapped(ctx, repo, 4, "main", sha, "fix: x"); err != nil || s.count(mergePath) != before {
 		t.Errorf("merged before: %v", err)
 	}
 	// GitHub has the last word, such as for a changed workflow.
 	s.graph = tappable(nil)
 	s.answers[mergePath] = answer{403, nil, obj{"message": "refusing to allow a GitHub App to update workflow"}}
-	hindered(t, "refused", app.MergeTapped(ctx, repo, 4, "main", sha), "update workflow", true)
+	hindered(t, "refused", app.MergeTapped(ctx, repo, 4, "main", sha, "fix: x"), "update workflow", true)
 }

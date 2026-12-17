@@ -73,7 +73,8 @@ export function TapCard({ tap, now, actions }: { tap: Tap; now: Now; actions: Ac
       {page?.hindrance && <p className="notice">{page.outdated ? "This cannot be done any more" : "Not yet"}: {clean(page.hindrance)}.</p>}
       {away && <p className="notice">What GitHub says of it cannot be read now.</p>}
       <p>
-        {!page?.outdated && <><button type="button" disabled={sends || !may} onClick={() => decide("approve")}>{tap.kind === "merge" ? "Merge" : tap.upTo ? "Turn it on" : "Turn it off"}</button>{" "}</>}
+        {/* A button with another level is another button, so a finger that is down already does not tap it. */}
+        {!page?.outdated && <><button key={pull?.level ?? page?.now} type="button" disabled={sends || !may} onClick={() => decide("approve")}>{tap.kind === "merge" ? "Merge" : tap.upTo ? "Turn it on" : "Turn it off"}</button>{" "}</>}
         <button type="button" className="plain" disabled={sends} onClick={() => decide("reject")}>{page?.outdated ? "Put it away" : "No"}</button>
       </p>
       <p className="quiet">Asked for by the chief, <Time at={tap.createdAt} now={now} />.</p>

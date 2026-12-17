@@ -109,7 +109,7 @@ type Merges interface {
 	MergeRules(ctx context.Context) ([]delivery.Rule, error)
 	SetMergeRule(ctx context.Context, repo, base, upTo string, seen int64, browser, changeID string) error
 	Look(ctx context.Context, repo string, number int) (delivery.Candidate, error)
-	MergeTapped(ctx context.Context, repo string, number int, base, commit string) error
+	MergeTapped(ctx context.Context, repo string, number int, base, commit, title string) error
 }
 
 // Hub runs tasks on runners. Create it with New, serve Handler and call Run.

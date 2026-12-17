@@ -183,7 +183,7 @@ func (m merges) Look(_ context.Context, _ string, number int) (delivery.Candidat
 	return delivery.Candidate{State: delivery.PullMerged, Hindrance: "it is merged already"}, nil
 }
 
-func (m merges) MergeTapped(_ context.Context, _ string, number int, _, _ string) error {
+func (m merges) MergeTapped(_ context.Context, _ string, number int, _, _, _ string) error {
 	m.at.pull(number, "", "", true, false)
 	return nil
 }

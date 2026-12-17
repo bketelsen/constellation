@@ -99,7 +99,7 @@ but the title of a pull request can be the chief's, or a stranger's, and stands 
 
 | Kind | On the card | What the tap does |
 | --- | --- | --- |
-| `merge` | the pull request, who opened it, its commit, its size, level and checks | squashes exactly this commit into its base |
+| `merge` | the pull request, who opened it, its commit, its size, level and checks | squashes exactly this commit into its base, with the title on the card and the address of the pull request as the message |
 | `rule` | the branch, what the Hub merges there now, and what from then on | sets or ends the [merge rule](deliveries.md#merging-by-a-rule) |
 
 - **Any level** can be merged with a tap, because it is the owner who decides. The level is the stricter one of what the changed paths say and what a label asks for.

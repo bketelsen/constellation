@@ -204,9 +204,9 @@ func (e *Engine) Look(ctx context.Context, repo string, number int) (Candidate, 
 }
 
 // MergeTapped merges a commit that the owner has just asked for. No rule has a part in it.
-func (e *Engine) MergeTapped(ctx context.Context, repo string, number int, base, commit string) error {
+func (e *Engine) MergeTapped(ctx context.Context, repo string, number int, base, commit, title string) error {
 	e.Logger.Info("the owner merges", "repo", repo, "pull", number, "commit", commit)
-	return e.GitHub.MergeTapped(ctx, repo, number, base, commit)
+	return e.GitHub.MergeTapped(ctx, repo, number, base, commit, title)
 }
 
 // MergeRules returns the branches of the projects, and the rules that hold. One that is missing merges

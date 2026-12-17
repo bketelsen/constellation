@@ -43,7 +43,7 @@ type GitHub interface {
 	// MergeTapped merges this commit of a pull request into this base, which the owner has asked for in this moment. It
 	// does nothing when it was merged already. It returns a Hindrance when it is not merged. After any other error it
 	// can be merged all the same.
-	MergeTapped(ctx context.Context, repo string, number int, base, commit string) error
+	MergeTapped(ctx context.Context, repo string, number int, base, commit, title string) error
 }
 
 // Candidate is a pull request that the owner can merge with a tap.

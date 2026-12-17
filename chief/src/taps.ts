@@ -1,6 +1,6 @@
 // What the chief has asked the owner for. When they have decided, the conversation that asked hears of it and goes on.
-import type { Tap, TapList } from "@constellation/schema/api";
-import { ask, type Hub } from "./hub.ts";
+import type { Tap, TapList, TapPage } from "@constellation/schema/api";
+import { ask, Refused, type Hub } from "./hub.ts";
 
 const pause = 5_000;
 
@@ -43,10 +43,20 @@ export class Taps {
     const { taps } = JSON.parse(await ask(this.#hub, "GET", "/v1/taps")) as TapList;
     for (const w of this.#waiting) {
       const { conversation, tap } = w;
-      const now = taps.find((t) => t.id === tap.id);
+      const now = taps.find((t) => t.id === tap.id) ?? (await this.#older(tap.id));
       if (now?.state === "open") continue;
       const text = now ? decided(now) : `Nobody has decided this, because a newer request from another conversation has taken its place: ${what(tap)}.`;
       if (this.#say(conversation, text)) this.#waiting.delete(w);
+    }
+  }
+
+  /** One that is not in the list was decided long ago, or is gone. */
+  async #older(id: string): Promise<Tap | undefined> {
+    try {
+      return (JSON.parse(await ask(this.#hub, "GET", `/v1/taps/${id}`)) as TapPage).tap;
+    } catch (error) {
+      if (error instanceof Refused && error.message.startsWith("404 ")) return undefined;
+      throw error;
     }
   }
 

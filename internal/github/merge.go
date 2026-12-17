@@ -186,8 +186,9 @@ func (a *App) Candidate(ctx context.Context, repo string, number int) (delivery.
 	return c, nil
 }
 
-// MergeTapped squashes the commit of a pull request that the owner has just asked for into its base.
-func (a *App) MergeTapped(ctx context.Context, repo string, number int, base, commit string) error {
+// MergeTapped squashes the commit of a pull request that the owner has just asked for into its base. The title is the one that they have
+// read: GitHub would take the newest words of the pull request, in which commands such as [skip ci] can stand.
+func (a *App) MergeTapped(ctx context.Context, repo string, number int, base, commit, title string) error {
 	token, err := a.merger(ctx, repo)
 	if err != nil {
 		return err
@@ -202,7 +203,8 @@ func (a *App) MergeTapped(ctx context.Context, repo string, number int, base, co
 	case c.Hindrance != "":
 		return &delivery.Hindrance{Why: c.Hindrance}
 	}
-	return a.squash(ctx, token, repo, number, map[string]any{"sha": commit, "merge_method": "squash"})
+	return a.squash(ctx, token, repo, number, map[string]any{"sha": commit, "merge_method": "squash",
+		"commit_title": fmt.Sprintf("%s (#%d)", title, number), "commit_message": fmt.Sprintf("https://github.com/%s/pull/%d", repo, number)})
 }
 
 // Merge squashes a pull request into its base. GitHub itself only makes sure that the commit is still the

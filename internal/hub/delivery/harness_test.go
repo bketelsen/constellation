@@ -456,7 +456,7 @@ func (g *github) Candidate(_ context.Context, _ string, number int) (delivery.Ca
 	return delivery.Candidate{Title: p.Title, State: p.State, Base: p.Base, Head: p.Head, Level: g.asksFor}, nil
 }
 
-func (g *github) MergeTapped(context.Context, string, int, string, string) error {
+func (g *github) MergeTapped(context.Context, string, int, string, string, string) error {
 	return errors.New("only the owner's tap does that")
 }
 

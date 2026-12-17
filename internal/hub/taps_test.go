@@ -34,8 +34,8 @@ type tapped struct {
 }
 
 func (m *tapped) Look(context.Context, string, int) (delivery.Candidate, error) { return m.pull, nil }
-func (m *tapped) MergeTapped(_ context.Context, repo string, number int, base, commit string) error {
-	m.merged = append(m.merged, fmt.Sprintf("%s %d %s %s", repo, number, base, commit[:3]))
+func (m *tapped) MergeTapped(_ context.Context, repo string, number int, base, commit, title string) error {
+	m.merged = append(m.merged, fmt.Sprintf("%s %d %s %s %s", repo, number, base, commit[:3], title))
 	if m.during != nil {
 		m.during()
 	}
@@ -144,7 +144,8 @@ func TestTaps(t *testing.T) {
 	if status, answer := decide(two, "approve", id()); status != http.StatusConflict || !strings.Contains(answer, "its level is L1 now") || len(m.merged) != 0 {
 		t.Errorf("with a stricter level: %d %s", status, answer)
 	}
-	m.pull.Level = "L4" // this is no harm
+	m.pull.Level = "L4"               // this is no harm
+	m.pull.Title = "fix: x [skip ci]" // the owner has not read this one
 	// The request of the chief whose answer got lost gives the same card, also when the pull request is not open any more.
 	lost := `{"changeId":"` + id() + `",` + merge12 + `}`
 	_, first := f.request("POST", "/v1/taps", token, lost)
@@ -175,7 +176,7 @@ func TestTaps(t *testing.T) {
 	if status, _ := decide(two, "reject", id()); status != http.StatusConflict {
 		t.Errorf("a second decision: %d", status)
 	}
-	if want := "acme/web 12 main bbb"; !slices.Equal(m.merged, []string{want, want, want}) || len(home()) != 0 {
+	if want := "acme/web 12 main bbb fix: x"; !slices.Equal(m.merged, []string{want, want, want}) || len(home()) != 0 {
 		t.Errorf("merged %v", m.merged)
 	}
 

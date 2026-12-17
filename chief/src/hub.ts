@@ -20,7 +20,7 @@ const tries = 4;
 const longest = 60_000;
 
 /** An answer of the Hub that is no success, in its words. */
-class Refused extends Error {}
+export class Refused extends Error {}
 
 /** again says whether the same request twice does the same as once. */
 export async function ask(hub: Hub, method: string, path: string, body?: object, again = true): Promise<string> {

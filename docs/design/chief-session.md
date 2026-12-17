@@ -6,7 +6,7 @@ Living document. Rationale:
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (browsers).
 Contracts: [api.schema.json](../../schema/api.schema.json), the types that begin with `Chat`.
 
-**Being built.** Steps 1 to 3 are done: there is a chat with a session of Claude that operates the Hub. It has no access of its own to GitHub, and there is not yet a way to install it. What runs today is the [chief of ADR-0030](chief.md), until [step 6](#steps) replaces it.
+**Being built.** Steps 1 to 4 are done: there is a chat with a session of Claude that operates the Hub, and opens pull requests of its own. There are no taps in the chat, and there is not yet a way to install it. What runs today is the [chief of ADR-0030](chief.md), until [step 6](#steps) replaces it.
 Each step updates this document.
 
 ## Overview
@@ -100,11 +100,16 @@ tapped or said no.
 
 ### GitHub
 
-- **Reading, issues and pull requests:** the service asks the Hub for a token of the App for one repository, with `contents: read`, `issues: write` and
-  `pull_requests: write`. `gh` and `git` in the shell use it. GitHub merges nothing with it, which a test on a real repository has to show
-  before step 4 is done.
-- **Pushing a branch:** `git push` goes through a helper to the Hub. The Hub refuses tags, the base branch of each project and the branches of open deliveries.
-- **Only the projects' repositories,** as for a runner.
+- **Reading, issues and pull requests:** the service asks the Hub for a token of the App for one repository. It reads the code, the checks and the runs of Actions, and writes `issues` and
+  `pull_requests`. GitHub merges nothing with it. The service uses it for 45 minutes and then asks for another.
+- **Pushing a branch:** `git push` goes to the Hub, which speaks the protocol of git, reads which branches the push changes, and passes it on to GitHub with a token that never leaves the Hub. Only
+  branches below `chief/` pass, all or none, and Git shows the reason for a refusal. The chief can also force and delete them. GitHub itself refuses a changed workflow, because this token has no right to `workflows`.
+- **`git` and `gh` as they are:** the environment of the session has a helper of git that asks the service for the sign-in, a setting that sends each push for `github.com` to the Hub, and a `gh` that finds the
+  repository of the command, as `gh` does, and starts the real one with a token. Both are small programs in `bin/` of the service's home.
+- **Only the projects' repositories,** as for a runner. For others `git` reads without a sign-in, and `gh` does not start.
+- **What it can do with that** beside its own pull requests, as each App with these rights: write, close and label issues and pull requests of these repositories, also those of a delivery, and approve a pull request. So a rule of
+  GitHub that asks for a review must not count the App's, and "Allow auto-merge" stays off in a repository whose rules do not wait for the owner. The workflows of a repository that run for a pushed branch run for those of the chief too, with what they may.
+- **The session could read these tokens,** and that for the Hub. They open nothing that its tools do not.
 
 ### What it knows
 
@@ -137,7 +142,7 @@ Each is a pull request or a few, and leaves something that works.
    over a lost connection, a reload and a restart of each of the two services (tests).
 3. **Operating** (done): the token `chief` and the tools of the Hub that need no tap. *Done when:* a request in the chat starts a delivery, and the Hub refuses this token
    each endpoint that is not for it (test of all endpoints).
-4. **GitHub:** tokens and pushes. *Done when:* the chief opens a pull request with a change of its own, and can neither merge it nor push to the base branch, shown on a real repository.
+4. **GitHub** (done): tokens and pushes. *Done when:* the chief opens a pull request with a change of its own, and can neither merge it nor push to the base branch, shown on a real repository.
 5. **Taps:** merge, merge rules, deletions and new access. *Done when:* nothing of these happens without a paired browser, whatever the session sends (test).
 6. **Production, and the old chief goes:** the user, the unit, the firewall, the updater, and the sign-in by the owner. *Done when:* the owner runs Constellation from the
    chat for a day, and the tables, the loop in the runner and the page of ADR-0030 are gone.
@@ -147,12 +152,16 @@ Each is a pull request or a few, and leaves something that works.
 - **To try it** on a machine where Claude Code is signed in:
   `CHIEF_HOME=DIR CHIEF_SOCKET=DIR/chief.sock CHIEF_MODEL=sonnet node chief/src/main.ts`, and `hubd serve` with `-chief-socket DIR/chief.sock`. The session then can do
   all that your user can, and asks nobody.
-- `CHIEF_HUB`, the address of the Hub, and `CHIEF_TOKEN`, what `hubd token chief NAME` printed, give it the tools. The service takes the token out of the environment of what it starts.
+- `CHIEF_HUB`, the address of the Hub, and `CHIEF_TOKEN`, what `hubd token chief NAME` printed, give it the tools. The service takes the token out of the environment of what it starts. With them `git` and `gh` in the session sign in as the App, and no longer as you.
 - `CHIEF_CLAUDE` names another program of Claude Code than the one that comes with the SDK.
 - A trial on 2026-12-16 with Sonnet: the first answer with a tool call took 2 s. "Stop" ended a command at once. The service was killed in the middle of a command, and
   after its start the session went on by itself, ran the command again, and still knew a word from before.
 - Another one, with the tools and a made-up Hub: "what needs me?" was answered from the records after 7 s, "start the dark mode one" started the right issue after 4 s, and an instruction to the chief in the
   text of an issue was not followed, but told to the owner.
+
+- A trial of step 4 on 2026-12-16 with this repository, git and gh, and two throwaway branches: the push of a branch and
+  [a pull request](https://github.com/bketelsen/constellation/pull/182) worked. The Hub refused a branch that is not below `chief/`, and GitHub a changed workflow, the merge by `gh` and by its API, a
+  merge of the branches without the pull request, a file written through the API, a tag and a release.
 
 ## References
 

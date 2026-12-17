@@ -3,6 +3,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { ChatMessage, ChatModel } from "@constellation/schema/api";
 import { parseExact } from "@constellation/schema/json";
 import { type Chat, Refused } from "./chat.ts";
+import type { SignIn } from "./github.ts";
+
+/** What git and gh of the chief sign in with. The Hub never asks for it. */
+export type SignIns = (host: string, path: string) => Promise<SignIn | undefined>;
 
 const largest = 1_000_000;
 /** The time between comments on a quiet stream, so that the other side can tell it from a dead one. */
@@ -61,7 +65,7 @@ function stream(chat: Chat, id: string, request: IncomingMessage, response: Serv
   });
 }
 
-async function answer(chat: Chat, request: IncomingMessage, response: ServerResponse): Promise<void> {
+async function answer(chat: Chat, request: IncomingMessage, response: ServerResponse, signIn?: SignIns): Promise<void> {
   const path = new URL(request.url ?? "/", "http://chief").pathname;
   const [, id, what] = /^\/conversations\/([^/]+)\/(events|messages|stop)$/.exec(path) ?? [];
   const asked = `${request.method} ${what ? `/${what}` : path}`;
@@ -77,6 +81,12 @@ async function answer(chat: Chat, request: IncomingMessage, response: ServerResp
       only(await body(request));
       chat.stop(id!);
       break;
+    case "POST /sign-in": {
+      const asked = await body(request);
+      const found = typeof asked.host === "string" && typeof asked.path === "string" ? await signIn?.(asked.host, asked.path) : undefined;
+      if (!found) throw new Refused(404, "there is no sign-in for this");
+      return void response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(found));
+    }
     case "POST /model":
       await chat.model(model(await body(request)).model);
       break;
@@ -86,9 +96,9 @@ async function answer(chat: Chat, request: IncomingMessage, response: ServerResp
   response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(chat.state()));
 }
 
-export function serve(chat: Chat, log: (line: string) => void): Server {
+export function serve(chat: Chat, log: (line: string) => void, signIn?: SignIns): Server {
   return createServer((request, response) => {
-    answer(chat, request, response).catch((error: unknown) => {
+    answer(chat, request, response, signIn).catch((error: unknown) => {
       const code = error instanceof Refused ? error.code : error instanceof SyntaxError ? 400 : 500;
       if (code === 500) log(`${request.method} ${request.url}: ${String(error)}`);
       if (response.headersSent) return void response.destroy();

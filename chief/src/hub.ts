@@ -22,7 +22,7 @@ const longest = 60_000;
 class Refused extends Error {}
 
 /** again says whether the same request twice does the same as once. */
-async function ask(hub: Hub, method: string, path: string, body?: object, again = true): Promise<string> {
+export async function ask(hub: Hub, method: string, path: string, body?: object, again = true): Promise<string> {
   const change = method !== "GET";
   for (let n = 1; ; n++) {
     let why: string;

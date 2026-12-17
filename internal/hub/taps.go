@@ -315,7 +315,7 @@ func (h *Hub) decideTap(w http.ResponseWriter, r *http.Request, token store.Toke
 
 func (h *Hub) doTap(ctx context.Context, t store.Tap, token store.Token, changeID, level string) error {
 	if t.Kind == api.TapKindNotebook {
-		return h.Store.SaveNotebook(ctx, t.Steward, t.Text, t.Seen, token.Name, store.Change{ID: changeID, Request: "notebook by tap " + t.ID})
+		return nil // DecideTap writes it
 	}
 	if t.Kind == api.TapKindRule {
 		return h.Merges.SetMergeRule(ctx, t.Repo, t.Base, t.UpTo, t.Seen, token.Name, changeID)

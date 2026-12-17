@@ -172,7 +172,8 @@ func tapMayChange(ctx context.Context, q querier, id string, approve bool, chang
 	return t, false, fmt.Errorf("%w: %s by %s", ErrTapDecided, t.Outcome, t.By)
 }
 
-// DecideTap stores that the owner has said no, or that what was asked for is done.
+// DecideTap stores that the owner has said no, or that what was asked for is done. A notebook gets its text here, so that the decision
+// and the text are there together or not at all.
 func (s *Store) DecideTap(ctx context.Context, id string, done bool, browser, changeID string) error {
 	return s.tx(ctx, func(tx *tx) error {
 		t, before, err := tapMayChange(ctx, tx, id, done, changeID)
@@ -182,6 +183,11 @@ func (s *Store) DecideTap(ctx context.Context, id string, done bool, browser, ch
 		outcome := events.TapStateStateRejected
 		if done {
 			outcome = events.TapStateStateDone
+			if t.Kind == api.TapKindNotebook {
+				if err := s.saveNotebook(ctx, tx, t.Steward, t.Text, t.Seen, browser); err != nil {
+					return err
+				}
+			}
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE taps SET outcome = ?, decided_by = ?, decided_at = ?, change_id = ? WHERE id = ?", string(outcome), browser, s.clock.Now().UnixMilli(), changeID, id); err != nil {
 			return err

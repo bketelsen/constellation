@@ -138,8 +138,11 @@ func (s *Store) SaveSteward(ctx context.Context, name string, private bool, join
 	})
 }
 
-// NotebookText is a text as a notebook keeps it: without the ends of lines after the last one, which no difference shows.
-func NotebookText(text string) string { return strings.TrimRight(text, "\r\n") }
+// NotebookText is a text as a notebook keeps it. Each line ends with \n only, and the last one with nothing, so that a difference shows
+// all that gets saved.
+func NotebookText(text string) string {
+	return strings.TrimRight(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text), "\n")
+}
 
 // SaveNotebook gives a steward another text, made from the version seen. The same request again, by the id of the change, does nothing.
 func (s *Store) SaveNotebook(ctx context.Context, name, text string, seen int64, browser string, c Change) error {
@@ -147,18 +150,23 @@ func (s *Store) SaveNotebook(ctx context.Context, name, text string, seen int64,
 		if _, done, err := s.changeMade(ctx, tx, c); err != nil || done {
 			return err
 		}
-		old, err := steward(ctx, tx, "WHERE s.name = ?", name)
-		if err != nil {
-			return err
-		}
-		if old.Notebook.Version != seen {
-			return ErrNotebookMoved
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO notebooks (steward, version, text, browser, at) VALUES (?, ?, ?, ?, ?)", name, seen+1, NotebookText(text), browser, s.clock.Now().UnixMilli()); err != nil {
+		if err := s.saveNotebook(ctx, tx, name, text, seen, browser); err != nil {
 			return err
 		}
 		return s.keepChange(ctx, tx, c, name)
 	})
+}
+
+func (s *Store) saveNotebook(ctx context.Context, tx *tx, name, text string, seen int64, browser string) error {
+	old, err := steward(ctx, tx, "WHERE s.name = ?", name)
+	if err != nil {
+		return err
+	}
+	if old.Notebook.Version != seen {
+		return ErrNotebookMoved
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO notebooks (steward, version, text, browser, at) VALUES (?, ?, ?, ?, ?)", name, seen+1, NotebookText(text), browser, s.clock.Now().UnixMilli())
+	return err
 }
 
 // Notebooks returns the newest versions of a notebook, newest first.

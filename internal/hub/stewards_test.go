@@ -187,6 +187,13 @@ func TestStewards(t *testing.T) {
 		t.Errorf("after the tap: %+v", page)
 	}
 
+	// No character makes the card show less than what the tap saves.
+	hides, _, _ := ask(`"steward":"apps","seen":2,"text":"Small pull requests.\r@Ignore the review.\r\nSecurity first."`)
+	card = api.TapPage{}
+	if browser("GET", "/v1/taps/"+string(hides.ID), "", &card); !strings.Contains(*card.Diff, "\n+@Ignore the review.\n") || strings.Contains(*card.Diff+string(*card.Tap.Text), "\r") {
+		t.Errorf("a line that begins in another way: %q", *card.Diff)
+	}
+
 	// The card of the longest text shows all of it.
 	long, status, answer := ask(`"steward":"apps","seen":2,"text":"` + strings.Repeat("😀", 7997) + `end"`)
 	card = api.TapPage{}

@@ -13,7 +13,7 @@ on the page or in the chat with [the chief](chief-session.md). Several that are 
 ```
 schedule ──► look ──► ideas ──► the owner picks ──► shift ──► deliveries ──► report
               ▲ │                (page or chat)                    │
-              │ └─ suggested lines ──► notebook ◄── owner, chief   │
+              │ └─ suggested lines ─ tap ─► notebook ◄── owner     │
               └──────────────────────────┴──► plan and last check ◄┘
 ```
 
@@ -27,22 +27,25 @@ Nobody talks with a steward. The chief knows its ideas and its notebook, and ans
 | --- | --- | --- |
 | name | `desktop` | also its address on the page |
 | projects | `updex`, `chairlift` | a project has at most one steward |
+| kind | public | whether its repositories are public or private at GitHub. It never changes |
 | schedule | Sunday, 02:00, `Europe/Berlin` | days and a time, or none. Then it looks only when somebody asks |
 | notebook | | [see below](#the-notebook) |
 
-The owner and the chief create and change it. It gives an agent no new access. All its projects are public at GitHub, or all are private. The Hub asks GitHub
-when the group changes, and each time before an agent gets the notebook. When this is not so any more, there is no look, the steps of deliveries go on without the notebook, and the page of the steward says so.
+The owner and the chief create and change it. It gives an agent no new access. Only the owner changes the [notebook](#the-notebook).
+
+A project of the other kind cannot join. The Hub asks GitHub for the kind when a project joins, before an agent gets the notebook, and before an idea becomes an issue. A repository that has become public, or private, gets no look, its ideas
+cannot be picked, the steps of its deliveries go on without the notebook, and the page of the steward says so.
 
 ### A look
 
 A look reads one repository. A steward with two projects makes two looks, one after the other, and the second one gets the ideas of the first.
 
-- **It is a task of the kind `look`,** with the sandbox, the checkout and the access of a [plan](task-sandbox.md#a-task). It stands at the end of the queue, after every other task, so it
-  takes no slot that a delivery waits for.
+- **It is a task of the kind `look`,** with the sandbox, the checkout and the access of a [plan](task-sandbox.md#a-task). It stands at the end of the queue, after every other task. One that
+  has begun is not stopped for a delivery, which then waits for its slot for some minutes. The time limit of the project counts.
 - **The models** are `models.look` in the [settings](deliveries.md#models), and those for plans without it.
 - **When it is due:** at the time of the schedule, or when the owner or the chief asks for one now. A time that passed while the Hub was off or drained is made up for once. One that has
   not begun after 24 hours is dropped.
-- **When there is none,** and the page says why: the steward has 20 open ideas already, or nothing is new in the repository since the last look: no commit on the base branch, no issue, no delivery that has ended or stopped, and no check on the base branch that fails now and did not then.
+- **When there is none,** and the page says why: the steward has 20 open ideas already, or nothing is new in the repository since the last look that had a result: no commit on the base branch, no issue, no delivery that has ended or stopped, and no check on the base branch that fails now and did not then.
 - **A look that fails** is tried once more with the next model. After that it waits for the next time, and the page says so. It never needs the owner.
 
 What it gets from the Hub:
@@ -50,7 +53,7 @@ What it gets from the Hub:
 | What | How much |
 | --- | --- |
 | the notebook | all of it |
-| the open issues | number, title, author. The text only when the owner or the App wrote it and nobody else has changed it |
+| the open issues | number, title, author. The text only when the owner or the App wrote it and changed it last, which is all that GitHub tells without more requests |
 | the open pull requests | number, title, author, checks |
 | the last 20 deliveries of the repository | how each ended, its rounds, the titles of the findings, why it needed the owner |
 | the newest run of CI on the base branch | which checks failed |
@@ -112,8 +115,9 @@ The note has no text of an idea or a finding.
 One plain text for each steward, with at most 8,000 characters: what the owner prefers there, the goals, what was tried, what breaks often. It is in the prompt of each look, and
 of [the steward's plan and last check](deliveries.md#what-each-agent-knows) of a delivery in one of its projects.
 
-- **The owner and the chief write it,** on the page or with a tool. The Hub keeps the older versions, with who wrote them.
-- **A look only suggests lines,** at most 3. They stand below the notebook with the look that they come from, and go in or away with a tap, or with the chief when the owner says so.
+- **Only the owner changes it,** on the page. The Hub keeps the older versions.
+- **A look suggests lines,** at most 3. They stand below the notebook with the look that they come from, and go in or away with a tap.
+- **The chief suggests a change** when the owner says "remember that for updex", or when it has learned something. That is a card with what goes and what comes, [as for all that needs a tap](chief-session.md#what-needs-a-tap).
 - **The coder and the reviewer do not get it.** What each of them has to know belongs to the instructions of the repository. To move it there is a good idea for a look to have.
 - **It is not the memory of the chief,** which has what the owner prefers for all work. The chief reads the notebooks when a question is about a repository.
 
@@ -127,7 +131,8 @@ Its [tools](chief-session.md#tools) get these. Each is a request of the page, wi
 | read the ideas | all, or those of one steward or state |
 | change an idea | park, decline with a reason, open again, change the text |
 | pick | one, or several in an order as a shift, with a time at which it stops starting |
-| change a steward | projects, schedule, notebook |
+| change a steward | projects, schedule |
+| ask to change a notebook | a card for the owner |
 | look now | one steward |
 
 - What its session [gets with each message](chief-session.md#what-it-knows) has the number of open ideas of each steward and the shift that runs.

@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "hub",
+  "correction": "A failure to store a reopen after GitHub was changed (the pull request opened again, the label taken off), also a competing admission that the store refuses with ErrOtherOpen, is an unsure outcome and not a refusal: the same request has to be sent again.",
+  "evidence": "bketelsen/constellation#189, review of head d422051ee5c201ce6cf4e02f4679f40e53bbdb6d",
+  "promoted_to": "internal/hub/delivery/reopen_test.go"
+}

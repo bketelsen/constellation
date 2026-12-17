@@ -277,6 +277,9 @@ type move struct {
 	try *store.MergeTry
 	// reopen says that the delivery was over and is open again with this move.
 	reopen bool
+	// github says that GitHub was changed for this move (a pull request opened again, a label taken off), so a
+	// failure to store it leaves an outcome that is not known.
+	github bool
 }
 
 // advance moves one delivery until it has to wait, and returns until when.
@@ -541,7 +544,9 @@ func (e *Engine) ReopenByChief(ctx context.Context, id, note, changeID string) (
 
 func (e *Engine) reopen(ctx context.Context, id, note, changeID string, steered bool) (store.Delivery, error) {
 	c := store.Change{ID: changeID, Request: "reopen " + id + " " + note}
+	var github bool
 	return e.changing(ctx, id, c, true, func(d store.Delivery) (*move, error) {
+		github = false
 		if d.State != events.DeliveryStateStateCancelled && d.State != events.DeliveryStateStateClosed {
 			return nil, ErrNotEnded
 		}
@@ -598,6 +603,7 @@ func (e *Engine) reopen(ctx context.Context, id, note, changeID string, steered 
 		}
 		if pull != nil && pull.State == PullClosed {
 			// Asked again after a stop right here, GitHub shows it open and nothing is done twice.
+			github = true
 			if err := e.GitHub.ReopenPull(limited, d.Approval.Repo, d.Pull); err != nil {
 				// GitHub can have done it and lost the answer: what it shows now decides.
 				again, lookErr := e.GitHub.Pull(limited, d.Approval.Repo, Branch(d), d.Pull)
@@ -613,19 +619,21 @@ func (e *Engine) reopen(ctx context.Context, id, note, changeID string, steered 
 		}
 		// The label must be off before the work starts again: a delivery that was cancelled while it was ready still has it.
 		if pull != nil && pull.Ready {
+			github = true
 			if err := e.GitHub.HideReady(limited, d.Approval.Repo, d.Pull); err != nil {
 				// The pull request is open by now, so the same request has to be sent again.
 				return nil, unsure(c, fmt.Errorf("take the label from pull request %d: %w", d.Pull, err))
 			}
 		}
 		d.Labelled = false
+		finish := func(m *move) *move { m.github = github; return m }
 		d.Findings = append(d.Findings, runner.Finding{Title: "From the owner", Detail: note})
 		d.Round, d.Tries, d.Steered = 0, 0, d.Steered || steered
 		if head == "" {
 			if strict(d.Level) && d.Plan == "" {
-				return e.start(d, runner.StepKindPlan), nil
+				return finish(e.start(d, runner.StepKindPlan)), nil
 			}
-			return e.code(d), nil
+			return finish(e.code(d)), nil
 		}
 		// The newest commit of the branch can be one that nobody reported, which is then handled as such.
 		// The head that was read above is the one to start from: a push since then is found by the next step.
@@ -637,7 +645,7 @@ func (e *Engine) reopen(ctx context.Context, id, note, changeID string, steered 
 		}
 		m := e.code(d)
 		m.results = evidence
-		return m, nil
+		return finish(m), nil
 	})
 }
 
@@ -727,7 +735,16 @@ func (e *Engine) changing(ctx context.Context, id string, c store.Change, reopen
 		return d, err
 	}
 	m.change, m.reopen = c, reopen
-	return e.save(ctx, m)
+	saved, err := e.save(ctx, m)
+	if err != nil && m.github {
+		if errors.Is(err, store.ErrOtherOpen) {
+			// Another delivery was admitted since the look. The asking again is refused for it before GitHub is
+			// touched; the pull request stays open without a label, as a cancel leaves it.
+			err = fmt.Errorf("another delivery of the issue was admitted while pull request %d was opened again: %v", saved.Pull, err)
+		}
+		err = unsure(c, err)
+	}
+	return saved, err
 }
 
 // unsure marks an error that came before the id of a change was looked up, or for a change that

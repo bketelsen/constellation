@@ -2,6 +2,6 @@
   "date": "2026-12-16",
   "scope": "internal/hub/taps.go",
   "correction": "What a tap does must be what its card has shown: the Hub compares each thing on the card that can change, the risk level, the title and the state of a rule too, with what is so when the tap comes.",
-  "evidence": "PR 184, first cross-vendor review: a merge could be approved although its level had become a stricter one, and an old card to end a merge rule ended a newer rule. Second review: GitHub took the newest words of the pull request for the message of the commit",
+  "evidence": "bketelsen/constellation#184, first cross-vendor review: a merge could be approved although its level had become a stricter one, and an old card to end a merge rule ended a newer rule. Second review: GitHub took the newest words of the pull request for the message of the commit",
   "promoted_to": "internal/hub/taps_test.go TestTaps, internal/github/merge_test.go TestMergeTapped and internal/hub/delivery/merge_test.go TestSetMergeRule"
 }

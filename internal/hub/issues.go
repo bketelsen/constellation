@@ -16,14 +16,14 @@ import (
 
 // guardIssues lets only a paired browser in. A start there is an approval by the owner, and a
 // client token can be that of an agent.
-func (h *Hub) guardIssues(next func(http.ResponseWriter, *http.Request, store.Token)) http.HandlerFunc {
+func (h *Hub) guardIssues(next func(http.ResponseWriter, *http.Request, store.Token), also ...string) http.HandlerFunc {
 	return h.guardBrowser(func(w http.ResponseWriter, r *http.Request, token store.Token) {
 		if h.Issues == nil {
 			http.Error(w, "this Hub runs no deliveries: it was started without -deliveries", http.StatusNotFound)
 			return
 		}
 		next(w, r, token)
-	})
+	}, also...)
 }
 
 // serveIssues answers with the open issues of all projects.

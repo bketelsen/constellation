@@ -251,6 +251,22 @@ func TestUpdaterTokenCommand(t *testing.T) {
 	}
 }
 
+func TestChiefTokenCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	var out strings.Builder
+	if err := run(t.Context(), []string{"token", "chief", "-db", path, "chief"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := huburl.TokenID(strings.TrimSpace(out.String()), "chief"); !ok {
+		t.Error("it printed no token of the chief")
+	}
+	for _, want := range []bool{true, false} {
+		if err := run(t.Context(), []string{"token", "revoke", "-db", path, "chief", "chief"}, io.Discard, io.Discard); (err == nil) != want {
+			t.Errorf("revoke: %v", err)
+		}
+	}
+}
+
 func TestWrongCommands(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "hub.db")
 	for _, args := range [][]string{nil, {"token"}, {"run"}, {"token", "client", "-db", db}, {"token", "updater", "-db", db}, {"serve", "-db", db, "x"},

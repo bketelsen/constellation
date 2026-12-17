@@ -13,8 +13,15 @@ import (
 // ErrNoToken is returned for a token id or name the store does not have.
 var ErrNoToken = errors.New("no such token")
 
-// KindUpdater is the kind of a token that opens only the drain.
-const KindUpdater = "updater"
+// Kinds of token with a table of their own, because tokens takes only the two that it began with.
+const (
+	// KindUpdater is the kind of a token that opens only the drain.
+	KindUpdater = "updater"
+	// KindChief is the kind of the token with which the chief's service operates the Hub.
+	KindChief = "chief"
+)
+
+var tokenTables = map[string]string{KindUpdater: "updaters", KindChief: "chiefs"}
 
 // The updaters' tokens have a table of their own: tokens takes only clients and runners, and a Hub of
 // the version before, which can still run, must not take one of these for a client's.
@@ -27,6 +34,18 @@ CREATE TABLE updaters (
   revoked_at INTEGER
 ) STRICT;
 CREATE UNIQUE INDEX updaters_name ON updaters (name) WHERE revoked_at IS NULL;`
+
+// The token of the chief's service has one for the same reason.
+const chiefsSQL = `
+CREATE TABLE chiefs (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  hash       BLOB NOT NULL,
+  created_at INTEGER NOT NULL,
+  revoked_at INTEGER
+) STRICT;
+CREATE UNIQUE INDEX chiefs_name ON chiefs (name) WHERE revoked_at IS NULL;
+`
 
 // Token is the stored side of a token: its hash, never the token.
 type Token struct {
@@ -50,8 +69,8 @@ type Trust struct {
 // AddToken stores a new token and, for a runner, its trust.
 func (s *Store) AddToken(ctx context.Context, t Token, trust *Trust) error {
 	return s.tx(ctx, func(tx *tx) error {
-		if t.Kind == KindUpdater {
-			_, err := update(ctx, tx, "INSERT INTO updaters (id, name, hash, created_at) VALUES (?, ?, ?, ?)", t.ID, t.Name, t.Hash, s.clock.Now().UnixMilli())
+		if table, ok := tokenTables[t.Kind]; ok {
+			_, err := update(ctx, tx, "INSERT INTO "+table+" (id, name, hash, created_at) VALUES (?, ?, ?, ?)", t.ID, t.Name, t.Hash, s.clock.Now().UnixMilli())
 			return err
 		}
 		_, err := update(ctx, tx, "INSERT INTO tokens (id, kind, name, hash, created_at) VALUES (?, ?, ?, ?, ?)", t.ID, t.Kind, t.Name, t.Hash, s.clock.Now().UnixMilli())
@@ -72,7 +91,8 @@ func (s *Store) Token(ctx context.Context, id string) (Token, error) {
 	t := Token{ID: id}
 	err := s.read.QueryRowContext(ctx, `SELECT kind, name, hash, revoked_at IS NOT NULL FROM tokens WHERE id = ?1
 		UNION ALL SELECT 'browser', name, hash, revoked_at IS NOT NULL FROM browsers WHERE id = ?1
-		UNION ALL SELECT 'updater', name, hash, revoked_at IS NOT NULL FROM updaters WHERE id = ?1`, id).Scan(&t.Kind, &t.Name, &t.Hash, &t.Revoked)
+		UNION ALL SELECT 'updater', name, hash, revoked_at IS NOT NULL FROM updaters WHERE id = ?1
+		UNION ALL SELECT 'chief', name, hash, revoked_at IS NOT NULL FROM chiefs WHERE id = ?1`, id).Scan(&t.Kind, &t.Name, &t.Hash, &t.Revoked)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNoToken
 	}
@@ -83,11 +103,12 @@ func (s *Store) Token(ctx context.Context, id string) (Token, error) {
 func (s *Store) Revoke(ctx context.Context, kind, name string) error {
 	return s.tx(ctx, func(tx *tx) error {
 		query := "UPDATE tokens SET revoked_at = ?1 WHERE kind = ?2 AND name = ?3 AND revoked_at IS NULL"
-		switch kind {
-		case KindBrowser:
-			query = "UPDATE browsers SET revoked_at = ?1 WHERE ?2 = 'browser' AND name = ?3 AND revoked_at IS NULL"
-		case KindUpdater:
-			query = "UPDATE updaters SET revoked_at = ?1 WHERE ?2 = 'updater' AND name = ?3 AND revoked_at IS NULL"
+		table := tokenTables[kind]
+		if kind == KindBrowser {
+			table = "browsers"
+		}
+		if table != "" {
+			query = "UPDATE " + table + " SET revoked_at = ?1 WHERE ?2 <> '' AND name = ?3 AND revoked_at IS NULL"
 		}
 		ok, err := update(ctx, tx, query, s.clock.Now().UnixMilli(), kind, name)
 		if err == nil && !ok {

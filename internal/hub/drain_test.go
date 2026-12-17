@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"slices"
@@ -256,6 +257,53 @@ func TestWhatAnUpdaterTokenOpens(t *testing.T) {
 		}
 	}
 	f.drain(http.MethodGet, client, "", http.StatusOK) // the client of that name is not revoked
+}
+
+// The chief's token operates the Hub. It opens nothing that only a tap of the owner may do, also not through an endpoint that is added later.
+func TestWhatTheChiefsTokenOpens(t *testing.T) {
+	f := start(t, hub.Limits{})
+	token, err := auth.NewChief(t.Context(), f.db, "chief")
+	f.ok(err)
+	want := []string{
+		"DELETE /v1/drain", "GET /v1/deliveries", "GET /v1/deliveries/{delivery}", "GET /v1/drain", "GET /v1/events", "GET /v1/home", "GET /v1/issues",
+		"GET /v1/issues/{project}/{issue}", "GET /v1/merge-rules", "GET /v1/project-proposals/{proposal}", "GET /v1/projects/{project}", "GET /v1/refinements/{refinement}", "GET /v1/runners",
+		"POST /v1/deliveries/{delivery}/cancel", "POST /v1/deliveries/{delivery}/first", "POST /v1/deliveries/{delivery}/retry", "POST /v1/drain",
+		"POST /v1/issues/{project}", "POST /v1/issues/{project}/{issue}/refine", "POST /v1/issues/{project}/{issue}/start", "POST /v1/projects",
+		"POST /v1/refinements/{refinement}/answer", "POST /v1/refinements/{refinement}/end", "POST /v1/refinements/{refinement}/update",
+	}
+	public := []string{"GET /app/{file}", "GET /{$}", "POST /v1/session"} // these look at no token
+	ask := func(pattern, token string) int {
+		method, path, _ := strings.Cut(pattern, " ")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel() // an event stream has no end
+		req, err := http.NewRequestWithContext(ctx, method, f.url+strings.NewReplacer("{$}", "", "{", "", "}", "").Replace(path), strings.NewReader(`{}`))
+		f.ok(err)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		f.ok(err)
+		f.ok(resp.Body.Close())
+		return resp.StatusCode
+	}
+	var opened []string
+	for _, pattern := range f.hub.Patterns() {
+		if status := ask(pattern, token); !slices.Contains(public, pattern) && status != http.StatusForbidden {
+			if status == http.StatusUnauthorized {
+				t.Errorf("%s does not know the token", pattern)
+			}
+			opened = append(opened, pattern)
+		}
+	}
+	slices.Sort(opened)
+	if !slices.Equal(opened, want) {
+		t.Errorf("it opens\n%q, want\n%q", opened, want)
+	}
+	f.ok(f.db.Revoke(t.Context(), auth.Chief, "chief"))
+	for _, pattern := range want {
+		if status := ask(pattern, token); status != http.StatusUnauthorized {
+			t.Errorf("%s with a token that was ended: %d", pattern, status)
+		}
+	}
 }
 
 // A runner's token does not open the drain.

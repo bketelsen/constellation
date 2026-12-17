@@ -91,8 +91,8 @@ func (h *Hub) door(r *http.Request) (cookie string, err error) {
 }
 
 // guardOwner lets a client token in, or a paired browser, for what both may do.
-func (h *Hub) guardOwner(next func(http.ResponseWriter, *http.Request, store.Token)) http.HandlerFunc {
-	client := h.guard(auth.Client, next)
+func (h *Hub) guardOwner(next func(http.ResponseWriter, *http.Request, store.Token), also ...string) http.HandlerFunc {
+	client := h.guard(auth.Client, next, also...)
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, local := r.Cookie(localCookie)
 		_, tailnet := r.Cookie(tailnetCookie)
@@ -116,15 +116,15 @@ func (h *Hub) guardOwner(next func(http.ResponseWriter, *http.Request, store.Tok
 	}
 }
 
-// guardBrowser lets only a paired browser in.
-func (h *Hub) guardBrowser(next func(http.ResponseWriter, *http.Request, store.Token)) http.HandlerFunc {
+// guardBrowser lets only a paired browser in, and the kinds of token in also.
+func (h *Hub) guardBrowser(next func(http.ResponseWriter, *http.Request, store.Token), also ...string) http.HandlerFunc {
 	return h.guardOwner(func(w http.ResponseWriter, r *http.Request, token store.Token) {
-		if token.Kind != auth.Browser {
+		if token.Kind != auth.Browser && !slices.Contains(also, token.Kind) {
 			http.Error(w, "only a paired browser can use this endpoint", http.StatusForbidden)
 			return
 		}
 		next(w, r, token)
-	})
+	}, also...)
 }
 
 // isJSON refuses a body that a form of another page could send.

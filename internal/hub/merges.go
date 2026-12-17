@@ -16,14 +16,14 @@ import (
 
 // guardMerges lets only a paired browser in: what the Hub may merge is the owner's to say, and a
 // client token can be that of an agent.
-func (h *Hub) guardMerges(next func(http.ResponseWriter, *http.Request, store.Token)) http.HandlerFunc {
+func (h *Hub) guardMerges(next func(http.ResponseWriter, *http.Request, store.Token), also ...string) http.HandlerFunc {
 	return h.guardBrowser(func(w http.ResponseWriter, r *http.Request, token store.Token) {
 		if h.Merges == nil {
 			http.Error(w, "this Hub runs no deliveries: it was started without -deliveries", http.StatusNotFound)
 			return
 		}
 		next(w, r, token)
-	})
+	}, also...)
 }
 
 // serveMergeRules answers with each branch that the Hub could merge into, and the rule for it.

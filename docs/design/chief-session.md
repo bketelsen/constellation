@@ -192,6 +192,8 @@ Each is a pull request or a few, and leaves something that works.
   [a pull request](https://github.com/bketelsen/constellation/pull/182) worked. The Hub refused a branch that is not below `chief/`, and GitHub a changed workflow, the merge by `gh` and by its API, a
   merge of the branches without the pull request, a file written through the API, a tag and a release.
 
+- A trial of step 5 on 2026-12-16 with Sonnet, a made-up Hub and a real browser: "merge the menu fix" made a card after 1.3 s, and the session went on by itself 1 s after the tap and said what is left. For a pull request with a
+  failed check it made the card and warned, and the button was off. Asked for a rule that merges only changes of documents, it said that no such rule exists, and did not ask for a wider one.
 - A trial of the installation on 2026-12-16 in a new Debian 13 VM, with the files of a release and without a sign-in for Claude: the service ran 11 s after its first start. Its user reached the internet and the Hub, and neither
   the VM's host nor another service in the VM, until the owner's file named the host. It read none of the Hub's files. It stopped and started with the Hub, took a new version of its files, and started without internet. The message to
   the chief was answered with the command for the sign-in.

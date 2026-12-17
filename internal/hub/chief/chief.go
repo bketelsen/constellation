@@ -94,9 +94,10 @@ type DraftState string
 
 // The states of a draft.
 const (
-	DraftWaits  DraftState = "not tapped"
-	DraftAsked  DraftState = "nobody knows yet whether GitHub has opened it"
-	DraftOpened DraftState = "opened"
+	DraftWaits   DraftState = "not tapped"
+	DraftAsked   DraftState = "nobody knows yet whether GitHub has opened it"
+	DraftRefused DraftState = "GitHub refused to open it"
+	DraftOpened  DraftState = "opened"
 )
 
 // length counts the characters of all that a message has.

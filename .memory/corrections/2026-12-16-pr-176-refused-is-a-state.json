@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "A try that was refused is not the same as none. What tells the chief about a draft names each outcome that the Hub stores.",
+  "evidence": "bketelsen/constellation#176, cross-review of head 55f2e42076e8334112ca111813035bbfa33b3506",
+  "promoted_to": "internal/hub/chief_offers_test.go"
+}

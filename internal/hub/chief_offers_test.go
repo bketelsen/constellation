@@ -152,6 +152,17 @@ func TestTheChiefPreparesANewIssue(t *testing.T) {
 	if got := card(); !got.Open || got.Unsure != nil {
 		t.Errorf("after GitHub has refused it: %+v", got)
 	}
+	draft := func(state string) {
+		t.Helper()
+		a.ask("And now?", "")
+		next := a.nextWithTools()
+		if !strings.Contains(next.Prompt, `open.","state":"`+state+`"}]`) {
+			t.Errorf("the chief does not hear that its draft is %q: %s", state, next.Prompt)
+		}
+		a.done(string(next.Run), `"status":"failed","reason":"lost","text":""`)
+		turn++
+	}
+	draft("GitHub refused to open it")
 	id := ask()
 	if got := card(); got.Open || got.Unsure != nil {
 		t.Errorf("while the Hub asks: %+v", got)
@@ -165,7 +176,7 @@ func TestTheChiefPreparesANewIssue(t *testing.T) {
 		}
 	}
 	a.done(string(next.Run), `"status":"failed","reason":"lost","text":""`)
-	turn = 1 // this one is the older of the two now
+	turn++
 	a.clock.Advance(time.Minute)
 	if got := card(); !got.Open || got.Unsure == nil || !*got.Unsure {
 		t.Errorf("when nobody knows: %+v", got)
@@ -174,13 +185,15 @@ func TestTheChiefPreparesANewIssue(t *testing.T) {
 	if got := card(); got.Open || got.Unsure != nil || *got.Number != 21 || got.Delivery != nil {
 		t.Errorf("when it is there: %+v", got)
 	}
-	a.ask("And now?", "")
-	if next = a.nextWithTools(); !strings.Contains(next.Prompt, `"state":"opened"}]`) {
-		t.Errorf("the chief does not hear that it is there: %s", next.Prompt)
-	}
-	a.done(string(next.Run), `"status":"failed","reason":"lost","text":""`)
-	turn++
+	draft("opened")
+	// The project had another repository for a while, which has an issue with the same number.
+	old := a.newID()
+	a.ok(a.db.AskNewIssue(ctx, store.NewIssue{Change: store.Change{ID: old, Request: "x"}, Offer: string(*a.chief().Turns[turn].Offers[0].ID), Project: "web", Repo: "acme/old", Browser: "phone"}))
+	a.ok(a.db.EndNewIssue(ctx, old, 21, ""))
 	d := a.moving(21)
+	if got := a.chief().Turns[turn].Offers[0]; *got.Number != 21 || got.Delivery != nil {
+		t.Errorf("the card has the delivery of another repository: %+v", got)
+	}
 	if got := card(); got.Open || *got.Number != 21 || string(*got.Delivery) != d.ID {
 		t.Errorf("after the start: %+v", got)
 	}

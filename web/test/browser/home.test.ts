@@ -816,6 +816,20 @@ test("a request in the chat becomes one issue and one delivery, whichever answer
   await prepare("And a title.", "Give the menu a title", "It has none.", "Open it again and start it");
   await newest().getByText("Nobody knows whether GitHub has opened this issue already.").waitFor({ timeout: 5_000 });
   await page.unroute("**/v1/chief");
+
+  // The issue was opened and did not start, and the project has another repository since, with an issue of this number.
+  await tell({ issue: { number: 26, title: "Of the other repository", body: "Not this one." } });
+  await page.route("**/v1/chief", async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as Chief;
+    Object.assign(json.turns[0]!.offers![0]!, { number: 26, repo: "acme/old", open: false });
+    await route.fulfill({ response, json });
+  });
+  await page.reload();
+  await newest().getByText("but the project has another repository now").waitFor({ timeout: 5_000 });
+  await newest().getByRole("link", { name: "acme/old#26" }).waitFor({ timeout: 5_000 });
+  assert.equal(await newest().getByRole("button").count(), 0);
+  await page.unroute("**/v1/chief");
   await toHome();
   await same();
 });

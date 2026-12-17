@@ -186,7 +186,7 @@ func (h *Hub) offersOf(ctx context.Context, t store.ChiefTurn) (all []api.ChiefO
 		}
 		if out.Kind == api.ChiefOfferKindStart {
 			out.Project, out.Number = new(project.Name(o.Project)), &o.Number
-			if o.Delivery, err = h.Store.DeliveryOfIssue(ctx, o.Project, o.Number, t.At); err != nil {
+			if o.Delivery, err = h.Store.DeliveryOfIssue(ctx, o.Project, "", o.Number, t.At); err != nil {
 				return nil, err
 			}
 			out.Open = o.Delivery == ""
@@ -216,7 +216,7 @@ func (h *Hub) offeredIssue(ctx context.Context, o store.ChiefOffer, out *api.Chi
 		switch {
 		case a.Number != 0:
 			out.Number, out.Unsure, out.Open = &a.Number, nil, false
-			return h.Store.DeliveryOfIssue(ctx, a.Project, a.Number, a.At)
+			return h.Store.DeliveryOfIssue(ctx, a.Project, a.Repo, a.Number, a.At)
 		case !a.Unknown():
 		case h.Clock.Now().Sub(a.At) < delivery.NewIssueTime:
 			out.Open = false // until then the Hub still looks for it
@@ -446,8 +446,11 @@ func (h *Hub) draftsOf(ctx context.Context, t store.ChiefTurn) (all []chief.NewI
 			if a.Number != 0 {
 				state = chief.DraftOpened
 				break
-			} else if a.Unknown() {
+			}
+			if a.Unknown() {
 				state = chief.DraftAsked
+			} else if state == chief.DraftWaits {
+				state = chief.DraftRefused
 			}
 		}
 		all = append(all, chief.NewIssue{Project: o.Project, Title: o.Title, Text: o.Text, State: state})

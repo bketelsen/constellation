@@ -201,9 +201,10 @@ func places(ctx context.Context, db querier) (all []place, err error) {
 }
 
 // DeliveryOfIssue returns the newest delivery of an issue that is open or was started since a time, "" when there is none.
-func (s *Store) DeliveryOfIssue(ctx context.Context, project string, issue int, since time.Time) (id string, err error) {
-	err = s.read.QueryRowContext(ctx, "SELECT id FROM deliveries WHERE project_id = ? AND issue = ? AND (waits_for <> 'nothing' OR created_at >= ?) ORDER BY ord DESC LIMIT 1",
-		project, issue, since.UnixMilli()).Scan(&id)
+// With a repository it is only one of that, because a project can get another one, which has issues with the same numbers.
+func (s *Store) DeliveryOfIssue(ctx context.Context, project, repo string, issue int, since time.Time) (id string, err error) {
+	err = s.read.QueryRowContext(ctx, "SELECT id FROM deliveries WHERE project_id = ?1 AND (?2 = '' OR repo = ?2 COLLATE NOCASE) AND issue = ?3 AND (waits_for <> 'nothing' OR created_at >= ?4) ORDER BY ord DESC LIMIT 1",
+		project, repo, issue, since.UnixMilli()).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}

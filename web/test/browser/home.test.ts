@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, test } from "node:test";
-import type { MergeRules } from "@constellation/schema/api";
+import type { Chief, IssueList, MergeRules } from "@constellation/schema/api";
 import { type Browser, type Page, chromium } from "playwright-core";
 
 const dir = mkdtempSync(join(tmpdir(), "constellation-web-"));
@@ -749,6 +749,98 @@ test("a card that the chief prepared does what the button of the other page does
   await older.getByRole("button", { name: "Show the issue" }).click();
   await older.getByText("Even more.").waitFor({ timeout: 5_000 });
   await older.getByRole("button", { name: "Start this" }).waitFor({ timeout: 5_000 });
+  await toHome();
+  await same();
+});
+
+test("a request in the chat becomes one issue and one delivery, whichever answer gets lost", async () => {
+  const button = (name: string) => newest().getByRole("button", { name, exact: true });
+  const prepare = async (question: string, title: string, text: string, tap = "Open it and start it") => {
+    await ask(question);
+    await tell({ chief: { done: "Read it and tap.", calls: [{ name: "offer_issue", args: { project: "web", title, text } }] } });
+    await button(tap).waitFor({ timeout: 5_000 });
+  };
+  /** The numbers of the issues at GitHub with this title. */
+  const issues = (title: string) =>
+    page.evaluate(async (title) => ((await (await fetch("/v1/issues")).json()) as IssueList).projects[0]!.issues.filter((i) => i.title === title).map((i) => i.number), title);
+  const started = async (title: string) => {
+    await newest().getByText("This issue has a delivery now.").waitFor({ timeout: 5_000 });
+    await newest().getByRole("link", { name: title, exact: true }).waitFor({ timeout: 5_000 });
+    assert.equal(await newest().getByRole("button").count(), 0);
+    const numbers = await issues(title);
+    assert.equal(numbers.length, 1, title);
+    stored.set(numbers[0]!, { title, state: "admitted" });
+  };
+  const long = Array.from({ length: 6 }, (_, i) => `- Line ${i + 1} of what must be true, with enough words that a phone needs two lines for it.`).join("\n");
+
+  // The owner can read all of it without scrolling inside of it, and change it. The answer of the Hub gets lost.
+  await toChief();
+  await prepare("The menu has to close on a tap.", "Close the menu", `It stays open.\n\n${long}`);
+  const text = newest().getByLabel("Text.");
+  assert.equal(await text.inputValue(), `It stays open.\n\n${long}`);
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await fits("the card of a new issue");
+  assert.ok(await text.evaluate((t) => t.scrollHeight <= t.clientHeight), "a part of the text is hidden");
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await devtools.detach();
+  assert.deepEqual(await issues("Close the menu"), []);
+  await newest().getByLabel("Title").fill(" ");
+  assert.ok(await button("Open it and start it").isDisabled());
+  await newest().getByLabel("Title").fill("Close the menu on a tap");
+  await text.fill("It stays \u202eopen\u200b.");
+  assert.equal(await text.inputValue(), "It stays \\u202eopen\\u200b.", "what the owner pastes can hide something");
+  await newest().getByLabel("Title").fill("Close the menu\u2066");
+  assert.equal(await newest().getByLabel("Title").inputValue(), "Close the menu\\u2066");
+  await newest().getByLabel("Title").fill("Close the menu on a tap");
+  await text.fill("It stays open.");
+  const sent = JSON.parse(await losing("**/v1/issues/web", () => button("Open it and start it").click()));
+  assert.deepEqual([sent.title, sent.text, sent.repo], ["Close the menu on a tap", "It stays open.", "acme/web"]);
+  await started("Close the menu on a tap");
+
+  // The answer of GitHub to the Hub gets lost.
+  await prepare("And it needs a shadow.", "Give the menu a shadow", "It has none.");
+  await tell({ lose: true });
+  await button("Open it and start it").click();
+  await newest().getByText("The Hub has not answered yet.").waitFor({ timeout: 5_000 });
+  await page.clock.runFor(6_000);
+  await started("Give the menu a shadow");
+
+  // Nobody knows whether it was opened. The card says so, and where to look.
+  await page.route("**/v1/chief", async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as Chief;
+    Object.assign(json.turns[0]!.offers?.[0] ?? {}, { unsure: true });
+    await route.fulfill({ response, json });
+  });
+  await prepare("And a title.", "Give the menu a title", "It has none.", "Open it again and start it");
+  await newest().getByText("Nobody knows whether GitHub has opened this issue already.").waitFor({ timeout: 5_000 });
+  await page.unroute("**/v1/chief");
+
+  // The issue was opened and did not start, and the project has another repository since, with an issue of this number.
+  await tell({ issue: { number: 26, title: "Of the other repository", body: "Not this one." } });
+  await page.route("**/v1/chief", async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as Chief;
+    Object.assign(json.turns[0]!.offers![0]!, { number: 26, repo: "acme/old", open: false });
+    await route.fulfill({ response, json });
+  });
+  await page.reload();
+  await newest().getByText("The project has another repository now").waitFor({ timeout: 5_000 });
+  await newest().getByRole("link", { name: "acme/old#26" }).waitFor({ timeout: 5_000 });
+  assert.equal(await newest().getByRole("button").count(), 0);
+  // The other repository has no issue with this number. The one that the owner has opened is there all the same.
+  await page.unroute("**/v1/chief");
+  await page.route("**/v1/chief", async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as Chief;
+    Object.assign(json.turns[0]!.offers![0]!, { number: 404, repo: "acme/old", open: false });
+    await route.fulfill({ response, json });
+  });
+  await page.reload();
+  await newest().getByText("or the project has another repository since").waitFor({ timeout: 5_000 });
+  await newest().getByRole("link", { name: "acme/old#404" }).waitFor({ timeout: 5_000 });
+  await page.unroute("**/v1/chief");
   await toHome();
   await same();
 });

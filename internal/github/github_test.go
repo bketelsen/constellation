@@ -753,3 +753,82 @@ func TestALogCanReachTheLimit(t *testing.T) {
 func failedJob(id int) obj {
 	return obj{"id": id, "name": "job", "check_suite": obj{"id": 103}, "status": "completed", "conclusion": "failure", "started_at": old}
 }
+
+// GitHub opens an issue for each request, so there is one, and only what GitHub itself refuses counts as not done.
+func TestNewIssue(t *testing.T) {
+	s, app := newServer(t)
+	const path = "POST /repos/acme/web/issues"
+	var got obj
+	s.answers[path] = func(_ map[string][]string, in map[string]any) answer {
+		got = in
+		return answer{201, nil, obj{"number": 12}}
+	}
+	asked := 0
+	note := func() error { asked++; return nil }
+	number, err := app.NewIssue(ctx, repo, "t", "b", note)
+	if err != nil || number != 12 || asked != 1 || fmt.Sprint(got) != "map[body:b title:t]" {
+		t.Errorf("%d, %v, asked %d times with %v", number, err, asked, got)
+	}
+	// A token that does not count any more is no answer about the issue.
+	s.dead = s.valid
+	if number, err := app.NewIssue(ctx, repo, "t", "b", note); err != nil || number != 12 || asked != 2 {
+		t.Errorf("after a revoked token: %d, %v, %d", number, err, asked)
+	}
+	before := s.count(path)
+	if _, err := app.NewIssue(ctx, repo, "t", "b", func() error { return errors.New("no") }); err == nil || s.count(path) != before {
+		t.Errorf("it was sent all the same: %v", err)
+	}
+	for _, c := range []struct {
+		answer  answer
+		refused bool
+	}{
+		{answer{410, nil, obj{"message": "Issues are disabled for this repo"}}, true}, {answer{422, nil, obj{"message": "Validation Failed"}}, true},
+		{answer{408, nil, obj{}}, false}, {answer{500, nil, "<html>"}, false}, {answer{502, nil, "<html>"}, false}, {answer{201, nil, "<html>"}, false}, {answer{201, nil, obj{}}, false},
+	} {
+		s.answers[path] = c.answer
+		before := s.count(path)
+		_, err := app.NewIssue(ctx, repo, "t", "b", note)
+		if h := new(*delivery.Hindrance); err == nil || errors.As(err, h) != c.refused || s.count(path) != before+1 {
+			t.Errorf("%v: %v, sent %d times", c.answer, err, s.count(path)-before)
+		}
+	}
+	s.answers[path] = answer{403, map[string]string{"Retry-After": "60"}, obj{"message": "You have exceeded a secondary rate limit"}}
+	if _, err := app.NewIssue(ctx, repo, "t", "b", note); !errors.As(err, new(*delivery.Hindrance)) {
+		t.Errorf("a limit of GitHub: %v", err)
+	}
+	was := asked
+	if _, err := app.NewIssue(ctx, repo, "t", "b", note); err == nil || errors.As(err, new(*delivery.Hindrance)) || asked != was {
+		t.Errorf("during a pause nothing is noted: %v", err)
+	}
+	if _, err := app.NewIssue(ctx, "acme/other", "t", "b", note); err == nil || asked != was {
+		t.Errorf("without the App nothing is noted: %v", err)
+	}
+}
+
+// The mark of an issue is at its end. A copy of it in a later issue, or in the middle of a text, is none.
+func TestMarkedIssue(t *testing.T) {
+	s, app := newServer(t)
+	s.graph = func(query string, _ obj) any {
+		if strings.Contains(query, "states:") {
+			t.Error("it does not look at closed issues")
+		}
+		if !strings.Contains(query, "viewerDidAuthor") {
+			t.Error("it does not ask whose issues these are")
+		}
+		return repository(obj{"issues": obj{"nodes": []obj{
+			{"number": 9, "body": "copied\n\n<!-- x -->", "viewerDidAuthor": false},
+			{"number": 8, "body": "b\r\n\r\n<!-- x -->\n", "viewerDidAuthor": true},
+			{"number": 7, "body": "<!-- x --> in the middle", "viewerDidAuthor": true},
+			// Older than the issue of the App, and changed after that was there.
+			{"number": 6, "body": "copied\n\n<!-- x -->", "viewerDidAuthor": false}}}})
+	}
+	for mark, want := range map[string]int{"<!-- x -->": 8, "<!-- y -->": 0} {
+		if got, err := app.MarkedIssue(ctx, repo, mark); err != nil || got != want {
+			t.Errorf("%s: %d, %v", mark, got, err)
+		}
+	}
+	s.graph = func(string, obj) any { return obj{"errors": []obj{{"type": "FORBIDDEN", "message": "no"}}} }
+	if _, err := app.MarkedIssue(ctx, repo, "<!-- x -->"); err == nil {
+		t.Error("an error of GitHub looks like no issue")
+	}
+}

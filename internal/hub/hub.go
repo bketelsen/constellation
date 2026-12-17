@@ -87,6 +87,7 @@ type Issues interface {
 	Issues(ctx context.Context) ([]delivery.ProjectIssues, error)
 	Issue(ctx context.Context, project string, number int) (repo string, issue delivery.OpenIssue, err error)
 	Start(ctx context.Context, s delivery.Start) (store.Delivery, error)
+	Open(ctx context.Context, n delivery.NewIssue) (store.Delivery, error)
 }
 
 // Pulls is what the home page shows of pull requests, see delivery.PullWatch.
@@ -186,6 +187,7 @@ func (h *Hub) routes(mux interface {
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/cancel", h.guardOwner(h.serveCancel))
 	mux.HandleFunc("POST /v1/deliveries/{delivery}/first", h.guardOwner(h.serveFirst))
 	mux.HandleFunc("GET /v1/issues", h.guardIssues(h.serveIssues))
+	mux.HandleFunc("POST /v1/issues/{project}", h.guardIssues(h.serveNewIssue))
 	mux.HandleFunc("GET /v1/issues/{project}/{issue}", h.guardIssues(h.serveIssue))
 	mux.HandleFunc("POST /v1/issues/{project}/{issue}/start", h.guardIssues(h.serveStart))
 	mux.HandleFunc("GET /v1/drain", h.guard(auth.Client, h.serveDrain, auth.Updater))

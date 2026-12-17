@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "A request whose outcome nobody knows is not a done one. What tells the chief about a draft needs a state of its own for it, or the chief says that an issue is there which is not.",
+  "evidence": "bketelsen/constellation#176, cross-review of head cf25640f827d6be41f4671351d96915157c80783",
+  "promoted_to": "internal/hub/chief_offers_test.go"
+}

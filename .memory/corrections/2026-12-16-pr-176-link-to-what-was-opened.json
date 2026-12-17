@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "When the Hub cannot read what it has opened, the page still has to link it by the repository where it was opened, and not say that it is gone.",
+  "evidence": "bketelsen/constellation#176, cross-review of head 28e5e66593f1e69da17881e96f764ab285afbbe1",
+  "promoted_to": "web/test/browser/home.test.ts"
+}

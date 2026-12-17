@@ -26,6 +26,7 @@ type command struct {
 		Number      int
 		Title, Body string
 	}
+	Lose bool      // GitHub opens the next new issue, and its answer gets lost
 	Pull *struct { // an open pull request at GitHub: make it, or close it
 		Number    int
 		Title, By string

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oklog/ulid/v2"
+
 	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/chief"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
@@ -184,10 +186,18 @@ func (h *Hub) offersOf(ctx context.Context, t store.ChiefTurn) (all []api.ChiefO
 		}
 		if out.Kind == api.ChiefOfferKindStart {
 			out.Project, out.Number = new(project.Name(o.Project)), &o.Number
-			if o.Delivery, err = h.Store.DeliveryOfIssue(ctx, o.Project, o.Number, t.At); err != nil {
+			if o.Repo != "" { // what was prepared before the Hub kept it has none
+				out.Repo = &o.Repo
+			}
+			if o.Delivery, err = h.Store.DeliveryOfIssue(ctx, o.Project, o.Repo, o.Number, t.At); err != nil {
 				return nil, err
 			}
 			out.Open = o.Delivery == ""
+		}
+		if out.Kind == api.ChiefOfferKindIssue {
+			if o.Delivery, err = h.offeredIssue(ctx, o, &out); err != nil {
+				return nil, err
+			}
 		}
 		if o.Delivery != "" {
 			out.Delivery = new(events.Ulid(o.Delivery))
@@ -197,12 +207,35 @@ func (h *Hub) offersOf(ctx context.Context, t store.ChiefTurn) (all []api.ChiefO
 	return all, nil
 }
 
+// offeredIssue says what has become of a new issue that the chief has prepared, and returns its delivery.
+func (h *Hub) offeredIssue(ctx context.Context, o store.ChiefOffer, out *api.ChiefOffer) (id string, err error) {
+	out.ID, out.Project, out.Repo, out.Title, out.Text = new(events.Ulid(o.ID)), new(project.Name(o.Project)), &o.Repo, &o.Title, &o.Text
+	asked, err := h.Store.NewIssues(ctx, o.ID, "")
+	if err != nil {
+		return "", err
+	}
+	out.Open = true
+	for _, a := range asked {
+		switch {
+		case a.Number != 0:
+			out.Number, out.Unsure, out.Open = &a.Number, nil, false
+			return h.Store.DeliveryOfIssue(ctx, a.Project, a.Repo, a.Number, a.At)
+		case !a.Unknown():
+		case h.Clock.Now().Sub(a.At) < delivery.NewIssueTime:
+			out.Open = false // until then the Hub still looks for it
+		default:
+			out.Unsure = new(true)
+		}
+	}
+	return "", nil
+}
+
 // settle says of each cancel and retry whether it can still be done. A retry that was prepared before the
 // delivery went on is not for where it has stopped since.
 func settle(offers []api.ChiefOffer, prepared []store.ChiefOffer, now []api.DeliverySummary) {
 	for i := range offers {
 		for _, d := range now {
-			if o := &offers[i]; o.Kind != api.ChiefOfferKindStart && o.Delivery != nil && *o.Delivery == d.ID {
+			if o := &offers[i]; (o.Kind == api.ChiefOfferKindCancel || o.Kind == api.ChiefOfferKindRetry) && o.Delivery != nil && *o.Delivery == d.ID {
 				o.Open = o.Kind == api.ChiefOfferKindCancel && d.Status.WaitsFor != events.DeliveryStateWaitsForNothing ||
 					o.Kind == api.ChiefOfferKindRetry && d.Status.WaitsFor == events.DeliveryStateWaitsForOwner && d.UpdatedAt.Equal(prepared[i].Since)
 			}
@@ -401,15 +434,46 @@ func (h *Hub) giveChief(ctx context.Context, token store.Token, turns []store.Ch
 	return out, true, nil
 }
 
+// draftsOf returns the new issues that a turn has prepared.
+func (h *Hub) draftsOf(ctx context.Context, t store.ChiefTurn) (all []chief.NewIssue, err error) {
+	for _, o := range t.Refs.Offers() {
+		if o.Kind != string(api.ChiefOfferKindIssue) {
+			continue
+		}
+		asked, err := h.Store.NewIssues(ctx, o.ID, "")
+		if err != nil {
+			return nil, err
+		}
+		state := chief.DraftWaits
+		for _, a := range asked {
+			if a.Number != 0 {
+				state = chief.DraftOpened
+				break
+			}
+			if a.Unknown() {
+				state = chief.DraftAsked
+			} else if state == chief.DraftWaits {
+				state = chief.DraftRefused
+			}
+		}
+		all = append(all, chief.NewIssue{Project: o.Project, Title: o.Title, Text: o.Text, State: state})
+	}
+	return all, nil
+}
+
 // saidBefore is the conversation before the first one of these turns, which are the newest first. It
 // has only questions with a whole answer, and names in place of the references.
 func (h *Hub) saidBefore(ctx context.Context, turns []store.ChiefTurn) (all []chief.Message, err error) {
 	var named []string
 	for i := 1; i < len(turns) && !turns[i-1].Fresh; i++ {
 		if t := turns[i]; t.State == api.ChiefTurnStateDone {
+			drafts, err := h.draftsOf(ctx, t)
+			if err != nil {
+				return nil, err
+			}
 			answer := written(t)
 			named = append(named, chief.Deliveries(answer)...)
-			all = append([]chief.Message{{By: "owner", At: t.At, Text: t.Question}, {By: "chief", At: t.Ended, Text: answer}}, all...)
+			all = append([]chief.Message{{By: "owner", At: t.At, Text: t.Question}, {By: "chief", At: t.Ended, Text: answer, NewIssues: drafts}}, all...)
 		}
 	}
 	deliveries, changes, err := h.Store.Named(ctx, named)
@@ -477,7 +541,11 @@ func prepared(o *chief.Offer) *store.ChiefOffer {
 	if o == nil {
 		return nil
 	}
-	return &store.ChiefOffer{Kind: string(o.Kind), Project: o.Project, Number: o.Number, Delivery: o.Delivery, Note: o.Note, Since: o.Since}
+	out := store.ChiefOffer{Kind: string(o.Kind), Project: o.Project, Number: o.Number, Delivery: o.Delivery, Note: o.Note, Since: o.Since, Repo: o.Repo, Title: o.Title, Text: o.Text}
+	if o.Kind == api.ChiefOfferKindIssue {
+		out.ID = ulid.Make().String()
+	}
+	return &out
 }
 
 // records is all that the tools of the chief get of the Hub. They are of one run of a runner.

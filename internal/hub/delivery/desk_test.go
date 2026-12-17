@@ -26,6 +26,42 @@ type shelf struct {
 	slow  map[string]bool // never answers
 	reads int
 	read  func() // during a read
+
+	// What was opened, with the number and the whole text, and what becomes of the next request for one.
+	opened []delivery.OpenIssue
+	next   func(open func() int) (int, error)
+	looks  int
+}
+
+func (s *shelf) NewIssue(_ context.Context, repo, title, body string, asked func() error) (int, error) {
+	if s.down[repo] {
+		return 0, errDown
+	}
+	if err := asked(); err != nil {
+		return 0, err
+	}
+	open := func() int {
+		s.opened = append(s.opened, delivery.OpenIssue{Number: 40 + len(s.opened), Title: title, Body: body})
+		return s.opened[len(s.opened)-1].Number
+	}
+	if next := s.next; next != nil {
+		s.next = nil
+		return next(open)
+	}
+	return open(), nil
+}
+
+func (s *shelf) MarkedIssue(_ context.Context, repo, mark string) (int, error) {
+	s.looks++
+	if s.down[repo] {
+		return 0, errDown
+	}
+	for _, i := range s.opened {
+		if strings.HasSuffix(i.Body, mark) {
+			return i.Number, nil
+		}
+	}
+	return 0, nil
 }
 
 func (s *shelf) OpenIssues(ctx context.Context, repo string) (issues []delivery.OpenIssue, more bool, err error) {

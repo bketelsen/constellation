@@ -99,6 +99,33 @@ type issues struct {
 	mu    sync.Mutex
 	all   []delivery.OpenIssue
 	pulls []delivery.OpenPull
+	lost  bool // the answer for the next new issue
+}
+
+func (i *issues) NewIssue(_ context.Context, _, title, body string, asked func() error) (int, error) {
+	if err := asked(); err != nil {
+		return 0, err
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	number := 100 + len(i.all)
+	i.all = append(i.all, delivery.OpenIssue{Number: number, Title: title, Body: body, By: "the App", CreatedAt: time.Now()})
+	if i.lost {
+		i.lost = false
+		return 0, errors.New("the connection was lost")
+	}
+	return number, nil
+}
+
+func (i *issues) MarkedIssue(_ context.Context, _, mark string) (int, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	for _, o := range i.all {
+		if strings.HasSuffix(o.Body, mark) {
+			return o.Number, nil
+		}
+	}
+	return 0, nil
 }
 
 func (i *issues) OpenPulls(context.Context, string) ([]delivery.OpenPull, bool, error) {
@@ -209,6 +236,11 @@ func (s *scripted) do(ctx context.Context, c command) error {
 		return s.propose(ctx, c.Propose, c.Prepare, c.Reason)
 	case c.Issue != nil:
 		s.issues.set(c.Issue.Number, c.Issue.Title, c.Issue.Body)
+		return nil
+	case c.Lose:
+		s.issues.mu.Lock()
+		s.issues.lost = true
+		s.issues.mu.Unlock()
 		return nil
 	case c.Pull != nil:
 		s.issues.pull(c.Pull.Number, c.Pull.Title, c.Pull.By, c.Pull.Closed)

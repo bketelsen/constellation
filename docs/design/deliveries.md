@@ -122,7 +122,7 @@ The other ways to `needs_owner`:
   with the session of a paired browser. This is an approval by the owner too, so a client token
   cannot do it. The page sends the digest of the repository, the title and the text that were on the screen, and
   the Hub reads the issue again: when it has changed or is closed, or the project has another
-  repository, nothing starts. The store keeps
+  repository, nothing starts. A [new issue](chief.md#a-new-issue) that the owner opens from a draft of the chief starts in the same way, with the title and the text of the request. The store keeps
   the id of the request as the key of the approval, with the name of the browser. The labels of the
   issue give the expected level at that moment. The label `ready-for-agent` is not needed and not
   set. Unlike a label, a start names the project, so it also works in a repository of more than one.

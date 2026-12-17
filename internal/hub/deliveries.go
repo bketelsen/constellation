@@ -153,7 +153,8 @@ func (h *Hub) changeDelivery(w http.ResponseWriter, r *http.Request, token store
 	id, err := change(ctx, once)
 	switch {
 	case errors.Is(err, delivery.ErrNotWaiting), errors.Is(err, delivery.ErrMovedOn), errors.Is(err, delivery.ErrNoNote), errors.Is(err, delivery.ErrEnded),
-		errors.Is(err, store.ErrStale), errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange), errors.Is(err, delivery.ErrIssueChanged):
+		errors.Is(err, store.ErrStale), errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange), errors.Is(err, delivery.ErrIssueChanged),
+		errors.Is(err, delivery.ErrNewRepo), errors.Is(err, delivery.ErrOpened), errors.Is(err, delivery.ErrOpening), errors.Is(err, delivery.ErrNobodyKnows), errors.Is(err, delivery.ErrOnlyOpened):
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	case errors.Is(err, store.ErrNoDelivery):

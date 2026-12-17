@@ -151,7 +151,10 @@ export class Actions {
     else this.#set(key, { state: "sending", text: "Sending." });
     const outcome = await perform((signal) => this.#send(open.path, open.body, signal), this.#env, late, again ? open.began : undefined);
     this.#open.delete(key);
-    if (outcome.status === "done" && ("note" in open.body || "question" in open.body)) this.#tab.removeItem(`note ${key}`);
+    if (outcome.status === "done" && ["note", "question", "offer"].some((field) => field in open.body)) {
+      this.#tab.removeItem(`note ${key}`);
+      this.#tab.removeItem(`note ${key} title`); // only a new issue has one
+    }
     this.#keep();
     this.#set(key, { state: outcome.status, text: outcome.status === "done" ? "Done." : outcome.text, turn: this.turn() });
     this.#done();

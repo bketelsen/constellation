@@ -69,7 +69,7 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
   moves nothing under a finger when it comes or goes.
 - **When the chief has changed [the order](chief.md#the-order),** a notice above "Moving" says so, with a button that puts
   the old one back.
-- The button for a new issue comes after what needs the owner.
+- The way to a new issue is [the chief](chief.md#a-new-issue): the owner asks for the work, reads the draft and taps it.
 - **When no runner is connected, or the Hub drains** ([issue
   104](https://github.com/bketelsen/constellation/issues/104)), the page says it at the top,
   because work then stands still for a reason that no single card explains.

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,6 +60,30 @@ func (a *asked) save(d *store.Delivery, state events.DeliveryStateState, waitsFo
 	saved, err := a.db.SaveDelivery(context.Background(), store.DeliveryChange{Delivery: *d})
 	a.ok(err)
 	*d = saved
+}
+
+// A start is for an issue of one repository. The project can get another one, where the issue with this number has a delivery.
+func TestAStartKeepsItsRepository(t *testing.T) {
+	a, _, run, _ := startReading(t)
+	a.call(run, "offer_start", `{"project":"web","number":8}`)
+	a.say(string(run), "Here")
+	a.done(string(run), `"status":"done","text":"Tap it."`)
+	for _, d := range a.home().Deliveries {
+		if d.Status.WaitsFor != events.DeliveryStateWaitsForNothing {
+			open, err := a.db.Delivery(context.Background(), string(d.ID))
+			a.ok(err)
+			a.save(&open, events.DeliveryStateStateCancelled, events.DeliveryStateWaitsForNothing, "")
+		}
+	}
+	p, err := a.db.Project(context.Background(), "web", 0)
+	a.ok(err)
+	p.Spec.Repo = "https://github.com/acme/new"
+	a.apply(p.Spec)
+	_, _, err = a.db.Admit(context.Background(), store.Approval{Key: "other", By: "ann", Project: "web", Repo: "acme/new", Issue: 8, Title: "Other"}, a.clock.Now().Add(time.Hour))
+	a.ok(err)
+	if got := a.chief().Turns[0].Offers[0]; !got.Open || got.Delivery != nil || *got.Repo != "acme/web" {
+		t.Errorf("the card has the delivery of another repository: %+v", got)
+	}
 }
 
 // The page gets a card only when the answer is there and the runner has got what the tool said. The card has its
@@ -116,6 +141,85 @@ func TestOffersOfTheChief(t *testing.T) {
 	a.done(string(run), `"status":"failed","reason":"lost","text":"I have"`)
 	if got := offers(); len(got) != 0 {
 		t.Errorf("of a run that failed: %+v", got)
+	}
+}
+
+// The card of a new issue has the words of the chief, and shows what has become of it on every page.
+func TestTheChiefPreparesANewIssue(t *testing.T) {
+	a, _, run, _ := startReading(t)
+	for _, title := range []string{"Close the menu", "Another thing"} {
+		a.call(run, "offer_issue", `{"project":"web","title":"`+title+`","text":"The first text."}`)
+	}
+	a.call(run, "offer_issue", `{"project":"web","title":" Close the menu","text":"It\u202e stays\r\nopen. "}`) // in place of the first one
+	a.done(string(run), `"status":"done","text":"Tap it."`)
+	turn := 0
+	card := func() api.ChiefOffer {
+		t.Helper()
+		offers := a.chief().Turns[turn].Offers
+		if len(offers) != 2 || *offers[0].Title != "Another thing" || *offers[0].ID == *offers[1].ID {
+			t.Fatalf("%+v", offers)
+		}
+		return offers[1]
+	}
+	o := card()
+	if o.Kind != "issue" || *o.Project != "web" || *o.Repo != "acme/web" || *o.Title != "Close the menu" || *o.Text != "It\\u202e stays\nopen." || !o.Open || o.Unsure != nil || o.Number != nil || o.Delivery != nil {
+		t.Fatalf("%+v", o)
+	}
+	ctx := context.Background()
+	ask := func() string {
+		t.Helper()
+		id := a.newID()
+		a.ok(a.db.AskNewIssue(ctx, store.NewIssue{Change: store.Change{ID: id, Request: "x"}, Offer: string(*o.ID), Project: "web", Repo: "acme/web", Browser: "phone"}))
+		return id
+	}
+	a.ok(a.db.EndNewIssue(ctx, ask(), 0, "GitHub refuses it"))
+	if got := card(); !got.Open || got.Unsure != nil {
+		t.Errorf("after GitHub has refused it: %+v", got)
+	}
+	draft := func(state string) {
+		t.Helper()
+		a.ask("And now?", "")
+		next := a.nextWithTools()
+		if !strings.Contains(next.Prompt, `open.","state":"`+state+`"}]`) {
+			t.Errorf("the chief does not hear that its draft is %q: %s", state, next.Prompt)
+		}
+		a.done(string(next.Run), `"status":"failed","reason":"lost","text":""`)
+		turn++
+	}
+	draft("GitHub refused to open it")
+	id := ask()
+	if got := card(); got.Open || got.Unsure != nil {
+		t.Errorf("while the Hub asks: %+v", got)
+	}
+	// The next question has the draft in its conversation.
+	a.ask("Make it shorter.", "")
+	next := a.nextWithTools()
+	for _, want := range []string{`"newIssues":[{"project":"web","title":"Another thing","text":"The first text.","state":"not tapped"},`, `stays\nopen.","state":"nobody knows yet whether GitHub has opened it"}]`} {
+		if !strings.Contains(next.Prompt, want) {
+			t.Errorf("no %s in %s", want, next.Prompt)
+		}
+	}
+	a.done(string(next.Run), `"status":"failed","reason":"lost","text":""`)
+	turn++
+	a.clock.Advance(time.Minute)
+	if got := card(); !got.Open || got.Unsure == nil || !*got.Unsure {
+		t.Errorf("when nobody knows: %+v", got)
+	}
+	a.ok(a.db.EndNewIssue(ctx, id, 21, ""))
+	if got := card(); got.Open || got.Unsure != nil || *got.Number != 21 || got.Delivery != nil {
+		t.Errorf("when it is there: %+v", got)
+	}
+	draft("opened")
+	// The project had another repository for a while, which has an issue with the same number.
+	old := a.newID()
+	a.ok(a.db.AskNewIssue(ctx, store.NewIssue{Change: store.Change{ID: old, Request: "x"}, Offer: string(*a.chief().Turns[turn].Offers[0].ID), Project: "web", Repo: "acme/old", Browser: "phone"}))
+	a.ok(a.db.EndNewIssue(ctx, old, 21, ""))
+	d := a.moving(21)
+	if got := a.chief().Turns[turn].Offers[0]; *got.Number != 21 || got.Delivery != nil {
+		t.Errorf("the card has the delivery of another repository: %+v", got)
+	}
+	if got := card(); got.Open || *got.Number != 21 || string(*got.Delivery) != d.ID {
+		t.Errorf("after the start: %+v", got)
 	}
 }
 

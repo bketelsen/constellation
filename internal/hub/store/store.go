@@ -40,7 +40,7 @@ var deliveriesSQL string
 var limitsSQL string
 
 // migrations[i] takes the database from version i to i+1.
-var migrations = []string{schemaSQL, projectsSQL, pluginsSQL, deliveriesSQL, limitsSQL, textsSQL, drainSQL, browsersSQL, kindsSQL, namesSQL, changesSQL, approvalsSQL, orderSQL, pushSQL, removalsSQL, proposalsSQL, mergesSQL, chiefSQL, updatersSQL, refsSQL, callsSQL, ordersSQL}
+var migrations = []string{schemaSQL, projectsSQL, pluginsSQL, deliveriesSQL, limitsSQL, textsSQL, drainSQL, browsersSQL, kindsSQL, namesSQL, changesSQL, approvalsSQL, orderSQL, pushSQL, removalsSQL, proposalsSQL, mergesSQL, chiefSQL, updatersSQL, refsSQL, callsSQL, ordersSQL, newIssuesSQL}
 
 // Store is the Hub's database. Its methods are safe for concurrent use.
 type Store struct {

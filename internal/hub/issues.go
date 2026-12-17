@@ -123,6 +123,18 @@ func (h *Hub) serveStart(w http.ResponseWriter, r *http.Request, token store.Tok
 	})
 }
 
+// serveNewIssue opens an issue at GitHub with the words of the owner, and starts a delivery of it.
+func (h *Hub) serveNewIssue(w http.ResponseWriter, r *http.Request, token store.Token) {
+	var n api.NewIssue
+	if !readBody(w, r, wire.API, 256<<10, &n) {
+		return
+	}
+	h.changeDelivery(w, r, token, "new issue", &n.ChangeID, func(ctx context.Context, changeID string) (string, error) {
+		d, err := h.Issues.Open(ctx, delivery.NewIssue{Project: r.PathValue("project"), Repo: n.Repo, Title: n.Title, Body: n.Text, Offer: string(n.Offer), Browser: token.Name, ChangeID: changeID})
+		return d.ID, err
+	})
+}
+
 // issueIn returns the project and the number in the path.
 func issueIn(w http.ResponseWriter, r *http.Request) (name string, number int, ok bool) {
 	number, err := strconv.Atoi(r.PathValue("issue"))

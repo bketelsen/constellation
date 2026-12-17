@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "The number of an issue means something only with its repository. A lookup by project and number can find the issue of another repository, when the project has got a new one since.",
+  "evidence": "bketelsen/constellation#176, cross-review of head 55f2e42076e8334112ca111813035bbfa33b3506",
+  "promoted_to": "internal/hub/chief_offers_test.go"
+}

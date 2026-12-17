@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "A mark in a public text proves nothing about who wrote it: everybody can read and copy it, also into an older issue. What looks for its own work at GitHub has to check the author too.",
+  "evidence": "bketelsen/constellation#176, cross-review of head 28e5e66593f1e69da17881e96f764ab285afbbe1",
+  "promoted_to": "internal/github/github_test.go"
+}

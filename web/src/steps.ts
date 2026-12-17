@@ -1,7 +1,8 @@
 // The steps of a delivery in the order of the work, and what they cost.
 import type { Delivery, DeliveryResult, DeliveryTaskRun } from "@constellation/schema/api";
 
-const names: Record<DeliveryResult["kind"], string> = {
+const names: Record<DeliveryResult["kind"] | DeliveryTaskRun["step"], string> = {
+  refine: "Refining",
   plan: "Plan",
   code: "Code",
   checks: "Checks",

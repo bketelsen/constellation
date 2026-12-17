@@ -2,13 +2,13 @@
 import { mkdirSync, readdirSync, renameSync } from "node:fs";
 import type { ChatConversation, ChatDraft, ChatEvent, ChatLimit, ChatState } from "@constellation/schema/api";
 import type { Agent, Start } from "./agent.ts";
-import { entries, limit, written } from "./events.ts";
+import { entries, limit, signedOut, written } from "./events.ts";
 import { type Entry, Journal } from "./journal.ts";
 
 /** A request that cannot be done as things are. The page shows the text. */
 export class Refused extends Error {
-  readonly code: 404 | 409;
-  constructor(code: 404 | 409, text: string) {
+  readonly code: 404 | 409 | 502;
+  constructor(code: 404 | 409 | 502, text: string) {
     super(text);
     this.code = code;
   }
@@ -30,6 +30,7 @@ export interface Reader {
 }
 
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const signIn = "Claude does not know the chief: it has not signed in yet, or the sign-in has ended. On the Hub's machine, this signs it in: sudo -u constellation-chief /usr/local/lib/constellation/chief-start sign-in";
 const fromService = (text: string) => `(From the service, not from the owner:) ${text}`;
 /** What a session reads that is opened after a turn that did not come to its end. It may not have read the words that came meanwhile. */
 function cutOff(events: ChatEvent[]): string {
@@ -157,6 +158,7 @@ export class Chat {
 
   async #listen(id: string, agent: Agent): Promise<void> {
     let why = "the session has ended";
+    let out = false;
     try {
       for await (const message of agent) {
         if (this.#open?.agent !== agent) return; // another conversation is open
@@ -168,9 +170,14 @@ export class Chat {
           this.#draft += words;
           for (const reader of this.#readers.get(id) ?? []) reader.draft(draft);
         }
-        for (const entry of entries(message)) {
+        out ||= signedOut(message);
+        for (const entry of signedOut(message) ? [] : entries(message)) {
           this.#works = id;
           this.#add(id, entry);
+        }
+        if (message.type === "result" && out) {
+          this.#ended(id, agent, "failed", signIn); // the next message opens a session that looks for the sign-in again
+          return;
         }
         if (message.type === "result") {
           const failed = message.subtype !== "success" || message.is_error;

@@ -316,10 +316,11 @@ test("what cannot be undone waits for a tap", async (t) => {
   await agent().text("It is merged.");
   await agent().result();
 
-  // A rule, which the owner does not want. They answer on the home page.
-  await ask("m2", "ask_merge_rule", { repo: "acme/web", base: "main", upTo: "L4" });
+  // A rule, which the owner does not want. They see it on the home page.
   await page.getByRole("link", { name: "← Constellation" }).click();
   await page.locator("header").getByText("Merge rules").or(page.locator(".summary")).first().waitFor({ timeout: 5_000 });
+  // It comes while the page is open and nobody touches it.
+  await ask("m2", "ask_merge_rule", { repo: "acme/web", base: "main", upTo: "L4" });
   const rule = page.getByRole("article", { name: "Merge rule of acme/web" });
   await rule.getByText("From now on the Hub merges L4 without asking you").waitFor({ timeout: 5_000 });
   await rule.getByText("Now it merges nothing by itself.").waitFor({ timeout: 5_000 });

@@ -6,8 +6,7 @@ Living document. Rationale:
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (browsers).
 Contracts: [api.schema.json](../../schema/api.schema.json), the types that begin with `Chat`.
 
-**Being built.** Steps 1 to 5 are done: there is a chat with a session of Claude that operates the Hub, opens pull requests of its own, and asks the owner for a tap. There is not yet a way to install it. What runs today is the [chief of ADR-0030](chief.md), until [step 6](#steps) replaces it.
-Each step updates this document.
+**Built, and not yet in use.** There is a chat with a session of Claude that operates the Hub, opens pull requests of its own, and asks the owner for a tap, and it [can be installed](deployment.md#the-chief-session). No production Hub has it yet. The [chief of ADR-0030](chief.md) goes when the owner has used this one, see [step 6](#steps).
 
 ## Overview
 
@@ -27,7 +26,15 @@ phone ──► Hub ── local socket ──► constellation-chief ──► 
 
 `constellation-chief` runs on the Hub's machine as the system user `constellation-chief`. It is written in TypeScript, in `chief/`, and
 keeps one session of the Agent SDK open for the conversation that goes on.
-The SDK comes from npm on this machine, because its license does not let a release of ours have it in it.
+A release has its program, the documentation and the names of the packages, in `chief.tar.gz` ([`chief/build.mjs`](../../chief/build.mjs)). The SDK comes from npm on this machine, because its license does not let a release of ours have it in it.
+
+- **At its start,** [`chief-start`](../../deploy/chief/start.sh) looks whether Node and these packages are there for this release. If not, it gets Node from nodejs.org and checks its sum, and has `npm ci` install
+  exactly the versions that were tested. That takes about 10 seconds and 560 MB. After that a start needs no internet. The version before it stays, for a step back.
+- **It stops and starts with the Hub.** The updater puts its files in place together with those of the Hub, so an update of the Hub is one of the chief, with the same step back. What the chief does in that moment is cut off, and goes on after.
+- **Its programs are in its own home,** where the session can change them. That gives the session nothing that it does not have: it already runs as this user, and what counts is refused by the Hub and the firewall.
+- **At most half of the memory** of the machine, and no swap, is for it and what it starts. A program that takes more is ended, and not the service.
+- **The disk is shared with the Hub.** One file of the chief can have at most 20 GB. Nothing limits all of them together, so the chief can fill the disk, and then the Hub can save nothing until there is room. That is accepted, because the
+  session works for the owner, who can see what it does. A volume of its own for `/var/lib/constellation-chief` prevents it.
 
 | Place | What | Who can read it |
 | --- | --- | --- |
@@ -35,8 +42,17 @@ The SDK comes from npm on this machine, because its license does not let a relea
 | `/etc/constellation/chief.env` | its token for the Hub, the model | root, which gives it to the service |
 | `/run/constellation-chief/chief.sock` | where the Hub reaches it | the chief and the Hub |
 
-The user is in no group of the Hub. It reads none of `/var/lib/constellation`, `/etc/constellation/deliveries.json` and the App's key.
-A rule of the firewall for this user lets it reach the internet and the Hub. Private addresses are closed, but for those in the settings.
+The user is in no group of the Hub. It reads none of `/var/lib/constellation`, `/etc/constellation/deliveries.json` and the App's key. The Hub's user is in the group of the chief, for the socket, and the chief's home is closed to this group.
+
+**The firewall** ([`firewall.nft`](../../deploy/chief/firewall.nft)) is a table of its own, which the service sets before each start. Without `nft` the service does not start.
+
+- This user reaches the internet, the Hub, and the name servers that the machine used when the chief was installed. Every other address of this machine and of private networks is refused.
+- Its own programs reach each other on ports from 32768 to 60999, such as a test and its server. Where a program of somebody else listens on such a port, the connection is refused when it arrives, because that program is not in the
+  service's control group.
+- The owner names more addresses in `/etc/constellation/chief.nft`.
+- A neighbour on the same network that has a public address, as many have with IPv6, counts as the internet.
+- It matches only what this user sends. The other programs of the machine do not notice it.
+- A program that removes all rules of the machine later removes these too, until the service starts again.
 
 ### The conversation
 
@@ -148,7 +164,7 @@ and pull requests lead to their pages.
 | --- | --- |
 | The service is off | The page says so, and keeps what was typed. All other pages work |
 | The limit of the plan is reached | Until when, and the message waits |
-| The sign-in for Claude has ended | That, and the command that renews it |
+| The chief is not signed in to Claude, or the sign-in has ended | That, and the command that signs it in. The next message uses the new sign-in |
 | A text of a stranger misleads the session | What it did is in the conversation and in the records, as done by the chief. Nothing of it was final |
 
 ## Steps
@@ -162,7 +178,7 @@ Each is a pull request or a few, and leaves something that works.
    each endpoint that is not for it (test of all endpoints).
 4. **GitHub** (done): tokens and pushes. *Done when:* the chief opens a pull request with a change of its own, and can neither merge it nor push to the base branch, shown on a real repository.
 5. **Taps** (done): merge, merge rules and new access. *Done when:* nothing of these happens without a paired browser, whatever the session sends (test).
-6. **Production, and the old chief goes:** the user, the unit, the firewall, the updater, and the sign-in by the owner. *Done when:* the owner runs Constellation from the
+6. **Production, and the old chief goes:** the user, the unit, the firewall and the updater (built), the sign-in by the owner, and reading the log of the Hub, which is missing until [issue 167](https://github.com/bketelsen/constellation/issues/167) is done. *Done when:* the owner runs Constellation from the
    chat for a day, and the tables, the loop in the runner and the page of ADR-0030 are gone.
 
 ## Operational notes
@@ -180,6 +196,12 @@ Each is a pull request or a few, and leaves something that works.
 - A trial of step 4 on 2026-12-16 with this repository, git and gh, and two throwaway branches: the push of a branch and
   [a pull request](https://github.com/bketelsen/constellation/pull/182) worked. The Hub refused a branch that is not below `chief/`, and GitHub a changed workflow, the merge by `gh` and by its API, a
   merge of the branches without the pull request, a file written through the API, a tag and a release.
+
+- A trial of step 5 on 2026-12-16 with Sonnet, a made-up Hub and a real browser: "merge the menu fix" made a card after 1.3 s, and the session went on by itself 1 s after the tap and said what is left. For a pull request with a
+  failed check it made the card and warned, and the button was off. Asked for a rule that merges only changes of documents, it said that no such rule exists, and did not ask for a wider one.
+- A trial of the installation on 2026-12-16 in a new Debian 13 VM, with the files of a release and without a sign-in for Claude: the service ran 11 s after its first start. Its user reached the internet and the Hub, and neither
+  the VM's host nor another service in the VM, until the owner's file named the host. It read none of the Hub's files. It stopped and started with the Hub, took a new version of its files, and started without internet. The message to
+  the chief was answered with the command for the sign-in.
 
 ## References
 

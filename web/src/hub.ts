@@ -85,7 +85,7 @@ export class Signals {
   /** Connects, if it is not connected or trying. A browser gives up for good after some errors. */
   open(): void {
     if (this.#source && this.#source.readyState !== EventSource.CLOSED) return;
-    const source = new EventSource("/v1/events?stream=delivery/*&stream=task-state/*&stream=project/*&from=end");
+    const source = new EventSource("/v1/events?stream=delivery/*&stream=task-state/*&stream=project/*&stream=tap/*&from=end");
     source.onopen = this.#opened;
     source.onmessage = this.#signal;
     this.#source = source;

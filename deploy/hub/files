@@ -7,4 +7,8 @@ gh /usr/local/lib/constellation/gh 0755
 deploy/hub/constellation-hub.service /etc/systemd/system/constellation-hub.service 0644
 deploy/updater/constellation-updater.service /etc/systemd/system/constellation-updater.service 0644
 deploy/updater/constellation-updater.timer /etc/systemd/system/constellation-updater.timer 0644
+deploy/chief/constellation-chief.service /etc/systemd/system/constellation-chief.service 0644
+deploy/chief/firewall.nft /usr/local/lib/constellation/chief.nft 0644
+deploy/chief/start.sh /usr/local/lib/constellation/chief-start 0755
+chief.tar.gz /usr/local/lib/constellation/chief.tar.gz 0644
 VERSION /usr/local/lib/constellation/VERSION 0644

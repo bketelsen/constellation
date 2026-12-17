@@ -44,7 +44,8 @@ const usage = `usage:
   hubd token client [-db FILE] NAME
   hubd token runner [-db FILE] -isolation sandbox|host [-owners A,B] [-projects A,B] [-slots N] [-chief] NAME
   hubd token updater [-db FILE] NAME
-  hubd token revoke [-db FILE] client|runner|updater|browser NAME
+  hubd token chief [-db FILE] NAME
+  hubd token revoke [-db FILE] client|runner|updater|chief|browser NAME
   hubd browser [-db FILE] [-local] NAME
   hubd project proposals [-db FILE]
   hubd project approve [-db FILE] ID
@@ -59,6 +60,8 @@ are hints for matching and are not trust.
 
 hubd token updater prints a token that can only show, start and end a drain, for the
 program updater on one machine.
+hubd token chief prints the token with which the service of the chief operates this Hub.
+It can neither merge nor approve anything.
 
 hubd browser prints a link that pairs a browser with the Hub, once and within 10
 minutes. The session that a browser of this name had before ends.
@@ -125,11 +128,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			node.Dir = filepath.Join(filepath.Dir(file), "tailnet")
 			return serve(ctx, db, *listen, node, *limits, *deliveries, *chat, *heartbeat, keep, stderr)
 		})
-	case "token client", "token updater":
-		issue := auth.NewClient
-		if command == "token updater" {
-			issue = auth.NewUpdater
-		}
+	case "token client", "token updater", "token chief":
+		issue := map[string]func(context.Context, *store.Store, string) (string, error){
+			"token client": auth.NewClient, "token updater": auth.NewUpdater, "token chief": auth.NewChief}[command]
 		return open(ctx, flags, args[2:], path, 1, func(db *store.Store) error {
 			token, err := issue(ctx, db, flags.Arg(0))
 			if err == nil {

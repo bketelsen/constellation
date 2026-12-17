@@ -171,7 +171,7 @@ func uncovered(d store.Delivery, rule store.MergeRule, level string, results []s
 	case commands.MatchString(d.PullTitle):
 		return "the title has brackets or ***, in which GitHub and others read commands such as one that skips CI"
 	case d.Steered:
-		return "a client token may have sent a note to its agents"
+		return "the chief started it, or a note for its agents may not be from the owner"
 	case gates == nil || !gates.Pass || checked == nil || !checked.Pass:
 		// Such as a commit that somebody pushed.
 		return "no coder has reported this commit with its gates"

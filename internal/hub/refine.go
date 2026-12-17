@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/bketelsen/constellation/internal/cleantext"
+	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
@@ -59,7 +60,7 @@ func (h *Hub) serveUpdate(w http.ResponseWriter, r *http.Request, token store.To
 	}
 	id := r.PathValue("refinement")
 	h.changeRefinement(w, r, token, "update", func(ctx context.Context) (string, error) {
-		return id, h.Issues.Update(ctx, delivery.Update{ID: id, Title: u.Title, Text: u.Text, Start: u.Start, Browser: token.Name, ChangeID: string(u.ChangeID)})
+		return id, h.Issues.Update(ctx, delivery.Update{ID: id, Title: u.Title, Text: u.Text, Start: u.Start, Browser: token.Name, ChangeID: string(u.ChangeID), Chief: token.Kind == auth.Chief})
 	})
 }
 

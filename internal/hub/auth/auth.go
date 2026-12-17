@@ -1,6 +1,7 @@
 // Package auth issues and checks the Hub's bearer tokens. A client token opens
 // the API, a runner token opens the runner connection, and neither does the
-// other's job. An updater token opens only the drain and the list of connected runners, which a client's does too. The Hub stores only a hash, and no error here holds a token.
+// other's job. An updater token opens only the drain and the list of connected runners, which a client's does too. A chief's
+// token opens what Hub.Handler names for it. The Hub stores only a hash, and no error here holds a token.
 package auth
 
 import (
@@ -23,6 +24,8 @@ const (
 	Runner = "runner"
 	// Updater is the kind of a token for the drain alone (docs/design/updater.md).
 	Updater = store.KindUpdater
+	// Chief is the kind of the token of the chief's service (docs/design/chief-session.md).
+	Chief = store.KindChief
 )
 
 var (
@@ -46,6 +49,12 @@ func NewClient(ctx context.Context, db *store.Store, name string) (token string,
 // NewUpdater issues a token for the drain alone. This is the only time anyone sees it.
 func NewUpdater(ctx context.Context, db *store.Store, name string) (token string, err error) {
 	_, token, err = issue(ctx, db, Updater, name, nil)
+	return token, err
+}
+
+// NewChief issues the token of the chief's service. This is the only time anyone sees it.
+func NewChief(ctx context.Context, db *store.Store, name string) (token string, err error) {
+	_, token, err = issue(ctx, db, Chief, name, nil)
 	return token, err
 }
 

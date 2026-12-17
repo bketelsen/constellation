@@ -224,6 +224,7 @@ type Update struct {
 	ID, Title, Text   string
 	Start             bool
 	Browser, ChangeID string
+	Chief             bool // as in Start
 }
 
 // Update gives an issue the words of the owner, and starts it when they want that. It changes only the issue that
@@ -294,7 +295,7 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 	}
 	// Once for this id, also when the Hub ends before the next line.
 	started, _, failed := d.Engine.Admit(ctx, store.Approval{Key: "browser:" + u.ChangeID, By: d.Engine.Owner, Browser: u.Browser,
-		Project: r.Project, Repo: repo, Issue: r.Issue, Title: u.Title, Body: body, Level: issue.Level})
+		Project: r.Project, Repo: repo, Issue: r.Issue, Title: u.Title, Body: body, Level: issue.Level, Steered: u.Chief})
 	if failed != nil && !errors.Is(failed, store.ErrWrongRepo) {
 		return fmt.Errorf("%w: %w", ErrUnsure, failed)
 	}

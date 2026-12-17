@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-16",
+  "scope": "chief",
+  "correction": "A retry without a note goes on with what was interrupted, and that can be a merge. So whoever may not merge may also not let such a delivery go on towards one.",
+  "evidence": "bketelsen/constellation#181, cross-review of head b917b38",
+  "promoted_to": "internal/hub/delivery/merge_test.go"
+}

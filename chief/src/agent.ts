@@ -1,5 +1,6 @@
 // The session of Claude, behind what the rest of the service needs of it, so that tests can play one.
 import { getSessionInfo, query, type Query, type Options, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { type Hub, now, server } from "./hub.ts";
 
 export interface Agent extends AsyncIterable<SDKMessage> {
   /** Says something to it. While it works, it reads that after the tool that runs. */
@@ -23,16 +24,25 @@ export interface Settings {
   claude?: string;
   /** What it has to know about its job, after the prompt of Claude Code. */
   job: string;
+  /** The Hub that it operates. Without it, it only talks. */
+  hub?: Hub;
   log(line: string): void;
 }
 
 /** Options of a session: all tools, and nobody is asked. What it can reach is set by its user on the machine (ADR-0035). */
 export function options(start: Start, known: boolean, settings: Settings): Options {
+  const { hub } = settings;
   return {
     ...(known ? { resume: start.id } : { sessionId: start.id }),
     model: start.model,
     cwd: settings.folder,
     ...(settings.claude ? { pathToClaudeCodeExecutable: settings.claude } : {}),
+    ...(hub
+      ? {
+          mcpServers: { constellation: server(hub, () => new Date()) },
+          hooks: { UserPromptSubmit: [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: "UserPromptSubmit" as const, additionalContext: await now(hub, () => new Date()) } })] }] },
+        }
+      : {}),
     systemPrompt: { type: "preset", preset: "claude_code", append: settings.job },
     settingSources: ["user", "project"],
     includePartialMessages: true,

@@ -1,0 +1,138 @@
+// What the chief does with the Hub: the requests of the web app, with a token of the kind "chief". The Hub decides what it opens.
+import { createSdkMcpServer, type SdkMcpToolDefinition, tool } from "@anthropic-ai/claude-agent-sdk";
+import type { Home } from "@constellation/schema/api";
+import { ulid } from "@constellation/schema/ulid";
+import { z } from "zod";
+
+export interface Hub {
+  url: string;
+  token: string;
+  /** For tests. */
+  fetch?: typeof fetch;
+  wait?: (ms: number) => Promise<void>;
+}
+
+const patience = 30_000;
+/** The Hub does a change once for its id, so the same request again only asks what came of it. */
+const tries = 4;
+/** A transcript keeps its newest part. */
+const longest = 60_000;
+
+/** An answer of the Hub that is no success, in its words. */
+class Refused extends Error {}
+
+/** again says whether the same request twice does the same as once. */
+async function ask(hub: Hub, method: string, path: string, body?: object, again = true): Promise<string> {
+  const change = method !== "GET";
+  for (let n = 1; ; n++) {
+    let why: string;
+    try {
+      const response = await (hub.fetch ?? fetch)(hub.url + path, {
+        method,
+        headers: { Authorization: `Bearer ${hub.token}`, ...(change ? { "Content-Type": "application/json" } : {}) },
+        ...(change ? { body: JSON.stringify(body ?? {}) } : {}),
+        signal: AbortSignal.timeout(patience),
+        redirect: "error",
+      });
+      const text = await response.text();
+      if (response.ok) return response.status === 202 ? `It waits for the owner's approval on the home page, and nothing has changed yet:\n${text}` : text;
+      why = `${response.status} ${text.trim()}`;
+      if (response.status !== 500) throw new Refused(why);
+    } catch (error) {
+      if (error instanceof Refused) throw error;
+      why = String(error instanceof Error ? error.message : error);
+    }
+    if (n === tries || !change || !again) throw new Error(change ? `nobody knows whether the Hub has done it, so look before you try again: ${why}` : `the Hub does not answer: ${why}`);
+    await (hub.wait ?? ((ms) => new Promise((done) => setTimeout(done, ms))))(2_000 * n);
+  }
+}
+
+/** The events of a task that are there now. The stream has no end, but the Hub is silent after the last one. */
+async function transcript(hub: Hub, task: string): Promise<string> {
+  const end = new AbortController();
+  let quiet = setTimeout(() => end.abort(), patience);
+  let text = "";
+  try {
+    const response = await (hub.fetch ?? fetch)(`${hub.url}/v1/events?stream=task/${task}`, { headers: { Authorization: `Bearer ${hub.token}` }, signal: end.signal, redirect: "error" });
+    if (!response.ok) throw new Refused(`${response.status} ${(await response.text()).trim()}`);
+    const decoder = new TextDecoder();
+    for await (const part of response.body!) {
+      text += decoder.decode(part, { stream: true });
+      if (/(^|\n):/.test(text.slice(-64))) break; // a comment comes only after all that is there
+      clearTimeout(quiet);
+      quiet = setTimeout(() => end.abort(), 1_000);
+    }
+  } catch (error) {
+    if (!end.signal.aborted || text === "") throw error;
+  } finally {
+    clearTimeout(quiet);
+    end.abort();
+  }
+  const events = text.split("\n").flatMap((line) => (line.startsWith("data: ") ? [line.slice(6)] : [])).filter((e) => !/"type":"[a-z_.]*delta"/.test(e));
+  let size = 0;
+  const from = events.findLastIndex((e) => (size += Math.min(e.length, 4_000) + 1) > longest) + 1;
+  const shown = events.slice(from).map((e) => (e.length > 4_000 ? `${e.slice(0, 4_000)}… (cut)` : e)).join("\n");
+  return shown === "" ? "this task has no transcript" : from > 0 ? `(${from} older events are left out)\n${shown}` : shown;
+}
+
+/** What is so now, which the session reads with each message. */
+export async function now(hub: Hub, clock: () => Date): Promise<string> {
+  const lines = [`Now it is ${clock().toISOString()}.`];
+  try {
+    const home = JSON.parse(await ask(hub, "GET", "/v1/home")) as Home;
+    const open = home.deliveries.filter((d) => d.status.waitsFor !== "nothing");
+    lines.push(`The Hub has ${home.runners} runners connected${home.drain.on ? ", and is paused" : ""}. ${open.length} deliveries are open, and ${home.proposals?.length ?? 0} changes of projects wait for the owner's approval.`);
+    for (const { id, repo, issue, title, status } of open.slice(0, 20)) {
+      lines.push(`- ${repo}#${issue} ${JSON.stringify(title)}: ${status.state}, waits for ${status.waitsFor}${status.reason ? ` (${status.reason})` : ""}, delivery ${id}`);
+    }
+  } catch (error) {
+    lines.push(`The Hub could not be asked: ${String(error instanceof Error ? error.message : error)}`);
+  }
+  return `<constellation>\n${lines.join("\n")}\n</constellation>`;
+}
+
+const project = z.string().regex(/^[a-z0-9-]+$/).describe("Name of the project in Constellation");
+const id = z.string().regex(/^[0-9A-Z]{26}$/);
+const number = z.number().int().positive().describe("Number of the issue");
+const digest = z.string().describe("The digest that read_issue gave. The Hub refuses when the issue has changed since");
+
+export function tools(hub: Hub, clock: () => Date): SdkMcpToolDefinition<any>[] {
+  const answer = async (what: Promise<string>) => {
+    try {
+      return { content: [{ type: "text" as const, text: await what }] };
+    } catch (error) {
+      return { content: [{ type: "text" as const, text: String(error instanceof Error ? error.message : error) }], isError: true };
+    }
+  };
+  const get = (path: string) => answer(ask(hub, "GET", path));
+  const post = (path: string, body: object = {}) => answer(ask(hub, "POST", path, { ...body, changeId: ulid(clock().getTime()) }));
+  const reads = { annotations: { readOnlyHint: true } };
+  return [
+    tool("home", "What needs the owner, what moves, what has ended lately, pull requests that are not from Constellation, changes of projects that wait for an approval, runners, and whether the Hub is paused.", {}, () => get("/v1/home"), reads),
+    tool("list_deliveries", "All deliveries, newest first.", {}, () => get("/v1/deliveries"), reads),
+    tool("read_delivery", "One delivery: the issue as it was approved, the plan, findings of the checks and the reviewer, notes, results, its tasks and its pull request.", { delivery: id }, (a) => get(`/v1/deliveries/${a.delivery}`), reads),
+    tool("read_transcript", "What the agent of one task said and did, the newest part. The ids of the tasks are in read_delivery.", { task: id }, (a) => answer(transcript(hub, a.task)), reads),
+    tool("list_issues", "The open issues of all projects.", {}, () => get("/v1/issues"), reads),
+    tool("read_issue", "One open issue with its text and its digest.", { project, number }, (a) => get(`/v1/issues/${a.project}/${a.number}`), reads),
+    tool("read_project", "The settings of a project: its repository, checks, models, reviewers and limits.", { project }, (a) => get(`/v1/projects/${a.project}`), reads),
+    tool("list_runners", "The machines that run agents and are connected now.", {}, () => get("/v1/runners"), reads),
+    tool("list_merge_rules", "What the Hub merges by itself. Only the owner can change that, on the page Merge rules.", {}, () => get("/v1/merge-rules"), reads),
+    tool("start_issue", "Start a delivery of an issue, which ends in a pull request. Read the issue first: agents work on exactly the text that it has.", { project, number, digest }, (a) => post(`/v1/issues/${a.project}/${a.number}/start`, { digest: a.digest })),
+    tool("open_issue", "Open a new issue at GitHub and start a delivery of it at once.", { project, repo: z.string().describe("owner/name, as read_project has it"), title: z.string().min(1).max(256), text: z.string().max(60_000).describe("Markdown. What is wanted, and when it is done") },
+      (a) => post(`/v1/issues/${a.project}`, { repo: a.repo, title: a.title, text: a.text, offer: ulid(clock().getTime()) })),
+    tool("retry_delivery", "Let a delivery that waits for the owner go on. One that is ready needs a note, which says what to change.", { delivery: id, note: z.string().max(10_000).optional() }, (a) => post(`/v1/deliveries/${a.delivery}/retry`, a.note ? { note: a.note } : {})),
+    tool("cancel_delivery", "Stop a delivery and its agent. Its branch and its pull request stay. The issue can be started again.", { delivery: id }, (a) => post(`/v1/deliveries/${a.delivery}/cancel`)),
+    tool("move_first", "Put a delivery before all others that wait for a runner.", { delivery: id }, (a) => post(`/v1/deliveries/${a.delivery}/first`)),
+    tool("refine_issue", "Let an agent read the code and make a better text of an issue, which is there some minutes later. It can ask questions first. Nothing changes at GitHub until update_issue.", { project, number, digest }, (a) => post(`/v1/issues/${a.project}/${a.number}/refine`, { digest: a.digest })),
+    tool("read_refinement", "Where a refinement is: its rounds with questions and drafts.", { refinement: id }, (a) => get(`/v1/refinements/${a.refinement}`), reads),
+    tool("answer_refinement", "Answer the questions of a refinement, or say what its draft has to change.", { refinement: id, round: z.number().int().positive().describe("How many rounds read_refinement showed"), note: z.string().max(10_000) }, (a) => post(`/v1/refinements/${a.refinement}/answer`, { round: a.round, note: a.note })),
+    tool("update_issue", "Give the issue of a refinement its new title and text at GitHub. What others wrote in it stays below. With start, a delivery of it begins.", { refinement: id, title: z.string().min(1).max(256), text: z.string().max(60_000), start: z.boolean() }, (a) => post(`/v1/refinements/${a.refinement}/update`, { title: a.title, text: a.text, start: a.start })),
+    tool("end_refinement", "End a refinement and leave the issue as it is.", { refinement: id }, (a) => post(`/v1/refinements/${a.refinement}/end`)),
+    tool("save_project", "Add a project, or save a new version of its settings. The Hub keeps all versions. A change that weakens a check, a limit or who may work on it waits for the owner's approval.", { spec: z.record(z.string(), z.unknown()).describe("The whole settings, in the form that read_project shows as spec"), reason: z.string().max(1000) }, (a) => answer(ask(hub, "POST", "/v1/projects", { spec: a.spec, reason: a.reason }))),
+    tool("pause", "Let the Hub start no new task, while those that run go on.", { reason: z.string().min(1).max(1000), minutes: z.number().int().min(1).max(1440) }, (a) => answer(ask(hub, "POST", "/v1/drain", { reason: a.reason, durationMs: a.minutes * 60_000 }, false))),
+    tool("resume", "End a pause.", {}, () => answer(ask(hub, "DELETE", "/v1/drain"))),
+  ];
+}
+
+/** Each session needs a server of its own. */
+export const server = (hub: Hub, clock: () => Date) => createSdkMcpServer({ name: "constellation", alwaysLoad: true, tools: tools(hub, clock) });

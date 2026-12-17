@@ -1,5 +1,6 @@
 // The service of the chief (docs/design/chief-session.md). Its settings are in the environment:
-// CHIEF_HOME, its folder; CHIEF_SOCKET, where the Hub reaches it; CHIEF_MODEL; and CHIEF_CLAUDE, the program of Claude Code.
+// CHIEF_HOME, its folder; CHIEF_SOCKET, where the Hub reaches it; CHIEF_MODEL; CHIEF_CLAUDE, the program of Claude Code; CHIEF_HUB, the address of
+// the Hub; and CHIEF_TOKEN, what "hubd token chief" has printed.
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { claude } from "./agent.ts";
 import { Chat } from "./chat.ts";
@@ -18,13 +19,15 @@ const home = setting("CHIEF_HOME");
 const socket = setting("CHIEF_SOCKET");
 const program = process.env.CHIEF_CLAUDE;
 const folder = `${home}/work`;
+const hub = process.env.CHIEF_HUB ? { url: process.env.CHIEF_HUB.replace(/\/$/, ""), token: setting("CHIEF_TOKEN") } : undefined;
+delete process.env.CHIEF_TOKEN; // no program that it starts needs it
 mkdirSync(folder, { recursive: true });
 
 const chat = new Chat({
   folder: `${home}/conversations`,
   model: process.env.CHIEF_MODEL || "opus",
   now: () => new Date(),
-  start: (start) => claude(start, { folder, job, log, ...(program ? { claude: program } : {}) }),
+  start: (start) => claude(start, { folder, job, log, ...(program ? { claude: program } : {}), ...(hub ? { hub } : {}) }),
   log,
 });
 rmSync(socket, { force: true }); // of a service that was killed

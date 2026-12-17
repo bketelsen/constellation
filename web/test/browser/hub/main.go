@@ -220,7 +220,11 @@ func run(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("{\"url\":%q,\"code\":%q}\n", "http://"+s.address, code)
+	operate, err := auth.NewChief(ctx, s.db, "chief")
+	if err != nil {
+		return err
+	}
+	fmt.Printf("{\"url\":%q,\"code\":%q,\"chief\":%q}\n", "http://"+s.address, code, operate)
 	for lines := bufio.NewScanner(os.Stdin); lines.Scan(); fmt.Println("{}") {
 		c, err := parse(lines.Bytes())
 		if err == nil {
@@ -490,6 +494,10 @@ func (e deliveries) RetryShown(ctx context.Context, id, note, changeID string, s
 	if now, err := e.db.DeliverySummary(ctx, id); err != nil || !now.UpdatedAt.Equal(shown) {
 		return store.Delivery{}, errors.Join(err, delivery.ErrMovedOn)
 	}
+	return e.Retry(ctx, id, note, changeID)
+}
+
+func (e deliveries) RetryByChief(ctx context.Context, id, note, changeID string) (store.Delivery, error) {
 	return e.Retry(ctx, id, note, changeID)
 }
 

@@ -51,6 +51,8 @@ type Approval struct {
 	Browser string
 	// Change is the id of the request of that browser.
 	Change Change
+	// Steered says that the chief gave it, see Delivery.Steered.
+	Steered bool
 }
 
 // Delivery takes one approved issue to a pull request.
@@ -96,8 +98,8 @@ type Delivery struct {
 	Trying []string
 	// Labelled is set before the pull request gets the label for the owner.
 	Labelled bool
-	// Steered is set once a note for its agents came with a client token, so it may not be the
-	// owner's. No rule merges it then.
+	// Steered is set when the chief started it, and once a note for its agents came with a client token or from
+	// the chief, so the words may not be the owner's. No rule merges it then.
 	Steered bool
 }
 
@@ -170,8 +172,8 @@ func (s *Store) Admit(ctx context.Context, a Approval, until time.Time) (d Deliv
 			created = true
 			d = Delivery{State: events.DeliveryStateStateAdmitted, WaitsFor: events.DeliveryStateWaitsForEvent, Reason: "the Hub takes it up", Level: a.Level}
 			if _, err = tx.ExecContext(ctx, `INSERT INTO deliveries (id, rev, project_id, repo, base, issue, issue_title, issue_body, approved_by, created_at, state, waits_for, until, reason, resume, level, steered)
-				VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 0)`, id, a.Project, a.Repo, p.Spec.Branch, a.Issue, a.Title, a.Body, a.By, s.clock.Now().UnixMilli(),
-				string(d.State), string(d.WaitsFor), until.UnixMilli(), d.Reason, a.Level); err == nil {
+				VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)`, id, a.Project, a.Repo, p.Spec.Branch, a.Issue, a.Title, a.Body, a.By, s.clock.Now().UnixMilli(),
+				string(d.State), string(d.WaitsFor), until.UnixMilli(), d.Reason, a.Level, a.Steered); err == nil {
 				d.Until = until
 				err = s.reportDelivery(ctx, tx, id, d)
 			}

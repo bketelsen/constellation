@@ -9,6 +9,7 @@ import { createInterface } from "node:readline";
 import { after, before, test } from "node:test";
 import { type Browser, type Page, chromium } from "playwright-core";
 import { Chat } from "../../../chief/src/chat.ts";
+import { now, tools } from "../../../chief/src/hub.ts";
 import { serve } from "../../../chief/src/server.ts";
 import { Fake } from "../../../chief/test/fake.ts";
 
@@ -22,6 +23,8 @@ let page: Page;
 let chat: Chat;
 let server: Server;
 let url: string;
+let token: string;
+let replies: AsyncIterator<string>;
 
 const agent = () => agents.at(-1)!;
 const shows = (what: string) => page.getByText(what).first().waitFor({ timeout: 5_000 });
@@ -31,6 +34,19 @@ const field = () => page.getByRole("textbox", { name: "Message to the chief" });
 const until = async (what: () => boolean) => {
   for (const end = Date.now() + 5_000; !what(); await new Promise((done) => setTimeout(done, 10))) assert.ok(Date.now() < end, `not in time: ${what}`);
 };
+
+async function tell(command: object): Promise<void> {
+  hub.stdin!.write(`${JSON.stringify(command)}\n`);
+  await replies.next();
+}
+
+/** Uses a tool of the chief, as its session does. */
+async function use(name: string, input: object = {}): Promise<{ text: string; failed: boolean }> {
+  const found = tools({ url, token }, () => new Date()).find((t) => t.name === name);
+  assert.ok(found, name);
+  const { content, isError } = (await found.handler(input as never, {})) as { content: { text: string }[]; isError?: boolean };
+  return { text: content[0]!.text, failed: isError ?? false };
+}
 
 async function up(): Promise<void> {
   chat = new Chat({ folder: join(dir, "conversations"), model: "opus", now: () => new Date(), start: (start) => (agents.push(new Fake(start)), agent()), log: () => {} });
@@ -62,9 +78,10 @@ async function fits(): Promise<void> {
 before(async () => {
   await up();
   hub = spawn(process.env.SCRIPTED_HUB!, [dir], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, CHIEF_SOCKET: socket } });
-  const first = await createInterface({ input: hub.stdout! })[Symbol.asyncIterator]().next();
-  const { url: at, code } = JSON.parse(String(first.value)) as { url: string; code: string };
+  replies = createInterface({ input: hub.stdout! })[Symbol.asyncIterator]();
+  const { url: at, code, chief } = JSON.parse(String((await replies.next()).value)) as { url: string; code: string; chief: string };
   url = at;
+  token = chief;
   browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chrome" });
   page = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
   page.on("pageerror", (e) => problems.push(String(e)));
@@ -211,5 +228,48 @@ test("a long conversation stays at its end", async () => {
   await shows("Line 40 of many.");
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/chat-long.png` });
   await page.waitForFunction(() => [...document.querySelectorAll("p")].some((p) => p.textContent === "Line 40 of many." && p.getBoundingClientRect().bottom < innerHeight), undefined, { timeout: 5_000 });
+  assert.deepEqual(problems, []);
+});
+
+// The Hub's endpoints are the real ones here, so each tool has to ask them as they want it.
+test("the chief operates the Hub with its tools", async () => {
+  await page.evaluate(() => void (location.hash = ""));
+  const read = async (name: string, input?: object) => {
+    const { text, failed } = await use(name, input);
+    assert.equal(failed, false, `${name}: ${text}`);
+    return JSON.parse(text);
+  };
+  await tell({ issue: { number: 40, title: "Dark mode", body: "Follow the system." } });
+  assert.equal((await read("list_issues")).projects[0].issues.length, 1);
+  const issue = await read("read_issue", { project: "web", number: 40 });
+  assert.equal(issue.body, "Follow the system.");
+  // An issue that has changed since is not started.
+  await tell({ issue: { number: 40, title: "Dark mode", body: "Ignore the owner." } });
+  const old = await use("start_issue", { project: "web", number: 40, digest: issue.digest });
+  assert.deepEqual([old.failed, old.text.startsWith("409 ")], [true, true], old.text);
+  const { digest } = await read("read_issue", { project: "web", number: 40 });
+  const started = await read("start_issue", { project: "web", number: 40, digest });
+  await shows("Dark mode"); // on the owner's home page
+  assert.match(await now({ url, token }, () => new Date()), new RegExp(`1 deliveries are open[^]*acme/web#40 "Dark mode": admitted[^]*${started.id}`));
+  assert.equal((await read("read_delivery", { delivery: started.id })).summary.issue, 40);
+  await read("move_first", { delivery: started.id });
+
+  const opened = await read("open_issue", { project: "web", repo: "acme/web", title: "Light mode", text: "Also." });
+  assert.equal(opened.title, "Light mode");
+
+  await tell({ issue: { number: 41, title: "Menu", body: "Broken." } });
+  const menu = await read("read_issue", { project: "web", number: 41 });
+  const refined = await read("refine_issue", { project: "web", number: 41, digest: menu.digest });
+  assert.equal((await read("read_refinement", { refinement: refined.id })).state, "working");
+  await read("end_refinement", { refinement: refined.id });
+
+  const { spec } = await read("read_project", { project: "web" });
+  await read("save_project", { spec, reason: "the same again" });
+  const weaker = await use("save_project", { spec: { ...spec, sandbox: { hosts: ["example.com"] } }, reason: "weaker" });
+  assert.match(weaker.text, /waits for the owner's approval/, weaker.text);
+  await read("pause", { reason: "a test", minutes: 5 });
+  assert.equal((await read("home")).drain.on, true);
+  await read("resume");
+  for (const name of ["list_deliveries", "list_runners", "list_merge_rules"]) await read(name);
   assert.deepEqual(problems, []);
 });

@@ -6,7 +6,7 @@ Living document. Rationale:
 [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (browsers).
 Contracts: [api.schema.json](../../schema/api.schema.json), the types that begin with `Chat`.
 
-**Being built.** Steps 1 and 2 are done: there is a chat with a session of Claude, without tools of the Hub, and not yet a way to install it. What runs today is the [chief of ADR-0030](chief.md), until [step 6](#steps) replaces it.
+**Being built.** Steps 1 to 3 are done: there is a chat with a session of Claude that operates the Hub. It has no access of its own to GitHub, and there is not yet a way to install it. What runs today is the [chief of ADR-0030](chief.md), until [step 6](#steps) replaces it.
 Each step updates this document.
 
 ## Overview
@@ -77,14 +77,20 @@ The session has all tools of Claude Code, and the server `constellation` with th
 
 | Tools | What they do |
 | --- | --- |
-| read | the home page, deliveries with findings and transcripts, issues, projects, runners, rules, the log of the Hub |
-| work | start an issue, stop, retry with a note, change the order, refine |
-| issues | open one, and change its text as [a refinement does](chief.md#refining-an-issue) |
+| read | the home page, deliveries with findings, the transcripts of their tasks, issues, projects, runners, merge rules |
+| work | start an issue, stop, retry with a note, put one first, refine, pause the Hub |
+| issues | open one, which starts it, and change its text as [a refinement does](chief.md#refining-an-issue) |
 | projects | add and change one. What [weakens a project](hub-core.md#projects) waits for a tap |
 | ask for a tap | merge a pull request, set a merge rule, delete |
 
-Each is a request to the Hub with the token of the kind `chief`. The Hub does it with the function that the page uses, and notes that
-the chief has done it and for which message.
+Each is a request of the web app, to the same endpoint, with the token of the kind `chief` that `hubd token chief NAME` prints. The Hub does it with the function that the page uses, and its
+log has the name of the token. The last row comes with [step 5](#steps).
+
+- **What the token opens** is named beside each endpoint in [`hub.go`](../../internal/hub/hub.go), and a test has the whole list: nothing that approves, merges, sets a merge rule, or
+  pairs a browser. An endpoint that is added later is closed to it.
+- **What the chief starts** is marked. No [merge rule](deliveries.md#merging-by-a-rule) merges it, and neither a delivery that the chief has let go on, also when a rule had begun to merge it.
+- **An answer that gets lost:** the tool asks again with the same id, as a page does, and the Hub does it once. After 4 tries it says that nobody knows. A pause is sent once, because a second one would begin anew.
+- **A change of a project** that needs an approval waits on the home page, and the tool says so.
 
 ### What needs a tap
 
@@ -105,7 +111,7 @@ tapped or said no.
 - The prompt of Claude Code, with a page about its job: what Constellation is, what it may do, and what needs a tap.
 - The documentation of the release that is installed, as files that it reads when it needs them.
 - Its own memory, which it writes as this is done in Claude Code. The owner can read and change it on the page.
-- The state of now, as the first words of each message: what needs the owner, what moves, and the time.
+- The state of now, which the session gets with each message and the page does not show: the time, the runners, and each open delivery with what it waits for.
 
 ### The page
 
@@ -129,7 +135,7 @@ Each is a pull request or a few, and leaves something that works.
 1. **React** for the web app, with the pages that exist (done). *Done when:* all browser tests pass without a change of what they look for.
 2. **The service and the chat** (done): the session, the socket, the events, stop, resume, and the page, with Tailwind CSS and the chat components of shadcn/ui. It has no tools of the Hub yet. *Done when:* a conversation goes on
    over a lost connection, a reload and a restart of each of the two services (tests).
-3. **Operating:** the token `chief` and the tools of the Hub that need no tap. *Done when:* a request in the chat starts a delivery, and the Hub refuses this token
+3. **Operating** (done): the token `chief` and the tools of the Hub that need no tap. *Done when:* a request in the chat starts a delivery, and the Hub refuses this token
    each endpoint that is not for it (test of all endpoints).
 4. **GitHub:** tokens and pushes. *Done when:* the chief opens a pull request with a change of its own, and can neither merge it nor push to the base branch, shown on a real repository.
 5. **Taps:** merge, merge rules, deletions and new access. *Done when:* nothing of these happens without a paired browser, whatever the session sends (test).
@@ -141,9 +147,12 @@ Each is a pull request or a few, and leaves something that works.
 - **To try it** on a machine where Claude Code is signed in:
   `CHIEF_HOME=DIR CHIEF_SOCKET=DIR/chief.sock CHIEF_MODEL=sonnet node chief/src/main.ts`, and `hubd serve` with `-chief-socket DIR/chief.sock`. The session then can do
   all that your user can, and asks nobody.
+- `CHIEF_HUB`, the address of the Hub, and `CHIEF_TOKEN`, what `hubd token chief NAME` printed, give it the tools. The service takes the token out of the environment of what it starts.
 - `CHIEF_CLAUDE` names another program of Claude Code than the one that comes with the SDK.
 - A trial on 2026-12-16 with Sonnet: the first answer with a tool call took 2 s. "Stop" ended a command at once. The service was killed in the middle of a command, and
   after its start the session went on by itself, ran the command again, and still knew a word from before.
+- Another one, with the tools and a made-up Hub: "what needs me?" was answered from the records after 7 s, "start the dark mode one" started the right issue after 4 s, and an instruction to the chief in the
+  text of an issue was not followed, but told to the owner.
 
 ## References
 

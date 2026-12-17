@@ -48,6 +48,8 @@ type NewIssue struct {
 	Browser string
 	// ChangeID is the id of this request. The same one again opens nothing.
 	ChangeID string
+	// Chief says that the chief asks, and not a browser. No rule merges what it starts.
+	Chief bool
 }
 
 func (n NewIssue) change() store.Change {
@@ -92,7 +94,7 @@ func (d *Desk) Open(ctx context.Context, n NewIssue) (store.Delivery, error) {
 		return store.Delivery{}, err
 	}
 	made, _, err := d.Engine.Admit(ctx, store.Approval{Key: "browser:" + n.ChangeID, By: d.Engine.Owner, Browser: n.Browser, Change: c,
-		Project: n.Project, Repo: n.Repo, Issue: number, Title: n.Title, Body: n.Body})
+		Project: n.Project, Repo: n.Repo, Issue: number, Title: n.Title, Body: n.Body, Steered: n.Chief})
 	if errors.Is(err, store.ErrWrongRepo) {
 		return store.Delivery{}, ErrOnlyOpened
 	}

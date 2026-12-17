@@ -645,8 +645,8 @@ A browser of the owner has a session instead of a token
   a token once. The runner command prints the runner id and token on standard
   output; its usage and flag help say that trust is stored on the Hub at
   registration and that runner labels are not trust. `hubd token updater NAME`
-  prints a token for [the drain alone](updater.md#the-token). `hubd token revoke
-  client|runner|updater NAME` ends the token.
+  prints a token for [the drain alone](updater.md#the-token), and `hubd token chief NAME` one for [the chief's service](chief-session.md#tools). `hubd token revoke
+  client|runner|updater|chief NAME` ends the token.
 - `hubd serve` listens on `127.0.0.1:8484`, without TLS. For other machines, give it
   [an address on the tailnet](#the-address-on-the-tailnet), or put a proxy with TLS in
   front of another address. `-limits FILE` reads the slot

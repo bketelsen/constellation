@@ -2,7 +2,8 @@
 
 Living document. Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md),
 [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md) (old transcripts),
-[ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md) (changes of projects).
+[ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md) (changes of projects),
+[ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md) (reopen).
 Contracts: [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
@@ -61,7 +62,8 @@ loopback address and not through a proxy, and no redirect is followed.
 | `hub delivery list` | Prints the open [deliveries](deliveries.md) and the last 50 that have ended, what needs you first |
 | `hub delivery show DELIVERY` | Prints all about one: its state, the plan, the open findings, the notes of a passing review, one line for each task and what each step and check said. A task's line has its step, round, state, model, time and tokens, with `at least` before the tokens when the sum is not complete (for example `code  round 2  done  claude/opus  4m12s  at least 81234 tokens`). When a [merge rule](deliveries.md#merging-by-a-rule) has taken up one of its commits, it says what came of that |
 | `hub delivery retry DELIVERY` | Lets one go on that waits for you. `-note NOTE` tells the coder what to do, or the steward when there is no plan yet. Without it, the same step is tried again, such as waiting for CI |
-| `hub delivery cancel DELIVERY` | Ends one and its task. The pull request stays open |
+| `hub delivery reopen -note NOTE DELIVERY` | Takes a delivery up again that was cancelled, or whose pull request was closed, from its branch and with the same pull request ([Deliveries](deliveries.md#who-may-start-retry-and-cancel)). The note is required and says what to do differently; `-note -` reads it from the standard input. A merged one cannot be taken up again. With no note it exits with 2. After it, no merge rule merges the delivery, because a client token may be an agent's |
+| `hub delivery cancel DELIVERY` | Ends one and its task. The pull request stays open, and `hub delivery reopen` can take the delivery back |
 | `hub drain start [-for DURATION] REASON` | [Drains the Hub](hub-core.md#draining-the-hub): no task is leased to a runner until the time comes, and the running ones go on. `DURATION` is such as `90m` or `2h`, from 1 ms to 24 h, and 1 h without `-for`. A second start replaces the first. Prints what `show` prints |
 | `hub drain end` | Ends the drain, so the waiting tasks start. Without a drain it changes nothing |
 | `hub drain show` | Says whether a drain is on, since when, until when, why, and how many tasks still run; else `no drain` and the number of tasks that run |
@@ -154,7 +156,7 @@ as `hub delivery list`, so an older one needs its id.
 
 ## References
 
-- Rationale: [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md)
+- Rationale: [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md), [ADR-0016](../adr/0016-pin-a-task-to-its-project-version-at-the-first-lease.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md)
 - Contracts: [schema/README.md](../../schema/README.md), [api.schema.json](../../schema/api.schema.json), [project.schema.json](../../schema/project.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Built in: [roadmap — Phase 1](../plans/roadmap.md#phase-1--hub-one-runner-one-agent)
 - The commands for deliveries: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

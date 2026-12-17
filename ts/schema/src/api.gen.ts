@@ -1215,6 +1215,22 @@ export interface RetryDelivery {
   changeId?: events.Ulid;
 }
 /**
+ * Client -> Hub, POST /v1/deliveries/{delivery}/reopen: let a delivery go on that was cancelled, or whose pull request was closed, from its branch and with the same pull request (ADR-0038).
+ *
+ * This interface was referenced by `ProjectVersion`'s JSON-Schema
+ * via the `definition` "ReopenDelivery".
+ */
+export interface ReopenDelivery {
+  /**
+   * What to do differently. It goes to the coder as a finding from the owner. The Hub refuses a note of spaces.
+   */
+  note: string;
+  /**
+   * As in RetryDelivery.
+   */
+  changeId?: events.Ulid;
+}
+/**
  * Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. Also for POST /v1/deliveries/{delivery}/first: put it before all other open ones, and from a browser for POST /v1/chief/turns/{turn}/old-order: put the order back that the chief changed, with its ChiefOrder as the answer. No body is the same as an empty one.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema

@@ -298,28 +298,34 @@ func (w *world) wantKinds(want ...runner.StepKind) {
 
 // github is GitHub as the engine sees it, with one repository.
 type github struct {
-	asksFor  string // the level that a label of a pull request asks for
-	w        *world
-	heads    map[string]string // branch -> commit
-	lag      int               // so many looks still show the commit before the newest push
-	hidden   bool              // all looks do
-	old      string
-	pulls    []*delivery.Pull
-	branches []string // of pulls
-	labelled []string // the commit of each setting of the label
-	refuses  bool     // every setting of the label
-	sticks   bool     // the label cannot be taken away
-	before   func(op string)
-	private  bool
-	look     func()                 // at each look at a pull request
-	ci       map[string]delivery.CI // what is not here has passed
-	realCI   func(ctx context.Context, repo string, number int, commit string) (delivery.CI, error)
-	down     bool
-	files    []delivery.File
-	message  string   // of the last merge
-	upTo     string   // of its rule
-	merges   []string // the commit and the title of each request for a merge
-	mayMerge func() error
+	asksFor     string // the level that a label of a pull request asks for
+	w           *world
+	heads       map[string]string // branch -> commit
+	lag         int               // so many looks still show the commit before the newest push
+	hidden      bool              // all looks do
+	old         string
+	pulls       []*delivery.Pull
+	branches    []string // of pulls
+	labelled    []string // the commit of each setting of the label
+	refuses     bool     // every setting of the label
+	sticks      bool     // the label cannot be taken away
+	before      func(op string)
+	private     bool
+	looksAtHead func()
+	look        func()                 // at each look at a pull request
+	ci          map[string]delivery.CI // what is not here has passed
+	realCI      func(ctx context.Context, repo string, number int, commit string) (delivery.CI, error)
+	down        bool
+	ops         []string // each change that was made at GitHub
+	noReopen    string   // why GitHub does not open a pull request again
+	lostReopen  bool     // GitHub opens it, and the answer is lost
+	afterHead   func()   // runs once, right after a look at the head of a branch
+	issueClosed bool
+	files       []delivery.File
+	message     string   // of the last merge
+	upTo        string   // of its rule
+	merges      []string // the commit and the title of each request for a merge
+	mayMerge    func() error
 	// merging can answer a request for a merge. done says whether GitHub has merged.
 	merging func() (done bool, err error)
 }
@@ -340,6 +346,9 @@ func (g *github) act(op string, f func() error) error {
 	}
 	g.w.point()
 	err := f()
+	if err == nil {
+		g.ops = append(g.ops, op)
+	}
 	g.w.point()
 	return err
 }
@@ -398,6 +407,35 @@ func (g *github) DescribePull(_ context.Context, _ string, number int, title, bo
 	})
 }
 
+// ReopenPull opens a closed pull request again, unless GitHub is set to refuse.
+func (g *github) ReopenPull(_ context.Context, _ string, number int) error {
+	return g.act("reopen", func() error {
+		if g.noReopen != "" {
+			return errors.New(g.noReopen)
+		}
+		p := g.pull(number)
+		if p.State == delivery.PullMerged {
+			return errors.New("the pull request is merged")
+		}
+		p.State = delivery.PullOpen
+		if g.lostReopen {
+			g.lostReopen = false
+			return errors.New("the answer is lost")
+		}
+		return nil
+	})
+}
+
+func (g *github) OpenIssue(_ context.Context, _ string, number int) (delivery.OpenIssue, error) {
+	if g.down {
+		return delivery.OpenIssue{}, errDown
+	}
+	if g.issueClosed {
+		return delivery.OpenIssue{}, delivery.ErrNoIssue
+	}
+	return delivery.OpenIssue{Number: number}, nil
+}
+
 func (g *github) EndDraft(_ context.Context, _ string, number int) error {
 	return g.act("end draft", func() error {
 		g.pull(number).Draft = false
@@ -430,10 +468,18 @@ func (g *github) Head(_ context.Context, _, branch string) (string, error) {
 	if g.down {
 		return "", errDown
 	}
+	if g.looksAtHead != nil {
+		g.looksAtHead()
+	}
 	if g.hidden {
 		return g.old, nil
 	}
-	return g.heads[branch], nil
+	head := g.heads[branch]
+	if f := g.afterHead; f != nil {
+		g.afterHead = nil
+		f()
+	}
+	return head, nil
 }
 
 func (g *github) CI(ctx context.Context, repo string, number int, commit string) (delivery.CI, error) {

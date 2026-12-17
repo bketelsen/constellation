@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "hub",
+  "correction": "A coder in Trying may have pushed a commit nobody reported, so a reopen whose branch is gone is refused; a coder whose task never ran is taken out of Trying when the delivery is cancelled.",
+  "evidence": "bketelsen/constellation#189, review of head 7f1af86ad8f7ba6435b088d59445a5a19b83c703",
+  "promoted_to": "internal/hub/delivery/reopen_test.go"
+}

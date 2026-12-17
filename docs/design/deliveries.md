@@ -2,7 +2,8 @@
 
 Living document. Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md),
 for merges by the Hub [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md)
-and, for changes of a project, [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md).
+for changes of a project [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md)
+and, for taking an end other than a merge back, [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md).
 Contracts: [runner.schema.json](../../schema/runner.schema.json) (`Step` and
 `StepResult`), [events.schema.json](../../schema/events.schema.json) (`delivery.state`),
 [api.schema.json](../../schema/api.schema.json) (`Delivery` and what belongs to it)
@@ -46,7 +47,8 @@ the App, the label that starts a delivery, pull requests and CI. The
 | `verifying` | A draft pull request opens. CI and the review run, for the same commit, and then the draft ends. For `L1` and `L2` a steward then checks the change against the issue | the task of the review, then CI, then the merge if a [rule](#merging-by-a-rule) has it | `ready`, or `coding` with all findings that ask for a change, or `merged` |
 | `ready` | The pull request has `ready-for-human` | the owner | `merged`, `closed` or `coding` |
 | `needs_owner` | Nothing, and the reason says why | the owner | where it stopped |
-| `merged`, `closed`, `cancelled` | The end | nothing | |
+| `merged` | The end | nothing | |
+| `closed`, `cancelled` | The end, which the owner can take back | nothing | `coding` or `planning`, with [a reopen](#who-may-start-retry-and-cancel) |
 
 - **The level.** The issue can have the label `level:L1` to `level:L4`, or `risk:high`, which
   counts as `L2`. The strictest one is the level that is expected, so it decides whether a
@@ -110,8 +112,8 @@ The other ways to `needs_owner`:
 - **The label.** The owner sets `ready-for-agent` on an open issue. The Hub reads each
   project's repository once a minute, and asks GitHub who set the label last. A label by
   anybody else starts nothing. The settings have the id of the owner's account, because a
-  login can change hands, and an app can have the same one as a person. To start again after a delivery has ended, the owner takes
-  the label away and sets it again.
+  login can change hands, and an app can have the same one as a person. To start again from nothing after a delivery has ended, the owner takes
+  the label away and sets it again. To go on from the branch of one that was cancelled or closed, the owner [reopens it](#who-may-start-retry-and-cancel) instead.
 - **Changed after the label.** When the title or the text changed after the owner set the
   label, nothing starts: the Hub takes the label away and says why in a comment. This also
   holds for a change by the owner, which can hide an earlier one by somebody else, for an
@@ -135,13 +137,29 @@ The other ways to `needs_owner`:
 - **Retry** works for `ready` and `needs_owner`. It gives a full set of rounds and goes
   on where the delivery stopped. A note from the owner goes to the coder as a finding, or
   to the steward when there is no plan yet. A `ready` delivery needs a note.
+- **Reopen** takes a delivery up again that is `cancelled` or `closed`. One that is `merged` cannot be, and neither can one whose
+  pull request was merged in the meantime. A note is required. It goes to the coder as a finding "From the owner", with the findings
+  that were open at the end, and the delivery gets a full set of rounds ([ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md)).
+  - It goes on with the same branch, the same pull request and the same approved title and text, and to the end of the [order](#the-order-of-the-work).
+  - With a commit on the branch, the next step is `coding`, from the newest commit of the branch. That can be one that nobody
+    reported, so the rules for such a commit apply: no result of an older commit counts, and every vendor that may have written it
+    does not review it. Without a commit it goes on as a retry does for a delivery without code: to the steward with the note when
+    it needs a plan and has none, else to the coder.
+  - When its pull request was closed, the Hub opens the same one again at GitHub first, because the engine ends an open delivery
+    whose pull request is closed. Asked again after a stop between GitHub and the store, it finds the pull request open and
+    stores the delivery: there is never a second pull request. An admission for the same issue waits for the reopen (one lock for each issue, taken after the one of the delivery), and then gets the reopened delivery. The label `ready-for-human` stays off until it is `ready` again.
+  - It is refused, and nothing changes in the store or at GitHub, when the delivery is open or merged; the issue has another open
+    delivery or is closed; the project is gone or has another repository or base branch than at the approval; the delivery had a commit
+    and its branch is gone; GitHub does not open the pull request again, with GitHub's reason, or does not answer; or the note is empty.
+    A conflict with the base branch is no reason: the coder gets it.
+  - After a reopen by the chief or with a client token no merge rule merges the delivery, as after a retry with a note from there.
 - **A note with a client token** is not surely the owner's, so no [merge rule](#merging-by-a-rule) merges that
   delivery after it, and none from before there were rules, because the Hub did not store this then.
 - **The chief** can start an issue too, with [a token of its own](chief-session.md#tools). The owner has asked it for work, and may not have read this text. So
   no merge rule merges such a delivery, and none that the chief has let go on, with a note or without one.
-- **Cancel** ends the delivery and its task. The pull request stays open. While the Hub waits for the answer to a
+- **Cancel** ends the delivery and its task. The pull request stays open. [Reopen](#who-may-start-retry-and-cancel) takes it back. While the Hub waits for the answer to a
   [merge](#merging-by-a-rule), it asks GitHub first, and the delivery ends as merged if GitHub has done it by then.
-- **How.** [`hub delivery retry` and `hub delivery cancel`](cli.md#deliveries) do it, with a
+- **How.** [`hub delivery retry`, `reopen` and `cancel`](cli.md#deliveries) do it, with a
   client token, and so does the page of a delivery in the [web app](web-app.md), with the session
   of a paired browser. Both can do the same, except that a token can be an agent's, as said above. The Hub does not ask who the person is: who has such a token can already
   start any task, and a paired browser is the owner's. Its log has the name of the token or the
@@ -357,7 +375,7 @@ is kept as evidence and never changes.
 - **A retry after a lost coder** first looks on the branch for its commit, so the next
   coder starts from it. When GitHub does not answer, the retry is refused and changes
   nothing.
-- **One at a time.** A retry or a cancel waits until the engine has done what it does with
+- **One at a time.** A retry, a reopen or a cancel waits until the engine has done what it does with
   the same delivery at that moment. What it does at GitHub takes at most a minute. So
   nothing is done at GitHub for a delivery that the owner has already cancelled, except
   that its label goes.
@@ -455,7 +473,7 @@ each step. Each ends the same, with one pull request.
 
 ## References
 
-- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (a start in the web app), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md) (merges by a rule), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md) (stewards)
+- Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (a start in the web app), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md) (merges by a rule), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md) (reopen), [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md) (stewards)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json), [api.schema.json](../../schema/api.schema.json), [schema/README.md](../../schema/README.md)
 - Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Chief](chief.md), [Stewards](stewards.md), [Command-line client](cli.md)
 - Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request), and merging by a rule in [Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

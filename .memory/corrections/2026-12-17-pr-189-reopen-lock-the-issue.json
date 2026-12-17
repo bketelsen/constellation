@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "hub",
+  "correction": "An admission for an issue must not run between a reopen's look at the issue's deliveries and its store, because GitHub is changed in between: the engine holds one lock for each issue across the reopen, and Admit takes it too.",
+  "evidence": "bketelsen/constellation#189, review of head 6bdd617ad8637ed7b7068e73ea19f60ddcea34f8",
+  "promoted_to": "internal/hub/delivery/reopen_test.go"
+}

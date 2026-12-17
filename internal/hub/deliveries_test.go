@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bketelsen/constellation/internal/hub"
+	"github.com/bketelsen/constellation/internal/hub/auth"
 	"github.com/bketelsen/constellation/internal/hub/delivery"
 	"github.com/bketelsen/constellation/internal/hub/store"
 	"github.com/bketelsen/constellation/pkg/schema/api"
@@ -49,6 +50,24 @@ func (e *engine) RetryByClient(_ context.Context, id, note, changeID string) (st
 func (e *engine) RetryByChief(_ context.Context, id, note, changeID string) (store.Delivery, error) {
 	e.ids = append(e.ids, changeID)
 	e.asked = append(e.asked, "retry by the chief "+id+" "+note)
+	return store.Delivery{}, e.err
+}
+
+func (e *engine) Reopen(_ context.Context, id, note, changeID string) (store.Delivery, error) {
+	e.ids = append(e.ids, changeID)
+	e.asked = append(e.asked, "reopen "+id+" "+note)
+	return store.Delivery{}, e.err
+}
+
+func (e *engine) ReopenByClient(_ context.Context, id, note, changeID string) (store.Delivery, error) {
+	e.ids = append(e.ids, changeID)
+	e.asked = append(e.asked, "reopen by client "+id+" "+note)
+	return store.Delivery{}, e.err
+}
+
+func (e *engine) ReopenByChief(_ context.Context, id, note, changeID string) (store.Delivery, error) {
+	e.ids = append(e.ids, changeID)
+	e.asked = append(e.asked, "reopen by the chief "+id+" "+note)
 	return store.Delivery{}, e.err
 }
 
@@ -295,5 +314,55 @@ func TestNotesOfAPassedCommit(t *testing.T) {
 				t.Errorf("summary notes %v, want %d", whole.Summary.Notes, len(tc.want))
 			}
 		})
+	}
+}
+
+// A cancelled or closed delivery is taken up again by a browser, a client token and the chief, each in its own way.
+func TestAnEndedDeliveryIsReopened(t *testing.T) {
+	e := &engine{}
+	f := start(t, hub.Limits{}, withBrowsers, func(c *hub.Config) { c.Deliveries = e })
+	d, phone, client := f.admit("Title", "why"), with(f.pair("phone")), f.client("laptop")
+	chief, err := auth.NewChief(t.Context(), f.db, "chief")
+	f.ok(err)
+	const id = "01JF8Z5Y0Q4M3V7K2N6P9R1T3W"
+	path := "/v1/deliveries/" + d.ID + "/reopen"
+	if status, _ := f.request("POST", path, client, `{"note":" Use the other one. ","changeId":"`+id+`"}`); status != 200 {
+		t.Errorf("a client token: status %d", status)
+	}
+	if status, _ := f.request("POST", path, chief, `{"note":"Again."}`); status != 200 {
+		t.Errorf("the chief: status %d", status)
+	}
+	if got := f.fromPage("POST", path, `{"note":"From the page.","changeId":"`+id+`"}`, phone).StatusCode; got != 200 {
+		t.Errorf("a browser: status %d", got)
+	}
+	want := "reopen by client " + d.ID + " Use the other one.; reopen by the chief " + d.ID + " Again.; reopen " + d.ID + " From the page."
+	if got := strings.Join(e.asked, "; "); got != want {
+		t.Errorf("asked for %q, want %q", got, want)
+	}
+	m := f.register("box", 1, store.Trust{})
+	e.asked = nil
+	f.refuses(path, map[string]badRequest{
+		"no token":         {"", `{"note":"x"}`, 401, "token"},
+		"a runner's token": {m.token, `{"note":"x"}`, 403, "cannot use this endpoint"},
+		"no note":          {client, `{}`, 400, "note"},
+		"an empty note":    {client, `{"note":""}`, 400, "note"},
+		"another field":    {client, `{"note":"x","by":"me"}`, 400, "by"},
+	})
+	if got := f.fromPage("POST", path, `{"note":"x"}`, phone).StatusCode; got != 400 {
+		t.Errorf("a browser without an id: status %d", got)
+	}
+	if status, _ := f.request("POST", path, client, `{"note":"  "}`); status != 409 && status != 200 {
+		t.Errorf("a note of spaces: status %d", status)
+	}
+	e.asked = nil
+	for _, tc := range []struct {
+		err    error
+		status int
+	}{
+		{delivery.ErrNotEnded, 409}, {delivery.ErrNoReopenNote, 409}, {delivery.ErrPullMerged, 409}, {delivery.ErrIssueClosed, 409}, {delivery.ErrProjectChanged, 409},
+		{delivery.ErrBranchGone, 409}, {store.ErrOtherOpen, 409}, {store.ErrStale, 409}, {errors.New("GitHub does not open it again: 422"), 502},
+	} {
+		e.err = tc.err
+		f.refuses(path, map[string]badRequest{tc.err.Error(): {client, `{"note":"x"}`, tc.status, tc.err.Error()}})
 	}
 }

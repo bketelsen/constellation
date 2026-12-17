@@ -49,6 +49,7 @@ Docs are split by the question they answer:
 - [0035 — Make the chief a Claude session that operates Constellation](adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md)
 - [0036 — Build the web app with React and shadcn/ui](adr/0036-build-the-web-app-with-react-and-shadcn-ui.md)
 - [0037 — Let stewards look in a sandbox and only return ideas](adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md)
+- [0038 — Let a cancelled or closed delivery go on from its branch](adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md)
 
 ### Org-wide decisions
 

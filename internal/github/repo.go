@@ -247,6 +247,21 @@ func (a *App) DescribePull(ctx context.Context, repo string, number int, title, 
 	return a.call(ctx, repo, "PATCH", fmt.Sprintf("/repos/%s/pulls/%d", repo, number), map[string]any{"title": title, "body": body}, nil)
 }
 
+// ReopenPull opens a pull request again that was closed without a merge. One that is open already is left as it
+// is, so the same call again does no harm. One that is merged stays so, and GitHub's reason for any refusal is in the error.
+func (a *App) ReopenPull(ctx context.Context, repo string, number int) error {
+	p, err := a.pull(ctx, repo, number)
+	switch {
+	case err != nil:
+		return err
+	case p.State == "OPEN":
+		return nil
+	case p.State == "MERGED":
+		return fmt.Errorf("pull request %d is merged", number)
+	}
+	return a.call(ctx, repo, "PATCH", fmt.Sprintf("/repos/%s/pulls/%d", repo, number), map[string]any{"state": "open"}, nil)
+}
+
 // EndDraft makes a draft an ordinary pull request.
 func (a *App) EndDraft(ctx context.Context, repo string, number int) error {
 	p, err := a.pull(ctx, repo, number)

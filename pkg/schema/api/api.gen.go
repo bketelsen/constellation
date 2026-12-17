@@ -3981,6 +3981,42 @@ func (j *Refinement) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Client -> Hub, POST /v1/deliveries/{delivery}/reopen: let a delivery go on that
+// was cancelled, or whose pull request was closed, from its branch and with the
+// same pull request (ADR-0038).
+type ReopenDelivery struct {
+	// As in RetryDelivery.
+	ChangeID *events.Ulid `json:"changeId,omitzero"`
+
+	// What to do differently. It goes to the coder as a finding from the owner. The
+	// Hub refuses a note of spaces.
+	Note string `json:"note"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ReopenDelivery) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["note"]; raw != nil && !ok {
+		return fmt.Errorf("field note in ReopenDelivery: required")
+	}
+	type Plain ReopenDelivery
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Note)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "note", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Note)) > 10000 {
+		return fmt.Errorf("field %s length: must be <= %d", "note", 10000)
+	}
+	*j = ReopenDelivery(plain)
+	return nil
+}
+
 type RepoPulls struct {
 	// When GitHub was asked for these. Left out when it has not answered yet.
 	At *time.Time `json:"at,omitzero"`

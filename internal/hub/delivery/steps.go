@@ -256,7 +256,7 @@ func (e *Engine) planned(ctx context.Context, d store.Delivery) (*move, error) {
 	if r == nil {
 		return m, err
 	}
-	d.Plan, d.Findings = *r.Plan, nil
+	d.Plan, d.Findings = *r.Plan, ownerNotes(d.Findings)
 	m = e.code(d)
 	m.results = []store.DeliveryResult{{Kind: string(r.Kind), Pass: true, TaskID: r.task, Model: r.model}}
 	return m, nil
@@ -701,4 +701,15 @@ func end(d store.Delivery, state events.DeliveryStateState) *move {
 	d.Reason, d.Resume = "", ""
 	d.Labelled = d.Labelled && state != events.DeliveryStateStateMerged
 	return &move{Delivery: d}
+}
+
+// ownerNotes keeps what the owner said: the plan answers the other findings, but not a note that the coder is to get.
+func ownerNotes(findings []runner.Finding) []runner.Finding {
+	var kept []runner.Finding
+	for _, f := range findings {
+		if f.Title == "From the owner" {
+			kept = append(kept, f)
+		}
+	}
+	return kept
 }

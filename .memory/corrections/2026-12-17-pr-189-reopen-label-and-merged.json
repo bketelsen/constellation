@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "hub",
+  "correction": "A reopen must take the label ready-for-human off before the coder works again, read the pull request (merged) before it reports a missing branch, and look at the pull request again when GitHub's answer to the reopen is lost. It reads the branch head once.",
+  "evidence": "bketelsen/constellation#189, review of head 0e257b780fd0e8d26cd132d144a23c0d7fe4f58f",
+  "promoted_to": "internal/hub/delivery/reopen_test.go"
+}

@@ -163,3 +163,75 @@ func count(t *testing.T, s *store.Store) (out [3]int) {
 	}
 	return [3]int{len(entries), len(tasks), len(results)}
 }
+
+// A cancelled delivery is open again at the end of the order, and not while the issue has another open one.
+func TestReopenDelivery(t *testing.T) {
+	s, _, d := admitted(t)
+	reopened := func(d store.Delivery) store.DeliveryChange {
+		d.State, d.WaitsFor, d.Reason, d.Until = events.DeliveryStateStateCoding, events.DeliveryStateWaitsForTask, "the coder", later
+		return store.DeliveryChange{Delivery: d, Task: step(d), Reopen: true}
+	}
+	// An open delivery is not reopened, and nothing is written.
+	before := count(t, s)
+	if _, err := s.SaveDelivery(ctx, reopened(d)); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("an open delivery: %v", err)
+	}
+	if got := count(t, s); got != before {
+		t.Errorf("a refused change wrote %v, before %v", got, before)
+	}
+	d.State, d.WaitsFor, d.Reason, d.Until = events.DeliveryStateStateCancelled, events.DeliveryStateWaitsForNothing, "", time.Time{}
+	d, err := s.SaveDelivery(ctx, store.DeliveryChange{Delivery: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, created, err := s.Admit(ctx, store.Approval{Key: "2", By: "me", Project: "web", Repo: "acme/web", Issue: 8, Title: "Slow", Body: "Fast."}, later)
+	if err != nil || !created {
+		t.Fatalf("%t, %v", created, err)
+	}
+	// The issue has another open delivery.
+	again, _, err := s.Admit(ctx, store.Approval{Key: "3", By: "me", Project: "web", Repo: "acme/web", Issue: 7, Title: "Slow", Body: "Fast."}, later)
+	if err != nil || again.ID == d.ID {
+		t.Fatalf("%+v, %v", again, err)
+	}
+	before1 := countEvents(t, s)
+	if _, err := s.SaveDelivery(ctx, reopened(d)); !errors.Is(err, store.ErrOtherOpen) {
+		t.Fatalf("another open delivery: %v", err)
+	}
+	if got := countEvents(t, s); got != before1 || stateOf(t, s, d.ID) != events.DeliveryStateStateCancelled {
+		t.Errorf("a refused reopen left %d events, was %d", got, before1)
+	}
+	// The other one ends, and then the first one goes to the end of the order, with an event.
+	again.State, again.WaitsFor, again.Reason, again.Until = events.DeliveryStateStateCancelled, events.DeliveryStateWaitsForNothing, "", time.Time{}
+	if _, err := s.SaveDelivery(ctx, store.DeliveryChange{Delivery: again}); err != nil {
+		t.Fatal(err)
+	}
+	now, err := s.SaveDelivery(ctx, reopened(d))
+	if err != nil || now.State != events.DeliveryStateStateCoding || now.TaskID == "" {
+		t.Fatalf("%+v, %v", now, err)
+	}
+	if got := countEvents(t, s); got <= before1 {
+		t.Error("the reopen has no event")
+	}
+	ids, err := s.DeliveriesToMove(ctx)
+	if err != nil || !slices.Equal(ids, []string{other.ID, d.ID}) {
+		t.Errorf("order %v, %v", ids, err)
+	}
+}
+
+func countEvents(t *testing.T, s *store.Store) int {
+	t.Helper()
+	entries, err := s.EventsAfter(ctx, 0, nil, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(entries)
+}
+
+func stateOf(t *testing.T, s *store.Store, id string) events.DeliveryStateState {
+	t.Helper()
+	d, err := s.Delivery(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d.State
+}

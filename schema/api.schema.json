@@ -663,6 +663,16 @@
         "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "Made by the page for this change. Once the change is made, the same request again changes nothing and is answered with where the delivery is now, so a page that lost the answer can ask again. A refused one was not made, and can be asked for again. Refused when the Hub does not know it and its time is more than a day from the Hub's. A browser must send one." }
       }
     },
+    "ReopenDelivery": {
+      "description": "Client -> Hub, POST /v1/deliveries/{delivery}/reopen: let a delivery go on that was cancelled, or whose pull request was closed, from its branch and with the same pull request (ADR-0038).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["note"],
+      "properties": {
+        "note": { "type": "string", "minLength": 1, "maxLength": 10000, "description": "What to do differently. It goes to the coder as a finding from the owner. The Hub refuses a note of spaces." },
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
+      }
+    },
     "CancelDelivery": {
       "description": "Client -> Hub, POST /v1/deliveries/{delivery}/cancel: end a delivery. Also for POST /v1/deliveries/{delivery}/first: put it before all other open ones, and from a browser for POST /v1/chief/turns/{turn}/old-order: put the order back that the chief changed, with its ChiefOrder as the answer. No body is the same as an empty one.",
       "type": "object",

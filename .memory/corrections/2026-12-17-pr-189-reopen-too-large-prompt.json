@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "hub",
+  "correction": "When the prompt of a task is too large, the move to the owner keeps the reopen flag and the GitHub flag, so the reopen is stored with its event and its place at the end of the order.",
+  "evidence": "bketelsen/constellation#189, review of head 8dbcbd6b72c688fc61706017ca2d89edeec26d30",
+  "promoted_to": "internal/hub/delivery/reopen_test.go"
+}

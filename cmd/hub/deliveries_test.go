@@ -42,6 +42,10 @@ func TestDeliveryCommands(t *testing.T) {
 			requests: "GET  POST /" + openID + `/retry {"note":"Do it."}`, want: "Acme/site#7: coding, next: the coder (code)\n"},
 		"retry with a note from a file": {args: []string{"retry", "-note", "-", openID}, stdin: "a\nb", answers: map[string]string{"/" + openID + "/retry": stopped},
 			requests: "POST /" + openID + `/retry {"note":"a\nb"}`, want: "Acme/site#7: needs_owner: no [done]\n"},
+		"reopen by the project": {args: []string{"reopen", "-note", "Use the other one.", "web#7"}, answers: map[string]string{"": list, "/" + openID + "/reopen": coding},
+			requests: "GET  POST /" + openID + `/reopen {"note":"Use the other one."}`, want: "Acme/site#7: coding, next: the coder (code)\n"},
+		"reopen with a note from a file": {args: []string{"reopen", "-note", "-", openID}, stdin: " a\nb\n", answers: map[string]string{"/" + openID + "/reopen": coding},
+			requests: "POST /" + openID + `/reopen {"note":"a\nb"}`, want: "Acme/site#7: coding, next: the coder (code)\n"},
 		"cancel by the repository": {args: []string{"cancel", "acme/SITE#7"}, answers: map[string]string{"": list, "/" + openID + "/cancel": merged},
 			requests: "GET  POST /" + openID + "/cancel ", want: "Acme/site#7: merged\n"},
 		"show": {args: []string{"show", strings.ToLower(openID)}, answers: map[string]string{"/" + openID: whole}, requests: "GET /" + openID + " ",
@@ -125,7 +129,7 @@ Evidence:
 		args []string
 	}{
 		{exitError, []string{"retry", "-note", "use " + token, "web#7"}}, {exitError, []string{"cancel", "web#8"}}, {exitError, []string{"cancel", "site#7"}}, {exitUsage, []string{"cancel", "7"}}, {exitUsage, []string{"cancel", "web#0"}}, {exitUsage, []string{"cancel"}},
-		{exitUsage, []string{"cancel", "-note", "x", "web#7"}}, {exitUsage, []string{"list", "web#7"}}, {exitUsage, []string{"stop", "web#7"}}, {exitUsage, nil},
+		{exitUsage, []string{"cancel", "-note", "x", "web#7"}}, {exitUsage, []string{"reopen", "web#7"}}, {exitUsage, []string{"reopen", "-note", "  ", "web#7"}}, {exitError, []string{"reopen", "-note", "use " + token, "web#7"}}, {exitUsage, []string{"list", "web#7"}}, {exitUsage, []string{"stop", "web#7"}}, {exitUsage, nil},
 	} {
 		if code, stdout, stderr := hub(t, srv.URL, "", append([]string{"delivery"}, tc.args...)...); code != tc.code || stdout != "" {
 			t.Errorf("%q: exit code %d, %q, %q", tc.args, code, stdout, stderr)

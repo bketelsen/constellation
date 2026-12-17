@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "hub",
+  "correction": "A reopen that finds the pull request open again may follow an earlier request that opened it and failed to store: any failure of the store other than a refusal (ErrOtherOpen, ErrStale) is an unsure outcome then too, so the client keeps the same changeId.",
+  "evidence": "bketelsen/constellation#189, review of head 9177380a6963e1f7f9402e45e9adcce7eb411550",
+  "promoted_to": "internal/hub/delivery/reopen_test.go"
+}

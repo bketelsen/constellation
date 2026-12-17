@@ -7,7 +7,8 @@ Living document. Rationale:
 [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md) (merge rules),
 [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md) (changes of projects),
 [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md) (deliveries),
-[ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md) (old transcripts).
+[ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md) (old transcripts),
+[ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md) (reopen).
 Contracts: [api.schema.json](../../schema/api.schema.json),
 [events.schema.json](../../schema/events.schema.json).
 
@@ -57,7 +58,7 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
   - They come from the projects' repositories only, because a project is how the owner says that a
     repository belongs to this Hub. Anybody could give the App another one.
   - One of a delivery that was cancelled is among them, because it stays open and somebody has to
-    close it.
+    close it, or take the delivery up again.
   - The Hub reads them [in the background](hub-core.md#the-home-page), so the group has a time
     of its own. One that was merged a moment ago can still be there for a minute or two.
   - They do not count as work that needs the owner, in the sentence at the top or in the title.
@@ -149,6 +150,7 @@ repository, its title and its text, and the owner starts exactly that:
 - **Retry,** with a note or without; one that is ready needs a note. Answering an agent that
   asked something is a retry with a note. The page says that it starts a full set of rounds.
 - **Cancel** asks once more, and says that the pull request stays open.
+- **Take it up again** is on the page of a delivery that is `cancelled` or `closed`: a field for the note, which is required, and the button. It continues on the same branch and the same pull request ([ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md)). A merged delivery has nothing. A merge rule may merge the delivery afterwards, because the owner's own browser asked.
 - **Order:** each open delivery has a place, which is stored, and a new one goes to the end.
   The card of each one that moves, but the first, has "Do this first". When several tasks of deliveries could start, the one whose delivery comes first does. Tasks
   that are not part of a delivery keep their place by age. The scheduler and the snapshot use
@@ -320,7 +322,7 @@ Each is a pull request or a few, and leaves something that works.
 
 ## References
 
-- Rationale: [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md), [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
+- Rationale: [ADR-0038](../adr/0038-let-a-cancelled-or-closed-delivery-go-on-from-its-branch.md), [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md), [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Stewards](stewards.md), [Chief](chief.md), the chat of Phase 5, and [Chief session](chief-session.md), which replaces it
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

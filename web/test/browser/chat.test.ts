@@ -99,6 +99,7 @@ test("the owner talks with the chief", async () => {
   await agent().tool("t1", "Bash", { command: "hub delivery list", description: "List the deliveries" });
   await agent().returns("t1", "web#16 is ready");
   await agent().tool("t2", "Bash", { command: "false" });
+  await button("false").waitFor({ timeout: 5_000 }); // also while it runs
   await agent().returns("t2", "it failed", true);
   await button("List the deliveries").click();
   await shows("web#16 is ready");
@@ -136,6 +137,24 @@ test("it goes on while nobody looks, and a message is never lost or said twice",
   await gone("Not sent yet"); // its events say that it is there
   assert.deepEqual([agent().said.length, await page.getByText("Merge it").count()], [3, 1]);
   await page.unroute("**/messages");
+  // More words come while the first ones are on their way.
+  let go = () => {};
+  const held = new Promise<void>((done) => (go = done));
+  await page.route("**/messages", async (route) => {
+    if (route.request().postData()!.includes("Third")) await held;
+    await route.continue();
+  });
+  for (const text of ["Third", "Fourth"]) {
+    await field().fill(text);
+    await button("Send").click();
+    await shows(text);
+  }
+  assert.equal(agent().said.length, 3);
+  go();
+  await until(() => agent().said.length === 5);
+  assert.deepEqual(agent().said.slice(3).map((m) => m.text), ["Third", "Fourth"]);
+  await gone("Not sent yet");
+  await page.unroute("**/messages");
 });
 
 test("the service ends and comes back", async () => {
@@ -149,7 +168,7 @@ test("the service ends and comes back", async () => {
   await up();
   await shows("The service of the chief ended in the middle.");
   await until(() => agents.length === 2 && agent().said.length === 1);
-  assert.match(agent().said[0]!.text, /has started again/);
+  assert.match(agent().said[0]!.text, /was cut off/);
   await button("Send").click();
   await until(() => agent().said[1]?.text === "Are you there?");
   await gone("the chief's service does not answer");

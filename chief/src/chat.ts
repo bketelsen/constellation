@@ -1,5 +1,5 @@
 // The conversations, and the one session that works in one of them.
-import { mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync } from "node:fs";
 import type { ChatConversation, ChatDraft, ChatEvent, ChatLimit, ChatState } from "@constellation/schema/api";
 import type { Agent, Start } from "./agent.ts";
 import { entries, limit, written } from "./events.ts";
@@ -30,8 +30,12 @@ export interface Reader {
 }
 
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-/** What the session reads when the service has started in the middle of its work. */
-const cutOff = "(From the service, not from the owner:) The service has started again while you worked, and the tool that ran was cut off. See what is done, and go on.";
+/** What a session reads that is opened after a turn that did not come to its end. It may not have read the words that came meanwhile. */
+function cutOff(events: ChatEvent[]): string {
+  const ended = events.findLastIndex((e) => e.kind === "turn" && e.outcome !== "interrupted" && e.outcome !== "failed" && !e.more);
+  const words = events.slice(ended + 1).flatMap((e) => (e.kind === "message" ? [`<owner>\n${e.text}\n</owner>`] : []));
+  return ["(From the service, not from the owner:) Your last turn was cut off, with the tool that ran. See what is done, and go on. These are the owner's words since it began, of which some can be new to you:", ...words].join("\n\n");
+}
 
 export class Chat {
   readonly #deps: Deps;
@@ -51,7 +55,15 @@ export class Chat {
     mkdirSync(deps.folder, { recursive: true, mode: 0o700 });
     for (const name of readdirSync(deps.folder)) {
       const id = name.replace(/\.jsonl$/, "");
-      if (id !== name && uuid.test(id)) this.#journals.set(id, new Journal(`${deps.folder}/${name}`, deps.now));
+      if (id === name || !uuid.test(id)) continue;
+      const path = `${deps.folder}/${name}`;
+      try {
+        this.#journals.set(id, new Journal(path, deps.now));
+      } catch (error) {
+        // It stays for a person to look at, and all others go on.
+        deps.log(`${path} cannot be read and is set aside: ${String(error)}`);
+        renameSync(path, `${path}.damaged`);
+      }
     }
   }
 
@@ -59,10 +71,10 @@ export class Chat {
   recover(): void {
     for (const [id, { events }] of this.#journals) {
       const last = events.findLastIndex((e) => e.kind === "turn");
-      if (last === events.length - 1) continue;
+      if (last === events.length - 1 && !events[last]?.more) continue;
       this.#add(id, { kind: "turn", outcome: "interrupted" });
       if (events[last]?.outcome === "interrupted" && !events.slice(last + 1, -1).some((e) => e.kind === "message")) continue;
-      if (!this.#works) this.#say(id, cutOff, crypto.randomUUID());
+      if (!this.#works) this.#say(id, cutOff(events), crypto.randomUUID());
     }
   }
 
@@ -122,6 +134,9 @@ export class Chat {
   #say(id: string, text: string, messageId: string): void {
     if (this.#open?.id !== id) {
       this.#open?.agent.close();
+      const { events } = this.#journals.get(id)!;
+      const before = events.findLast((e) => e.kind === "turn")?.outcome;
+      if (before === "interrupted" || before === "failed") text = cutOff(events); // which has the new words too
       const agent = this.#deps.start({ id, model: this.#model });
       this.#open = { id, agent };
       void this.#listen(id, agent);
@@ -170,7 +185,7 @@ export class Chat {
   #turn(id: string, how: Pick<Entry, "outcome" | "text">, more: boolean): void {
     this.#stopping = false;
     this.#works = more ? id : undefined;
-    this.#add(id, { kind: "turn", ...how });
+    this.#add(id, { kind: "turn", ...how, ...(more ? { more } : {}) });
   }
 
   #add(id: string, entry: Entry): void {

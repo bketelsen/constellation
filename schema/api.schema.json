@@ -785,7 +785,11 @@
         "cut": { "type": "boolean", "description": "The text is longer than what is kept." },
         "name": { "type": "string", "description": "The tool." },
         "failed": { "type": "boolean", "description": "With result: the call failed." },
-        "outcome": { "type": "string", "enum": ["done", "stopped", "failed", "interrupted"], "description": "interrupted: the service ended in the middle." }
+        "outcome": { "type": "string", "enum": ["done", "stopped", "failed", "interrupted"], "description": "interrupted: the service ended in the middle." },
+        "more": {
+          "type": "boolean",
+          "description": "With turn: words of the owner came meanwhile, and the chief goes on with them."
+        }
       }
     },
     "ChatDraft": {

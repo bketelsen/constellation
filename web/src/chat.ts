@@ -28,7 +28,7 @@ export class Conversation {
   apply(event: ChatEvent): void {
     if (event.seq <= Number(this.last)) return;
     this.last = String(event.seq);
-    this.works = event.kind !== "turn";
+    this.works = event.kind !== "turn" || (event.more ?? false);
     if (event.kind !== "message") this.draft = "";
     const key = event.seq;
     const text = event.text ?? "";

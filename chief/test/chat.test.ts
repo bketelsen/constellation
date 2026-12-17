@@ -132,6 +132,7 @@ test("a message that waits keeps it at work", async (t) => {
   assert.equal(chat.state().works, one);
   await agents[0]!.result({ queued_turn_count: 0 });
   assert.equal(chat.state().works, undefined);
+  assert.deepEqual(reads(chat, one).events.filter((e) => e.kind === "turn").map((e) => e.more), [true, undefined]);
   await agents[0]!.words("By itself"); // a command that ran in the background has ended
   assert.equal(chat.state().works, one);
 });
@@ -203,6 +204,45 @@ test("the service ends in the middle", async (t) => {
   assert.equal(reads(third, one).events.length, 5);
   const lines = readFileSync(join(folder, `${one}.jsonl`), "utf8").trimEnd().split("\n").map((l) => JSON.parse(l) as ChatEvent);
   assert.deepEqual(lines.map((e) => e.seq), [1, 2, 3, 4, 5]);
+});
+
+test("words that the session had not read are not lost with it", async (t) => {
+  const { agents, service } = setup(t);
+  const first = service();
+  first.message(one, { id: "a", text: "First" });
+  await agents[0]!.tool("t1", "Bash", {});
+  first.message(one, { id: "b", text: "Do not merge" });
+  await agents[0]!.result({ queued_turn_count: 1 });
+  first.close();
+  const second = service();
+  second.recover();
+  assert.match(agents[1]!.said[0]!.text, /<owner>\nFirst\n<\/owner>\n\n<owner>\nDo not merge\n<\/owner>/);
+  second.close(); // before it has read that
+  const third = service();
+  third.recover(); // it waits for the owner
+  third.message(one, { id: "c", text: "Now" });
+  assert.match(agents[2]!.said[0]!.text, /From the service[^]*Do not merge[^]*<owner>\nNow\n/);
+  await agents[2]!.result();
+  await agents[2]!.send(undefined);
+  third.message(one, { id: "d", text: "More" });
+  assert.equal(agents[3]!.said[0]!.text, "More"); // all was read
+});
+
+test("a damaged file stops no other conversation", async (t) => {
+  const { folder, agents, service } = setup(t);
+  const first = service();
+  for (const id of [one, two]) {
+    first.message(id, { id: "a", text: "Go" });
+    await agents.at(-1)!.result();
+  }
+  first.close();
+  appendFileSync(join(folder, `${one}.jsonl`), '{"seq":\n');
+  const second = service();
+  second.recover();
+  assert.deepEqual(second.state().conversations.map((c) => c.id), [two]);
+  assert.match(readFileSync(join(folder, `${one}.jsonl.damaged`), "utf8"), /"Go"/);
+  second.message(one, { id: "b", text: "Again" });
+  assert.deepEqual(reads(second, one).short(), ["message Again"]);
 });
 
 test("a very long text is cut", async (t) => {

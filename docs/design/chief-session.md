@@ -44,9 +44,10 @@ A rule of the firewall for this user lets it reach the internet and the Hub. Pri
   conversation goes on.
 - **What is kept** are events: the words of both, each tool call with its input and its result, and how each turn has ended. They are in
   `conversations/ID.jsonl` in the service's home, one in a line, each on the disk before a page gets it, with numbers from 1. A text is cut after 100,000 characters. What
-  its own helpers say is not kept, only what they return. Claude Code has its own files beside that, with which it resumes the session.
+  its own helpers say is not kept, only what they return. Claude Code has its own files beside that, with which it resumes the session. A file that cannot be read gets the ending `.damaged` and stays, and the other conversations go on.
 - **Words while they are written** go to the pages that are open, and are not kept. A page that comes in the middle gets what there is so far.
-- **After a restart** the service notes that the turn was interrupted, resumes the same conversation and tells the model so. When the same turn is interrupted
+- **After a restart** the service notes that the turn was interrupted, resumes the same conversation and tells the model so, with the words of the owner since the last
+  turn that came to its end, because the session may not have read them all. When the same turn is interrupted
   twice in a row, it waits for the owner, because the work itself may be what ends the service.
 - **Several conversations:** the owner can begin a new one and open an old one. One works at a time, and a message to another is refused until then.
 - **A message that comes twice** has the id that the page gave it, and is sent to the session once, also over a restart.

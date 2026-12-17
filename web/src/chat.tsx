@@ -106,9 +106,12 @@ function Talk({ id, known, elsewhere, ask }: { id: string; known: boolean; elsew
   const [trying, setTrying] = useState<string>(); // the message whose first try has failed
   const [sentOne, setSentOne] = useState(false);
   const begun = known || sentOne; // the service has the conversation
-  const keep = (next: Sent[]) => {
-    sessionStorage.setItem(`chat:${id}`, JSON.stringify(next));
-    setSent(next);
+  // More words can come while the first ones are on their way, so a change begins with what is there then.
+  const all = useRef(sent);
+  const keep = (change: (now: Sent[]) => Sent[]) => {
+    all.current = change(all.current);
+    sessionStorage.setItem(`chat:${id}`, JSON.stringify(all.current));
+    setSent(all.current);
   };
 
   useEffect(() => {
@@ -163,13 +166,13 @@ function Talk({ id, known, elsewhere, ask }: { id: string; known: boolean; elsew
         conversation.messages.add(next.id);
         setProblem(undefined);
         setSentOne(true);
-        keep(waiting.slice(1));
+        keep((now) => now.filter((m) => m.id !== next.id));
         ask();
       } else if (response && response.status !== 500) {
         // It was not taken. The words go back to where they were written.
         setProblem((await response.text()).trim());
-        sessionStorage.setItem(`chat-words:${id}`, [sessionStorage.getItem(`chat-words:${id}`) ?? "", ...waiting.map((m) => m.text)].filter(Boolean).join("\n\n"));
-        keep([]);
+        sessionStorage.setItem(`chat-words:${id}`, [sessionStorage.getItem(`chat-words:${id}`) ?? "", ...all.current.filter((m) => !conversation.messages.has(m.id)).map((m) => m.text)].filter(Boolean).join("\n\n"));
+        keep(() => []);
       } else {
         setTrying(next.id);
         timer = setTimeout(() => void send(), resend);
@@ -190,7 +193,7 @@ function Talk({ id, known, elsewhere, ask }: { id: string; known: boolean; elsew
           <MessageScrollerViewport>
             <MessageScrollerContent className="p-4" role="log" aria-label="Conversation">
               {empty && <p className="m-auto max-w-sm text-center text-sm text-muted-foreground">Ask how the work goes, or say what to do. The chief has a shell on the Hub&apos;s machine and goes on when you close this page.</p>}
-              {conversation.items.map((item) => <MessageScrollerItem key={item.key} scrollAnchor={item.kind === "message"}><Part item={item} calls={item.kind === "calls" ? item.calls.filter((c) => c.result).length : 0} works={conversation.works} /></MessageScrollerItem>)}
+              {conversation.items.map((item) => <MessageScrollerItem key={item.key} scrollAnchor={item.kind === "message"}><Part item={item} calls={item.kind === "calls" ? item.calls.length + item.calls.filter((c) => c.result).length : 0} works={conversation.works} /></MessageScrollerItem>)}
               {conversation.draft && <MessageScrollerItem key="draft"><Words text={conversation.draft} /></MessageScrollerItem>}
               {waiting.map((m) => <MessageScrollerItem key={m.id} scrollAnchor><Mine text={m.text} waits /></MessageScrollerItem>)}
               {conversation.works && !conversation.draft && <MessageScrollerItem key="works"><TraceLine status="running" role="status"><TraceTitle>Works</TraceTitle></TraceLine></MessageScrollerItem>}
@@ -203,7 +206,7 @@ function Talk({ id, known, elsewhere, ask }: { id: string; known: boolean; elsew
         {problem && <p role="alert" className={`${note} mx-0 mb-2`}>{clean(problem)}</p>}
         {next && trying === next.id && <p role="status" className={`${note} mx-0 mb-2`}>Not sent yet. Trying again.</p>}
         {elsewhere && <p className="mb-2 text-sm text-muted-foreground">The chief works in <a className="inline-flex min-h-11 items-center text-primary underline" href={`#chat/${elsewhere}`}>another conversation</a>.</p>}
-        <Field id={id} works={conversation.works} returned={problem} send={(text) => keep([...waiting, { id: crypto.randomUUID(), text }])} />
+        <Field id={id} works={conversation.works} returned={problem} send={(text) => keep((now) => [...now, { id: crypto.randomUUID(), text }])} />
       </div>
     </>
   );
@@ -261,7 +264,7 @@ const Mine = ({ text, waits }: { text: string; waits?: boolean }) => (
 const ends = { stopped: "You stopped it", interrupted: "The service of the chief ended in the middle", failed: "It failed" };
 
 /** An item changes only while it is the newest one, and when one of its calls returns. */
-const Part = memo(function Part({ item, works }: { item: Item; calls: number; works: boolean }) {
+const Part = memo(function Part({ item, works }: { item: Item; /** It grows with each call and each result. */ calls: number; works: boolean }) {
   if (item.kind === "message") return <Mine text={item.text} />;
   if (item.kind === "text") return <Words text={item.text} />;
   if (item.kind === "end") return <p className={item.outcome === "failed" ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{ends[item.outcome]}{item.outcome === "failed" && item.text ? `: ${clean(item.text)}` : "."}</p>;

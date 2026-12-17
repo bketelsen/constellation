@@ -250,6 +250,9 @@ type ChatEvent struct {
 	// turn: the chief has stopped working, with outcome.
 	Kind ChatEventKind `json:"kind"`
 
+	// With turn: words of the owner came meanwhile, and the chief goes on with them.
+	More *bool `json:"more,omitzero"`
+
 	// The tool.
 	Name *string `json:"name,omitzero"`
 

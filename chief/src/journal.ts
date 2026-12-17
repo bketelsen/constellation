@@ -12,6 +12,7 @@ export const longest = 100_000;
 export class Journal {
   readonly events: ChatEvent[] = [];
   readonly #file: number;
+  #size: number;
   readonly #now: () => Date;
 
   constructor(path: string, now: () => Date) {
@@ -19,9 +20,14 @@ export class Journal {
     const text = existsSync(path) ? readFileSync(path, "utf8") : "";
     // A line without its end was being written when the machine stopped. Nobody was told of it.
     const whole = text.slice(0, text.lastIndexOf("\n") + 1);
-    for (const line of whole.split("\n")) if (line) this.events.push(JSON.parse(line) as ChatEvent);
+    for (const line of whole.split("\n").slice(0, -1)) {
+      const event = JSON.parse(line) as ChatEvent;
+      if (event.seq !== this.events.length + 1) throw new Error(`line ${this.events.length + 1} is not the event of that number`);
+      this.events.push(event);
+    }
     this.#file = openSync(path, "a", 0o600);
-    if (whole.length < text.length) ftruncateSync(this.#file, Buffer.byteLength(whole));
+    this.#size = Buffer.byteLength(whole);
+    if (whole.length < text.length) ftruncateSync(this.#file, this.#size);
   }
 
   /** Keeps it, and only then returns it. */
@@ -31,8 +37,15 @@ export class Journal {
       event.text = event.text.slice(0, longest).toWellFormed();
       event.cut = true;
     }
-    writeSync(this.#file, `${JSON.stringify(event)}\n`);
-    fsyncSync(this.#file);
+    const line = Buffer.from(`${JSON.stringify(event)}\n`);
+    try {
+      for (let at = 0; at < line.length; ) at += writeSync(this.#file, line, at);
+      fsyncSync(this.#file);
+    } catch (error) {
+      ftruncateSync(this.#file, this.#size); // a full disk must not leave half a line for the next one
+      throw error;
+    }
+    this.#size += line.length;
     this.events.push(event);
     return event;
   }

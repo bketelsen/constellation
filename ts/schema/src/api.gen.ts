@@ -1560,6 +1560,10 @@ export interface ChatEvent {
    * interrupted: the service ended in the middle.
    */
   outcome?: "done" | "stopped" | "failed" | "interrupted";
+  /**
+   * With turn: words of the owner came meanwhile, and the chief goes on with them.
+   */
+  more?: boolean;
 }
 /**
  * Words that the chief writes now. They are not kept: the event text has them when they are complete. Each event that is no message ends the draft.

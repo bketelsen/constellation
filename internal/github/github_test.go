@@ -477,6 +477,37 @@ func TestOpenIssues(t *testing.T) {
 	}
 }
 
+// A look gets the texts, with who wrote and changed them, and what fails on the base branch.
+func TestWhatALookReads(t *testing.T) {
+	s, app := newServer(t)
+	var ref any
+	s.graph = func(_ string, vars obj) any {
+		if vars["ref"] == nil {
+			return repository(obj{"issues": obj{"pageInfo": obj{"hasNextPage": false}, "nodes": []obj{{"number": 7, "title": "t", "body": "b", "author": person("bob"), "viewerDidAuthor": true, "editor": person("eve")}}}})
+		}
+		if vars["ref"] != "refs/heads/main" {
+			t.Errorf("it asks for %v", vars["ref"])
+		}
+		return repository(obj{"ref": ref})
+	}
+	issues, more, err := app.IssuesToRead(ctx, repo)
+	if want := (delivery.OpenIssue{Number: 7, Title: "t", Body: "b", By: "bob", EditedBy: "eve", Ours: true}); err != nil || more || len(issues) != 1 || issues[0] != want {
+		t.Errorf("%+v, %v, %v", issues, more, err)
+	}
+	if _, err := app.BaseChecks(ctx, repo, "main"); err == nil {
+		t.Error("a branch that is not there has no error")
+	}
+	ref = obj{"target": obj{"statusCheckRollup": nil}}
+	if got, err := app.BaseChecks(ctx, repo, "main"); err != nil || got.Checks != "" || got.Failed != nil {
+		t.Errorf("without checks: %+v, %v", got, err)
+	}
+	ref = obj{"target": obj{"statusCheckRollup": obj{"state": "FAILURE", "contexts": obj{"nodes": []obj{{"name": "a", "conclusion": "SUCCESS"}, {"name": "b", "conclusion": "TIMED_OUT"}, {"name": "c", "conclusion": nil},
+		{"context": "d", "state": "ERROR"}, {"context": "e", "state": "SUCCESS"}}}}}}
+	if got, err := app.BaseChecks(ctx, repo, "main"); err != nil || got.Checks != delivery.ChecksFailed || !slices.Equal(got.Failed, []string{"b", "d"}) {
+		t.Errorf("%+v, %v", got, err)
+	}
+}
+
 func TestOpenPulls(t *testing.T) {
 	s, app := newServer(t)
 	at := time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC)

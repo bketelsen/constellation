@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import type { Chat, Chief, Delivery, Home, Issue, IssueList, MergeRules, ProjectProposalPage, Refinement, StewardList, StewardPage as StewardValue } from "@constellation/schema/api";
+import type { Chat, Chief, Delivery, Home, IdeaList, IdeaPage as IdeaValue, Issue, IssueList, MergeRules, ProjectProposalPage, Refinement, StewardList, StewardPage as StewardValue } from "@constellation/schema/api";
 import { Actions } from "./actions.ts";
 import { chatIn } from "./chat.ts";
 import { ChatPage } from "./chat.tsx";
@@ -9,6 +9,7 @@ import { ChiefPage } from "./chief.tsx";
 import { DeliveryPage } from "./delivery.tsx";
 import { Frame } from "./frame.tsx";
 import { HomePage } from "./home.tsx";
+import { IdeaPage, IdeasPage } from "./ideas.tsx";
 import { IssuePage, IssuesPage } from "./issues.tsx";
 import { LogsPage } from "./logs.tsx";
 import { ProposalPage, proposal, proposalIn } from "./proposals.tsx";
@@ -16,9 +17,9 @@ import { RefinePage } from "./refine.tsx";
 import { RulesPage } from "./rules.tsx";
 import { StewardPage, StewardsPage } from "./stewards.tsx";
 import { type Answer, type Shown, View } from "./view.ts";
-import { Signals, change, chat, chief, delivery, env, home, issue, issues, pair, refinement, rules, steward, stewards } from "./hub.ts";
+import { Signals, change, chat, chief, delivery, env, home, idea, ideas, issue, issues, pair, refinement, rules, steward, stewards } from "./hub.ts";
 import { badge, opened } from "./push.tsx";
-import { clean, deliveryIn, groups, issueIn, opens, pairingCode, refinementIn, stewardIn } from "./words.ts";
+import { clean, deliveryIn, groups, ideaIn, issueIn, opens, pairingCode, refinementIn, stewardIn } from "./words.ts";
 
 const root = document.getElementById("app")!;
 const tree = createRoot(root);
@@ -78,6 +79,7 @@ function open(): void {
   const refined = refinementIn(location.hash);
   const talk = chatIn(location.hash);
   const keeper = stewardIn(location.hash);
+  const thought = ideaIn(location.hash);
   document.body.className = talk === undefined ? "page" : "";
   signalled = !one && talk === undefined && location.hash !== "#issues" && location.hash !== "#chief" && location.hash !== "#logs";
   if (location.hash === "#logs") {
@@ -170,6 +172,22 @@ function open(): void {
         </Frame>
       ),
       (value) => `Steward ${value.steward.name}`,
+    );
+  } else if (thought) {
+    show<IdeaValue>(
+      (signal) => idea(thought, signal),
+      (shown) => (
+        <Frame key={location.hash} shown={shown} notice={notice} back={{ to: "#ideas", text: "Ideas" }} missing="The Hub does not have this idea">
+          {(value, now) => <IdeaPage value={value} now={now} actions={actions} />}
+        </Frame>
+      ),
+      (value) => clean(value.idea.title),
+    );
+  } else if (location.hash === "#ideas") {
+    show<IdeaList>(
+      ideas,
+      (shown) => <Frame key="ideas" shown={shown} notice={notice} back={{ to: "#", text: "All deliveries" }} missing="This Hub runs no deliveries">{(value, now) => <IdeasPage value={value} now={now} />}</Frame>,
+      () => "Ideas",
     );
   } else if (location.hash === "#stewards") {
     show<StewardList>(

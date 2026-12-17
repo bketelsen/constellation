@@ -90,3 +90,24 @@ test("the chief only asks for another text of a notebook", async () => {
 test("the state of now is there also without the Hub", async () => {
   assert.equal(await now(setup(new Error("refused")).hub, clock), "<constellation>\nNow it is 2026-12-16T12:00:00.000Z.\nThe Hub could not be asked: the Hub does not answer: refused\n</constellation>");
 });
+
+test("the chief reads, changes and picks ideas", async () => {
+  const calls = setup(...Array.from({ length: 4 }, () => new Response("{}")));
+  await calls.use("change_idea", { idea: task, state: "declined", reason: "Too big." });
+  await calls.use("pick_idea", { idea: task, digest: "ab" });
+  await calls.use("look_now", { steward: "apps" });
+  await calls.use("stop_look", { steward: "apps" });
+  assert.deepEqual(calls.asked.map((a) => [a.url, { ...(JSON.parse(String(a.init.body)) as object), changeId: "" }]), [
+    [`http://hub/v1/ideas/${task}`, { state: "declined", reason: "Too big.", changeId: "" }],
+    [`http://hub/v1/ideas/${task}/pick`, { digest: "ab", changeId: "" }],
+    ["http://hub/v1/stewards/apps/look", { changeId: "" }],
+    ["http://hub/v1/stewards/apps/look", { stop: true, changeId: "" }],
+  ]);
+});
+
+test("the state of now counts the open ideas of each steward", async () => {
+  const home = { runners: 1, drain: { on: false }, deliveries: [], ideas: 3 };
+  const stewards = { stewards: [{ name: "apps", ideas: 3 }, { name: "hub" }] };
+  const text = await now(setup(...[home, stewards, { taps: [] }].map((a) => new Response(JSON.stringify(a)))).hub, clock);
+  assert.match(text, /\nIdeas that wait for the owner to pick them: 3 of the steward apps\.\n/);
+});

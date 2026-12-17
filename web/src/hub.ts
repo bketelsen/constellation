@@ -1,5 +1,5 @@
 // The Hub, as the page asks it.
-import type { Chat, Chief, Delivery, Home, Issue, IssueList, MergeRules, Refinement, Session, StewardList, StewardPage } from "@constellation/schema/api";
+import type { Chat, Chief, Delivery, Home, IdeaList, IdeaPage, Issue, IssueList, MergeRules, Refinement, Session, StewardList, StewardPage } from "@constellation/schema/api";
 import type { Answer, Env } from "./view.ts";
 
 export const env: Env = {
@@ -71,6 +71,18 @@ export async function steward(name: string, signal: AbortSignal): Promise<Answer
   return answer(response);
 }
 
+export async function ideas(signal: AbortSignal): Promise<Answer<IdeaList>> {
+  const response = await fetch("/v1/ideas", { cache: "no-store", signal });
+  if (response.status === 404) return { status: "refused", code: 404, text: "" };
+  return answer(response);
+}
+
+export async function idea(id: string, signal: AbortSignal): Promise<Answer<IdeaPage>> {
+  const response = await fetch(`/v1/ideas/${id}`, { cache: "no-store", signal });
+  if (response.status === 404) return { status: "refused", code: 404, text: "" };
+  return answer(response);
+}
+
 export const issuePath = (project: string, number: number): string => `/v1/issues/${project}/${number}`;
 
 /** Asks for a change. Its outcome can be lost, see actions.ts. */
@@ -97,7 +109,7 @@ export class Signals {
   /** Connects, if it is not connected or trying. A browser gives up for good after some errors. */
   open(): void {
     if (this.#source && this.#source.readyState !== EventSource.CLOSED) return;
-    const source = new EventSource("/v1/events?stream=delivery/*&stream=task-state/*&stream=project/*&stream=tap/*&from=end");
+    const source = new EventSource("/v1/events?stream=delivery/*&stream=task-state/*&stream=project/*&stream=tap/*&stream=steward/*&from=end");
     source.onopen = this.#opened;
     source.onmessage = this.#signal;
     this.#source = source;

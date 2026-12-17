@@ -21,6 +21,7 @@ type deliveries struct {
 	engine *delivery.Engine
 	intake *delivery.Intake
 	pulls  *delivery.PullWatch
+	looks  *delivery.Looks
 	users  []string // the owner's on the tailnet
 	chief  string   // the model of the chief, "" for none
 }
@@ -40,7 +41,7 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 		return nil, err
 	}
 	models := map[runner.StepKind][]delivery.Model{}
-	kinds := []runner.StepKind{runner.StepKindPlan, runner.StepKindCode, runner.StepKindReview, runner.StepKindAccept}
+	kinds := []runner.StepKind{runner.StepKindPlan, runner.StepKindCode, runner.StepKindReview, runner.StepKindAccept, runner.StepKindLook}
 	for kind := range s.Models {
 		if kind != chiefModels && !slices.Contains(kinds, runner.StepKind(kind)) {
 			return nil, fmt.Errorf("%s: there is no step %q", path, kind)
@@ -70,11 +71,12 @@ func newDeliveries(db *store.Store, path, api string, wake func(), logger *slog.
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &deliveries{app, engine, &delivery.Intake{Engine: engine, Issues: app, Label: s.Label},
-		delivery.NewPullWatch(db, app, clock.Real{}, logger), s.Owner.Tailnet, chief}, nil
+		delivery.NewPullWatch(db, app, clock.Real{}, logger), &delivery.Looks{Engine: engine, GitHub: app}, s.Owner.Tailnet, chief}, nil
 }
 
 func (d *deliveries) run(ctx context.Context, wg *sync.WaitGroup) {
 	wg.Go(func() { _ = d.engine.Run(ctx) }) // it returns only when ctx ends
 	wg.Go(func() { _ = d.intake.Run(ctx) })
 	wg.Go(func() { d.pulls.Run(ctx) })
+	wg.Go(func() { d.looks.Run(ctx) })
 }

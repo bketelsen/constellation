@@ -33,6 +33,11 @@ func parseList(raw string) (list []string, err error) {
 	return list, err
 }
 
+func parseTitles(raw string) (titles map[int]string, err error) {
+	err = json.Unmarshal([]byte(raw), &titles)
+	return titles, err
+}
+
 // ChiefRefs are the references that a run of the chief got with its records, as chief.Refs.
 type ChiefRefs struct {
 	All      []string `json:"all,omitempty"`

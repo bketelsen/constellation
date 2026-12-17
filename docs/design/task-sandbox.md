@@ -111,9 +111,9 @@ like name a port there, which a small program connects to a socket of the runner
 
 7. **Gates.** See below.
 
-A plan, a review or a step that [refines an issue](chief.md#refining-an-issue) has no steps 5 to 7. What its agent commits ends with the sandbox.
-The last one has no delivery. Its answer is either questions for the owner or a title and a text. A runner that knows
-this kind says so with the label `step:refine`, and an older one gets none.
+A plan, a review, a step that [refines an issue](chief.md#refining-an-issue) or a [look of a steward](stewards.md#a-look) has no steps 5 to 7. What its agent commits ends with the sandbox.
+The last two have no delivery. The answer of the one is either questions for the owner or a title and a text, and that of the other is ideas, lines for a notebook, and the commit that it has read. A runner that knows
+these kinds says so with the labels `step:refine` and `step:look`, and an older one gets none.
 
 ### The project's gates
 
@@ -335,8 +335,9 @@ when the project has a newer one and its last task is over.
   [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md),
   [ADR-0023](../adr/0023-run-each-runner-in-a-vm-that-reaches-only-the-hub.md),
   [ADR-0029](../adr/0029-run-git-where-the-sign-in-is-not.md),
-  [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md)
+  [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md),
+  [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json),
   [project.schema.json](../../schema/project.schema.json), [schema/README.md](../../schema/README.md)
-- Beside it: [Runner and sidecar](runner-sidecar.md), [Deliveries](deliveries.md), [Hub core](hub-core.md), [Chief](chief.md), [Deployment](deployment.md)
+- Beside it: [Stewards](stewards.md), [Runner and sidecar](runner-sidecar.md), [Deliveries](deliveries.md), [Hub core](hub-core.md), [Chief](chief.md), [Deployment](deployment.md)
 - Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request)

@@ -95,17 +95,18 @@ The session has all tools of Claude Code, and the server `constellation` with th
 
 | Tools | What they do |
 | --- | --- |
-| read | the home page, deliveries with findings, the transcripts of their tasks, issues, projects, runners, merge rules, [stewards with their notebooks](stewards.md), and [the log of the Hub](hub-core.md#the-log-of-hubd), all or the lines with some words |
+| read | the home page, deliveries with findings, the transcripts of their tasks, issues, projects, runners, merge rules, [stewards with their notebooks and looks, and their ideas](stewards.md), and [the log of the Hub](hub-core.md#the-log-of-hubd), all or the lines with some words |
 | work | start an issue, stop, retry with a note, put one first, refine, pause the Hub |
 | issues | open one, which starts it, and change its text as [a refinement does](chief.md#refining-an-issue) |
 | projects | add and change one. What [weakens a project](hub-core.md#projects) waits for a tap |
-| stewards | [make one, and change its projects](stewards.md#a-steward) |
+| stewards | [make one, and change its projects](stewards.md#a-steward), let one [look now](stewards.md#a-look), and stop it |
+| ideas | put one off, decline it, open it again, change its text, and [pick it](stewards.md#to-pick) when the owner has asked for that |
 | ask for a tap | [merge a pull request, set or end a merge rule, give a notebook another text](#what-needs-a-tap) |
 
 Each is a request of the web app, to the same endpoint, with the token of the kind `chief` that `hubd token chief NAME` prints. The Hub does it with the function that the page uses, and its
 log has the name of the token.
 
-- **What the token opens** is named beside each endpoint in [`hub.go`](../../internal/hub/hub.go), and a test has the whole list: nothing that approves, merges, sets a merge rule, writes a notebook, or
+- **What the token opens** is named beside each endpoint in [`hub.go`](../../internal/hub/hub.go), and a test has the whole list: nothing that approves, merges, sets a merge rule, writes a notebook, adds a suggested line to one, or
   pairs a browser. It only can ask for those. An endpoint that is added later is closed to it.
 - **What the chief starts** is marked. No [merge rule](deliveries.md#merging-by-a-rule) merges it, and neither a delivery that the chief has let go on, also when a rule had begun to merge it.
 - **An answer that gets lost:** the tool asks again with the same id, as a page does, and the Hub does it once. After 4 tries it says that nobody knows. A pause is sent once, because a second one would begin anew.
@@ -211,5 +212,5 @@ Each is a pull request or a few, and leaves something that works.
 
 - Rationale: [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0027](../adr/0027-release-by-the-owners-tag-and-update-from-attested-archives.md), [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md) (stewards)
 - Contracts: [api.schema.json](../../schema/api.schema.json)
-- Beside it: [Chief](chief.md) (the one until then), [Web app](web-app.md), [Hub core](hub-core.md), [Stewards](stewards.md#the-chief) (planned: the tools for their ideas), [Deployment](deployment.md)
+- Beside it: [Chief](chief.md) (the one until then), [Web app](web-app.md), [Hub core](hub-core.md), [Stewards](stewards.md#the-chief), [Deployment](deployment.md)
 - Built in: [Roadmap, Phase 5](../plans/roadmap.md#phase-5--the-chief)

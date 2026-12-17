@@ -224,8 +224,8 @@
       }
     },
     "StepKind": {
-      "enum": ["plan", "code", "review", "accept", "refine"],
-      "description": "refine is no step of a delivery: an agent reads an issue and the code, and drafts a better text of the issue. The others are. plan: a steward says how to make the change. code: a coder makes it. review: a reviewer of another vendor reads it. accept: a steward checks it against the issue."
+      "enum": ["plan", "code", "review", "accept", "refine", "look"],
+      "description": "refine and look are no steps of a delivery. refine: an agent reads an issue and the code, and drafts a better text of the issue. look: a steward reads a repository and returns ideas for work. The others are. plan: a steward says how to make the change. code: a coder makes it. review: a reviewer of another vendor reads it. accept: a steward checks it against the issue."
     },
     "Commit": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
     "Step": {
@@ -234,11 +234,39 @@
       "additionalProperties": false,
       "required": ["deliveryId", "kind", "base", "branch"],
       "properties": {
-        "deliveryId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "With refine: the id of the refinement." },
+        "deliveryId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "With refine and look: the id of the refinement or the look." },
         "kind": { "$ref": "#/$defs/StepKind" },
         "base": { "type": "string", "minLength": 1, "description": "The branch that the change goes to. It stays the same when the project gets another one." },
         "branch": { "type": "string", "minLength": 1, "description": "The delivery's branch, which the runner pushes after a code step." },
         "head": { "$ref": "#/$defs/Commit", "description": "The commit to start from. Without it, the newest one of base." }
+      }
+    },
+    "Idea": {
+      "description": "Work that a steward suggests: an issue to open, with title and body, or an open one that should be next, with issue.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["why", "evidence", "benefit", "size", "weakness"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "body": { "type": "string", "maxLength": 20000 },
+        "issue": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "why": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "evidence": { "$ref": "#/$defs/EvidenceList" },
+        "benefit": { "enum": ["high", "medium", "low"] },
+        "size": { "enum": ["S", "M", "L"] },
+        "weakness": { "type": "boolean", "description": "The text would tell a stranger how to do harm, so it becomes no issue of a public repository." }
+      }
+    },
+    "EvidenceList": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/Evidence" }, "description": "What shows that an idea is right." },
+    "Evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["note"],
+      "properties": {
+        "note": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "path": { "type": "string", "minLength": 1, "description": "A file, from the top of the repository." },
+        "line": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "number": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "An issue or a pull request of the repository." }
       }
     },
     "StepResult": {
@@ -255,7 +283,10 @@
         "body": { "type": "string", "description": "code: the pull request's text. refine: the new text of the issue." },
         "verdict": { "enum": ["pass", "changes"], "description": "review, accept." },
         "findings": { "$ref": "#/$defs/Findings" },
-        "gates": { "type": "array", "items": { "$ref": "#/$defs/GateResult" }, "description": "code: what each gate of the project said about head, in the project's order. The runner ran them, not the agent." }
+        "gates": { "type": "array", "items": { "$ref": "#/$defs/GateResult" }, "description": "code: what each gate of the project said about head, in the project's order. The runner ran them, not the agent." },
+        "ideas": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/Idea" }, "description": "look: the best one first. The Hub takes at most 5." },
+        "lines": { "type": "array", "maxItems": 100, "items": { "type": "string", "minLength": 1, "maxLength": 1000 }, "description": "look: what the notebook should say too. The Hub takes at most 3." },
+        "gone": { "type": "array", "maxItems": 100, "items": { "type": "string" }, "description": "look: the ids of older ideas that are not so any more." }
       }
     },
     "GateResult": {

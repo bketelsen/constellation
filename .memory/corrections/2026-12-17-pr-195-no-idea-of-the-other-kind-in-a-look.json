@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "internal/hub/store",
+  "correction": "A look got all older ideas of its repository, also those of a private steward that looked after it before it became public. Each list of texts that goes into a prompt has to leave out what was written for repositories of the other kind.",
+  "evidence": "bketelsen/constellation#195, second outside review of 2026-12-17, finding 1",
+  "promoted_to": "internal/hub/delivery/looks_test.go"
+}

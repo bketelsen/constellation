@@ -28,6 +28,21 @@ func answerSchema(kind runner.StepKind) string {
 			"blocked": {"type": ["string", "null"], "description": "Your questions, when you need an answer of the owner first. Otherwise null."},
 			"title": {"type": ["string", "null"], "description": "The new title of the issue: one line. null only with questions."},
 			"body": {"type": ["string", "null"], "description": "The whole new text of the issue, in Markdown. null only with questions."}}}`
+	case runner.StepKindLook:
+		return `{"type": "object", "additionalProperties": false, "required": ["ideas", "lines", "gone"], "properties": {
+			"ideas": {"type": "array", "description": "At most 5, the best one first. None is a good answer too.", "items": {"type": "object", "additionalProperties": false,
+				"required": ["issue", "title", "body", "why", "evidence", "benefit", "size", "weakness"], "properties": {
+				"issue": {"type": ["integer", "null"], "description": "The number of an open issue that should be next. null for an idea with a text of its own."},
+				"title": {"type": ["string", "null"], "description": "The title of the issue that the idea would become: one line of at most 100 characters. null with issue."},
+				"body": {"type": ["string", "null"], "description": "Its whole text in Markdown, at most 5000 characters: what should happen, what does not belong to it, how to see that it is done. null with issue."},
+				"why": {"type": "string", "description": "The benefit, in one or two sentences."},
+				"evidence": {"type": "array", "description": "What you have seen that shows it, at most 5.", "items": {"type": "object", "additionalProperties": false, "required": ["note", "path", "line", "number"], "properties": {
+					"note": {"type": "string", "description": "What is there, in one sentence."}, "path": {"type": ["string", "null"], "description": "The file, from the top of the repository."},
+					"line": {"type": ["integer", "null"]}, "number": {"type": ["integer", "null"], "description": "An issue or a pull request of this repository."}}}},
+				"benefit": {"type": "string", "enum": ["high", "medium", "low"]}, "size": {"type": "string", "enum": ["S", "M", "L"]},
+				"weakness": {"type": "boolean", "description": "true when the text would tell a stranger how to do harm, such as with a hole that is still open."}}}},
+			"lines": {"type": "array", "items": {"type": "string"}, "description": "At most 3 lines that the notebook should have too, each of at most 200 characters. Most looks have none."},
+			"gone": {"type": "array", "items": {"type": "string"}, "description": "The ids of those open ideas that are not so any more."}}}`
 	case runner.StepKindCode:
 		return fmt.Sprintf(schema, `"title", "body"`, `"title": {"type": ["string", "null"], "description": "The title of the pull request, as a Conventional Commit such as fix(api): keep the order of the results. null only with blocked."},
 			"body": {"type": ["string", "null"], "description": "The text of the pull request. null only with blocked."}`)
@@ -66,6 +81,8 @@ func readAnswer(kind runner.StepKind, text string) (*runner.StepResult, error) {
 		missing = "body"
 	case (kind == runner.StepKindReview || kind == runner.StepKindAccept) && r.Verdict == nil:
 		missing = "verdict"
+	case kind == runner.StepKindLook && r.Ideas == nil:
+		missing = "ideas"
 	case r.Verdict != nil && *r.Verdict == runner.StepResultVerdictChanges && len(r.Findings) == 0:
 		missing = "findings"
 	}

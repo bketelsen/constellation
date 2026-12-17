@@ -503,6 +503,62 @@ func (j *EventAck) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+type Evidence struct {
+	// Line corresponds to the JSON schema field "line".
+	Line *int `json:"line,omitzero"`
+
+	// Note corresponds to the JSON schema field "note".
+	Note string `json:"note"`
+
+	// An issue or a pull request of the repository.
+	Number *int `json:"number,omitzero"`
+
+	// A file, from the top of the repository.
+	Path *string `json:"path,omitzero"`
+}
+
+// What shows that an idea is right.
+type EvidenceList []Evidence
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Evidence) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["note"]; raw != nil && !ok {
+		return fmt.Errorf("field note in Evidence: required")
+	}
+	type Plain Evidence
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Line != nil && 9007199254740991 < *plain.Line {
+		return fmt.Errorf("field %s: must be <= %v", "line", 9007199254740991)
+	}
+	if plain.Line != nil && 1 > *plain.Line {
+		return fmt.Errorf("field %s: must be >= %v", "line", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Note)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "note", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Note)) > 1000 {
+		return fmt.Errorf("field %s length: must be <= %d", "note", 1000)
+	}
+	if plain.Number != nil && 9007199254740991 < *plain.Number {
+		return fmt.Errorf("field %s: must be <= %v", "number", 9007199254740991)
+	}
+	if plain.Number != nil && 1 > *plain.Number {
+		return fmt.Errorf("field %s: must be >= %v", "number", 1)
+	}
+	if plain.Path != nil && utf8.RuneCountInString(string(*plain.Path)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "path", 1)
+	}
+	*j = Evidence(plain)
+	return nil
+}
+
 // What the runner detected at start.
 type Facts struct {
 	// For example amd64.
@@ -1015,6 +1071,150 @@ func (j *HookResult) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Work that a steward suggests: an issue to open, with title and body, or an open
+// one that should be next, with issue.
+type Idea struct {
+	// Benefit corresponds to the JSON schema field "benefit".
+	Benefit IdeaBenefit `json:"benefit"`
+
+	// Body corresponds to the JSON schema field "body".
+	Body *string `json:"body,omitzero"`
+
+	// Evidence corresponds to the JSON schema field "evidence".
+	Evidence EvidenceList `json:"evidence"`
+
+	// Issue corresponds to the JSON schema field "issue".
+	Issue *int `json:"issue,omitzero"`
+
+	// Size corresponds to the JSON schema field "size".
+	Size IdeaSize `json:"size"`
+
+	// Title corresponds to the JSON schema field "title".
+	Title *string `json:"title,omitzero"`
+
+	// The text would tell a stranger how to do harm, so it becomes no issue of a
+	// public repository.
+	Weakness bool `json:"weakness"`
+
+	// Why corresponds to the JSON schema field "why".
+	Why string `json:"why"`
+}
+
+type IdeaBenefit string
+
+const IdeaBenefitHigh IdeaBenefit = "high"
+const IdeaBenefitLow IdeaBenefit = "low"
+const IdeaBenefitMedium IdeaBenefit = "medium"
+
+var enumValues_IdeaBenefit = []interface{}{
+	"high",
+	"medium",
+	"low",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IdeaBenefit) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_IdeaBenefit {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_IdeaBenefit, v)
+	}
+	*j = IdeaBenefit(v)
+	return nil
+}
+
+type IdeaSize string
+
+const IdeaSizeL IdeaSize = "L"
+const IdeaSizeM IdeaSize = "M"
+const IdeaSizeS IdeaSize = "S"
+
+var enumValues_IdeaSize = []interface{}{
+	"S",
+	"M",
+	"L",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *IdeaSize) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := jsonint.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_IdeaSize {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_IdeaSize, v)
+	}
+	*j = IdeaSize(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Idea) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := jsonint.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["benefit"]; raw != nil && !ok {
+		return fmt.Errorf("field benefit in Idea: required")
+	}
+	if _, ok := raw["evidence"]; raw != nil && !ok {
+		return fmt.Errorf("field evidence in Idea: required")
+	}
+	if _, ok := raw["size"]; raw != nil && !ok {
+		return fmt.Errorf("field size in Idea: required")
+	}
+	if _, ok := raw["weakness"]; raw != nil && !ok {
+		return fmt.Errorf("field weakness in Idea: required")
+	}
+	if _, ok := raw["why"]; raw != nil && !ok {
+		return fmt.Errorf("field why in Idea: required")
+	}
+	type Plain Idea
+	var plain Plain
+	if err := jsonint.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Body != nil && utf8.RuneCountInString(string(*plain.Body)) > 20000 {
+		return fmt.Errorf("field %s length: must be <= %d", "body", 20000)
+	}
+	if plain.Issue != nil && 9007199254740991 < *plain.Issue {
+		return fmt.Errorf("field %s: must be <= %v", "issue", 9007199254740991)
+	}
+	if plain.Issue != nil && 1 > *plain.Issue {
+		return fmt.Errorf("field %s: must be >= %v", "issue", 1)
+	}
+	if plain.Title != nil && utf8.RuneCountInString(string(*plain.Title)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "title", 1)
+	}
+	if plain.Title != nil && utf8.RuneCountInString(string(*plain.Title)) > 256 {
+		return fmt.Errorf("field %s length: must be <= %d", "title", 256)
+	}
+	if utf8.RuneCountInString(string(plain.Why)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "why", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Why)) > 2000 {
+		return fmt.Errorf("field %s length: must be <= %d", "why", 2000)
+	}
+	*j = Idea(plain)
+	return nil
+}
+
 // Runner -> Hub: the task starts. A repeat is harmless.
 type LeaseAccept struct {
 	// The lease, from lease.offer. A new lease has a new id, so a message for an old
@@ -1411,7 +1611,7 @@ type Step struct {
 	// The delivery's branch, which the runner pushes after a code step.
 	Branch string `json:"branch"`
 
-	// With refine: the id of the refinement.
+	// With refine and look: the id of the refinement or the look.
 	DeliveryID events.Ulid `json:"deliveryId"`
 
 	// The commit to start from. Without it, the newest one of base.
@@ -1425,6 +1625,7 @@ type StepKind string
 
 const StepKindAccept StepKind = "accept"
 const StepKindCode StepKind = "code"
+const StepKindLook StepKind = "look"
 const StepKindPlan StepKind = "plan"
 const StepKindRefine StepKind = "refine"
 const StepKindReview StepKind = "review"
@@ -1435,6 +1636,7 @@ var enumValues_StepKind = []interface{}{
 	"review",
 	"accept",
 	"refine",
+	"look",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -1474,12 +1676,21 @@ type StepResult struct {
 	// The runner ran them, not the agent.
 	Gates []GateResult `json:"gates,omitzero"`
 
+	// look: the ids of older ideas that are not so any more.
+	Gone []string `json:"gone,omitzero"`
+
 	// code: the commit that the runner pushed; with another status than done, one
 	// that it pushed or may have pushed. review, accept: the commit that was read.
 	Head *Commit `json:"head,omitzero"`
 
+	// look: the best one first. The Hub takes at most 5.
+	Ideas []Idea `json:"ideas,omitzero"`
+
 	// Kind corresponds to the JSON schema field "kind".
 	Kind StepKind `json:"kind"`
+
+	// look: what the notebook should say too. The Hub takes at most 3.
+	Lines []string `json:"lines,omitzero"`
 
 	// plan: the plan for the coder.
 	Plan *string `json:"plan,omitzero"`
@@ -1537,6 +1748,15 @@ func (j *StepResult) UnmarshalJSON(value []byte) error {
 	}
 	if plain.Blocked != nil && utf8.RuneCountInString(string(*plain.Blocked)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "blocked", 1)
+	}
+	if len(plain.Gone) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "gone", 100)
+	}
+	if len(plain.Ideas) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "ideas", 100)
+	}
+	if len(plain.Lines) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "lines", 100)
 	}
 	if plain.Plan != nil && utf8.RuneCountInString(string(*plain.Plan)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "plan", 1)

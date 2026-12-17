@@ -1,6 +1,6 @@
 # 0030 — Let the chief read and prepare, and the owner tap
 
-- **Status:** Accepted
+- **Status:** Superseded by [0035](0035-make-the-chief-a-claude-session-that-operates-constellation.md)
 - **Date:** 2026-12-16
 
 ## Context

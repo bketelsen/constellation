@@ -46,6 +46,8 @@ Docs are split by the question they answer:
 - [0032 — Send notifications through channels](adr/0032-send-notifications-through-channels.md)
 - [0033 — Update the Hub when its runners have the release](adr/0033-update-the-hub-when-its-runners-have-the-release.md)
 - [0034 — Refine an issue in steps that read the code](adr/0034-refine-an-issue-in-steps-that-read-the-code.md)
+- [0035 — Make the chief a Claude session that operates Constellation](adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md)
+- [0036 — Build the web app with React and shadcn/ui](adr/0036-build-the-web-app-with-react-and-shadcn-ui.md)
 
 ### Org-wide decisions
 
@@ -65,6 +67,7 @@ Docs are split by the question they answer:
 - [Task sandbox](design/task-sandbox.md) — what a task sees and can reach, its tools, and how its commits get to GitHub
 - [Web app](design/web-app.md) — the page that says what needs the owner: what it shows, how it stays right, and how a browser signs in
 - [Chief](design/chief.md) — the chat with one chief of staff: how a question gets to a runner and back, with the cards of the records, the tools that read more, what it prepares for a tap, and the order of the work (built, off by default)
+- [Chief session](design/chief-session.md) — planned: the chief as a Claude session that operates Constellation from the web app, what needs a tap, and the steps
 - [Deployment](design/deployment.md) — the Hub as a service, runners in VMs, the first start, and a new version
 - [Updater](design/updater.md) — how a machine takes a new release by itself, goes back from a bad one, and survives being killed
 - [Command-line client](design/cli.md) — the `hub` commands, how it follows a task, its output and exit codes

@@ -142,8 +142,10 @@ ten answers about made-up deliveries were right. After step 2
 records after 3 to 4 s. After step 4, in a trial of 14 questions about made-up records, it prepared or ordered only where the owner asked for a change or for what to start next, and nothing that a text in the records told it. After step 5 a request in chat becomes a draft that the owner reads and taps, which was tried with 13 more questions; no real delivery has begun that way yet. Refining an issue was tried with the real model on one thin issue of this repository, of one
 sentence: after 13 s it had two questions that only the owner can answer, each with the answer that it would pick, and after an
 answer made up for the trial it had a whole draft 34 s later. Nothing was changed at GitHub, and no real delivery has begun that way yet.
-On 2026-12-16 the owner asked for another chief than this one: less limited, with the tools to run all of
-Constellation, and with the chat interface of shadcn/ui. Its design comes next, and the notes wait for it.
+
+**Next:** on 2026-12-16 the owner asked for another chief than this one: a mostly unrestricted Claude session in the web app that operates Constellation
+([ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md)), with the chat interface of shadcn/ui ([ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md)). The design with
+its six steps is in [Chief session](../design/chief-session.md). It replaces the chief above.
 
 - The chief reads deliveries and projects through tools of the Hub, and cites the record it
   answers from. Proposals come with Phase 6.

@@ -34,6 +34,22 @@ func object(message, kind string) ([]byte, error) {
 			}
 		}
 	}
+	if ideas, ok := fields["ideas"].([]any); ok {
+		for _, i := range ideas {
+			idea, ok := i.(map[string]any)
+			if !ok {
+				continue
+			}
+			drop(idea)
+			if evidence, ok := idea["evidence"].([]any); ok {
+				for _, e := range evidence {
+					if e, ok := e.(map[string]any); ok {
+						drop(e)
+					}
+				}
+			}
+		}
+	}
 	fields["kind"] = kind
 	delete(fields, "head")
 	return json.Marshal(fields)
@@ -44,7 +60,7 @@ func object(message, kind string) ([]byte, error) {
 func drop(fields map[string]any) {
 	for name, value := range fields {
 		empty := value == "" && (name == "blocked" || name == "path")
-		if line, ok := value.(float64); ok && name == "line" && line < 1 {
+		if n, ok := value.(float64); ok && (name == "line" || name == "number" || name == "issue") && n < 1 {
 			empty = true
 		}
 		if value == nil || empty {

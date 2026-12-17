@@ -74,6 +74,7 @@
         "plugin.state",
         "delivery.state",
         "tap.state",
+        "steward.changed",
         "turn.finished"
       ]
     },
@@ -101,6 +102,7 @@
         { "$ref": "#/$defs/PluginStatePayload" },
         { "$ref": "#/$defs/DeliveryStatePayload" },
         { "$ref": "#/$defs/TapStatePayload" },
+        { "$ref": "#/$defs/StewardChangedPayload" },
         { "$ref": "#/$defs/TurnFinishedPayload" }
       ]
     },
@@ -214,6 +216,14 @@
       "properties": {
         "type": { "type": "string", "const": "tap.state" },
         "data": { "$ref": "#/$defs/TapState" }
+      }
+    },
+    "StewardChangedPayload": {
+      "type": "object",
+      "required": ["type", "data"],
+      "properties": {
+        "type": { "type": "string", "const": "steward.changed" },
+        "data": { "$ref": "#/$defs/StewardChanged" }
       }
     },
     "ProjectProposedPayload": {
@@ -457,6 +467,15 @@
         "pull": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The pull request of a merge." },
         "state": { "enum": ["open", "done", "rejected"] },
         "by": { "type": "string", "minLength": 1, "description": "Who asked, or the browser that decided." }
+      }
+    },
+    "StewardChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Something of a steward is new: a look, an idea or a suggested line. A page reads it anew, so the event does not say what (docs/design/stewards.md).",
+      "required": ["steward"],
+      "properties": {
+        "steward": { "type": "string", "minLength": 1 }
       }
     },
     "ProjectProposed": {

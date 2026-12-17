@@ -23,6 +23,7 @@ type desk struct {
 	id    string
 	asked []delivery.Start
 	opens []delivery.NewIssue
+	picks []delivery.Pick
 
 	refined string   // the id of the refinement
 	changes []string // of it
@@ -50,6 +51,11 @@ func (d *desk) End(_ context.Context, id, changeID string) error {
 
 func (d *desk) Open(_ context.Context, n delivery.NewIssue) (store.Delivery, error) {
 	d.opens = append(d.opens, n)
+	return store.Delivery{ID: d.id}, d.err
+}
+
+func (d *desk) Pick(_ context.Context, p delivery.Pick) (store.Delivery, error) {
+	d.picks = append(d.picks, p)
 	return store.Delivery{ID: d.id}, d.err
 }
 

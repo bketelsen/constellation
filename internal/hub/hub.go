@@ -76,6 +76,8 @@ type Config struct {
 	Merges Merges
 	// Stewards changes the stewards, nil and settable like GitAccess.
 	Stewards Stewards
+	// Looks lets stewards look at their repositories, nil and settable like GitAccess.
+	Looks Looks
 	// Logs has the newest lines that the Hub logged, for GET /v1/logs. Nil: the Hub keeps none.
 	Logs *logbuf.Buffer
 	// Browsers says in which ways a browser may come, settable like GitAccess.
@@ -98,6 +100,7 @@ type Issues interface {
 	Issue(ctx context.Context, project string, number int) (repo string, issue delivery.OpenIssue, err error)
 	Start(ctx context.Context, s delivery.Start) (store.Delivery, error)
 	Open(ctx context.Context, n delivery.NewIssue) (store.Delivery, error)
+	Pick(ctx context.Context, p delivery.Pick) (store.Delivery, error)
 	Refine(ctx context.Context, s delivery.Start) (id string, err error)
 	Answer(ctx context.Context, id string, rounds int, note, changeID string) error
 	Update(ctx context.Context, u delivery.Update) error
@@ -122,6 +125,11 @@ type Stewards interface {
 	SaveSteward(ctx context.Context, name string, join, leave []string, author, changeID string) error
 	FreeProjects(ctx context.Context) ([]string, error)
 	StewardRepos(ctx context.Context, s store.Steward) ([]delivery.StewardRepo, error)
+}
+
+// Looks is what a paired browser and the chief can ask about looks, see delivery.Looks.
+type Looks interface {
+	Ask(ctx context.Context, steward, by, changeID string) error
 }
 
 // Hub runs tasks on runners. Create it with New, serve Handler and call Run.
@@ -246,7 +254,13 @@ func (h *Hub) routes(mux interface {
 	mux.HandleFunc("GET /v1/stewards", h.guardStewards(h.serveStewards, auth.Chief))
 	mux.HandleFunc("GET /v1/stewards/{steward}", h.guardStewards(h.serveSteward, auth.Chief))
 	mux.HandleFunc("POST /v1/stewards/{steward}", h.guardStewards(h.serveSaveSteward, auth.Chief))
-	mux.HandleFunc("POST /v1/stewards/{steward}/notebook", h.guardStewards(h.serveSaveNotebook)) // it shapes each later plan, so only the owner writes it
+	mux.HandleFunc("POST /v1/stewards/{steward}/notebook", h.guardStewards(h.serveSaveNotebook))   // it shapes each later plan, so only the owner writes it
+	mux.HandleFunc("POST /v1/stewards/{steward}/lines/{line}", h.guardStewards(h.serveDecideLine)) // as the notebook
+	mux.HandleFunc("POST /v1/stewards/{steward}/look", h.guardStewards(h.serveLook, auth.Chief))
+	mux.HandleFunc("GET /v1/ideas", h.guardStewards(h.serveIdeas, auth.Chief))
+	mux.HandleFunc("GET /v1/ideas/{idea}", h.guardStewards(h.serveIdea, auth.Chief))
+	mux.HandleFunc("POST /v1/ideas/{idea}", h.guardStewards(h.serveChangeIdea, auth.Chief))
+	mux.HandleFunc("POST /v1/ideas/{idea}/pick", h.guardStewards(h.servePickIdea, auth.Chief))
 	mux.HandleFunc("GET /v1/taps", h.guardMerges(h.serveTaps, auth.Chief))
 	mux.HandleFunc("POST /v1/taps", h.guard(auth.Chief, h.serveNewTap))
 	mux.HandleFunc("GET /v1/taps/{tap}", h.guardMerges(h.serveTap, auth.Chief))

@@ -105,7 +105,7 @@ func (h *Hub) stewardPage(ctx context.Context, name string) (page api.StewardPag
 			page.Taps = append(page.Taps, tapOf(t))
 		}
 	}
-	return page, nil
+	return page, h.looked(ctx, name, &page)
 }
 
 func (h *Hub) serveSaveSteward(w http.ResponseWriter, r *http.Request, token store.Token) {
@@ -142,7 +142,8 @@ func (h *Hub) changeSteward(w http.ResponseWriter, r *http.Request, token store.
 	var no *delivery.Hindrance
 	switch {
 	case errors.As(err, &no), errors.Is(err, store.ErrNoSteward), errors.Is(err, store.ErrStewardKind), errors.Is(err, store.ErrStewardTaken), errors.Is(err, store.ErrManyStewards),
-		errors.Is(err, store.ErrNotebookMoved), errors.Is(err, delivery.ErrNotAtGitHub), errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange):
+		errors.Is(err, store.ErrNotebookMoved), errors.Is(err, delivery.ErrNotAtGitHub), errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange),
+		errors.Is(err, store.ErrLooking), errors.Is(err, store.ErrNoProjects), errors.Is(err, store.ErrFullList), errors.Is(err, store.ErrNoLine), errors.Is(err, store.ErrFullNotebook):
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	case errors.Is(err, delivery.ErrKindUnknown):
@@ -174,7 +175,11 @@ func stewardOf(s store.Steward) api.Steward {
 	if s.Private {
 		kind = api.StewardKindPrivate
 	}
-	return api.Steward{Name: api.StewardName(s.Name), Kind: kind, Projects: names(s.Projects), Notebook: notebookOf(s.Notebook)}
+	out := api.Steward{Name: api.StewardName(s.Name), Kind: kind, Projects: names(s.Projects), Notebook: notebookOf(s.Notebook)}
+	if s.Ideas > 0 {
+		out.Ideas = &s.Ideas
+	}
+	return out
 }
 
 func notebookOf(n store.Notebook) api.Notebook {

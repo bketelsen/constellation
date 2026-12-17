@@ -184,6 +184,9 @@ func (s *Store) Admit(ctx context.Context, a Approval, until time.Time) (d Deliv
 		if _, err = tx.ExecContext(ctx, "INSERT INTO delivery_approvals (approval, delivery_id, browser) VALUES (?, ?, ?)", a.Key, id, a.Browser); err != nil {
 			return err
 		}
+		if err = s.pickIdeas(ctx, tx, a, id); err != nil {
+			return err
+		}
 		return s.keepChange(ctx, tx, a.Change, id)
 	})
 	if err != nil {

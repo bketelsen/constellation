@@ -14,7 +14,7 @@ import (
 var vendors = map[sidecar.ModelKind]string{sidecar.ModelKindClaude: "anthropic", sidecar.ModelKindCodex: "openai"}
 
 // withDefault names the model of an entry without an id: the default of its provider for this
-// kind of step. The plan takes the model for code, and the steward's check (accept) the one
+// kind of step. The plan and the look take the model for code, and the steward's check (accept) the one
 // for reviews. An entry with an id is left as it is.
 func (m modelSettings) withDefault(kind runner.StepKind, providers map[string]providerSettings) (modelSettings, error) {
 	if m.ID != "" {

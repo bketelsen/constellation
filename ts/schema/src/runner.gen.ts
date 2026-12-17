@@ -38,12 +38,12 @@ export type Payload =
   | TaskDonePayload
   | TaskAckPayload;
 /**
- * refine is no step of a delivery: an agent reads an issue and the code, and drafts a better text of the issue. The others are. plan: a steward says how to make the change. code: a coder makes it. review: a reviewer of another vendor reads it. accept: a steward checks it against the issue.
+ * refine and look are no steps of a delivery. refine: an agent reads an issue and the code, and drafts a better text of the issue. look: a steward reads a repository and returns ideas for work. The others are. plan: a steward says how to make the change. code: a coder makes it. review: a reviewer of another vendor reads it. accept: a steward checks it against the issue.
  *
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
  * via the `definition` "StepKind".
  */
-export type StepKind = "plan" | "code" | "review" | "accept" | "refine";
+export type StepKind = "plan" | "code" | "review" | "accept" | "refine" | "look";
 /**
  * review, accept: what must change, at least one for the verdict changes. With pass they are only notes.
  *
@@ -53,6 +53,15 @@ export type StepKind = "plan" | "code" | "review" | "accept" | "refine";
  * via the `definition` "Findings".
  */
 export type Findings = Finding[];
+/**
+ * What shows that an idea is right.
+ *
+ * @maxItems 100
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "EvidenceList".
+ */
+export type EvidenceList = Evidence[];
 /**
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
  * via the `definition` "MessageType".
@@ -241,7 +250,7 @@ export interface TaskSpec {
  */
 export interface Step {
   /**
-   * With refine: the id of the refinement.
+   * With refine and look: the id of the refinement or the look.
    */
   deliveryId: events.Ulid;
   kind: StepKind;
@@ -541,6 +550,24 @@ export interface StepResult {
    * code: what each gate of the project said about head, in the project's order. The runner ran them, not the agent.
    */
   gates?: GateResult[];
+  /**
+   * look: the best one first. The Hub takes at most 5.
+   *
+   * @maxItems 100
+   */
+  ideas?: Idea[];
+  /**
+   * look: what the notebook should say too. The Hub takes at most 3.
+   *
+   * @maxItems 100
+   */
+  lines?: string[];
+  /**
+   * look: the ids of older ideas that are not so any more.
+   *
+   * @maxItems 100
+   */
+  gone?: string[];
 }
 /**
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
@@ -566,6 +593,41 @@ export interface GateResult {
    * When it did not pass: how it ended, and the end of what it printed.
    */
   output?: string;
+}
+/**
+ * Work that a steward suggests: an issue to open, with title and body, or an open one that should be next, with issue.
+ *
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "Idea".
+ */
+export interface Idea {
+  title?: string;
+  body?: string;
+  issue?: number;
+  why: string;
+  evidence: EvidenceList;
+  benefit: "high" | "medium" | "low";
+  size: "S" | "M" | "L";
+  /**
+   * The text would tell a stranger how to do harm, so it becomes no issue of a public repository.
+   */
+  weakness: boolean;
+}
+/**
+ * This interface was referenced by `runner.schema.json`'s JSON-Schema
+ * via the `definition` "Evidence".
+ */
+export interface Evidence {
+  note: string;
+  /**
+   * A file, from the top of the repository.
+   */
+  path?: string;
+  line?: number;
+  /**
+   * An issue or a pull request of the repository.
+   */
+  number?: number;
 }
 /**
  * This interface was referenced by `runner.schema.json`'s JSON-Schema
@@ -595,7 +657,7 @@ export interface TaskAck {
  */
 export interface Step1 {
   /**
-   * With refine: the id of the refinement.
+   * With refine and look: the id of the refinement or the look.
    */
   deliveryId: events.Ulid;
   kind: StepKind;
@@ -649,6 +711,24 @@ export interface StepResult1 {
    * code: what each gate of the project said about head, in the project's order. The runner ran them, not the agent.
    */
   gates?: GateResult[];
+  /**
+   * look: the best one first. The Hub takes at most 5.
+   *
+   * @maxItems 100
+   */
+  ideas?: Idea[];
+  /**
+   * look: what the notebook should say too. The Hub takes at most 3.
+   *
+   * @maxItems 100
+   */
+  lines?: string[];
+  /**
+   * look: the ids of older ideas that are not so any more.
+   *
+   * @maxItems 100
+   */
+  gone?: string[];
 }
 /**
  * Runner -> Hub, POST /v1/runner/git-access with the runner's token (ADR-0020): access to the repository of a leased step. Not a message of the WebSocket.

@@ -61,6 +61,7 @@ export type Payload =
   | PluginStatePayload
   | DeliveryStatePayload
   | TapStatePayload
+  | StewardChangedPayload
   | TurnFinishedPayload;
 /**
  * ULID in Crockford base32 (26 characters, time-sortable).
@@ -117,6 +118,7 @@ export type EventType =
   | "plugin.state"
   | "delivery.state"
   | "tap.state"
+  | "steward.changed"
   | "turn.finished";
 
 /**
@@ -602,6 +604,23 @@ export interface TapState {
    * Who asked, or the browser that decided.
    */
   by: string;
+}
+/**
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "StewardChangedPayload".
+ */
+export interface StewardChangedPayload {
+  type: "steward.changed";
+  data: StewardChanged;
+}
+/**
+ * Something of a steward is new: a look, an idea or a suggested line. A page reads it anew, so the event does not say what (docs/design/stewards.md).
+ *
+ * This interface was referenced by `events.schema.json`'s JSON-Schema
+ * via the `definition` "StewardChanged".
+ */
+export interface StewardChanged {
+  steward: string;
 }
 /**
  * This interface was referenced by `events.schema.json`'s JSON-Schema

@@ -153,8 +153,9 @@ func New(c Config) (*Engine, error) {
 	if c.Store == nil || c.GitHub == nil || c.Check == nil || c.Owner == "" {
 		return nil, errors.New("delivery: the store, GitHub, the check and the owner are required")
 	}
-	for _, kind := range []runner.StepKind{runner.StepKindPlan, runner.StepKindCode, runner.StepKindReview, runner.StepKindAccept} {
-		if len(c.Models[kind]) == 0 {
+	for _, kind := range []runner.StepKind{runner.StepKindPlan, runner.StepKindCode, runner.StepKindReview, runner.StepKindAccept, runner.StepKindLook} {
+		// A look takes those for plans when it has none of its own.
+		if len(c.Models[kind]) == 0 && kind != runner.StepKindLook {
 			return nil, fmt.Errorf("delivery: no model for %s", kind)
 		}
 		for i, m := range c.Models[kind] {

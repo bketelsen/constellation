@@ -51,11 +51,16 @@ func (h *Hub) serveGitAccess(w http.ResponseWriter, r *http.Request, token store
 	h.writeJSON(w, http.StatusOK, token, access)
 }
 
-// repoOf returns the repository of the issue that the owner approved, for a step of its delivery or of its refinement.
+// repoOf returns the repository of the issue that the owner approved, for a step of its delivery or of its refinement, or the one that a
+// look began with.
 func (h *Hub) repoOf(ctx context.Context, step *runner.Step) (string, error) {
 	if step.Kind == runner.StepKindRefine {
 		r, err := h.Store.Refinement(ctx, string(step.DeliveryID))
 		return r.Repo, err
+	}
+	if step.Kind == runner.StepKindLook {
+		l, err := h.Store.Look(ctx, string(step.DeliveryID))
+		return l.Repo, err
 	}
 	d, err := h.Store.Delivery(ctx, string(step.DeliveryID))
 	return d.Approval.Repo, err

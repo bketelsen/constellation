@@ -176,7 +176,8 @@
         "name": { "$ref": "#/$defs/StewardName" },
         "kind": { "enum": ["public", "private"], "description": "Of all its repositories at GitHub. It never changes." },
         "projects": { "type": "array", "items": { "$ref": "project.schema.json#/$defs/Name" } },
-        "notebook": { "$ref": "#/$defs/Notebook" }
+        "notebook": { "$ref": "#/$defs/Notebook" },
+        "ideas": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "How many of its ideas are open. Left out when none is." }
       }
     },
     "StewardList": {
@@ -203,7 +204,9 @@
         "repos": { "type": "array", "items": { "$ref": "#/$defs/StewardRepo" }, "description": "One for each of its projects." },
         "free": { "type": "array", "items": { "$ref": "project.schema.json#/$defs/Name" }, "description": "As in StewardList." },
         "older": { "type": "array", "items": { "$ref": "#/$defs/Notebook" }, "description": "The last 10 versions before the one of now, newest first." },
-        "taps": { "type": "array", "items": { "$ref": "#/$defs/Tap" }, "description": "The new text of its notebook that the chief has asked for and that waits. Left out when there is none." }
+        "taps": { "type": "array", "items": { "$ref": "#/$defs/Tap" }, "description": "The new text of its notebook that the chief has asked for and that waits. Left out when there is none." },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/SuggestedLine" }, "description": "What looks suggest for the notebook, oldest first. Left out when there is nothing." },
+        "looks": { "type": "array", "items": { "$ref": "#/$defs/Look" }, "description": "The last 10, newest first. Left out when there was none." }
       }
     },
     "StewardRepo": {
@@ -214,6 +217,147 @@
         "project": { "$ref": "project.schema.json#/$defs/Name" },
         "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub. Left out when the project is not there." },
         "without": { "type": "string", "minLength": 1, "description": "Why its deliveries go without the notebook now, or why nobody knows. Left out when they have it." }
+      }
+    },
+    "LookState": { "enum": ["waiting", "working", "done", "failed", "dropped"], "description": "waiting: for the look before it, or for GitHub. working: its task is in the queue or runs. done: it has brought what it found, which can be nothing. failed: it brought nothing. dropped: it had not begun a day later, or the steward had too many open ideas." },
+    "Look": {
+      "description": "A steward reads one repository (docs/design/stewards.md).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "project", "by", "at", "state", "ideas", "tasks"],
+      "properties": {
+        "id": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "project": { "$ref": "project.schema.json#/$defs/Name" },
+        "by": { "type": "string", "minLength": 1, "description": "Who asked for it: the name of a browser, or of the chief's token." },
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When somebody asked for it." },
+        "endedAt": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" },
+        "state": { "$ref": "#/$defs/LookState" },
+        "why": { "type": "string", "minLength": 1, "description": "Why it waits, failed or was dropped." },
+        "ideas": { "type": "integer", "minimum": 0, "maximum": 100, "description": "How many new ideas it has brought." },
+        "tasks": { "type": "array", "items": { "$ref": "#/$defs/DeliveryTaskRun" }, "description": "Its tries, with their tokens. The round is the number of the try." }
+      }
+    },
+    "SuggestedLine": {
+      "description": "A line that a look suggests for the notebook. Only the owner puts it there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "project", "at"],
+      "properties": {
+        "id": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "text": { "type": "string", "minLength": 1 },
+        "project": { "$ref": "project.schema.json#/$defs/Name" },
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" }
+      }
+    },
+    "DecideLine": {
+      "description": "Browser -> Hub, POST /v1/stewards/{steward}/lines/{line}: put a suggested line at the end of the notebook, or away. The answer is the StewardPage.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["add", "seen", "changeId"],
+      "properties": {
+        "add": { "type": "boolean" },
+        "seen": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "The version of the notebook that the owner saw." },
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
+      }
+    },
+    "LookNow": {
+      "description": "Browser or chief -> Hub, POST /v1/stewards/{steward}/look: let a steward look at each of its repositories, one after the other. The answer is the StewardPage.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["changeId"],
+      "properties": {
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
+      }
+    },
+    "IdeaState": { "enum": ["open", "picked", "parked", "declined", "gone"], "description": "open: it waits for the owner. picked: it has a delivery. parked: later. declined: no. gone: a look said that it is not so any more, or nobody has picked it for 60 days." },
+    "IdeaTitle": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^\\r\\n]*[^\\s][^\\r\\n]*$", "description": "One line, and not only spaces." },
+    "Idea": {
+      "description": "Work that a steward suggests.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "steward", "project", "repo", "title", "why", "benefit", "size", "state", "at"],
+      "properties": {
+        "id": { "$ref": "events.schema.json#/$defs/Ulid" },
+        "steward": { "$ref": "#/$defs/StewardName" },
+        "project": { "$ref": "project.schema.json#/$defs/Name" },
+        "repo": { "type": "string", "minLength": 1, "description": "owner/name on GitHub." },
+        "title": { "type": "string", "description": "With issue: that of the issue when the look saw it." },
+        "issue": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "The open issue that should be next, or that the Hub has opened for this idea. Left out when there is none." },
+        "why": { "type": "string", "minLength": 1 },
+        "benefit": { "enum": ["high", "medium", "low"] },
+        "size": { "enum": ["S", "M", "L"] },
+        "weakness": { "type": "boolean", "description": "True when it names a weakness. Left out otherwise." },
+        "state": { "$ref": "#/$defs/IdeaState" },
+        "reason": { "type": "string", "minLength": 1, "description": "Why it was declined or is gone." },
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When a look brought it." },
+        "changedAt": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$", "description": "When it got this state. Left out while it has its first one." },
+        "by": { "type": "string", "minLength": 1, "description": "Who gave it this state: the name of a browser, or of the chief's token. Left out when the Hub did." },
+        "delivery": { "$ref": "events.schema.json#/$defs/Ulid", "description": "With picked: the delivery." }
+      }
+    },
+    "IdeaList": {
+      "description": "Hub -> browser or chief, the answer of GET /v1/ideas. Each list has the highest benefit first, then the smaller size, then the older one, and decided the newest decision.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "app", "open", "parked", "decided"],
+      "properties": {
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" },
+        "app": { "type": "string", "description": "As in Home." },
+        "open": { "type": "array", "items": { "$ref": "#/$defs/Idea" } },
+        "parked": { "type": "array", "items": { "$ref": "#/$defs/Idea" } },
+        "decided": { "type": "array", "items": { "$ref": "#/$defs/Idea" }, "description": "The last 20 that were picked or declined, or are gone." }
+      }
+    },
+    "IdeaPage": {
+      "description": "Hub -> browser or chief, the answer of GET /v1/ideas/{idea}, and of its changes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "app", "idea", "evidence"],
+      "properties": {
+        "at": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$" },
+        "app": { "type": "string", "description": "As in Home." },
+        "idea": { "$ref": "#/$defs/Idea" },
+        "text": { "type": "string", "description": "The issue that it would become. Left out when the look named an open one." },
+        "digest": { "$ref": "#/$defs/IssueDigest", "description": "Stands for the repository, the title and the text, for a pick without them. Left out with an issue." },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/IdeaEvidence" } },
+        "task": { "$ref": "events.schema.json#/$defs/Ulid", "description": "The task of the look that brought it." },
+        "stops": { "type": "string", "minLength": 1, "description": "Why it cannot be picked although it is open. Left out when it can." },
+        "unsure": { "type": "boolean", "description": "True when nobody knows whether GitHub has opened an issue for it already. Left out otherwise." }
+      }
+    },
+    "IdeaEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["note"],
+      "properties": {
+        "note": { "type": "string", "minLength": 1 },
+        "place": { "type": "string", "minLength": 1, "description": "A file with its line, or the number of an issue or a pull request." },
+        "url": { "type": "string", "minLength": 1, "description": "The place at GitHub, in the repository of the idea." }
+      }
+    },
+    "ChangeIdea": {
+      "description": "Browser or chief -> Hub, POST /v1/ideas/{idea}: give an idea another state, or another title and text, or both. The answer is the IdeaPage.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["changeId"],
+      "properties": {
+        "state": { "enum": ["open", "parked", "declined"] },
+        "reason": { "type": "string", "maxLength": 500, "description": "Why it is declined, which the next looks read." },
+        "title": { "$ref": "#/$defs/IdeaTitle" },
+        "text": { "type": "string", "maxLength": 60000 },
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
+      }
+    },
+    "PickIdea": {
+      "description": "Browser or chief -> Hub, POST /v1/ideas/{idea}/pick: let the Hub open the issue of an idea at GitHub, and start a delivery of it. It has either the title and the text, which the delivery gets exactly, or the digest of those that the idea has. An idea with an issue starts as each issue does. The answer is the DeliverySummary of the delivery.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["changeId"],
+      "properties": {
+        "title": { "$ref": "#/$defs/IdeaTitle" },
+        "text": { "type": "string", "maxLength": 60000 },
+        "digest": { "$ref": "#/$defs/IssueDigest" },
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
       }
     },
     "SaveSteward": {
@@ -544,7 +688,8 @@
         "proposals": { "type": "array", "items": { "$ref": "#/$defs/ProjectProposal" }, "description": "The changes of projects that wait for the owner's approval, oldest first. Left out when there is none." },
         "taps": { "type": "array", "items": { "$ref": "#/$defs/Tap" }, "description": "What the chief has asked for and waits for the owner, oldest first. Left out when there is none." },
         "chiefOrder": { "$ref": "#/$defs/ChiefOrder", "description": "The newest order that the chief made, only while the old one can be put back." },
-        "refinements": { "type": "array", "items": { "$ref": "#/$defs/RefinementLine" }, "description": "Those that go on, oldest first. Left out when there is none." }
+        "refinements": { "type": "array", "items": { "$ref": "#/$defs/RefinementLine" }, "description": "Those that go on, oldest first. Left out when there is none." },
+        "ideas": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "How many ideas of the stewards are open. Left out when none is." }
       }
     },
     "RepoPulls": {

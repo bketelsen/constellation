@@ -36,6 +36,8 @@ type Steward struct {
 	Private  bool
 	Projects []string
 	Notebook Notebook
+	// Ideas is how many of its ideas are open.
+	Ideas int
 }
 
 // Notebook is one version of what a steward knows. Version 0 is the empty one that nobody wrote.
@@ -71,7 +73,7 @@ func steward(ctx context.Context, q querier, where, arg string) (Steward, error)
 
 func stewards(ctx context.Context, q querier, where string, args ...any) (all []Steward, err error) {
 	rows, err := q.QueryContext(ctx, `SELECT s.name, s.private, coalesce((SELECT group_concat(project_id, ' ' ORDER BY project_id) FROM steward_projects WHERE steward = s.name), ''),
-		coalesce(n.version, 0), coalesce(n.text, ''), coalesce(n.browser, ''), n.at
+		coalesce(n.version, 0), coalesce(n.text, ''), coalesce(n.browser, ''), n.at, (SELECT count(*) FROM ideas WHERE steward = s.name AND state = 'open')
 		FROM stewards s LEFT JOIN notebooks n ON n.steward = s.name AND n.version = (SELECT max(version) FROM notebooks WHERE steward = s.name) `+where, args...)
 	if err != nil {
 		return nil, err
@@ -81,7 +83,7 @@ func stewards(ctx context.Context, q querier, where string, args ...any) (all []
 		var s Steward
 		var projects string
 		var at sql.NullInt64
-		if err := rows.Scan(&s.Name, &s.Private, &projects, &s.Notebook.Version, &s.Notebook.Text, &s.Notebook.Browser, &at); err != nil {
+		if err := rows.Scan(&s.Name, &s.Private, &projects, &s.Notebook.Version, &s.Notebook.Text, &s.Notebook.Browser, &at, &s.Ideas); err != nil {
 			return nil, err
 		}
 		s.Projects = strings.Fields(projects) // a name of a project has no space

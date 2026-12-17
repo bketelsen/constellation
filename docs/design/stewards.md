@@ -35,7 +35,7 @@ The owner and the chief create it and change its projects. Nobody removes one: w
 
 A project of the other kind cannot join. The Hub asks GitHub for the kind when a project joins, when it puts a step that gets the notebook into the queue, and before an idea becomes an issue. A repository that has become public, or private, gets no look, its ideas
 cannot be picked, the next steps of its deliveries go without the notebook, and the page of the steward says so. While GitHub does not answer, such a step waits, and after the [limit for an event](deliveries.md#one-next-step) the delivery needs the owner.
-A step that is in the queue already keeps the notebook that it has. What an agent has written before that stays, so the deliveries of a repository should end before it becomes public.
+A step that is in the queue already keeps the notebook that it has. What an agent has written before that stays, and the next looks get the titles of what [the last check](deliveries.md#what-each-agent-knows) found, so the deliveries of a repository should end before it becomes public.
 
 ### A look
 
@@ -60,7 +60,7 @@ What it gets from the Hub:
 | the open pull requests | number, title, author, checks |
 | the last 20 deliveries of the repository | how each ended, its rounds, the titles of the findings, why it needed the owner |
 | the newest run of CI on the base branch | which checks failed |
-| its open ideas and those for later, the open ones of the other repositories of the steward, and those that were declined in the last 180 days | title and text, or title and reason |
+| its open ideas and those for later, the open ones of the other repositories of the steward, and those that were declined in the last 180 days | title and text, or title and reason. Never one of a steward of the other kind |
 
 Everything in this that somebody else wrote is marked as such. It looks for what is broken, for what costs rounds again and again, for what the owner's issues ask for, and for what is missing to reach the goals in the
 notebook. It returns at most 5 ideas, the best ones, and none is a good answer too.

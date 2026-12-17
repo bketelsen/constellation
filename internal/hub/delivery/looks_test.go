@@ -441,3 +441,22 @@ func TestALookAtAnOldRepository(t *testing.T) {
 		t.Errorf("the look is %+v, with the ideas %+v", k, l.ideas())
 	}
 }
+
+// A repository that has become private, or public, gets another steward. Its looks learn nothing from the ideas of the one before.
+func TestALookKnowsNoIdeaOfTheOtherKind(t *testing.T) {
+	l := newLookout(t)
+	l.ok(l.ask())
+	l.returns(runner.StepResult{Ideas: []runner.Idea{idea("only for its kind")}})
+	l.returns(runner.StepResult{Ideas: []runner.Idea{}})
+	if !strings.Contains(l.asked[1].prompt, "only for its kind") {
+		t.Error("a look of the same steward does not know the idea")
+	}
+	l.ok(l.db.SaveSteward(ctx, "apps", false, nil, []string{"api"}, "chief", store.Change{}))
+	l.ok(l.db.SaveSteward(ctx, "own", true, []string{"api"}, nil, "chief", store.Change{}))
+	l.world.gh.private = true
+	l.ok(l.looks.Ask(ctx, "own", "phone", l.id()))
+	l.returns(runner.StepResult{Ideas: []runner.Idea{}})
+	if last := l.asked[2]; strings.Contains(last.prompt, "only for its kind") || !strings.Contains(last.prompt, "acme/api") {
+		t.Errorf("the look of the other steward gets\n%s", last.prompt)
+	}
+}

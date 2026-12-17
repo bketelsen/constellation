@@ -156,6 +156,30 @@ func TestTheWordsOfSomebodyElseStay(t *testing.T) {
 	}
 }
 
+// The words of who has changed the text stay too, and nobody gets the words of somebody else as theirs.
+func TestWhoHasChangedTheText(t *testing.T) {
+	const robot = "robot[bot]"
+	for _, c := range []struct {
+		by, editedBy string
+		ours         bool
+		title        string
+	}{
+		{owner, "", false, ""}, {owner, strings.ToUpper(owner), false, ""}, {robot, robot, true, ""}, {robot, owner, true, ""},
+		{"bob", "", false, "Written by bob before this was refined:"}, {"bob", "Bob", false, "Written by bob before this was refined:"},
+		{"bob", owner, false, "The text before this was refined:"}, {owner, "bob", false, "The text before this was refined:"}, {robot, "bob", true, "The text before this was refined:"},
+	} {
+		o := newOpener(t)
+		o.put(delivery.OpenIssue{Title: "Menu", Body: "Old.", By: c.by, EditedBy: c.editedBy, Ours: c.ours})
+		want := ""
+		if c.title != "" {
+			want = "\n\n---\n\n" + c.title + "\n\n> Old."
+		}
+		if r, err := o.db.Refinement(ctx, o.refine()); err != nil || r.Keeps != want {
+			t.Errorf("by %s, changed by %q: %q, %v", c.by, c.editedBy, r.Keeps, err)
+		}
+	}
+}
+
 // Nobody else's change is overwritten, and a lost answer of GitHub changes nothing twice.
 func TestAnUpdateThatGetsLost(t *testing.T) {
 	const mark = "\n\n<!-- constellation 01JF8Z5Y0Q4M3V7K2N6P9R1T3W -->"

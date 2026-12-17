@@ -47,8 +47,10 @@ type OpenIssue struct {
 	Number      int
 	Title, Body string
 	// By is who wrote it, and Ours says that this is the App.
-	By        string
-	Ours      bool
+	By   string
+	Ours bool
+	// EditedBy is who has changed the text last, "" when nobody has.
+	EditedBy  string
 	CreatedAt time.Time
 	// Level is the risk level that its labels name, if any.
 	Level string

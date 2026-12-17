@@ -375,8 +375,8 @@ button "Refine this first". It begins a conversation about this one issue, at `/
   that, and leaves it as it is when it is another one than at the beginning. A start then approves exactly the new text.
 - **It changes the text, and adds no comment,** because the text is what the agents get. GitHub
   keeps the older versions.
-- **The words of somebody else stay.** When neither the owner nor the App wrote the issue, the Hub puts the old text below the new
-  one, as a quote with the name of its author. The page shows that part before the tap, and the owner cannot change it there. An issue that is refined
+- **The words of somebody else stay.** When somebody else than the owner and the App wrote the issue or has changed its text last, the Hub puts the old text below the new
+  one, as a quote. It names the author when nobody else has changed the text. The page shows that part before the tap, and the owner cannot change it there. An issue that is refined
   again keeps the part that it has, also when somebody has changed the text above it. When that part itself was changed, the Hub quotes the
   whole text and names nobody, because nobody knows whose each word is.
 - **The same issue is refined once at a time.** "Refine this first" on an issue that has changed since ends the conversation that

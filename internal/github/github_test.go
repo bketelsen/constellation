@@ -430,7 +430,7 @@ func TestLabelled(t *testing.T) {
 func TestOpenIssues(t *testing.T) {
 	s, app := newServer(t)
 	at := time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC)
-	seven := obj{"number": 7, "title": "t", "body": "b", "state": "OPEN", "createdAt": at, "author": person("bob"), "labels": names("level:L3", "risk:high")}
+	seven := obj{"number": 7, "title": "t", "body": "b", "state": "OPEN", "createdAt": at, "author": person("bob"), "editor": person("eve"), "labels": names("level:L3", "risk:high")}
 	s.graph = func(_ string, vars obj) any {
 		switch vars["number"] {
 		case nil:
@@ -449,7 +449,7 @@ func TestOpenIssues(t *testing.T) {
 		t.Errorf("%+v, %v, %v", issues, more, err)
 	}
 	got, err := app.OpenIssue(ctx, repo, 7)
-	if want := (delivery.OpenIssue{Number: 7, Title: "t", Body: "b", By: "bob", CreatedAt: at, Level: "L2"}); err != nil || got != want {
+	if want := (delivery.OpenIssue{Number: 7, Title: "t", Body: "b", By: "bob", EditedBy: "eve", CreatedAt: at, Level: "L2"}); err != nil || got != want {
 		t.Errorf("%+v, %v", got, err)
 	}
 	for _, n := range []int{8, 9} {

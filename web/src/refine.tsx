@@ -73,7 +73,7 @@ function Draft({ r, round, now, actions }: { r: Refinement; round: number; now: 
       <input id={`${name} title`} type="text" maxLength={256} value={title} disabled={waits} onInput={(e) => actions.write(`${name} title`, clean(e.currentTarget.value))} />
       <label for={`${name} text`}>Text. The agent wrote it, and you can change it</label>
       <textarea id={`${name} text`} rows={rows(text)} maxLength={60_000} value={text} disabled={waits} onInput={(e) => actions.write(name, clean(e.currentTarget.value))} />
-      {r.keeps !== undefined && <><p class="quiet">This stays below it, because {clean(r.by)} wrote the issue:</p><p class="text kept">{clean(r.keeps.trim())}</p></>}
+      {r.keeps !== undefined && <><p class="quiet">This stays below it, because somebody else has written in the issue:</p><p class="text kept">{clean(r.keeps.trim())}</p></>}
       {r.delivery
         ? <p>This issue has a delivery now, so its text stays as it is until that has ended.</p>
         : <p class="quiet">Nothing has changed yet. Your tap replaces the title and the text at GitHub, if nobody else has changed them since.</p>}

@@ -107,6 +107,10 @@ func (d *Desk) keeps(ctx context.Context, repo string, i OpenIssue) (string, err
 		return "", err
 	}
 	title := fmt.Sprintf("Written by %s before this was refined:", i.By)
+	alone := i.EditedBy == "" || strings.EqualFold(i.EditedBy, i.By)
+	if !alone {
+		title = "The text before this was refined:" // nobody knows whose each word is
+	}
 	for _, r := range earlier {
 		if r.Keeps != "" && strings.HasSuffix(shown(i.Body), shown(r.Keeps)) || r.Updated && same(r.NewBody, i.Body) {
 			return r.Keeps, nil
@@ -116,7 +120,8 @@ func (d *Desk) keeps(ctx context.Context, repo string, i OpenIssue) (string, err
 			title = "The text before this was refined again:"
 		}
 	}
-	if i.Ours || strings.EqualFold(i.By, d.Engine.Owner) || strings.TrimSpace(i.Body) == "" {
+	ours := i.Ours || strings.EqualFold(i.By, d.Engine.Owner)
+	if ours && (alone || strings.EqualFold(i.EditedBy, d.Engine.Owner)) || strings.TrimSpace(i.Body) == "" {
 		return "", nil
 	}
 	var b strings.Builder

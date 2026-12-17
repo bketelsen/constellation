@@ -77,6 +77,9 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
   104](https://github.com/bketelsen/constellation/issues/104)), the page says it at the top,
   because work then stands still for a reason that no single card explains.
 
+**The chat,** `/#chat`, is there when [the Hub knows a service of the chief](chief-session.md#between-the-page-and-the-service), and then takes the place of the chief's page. It
+follows the conversation as its events come, keeps what was typed and not sent, and shows the tool calls folded.
+
 **The chief's page,** `/#chief`, is there when [the Hub has a chief](chief.md#the-program). The owner asks a
 question and reads the answer while it is written. A delivery or a waiting change of a project
 that has a line of its own in the answer is there as the card of the home page, with its state now, and any other record as
@@ -256,6 +259,8 @@ rest is in
 - **`web/`** is an npm workspace with TypeScript and React
   ([ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md)). Types come from [`ts/schema`](../../ts/schema), as for the sidecar. It loads
   nothing from another address.
+- **Styles** are in `app.css`, which the command of Tailwind CSS builds. The chat is made from components of shadcn/ui in
+  [`components/ui`](../../web/src/components/ui/README.md). All other pages have a style of their own, which counts only below the class `page`.
 - **The Hub compresses** the script and the styles for a browser that can read that, when it starts.
 - **`make web`** builds it into a directory that git ignores, and `hubd` takes the files in at
   its own build. A `hubd` without them still starts and says so on the page, so that Go tests
@@ -301,7 +306,7 @@ Each is a pull request or a few, and leaves something that works.
 
 ## References
 
-- Rationale: [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md) (React is there, shadcn/ui is planned), [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
+- Rationale: [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [events.schema.json](../../schema/events.schema.json)
 - Beside it: [Chief](chief.md), the chat of Phase 5, and [Chief session](chief-session.md), which replaces it
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

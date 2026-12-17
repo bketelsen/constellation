@@ -168,7 +168,7 @@ func count(t *testing.T, s *store.Store) (out [3]int) {
 func TestReopenDelivery(t *testing.T) {
 	s, _, d := admitted(t)
 	reopened := func(d store.Delivery) store.DeliveryChange {
-		d.State, d.WaitsFor, d.Reason = events.DeliveryStateStateCoding, events.DeliveryStateWaitsForTask, "the coder"
+		d.State, d.WaitsFor, d.Reason, d.Until = events.DeliveryStateStateCoding, events.DeliveryStateWaitsForTask, "the coder", later
 		return store.DeliveryChange{Delivery: d, Task: step(d), Reopen: true}
 	}
 	// An open delivery is not reopened, and nothing is written.

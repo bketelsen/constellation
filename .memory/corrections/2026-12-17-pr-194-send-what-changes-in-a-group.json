@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "internal/hub/store",
+  "correction": "A change of a group of projects sent the whole new list, so of two changes at the same time the later one took away what the earlier one had added, and both said that all was well. A request that changes a list names what joins and what leaves, or the version that it was made from.",
+  "evidence": "bketelsen/constellation#194, outside review of 2026-12-17, finding 2",
+  "promoted_to": "internal/hub/stewards_test.go"
+}

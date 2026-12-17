@@ -133,6 +133,21 @@ func TestHead(t *testing.T) {
 	}
 }
 
+func TestPrivate(t *testing.T) {
+	s, app := newServer(t)
+	for _, want := range []bool{true, false} {
+		s.graph = func(string, obj) any { return repository(obj{"isPrivate": want}) }
+		if got, err := app.Private(ctx, repo); err != nil || got != want {
+			t.Errorf("private %t, %v", got, err)
+		}
+	}
+	// One out of reach is not public.
+	s.graph = func(string, obj) any { return obj{"data": obj{"repository": nil}} }
+	if _, err := app.Private(ctx, repo); err == nil {
+		t.Error("a repository that GitHub does not show counts as public")
+	}
+}
+
 func names(list ...string) obj {
 	nodes := []obj{}
 	for _, n := range list {

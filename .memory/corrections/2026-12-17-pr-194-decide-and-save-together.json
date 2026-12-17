@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "internal/hub/store",
+  "correction": "A tap saved the notebook in one transaction and its decision in the next, so a stop between the two left a card that could be put away as rejected although it was done. What the Hub does in its own database for a tap goes into the transaction of the decision.",
+  "evidence": "bketelsen/constellation#194, second outside review of 2026-12-17, finding 2",
+  "promoted_to": "internal/hub/store/stewards_test.go"
+}

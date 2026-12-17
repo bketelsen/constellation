@@ -127,6 +127,17 @@ export class Actions {
     this.#changed();
   }
 
+  /** Drops a text that the owner does not want any more. */
+  forget(key: string): void {
+    this.#drop(key);
+    this.#changed();
+  }
+
+  #drop(key: string): void {
+    // Only a new text of an issue has a title, and only one of a notebook the version that it is made from.
+    for (const part of ["", " title", " from"]) this.#tab.removeItem(`note ${key}${part}`);
+  }
+
   /** Asks the Hub once for what is in the body, which gets an id. It returns the answer, when it was done. */
   async ask(key: string, path: string, body: object): Promise<unknown> {
     if (this.#open.has(key) || this.#all.get(key)?.state === "done") return undefined;
@@ -143,10 +154,7 @@ export class Actions {
     else this.#set(key, { state: "sending", text: "Sending." });
     const outcome = await perform((signal) => this.#send(open.path, open.body, signal), this.#env, late, again ? open.began : undefined);
     this.#open.delete(key);
-    if (outcome.status === "done" && ["note", "question", "offer", "text"].some((field) => field in open.body)) {
-      this.#tab.removeItem(`note ${key}`);
-      this.#tab.removeItem(`note ${key} title`); // only a new text of an issue has one
-    }
+    if (outcome.status === "done" && ["note", "question", "offer", "text"].some((field) => field in open.body)) this.#drop(key);
     this.#keep();
     this.#set(key, { state: outcome.status, text: outcome.status === "done" ? "Done." : outcome.text, turn: this.turn() });
     this.#done();

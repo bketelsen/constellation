@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, test } from "node:test";
-import type { Chief, IssueList, MergeRules } from "@constellation/schema/api";
+import type { Chief, IssueList, MergeRules, StewardPage } from "@constellation/schema/api";
+import { ulid } from "@constellation/schema/ulid";
 import { type Browser, type Page, chromium } from "playwright-core";
 
 const dir = mkdtempSync(join(tmpdir(), "constellation-web-"));
@@ -17,6 +18,7 @@ let page: Page;
 let lines: AsyncIterator<string>;
 let url: string;
 let code: string;
+let chief: string;
 const problems: string[] = [];
 
 /** What the test has stored, by the number of the issue. */
@@ -76,7 +78,7 @@ async function same(): Promise<void> {
 before(async () => {
   hub = spawn(process.env.SCRIPTED_HUB!, [dir], { stdio: ["pipe", "pipe", "inherit"] });
   lines = createInterface({ input: hub.stdout! })[Symbol.asyncIterator]();
-  ({ url, code } = (await reply()) as { url: string; code: string });
+  ({ url, code, chief } = (await reply()) as { url: string; code: string; chief: string });
   // CHROME is the path of a browser. Without it, the Chrome that the machine has is used.
   browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chrome" });
   page = await browser.newPage({ viewport: { width: 375, height: 812 } });
@@ -1299,6 +1301,81 @@ test("a project that the Hub cannot read hides no other", async () => {
   await old.getByRole("heading", { name: "old" }).waitFor({ timeout: 5_000 });
   assert.equal(await old.locator("li").count(), 0);
   assert.equal(await page.getByRole("link", { name: "Eighth" }).count(), 2);
+});
+
+test("a steward has a notebook, which only the owner writes", async () => {
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await tell({ project: { name: "plans", repo: "acme/private-plans" } });
+  await page.goto(`${url}/#`);
+  await page.getByRole("link", { name: "Stewards" }).click();
+  await focused("h1", "Who looks after which repositories?");
+  await shows("There is no steward yet.");
+  await page.getByLabel("Its name").fill("apps");
+  await page.getByRole("checkbox", { name: "plans" }).check();
+  await page.getByRole("checkbox", { name: "web" }).check();
+  await fits("a new steward");
+  await page.getByRole("button", { name: "Make it" }).click();
+  await shows("a steward is for public repositories or for private ones"); // from the Hub
+  await page.getByRole("checkbox", { name: "plans" }).uncheck();
+  await page.getByRole("button", { name: "Make it" }).click();
+  await focused("h1", "apps");
+  await shows("It is empty.");
+  const stored = () => page.evaluate(async () => (await (await fetch("/v1/stewards/apps")).json()) as StewardPage);
+  const ask = async (text: string, seen: number) => {
+    const response = await fetch(`${url}/v1/taps`, { method: "POST", headers: { Authorization: `Bearer ${chief}`, "Content-Type": "application/json" }, body: JSON.stringify({ changeId: ulid(Date.now()), kind: "notebook", steward: "apps", text, seen }) });
+    assert.equal(response.status, 200, await response.text());
+  };
+
+  // What the owner writes is there after a load of the page, with the version that it was made from.
+  await page.getByRole("button", { name: "Change it" }).click();
+  await focused("textarea", "");
+  await page.locator("#notebook").fill("Small pull requests.\nNo new packages.");
+  await page.reload();
+  assert.equal(await page.locator("#notebook").inputValue(), "Small pull requests.\nNo new packages.");
+  await fits("a notebook that the owner writes");
+  await page.getByRole("button", { name: "Save it" }).click();
+  await focused("h2", "Notebook");
+  await shows("in the browser test.");
+  assert.deepEqual((await stored()).steward.notebook.text, "Small pull requests.\nNo new packages.");
+
+  // The chief asks for another text while the owner changes the notebook. Neither gets lost.
+  await ask("Small pull requests.\n<b>Security</b> first.", 1);
+  const card = page.getByRole("article", { name: "Notebook of apps" });
+  await card.getByText("<b>Security</b> first.").waitFor({ timeout: 5_000 });
+  await card.getByText("No new packages.").waitFor({ timeout: 5_000 });
+  await fits("a steward with a card");
+  await page.getByRole("button", { name: "Change it" }).click();
+  await page.locator("#notebook").fill("Mine.");
+  await card.getByRole("button", { name: "Save it" }).click();
+  await shows("The notebook has been changed since you began");
+  assert.equal((await stored()).steward.notebook.version, 2);
+  const mine = page.locator("section", { has: page.locator("#notebook") }).getByRole("button", { name: "Save it" });
+  assert.equal(await mine.isDisabled(), true);
+  await page.getByRole("button", { name: "Keep mine in its place" }).click();
+  await mine.click();
+  await shows("Version 2");
+  assert.deepEqual(await stored().then((p) => [p.steward.notebook.version, p.steward.notebook.text, p.older.map((n) => n.version)]), [3, "Mine.", [2, 1]]);
+
+  // The home page has a card too.
+  await ask("Later.", 3);
+  await page.goto(`${url}/#`);
+  await page.getByRole("article", { name: "Notebook of apps" }).getByText("Later.").waitFor({ timeout: 5_000 });
+  await page.getByRole("link", { name: "apps", exact: true }).click();
+  await card.getByRole("button", { name: "No", exact: true }).click();
+  await card.waitFor({ state: "detached", timeout: 5_000 });
+  assert.equal((await stored()).steward.notebook.text, "Mine.");
+  await page.getByRole("button", { name: "Change it" }).click();
+  await page.getByRole("button", { name: "Leave it as it was" }).click();
+  await focused("h2", "Notebook");
+  await page.getByRole("button", { name: "Change the group" }).click();
+  await fits("a group that the owner changes");
+  await page.getByRole("checkbox", { name: "web" }).uncheck();
+  await page.getByRole("button", { name: "Save the group" }).click();
+  await shows("It has no project.");
+  await devtools.detach();
+  await page.goto(`${url}/#`);
+  await shows("Start an issue");
 });
 
 test("the owner reads the log of the Hub, and pauses it", async () => {

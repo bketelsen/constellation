@@ -1536,11 +1536,14 @@ type TapState struct {
 	// The pull request of a merge.
 	Pull *int `json:"pull,omitzero"`
 
-	// owner/name on GitHub.
-	Repo string `json:"repo"`
+	// owner/name on GitHub. Left out of a notebook.
+	Repo *string `json:"repo,omitzero"`
 
 	// State corresponds to the JSON schema field "state".
 	State TapStateState `json:"state"`
+
+	// Whose notebook it is. Left out of the others.
+	Steward *string `json:"steward,omitzero"`
 
 	// TapID corresponds to the JSON schema field "tapId".
 	TapID Ulid `json:"tapId"`
@@ -1549,11 +1552,13 @@ type TapState struct {
 type TapStateKind string
 
 const TapStateKindMerge TapStateKind = "merge"
+const TapStateKindNotebook TapStateKind = "notebook"
 const TapStateKindRule TapStateKind = "rule"
 
 var enumValues_TapStateKind = []interface{}{
 	"merge",
 	"rule",
+	"notebook",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -1652,9 +1657,6 @@ func (j *TapState) UnmarshalJSON(value []byte) error {
 	if _, ok := raw["kind"]; raw != nil && !ok {
 		return fmt.Errorf("field kind in TapState: required")
 	}
-	if _, ok := raw["repo"]; raw != nil && !ok {
-		return fmt.Errorf("field repo in TapState: required")
-	}
 	if _, ok := raw["state"]; raw != nil && !ok {
 		return fmt.Errorf("field state in TapState: required")
 	}
@@ -1675,8 +1677,11 @@ func (j *TapState) UnmarshalJSON(value []byte) error {
 	if plain.Pull != nil && 1 > *plain.Pull {
 		return fmt.Errorf("field %s: must be >= %v", "pull", 1)
 	}
-	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	if plain.Steward != nil && utf8.RuneCountInString(string(*plain.Steward)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "steward", 1)
 	}
 	*j = TapState(plain)
 	return nil

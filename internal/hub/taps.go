@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
@@ -40,11 +41,14 @@ func (h *Hub) serveNewTap(w http.ResponseWriter, r *http.Request, token store.To
 		return
 	}
 	var body api.NewTap
-	if !readBody(w, r, wire.API, 4<<10, &body) {
+	if !readBody(w, r, wire.API, notebookBody, &body) {
 		return
 	}
 	// What the same request has made before counts, also when it could not be asked for any more.
-	change := store.Change{ID: string(body.ChangeID), Request: fmt.Sprintf("tap %s %s %d %s %s", body.Kind, body.Repo, deref(body.Pull), deref(body.Base), deref(body.UpTo))}
+	change := store.Change{ID: string(body.ChangeID), Request: fmt.Sprintf("tap %s %s %d %s %s", body.Kind, deref(body.Repo), deref(body.Pull), deref(body.Base), deref(body.UpTo))}
+	if body.Kind == api.TapKindNotebook {
+		change.Request = fmt.Sprintf("tap notebook %s %d %x", deref(body.Steward), deref(body.Seen), sha256.Sum256([]byte(deref(body.Text))))
+	}
 	var t store.Tap
 	id, done, err := h.Store.ChangeMade(r.Context(), change)
 	if err == nil && done {
@@ -67,7 +71,7 @@ func (h *Hub) serveNewTap(w http.ResponseWriter, r *http.Request, token store.To
 		h.failed(w, token, "new tap", err)
 		return
 	}
-	h.Logger.Info("the chief asks for a tap", "client", token.Name, "tap", t.ID, "kind", t.Kind, "repo", t.Repo, "pull", t.Pull)
+	h.Logger.Info("the chief asks for a tap", "client", token.Name, "tap", t.ID, "kind", t.Kind, "repo", t.Repo, "pull", t.Pull, "steward", t.Steward)
 	h.writeJSON(w, http.StatusOK, token, tapOf(t))
 }
 
@@ -77,6 +81,28 @@ func (h *Hub) newTap(ctx context.Context, body api.NewTap) (t store.Tap, err err
 		return t, &delivery.Hindrance{Why: fmt.Sprintf(format, args...)}
 	}
 	t = store.Tap{Kind: body.Kind}
+	if body.Kind == api.TapKindNotebook {
+		if body.Steward == nil || body.Text == nil || body.Seen == nil || body.Repo != nil || body.Pull != nil || body.Base != nil || body.UpTo != nil {
+			return no("a notebook needs a steward, a text and the version that it was made from, and nothing else")
+		}
+		text := store.NotebookText(string(*body.Text))
+		s, err := h.Store.Steward(ctx, string(*body.Steward))
+		switch {
+		case errors.Is(err, store.ErrNoSteward):
+			return no("%s", err)
+		case err != nil:
+			return t, err
+		case s.Notebook.Version != int64(*body.Seen):
+			return no("%s", store.ErrNotebookMoved)
+		case s.Notebook.Text == text:
+			return no("this is what the notebook says already")
+		}
+		t.Steward, t.Text, t.Seen = s.Name, text, s.Notebook.Version
+		return t, nil
+	}
+	if body.Repo == nil || body.Steward != nil || body.Text != nil || body.Seen != nil {
+		return no("this needs a repository, and nothing of a notebook")
+	}
 	if body.Kind == api.TapKindRule {
 		if body.Base == nil || body.Pull != nil {
 			return no("a merge rule needs a branch, and no pull request")
@@ -86,7 +112,7 @@ func (h *Hub) newTap(ctx context.Context, body api.NewTap) (t store.Tap, err err
 			return t, err
 		}
 		for _, r := range rules {
-			if strings.EqualFold(r.Repo, body.Repo) && r.Base == *body.Base {
+			if strings.EqualFold(r.Repo, *body.Repo) && r.Base == *body.Base {
 				t.Repo, t.Base, t.Seen = r.Repo, r.Base, r.Changes
 				if body.UpTo != nil {
 					t.UpTo = string(*body.UpTo)
@@ -107,12 +133,12 @@ func (h *Hub) newTap(ctx context.Context, body api.NewTap) (t store.Tap, err err
 		return t, err
 	}
 	for _, p := range all {
-		if name := repourl.GitHub(p.Spec.Repo); name != "" && strings.EqualFold(name, body.Repo) {
+		if name := repourl.GitHub(p.Spec.Repo); name != "" && strings.EqualFold(name, *body.Repo) {
 			t.Repo = name
 		}
 	}
 	if t.Repo == "" {
-		return no("no project of this Hub has the repository %s", strconv.Quote(body.Repo))
+		return no("no project of this Hub has the repository %s", strconv.Quote(*body.Repo))
 	}
 	c, err := h.Merges.Look(ctx, t.Repo, *body.Pull)
 	if err != nil {
@@ -164,6 +190,17 @@ func (h *Hub) tapPage(ctx context.Context, id string) (page api.TapPage, err err
 	}
 	gone := func(why string) (api.TapPage, error) {
 		page.Hindrance, page.Outdated = &why, new(true)
+		return page, nil
+	}
+	if t.Kind == api.TapKindNotebook {
+		s, err := h.Store.Steward(ctx, t.Steward)
+		if err != nil {
+			return page, err
+		}
+		if s.Notebook.Version != t.Seen {
+			return gone("the notebook has been changed since")
+		}
+		page.Diff = new(store.NotebookDiff(s.Notebook.Text, t.Text))
 		return page, nil
 	}
 	if t.Kind == api.TapKindRule {
@@ -260,7 +297,7 @@ func (h *Hub) decideTap(w http.ResponseWriter, r *http.Request, token store.Toke
 	}
 	var no *delivery.Hindrance
 	switch {
-	case errors.As(err, &no), errors.Is(err, store.ErrNoTap), errors.Is(err, store.ErrTapDecided), errors.Is(err, delivery.ErrNoBranch), errors.Is(err, delivery.ErrRuleChanged),
+	case errors.As(err, &no), errors.Is(err, store.ErrNoTap), errors.Is(err, store.ErrTapDecided), errors.Is(err, delivery.ErrNoBranch), errors.Is(err, delivery.ErrRuleChanged), errors.Is(err, store.ErrNotebookMoved),
 		errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange):
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
@@ -268,7 +305,7 @@ func (h *Hub) decideTap(w http.ResponseWriter, r *http.Request, token store.Toke
 		h.failed(w, token, "tap", err)
 		return
 	}
-	h.Logger.Info("the owner has tapped", "browser", token.Name, "tap", id, "kind", t.Kind, "repo", t.Repo, "pull", t.Pull, "approve", approve)
+	h.Logger.Info("the owner has tapped", "browser", token.Name, "tap", id, "kind", t.Kind, "repo", t.Repo, "pull", t.Pull, "steward", t.Steward, "approve", approve)
 	if t, err = h.Store.Tap(ctx, id); err != nil {
 		h.failed(w, token, "tap", err)
 		return
@@ -277,6 +314,9 @@ func (h *Hub) decideTap(w http.ResponseWriter, r *http.Request, token store.Toke
 }
 
 func (h *Hub) doTap(ctx context.Context, t store.Tap, token store.Token, changeID, level string) error {
+	if t.Kind == api.TapKindNotebook {
+		return nil // DecideTap writes it
+	}
 	if t.Kind == api.TapKindRule {
 		return h.Merges.SetMergeRule(ctx, t.Repo, t.Base, t.UpTo, t.Seen, token.Name, changeID)
 	}
@@ -304,11 +344,17 @@ func tapsOf(all []store.Tap) (out []api.Tap) {
 }
 
 func tapOf(t store.Tap) api.Tap {
-	out := api.Tap{ID: events.Ulid(t.ID), Kind: t.Kind, Repo: t.Repo, Base: t.Base, Author: t.Author, CreatedAt: t.CreatedAt, State: api.TapStateOpen}
-	if t.Kind == api.TapKindMerge {
-		out.Pull, out.Title, out.Head = &t.Pull, &t.Title, &t.Head
-	} else if t.UpTo != "" {
-		out.UpTo = new(api.MergeLevel(t.UpTo))
+	out := api.Tap{ID: events.Ulid(t.ID), Kind: t.Kind, Author: t.Author, CreatedAt: t.CreatedAt, State: api.TapStateOpen}
+	switch t.Kind {
+	case api.TapKindNotebook:
+		out.Steward, out.Text = new(api.StewardName(t.Steward)), new(api.NotebookText(t.Text))
+	case api.TapKindMerge:
+		out.Repo, out.Base, out.Pull, out.Title, out.Head = &t.Repo, &t.Base, &t.Pull, &t.Title, &t.Head
+	default:
+		out.Repo, out.Base = &t.Repo, &t.Base
+		if t.UpTo != "" {
+			out.UpTo = new(api.MergeLevel(t.UpTo))
+		}
 	}
 	if t.Outcome != "" {
 		out.State, out.DecidedBy, out.DecidedAt = api.TapState(t.Outcome), &t.By, &t.DecidedAt

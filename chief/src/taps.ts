@@ -5,8 +5,8 @@ import { ask, Refused, type Hub } from "./hub.ts";
 const pause = 5_000;
 
 const what = (t: Tap) =>
-  t.kind === "merge" ? `the merge of ${t.repo}#${t.pull}, ${JSON.stringify(t.title)}, commit ${t.head?.slice(0, 12)}` : `the merge rule for ${t.base} of ${t.repo}: ${t.upTo ? `up to ${t.upTo}` : "off"}`;
-const target = (t: Tap) => [t.kind, t.repo, t.pull ?? t.base].join(" ").toLowerCase();
+  t.kind === "notebook" ? `another text for the notebook of the steward ${t.steward}` : t.kind === "merge" ? `the merge of ${t.repo}#${t.pull}, ${JSON.stringify(t.title)}, commit ${t.head?.slice(0, 12)}` : `the merge rule for ${t.base} of ${t.repo}: ${t.upTo ? `up to ${t.upTo}` : "off"}`;
+const target = (t: Tap) => [t.kind, t.steward ?? t.repo, t.pull ?? t.base].join(" ").toLowerCase();
 
 /** What was decided, in one line. */
 export function decided(t: Tap): string {

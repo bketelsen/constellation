@@ -251,7 +251,7 @@ func serve(ctx context.Context, db *store.Store, listen string, node tailnet.Con
 		h.Issues = &delivery.Desk{Engine: work.engine, GitHub: work.app}
 		h.Pulls = work.pulls
 		h.Chief = work.chief
-		h.Merges = work.engine
+		h.Merges, h.Stewards = work.engine, work.engine
 		if h.Push, err = push.New(ctx, db, clock.Real{}, nil); err != nil {
 			return err
 		}

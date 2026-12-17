@@ -9,6 +9,8 @@ import (
 // GitHub is what the engine reads and does on GitHub. Each call can be made
 // again: the engine repeats it until it sees the effect, also after a restart.
 type GitHub interface {
+	// Private says whether a repository is private. An internal one of an enterprise is private too.
+	Private(ctx context.Context, repo string) (bool, error)
 	// Head returns the newest commit of a branch, or "" when there is no such branch.
 	Head(ctx context.Context, repo, branch string) (string, error)
 	// Pull returns the pull request with this number, also a closed one. With the number

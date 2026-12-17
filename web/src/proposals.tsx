@@ -56,7 +56,8 @@ const changes: Record<string, string> = { "+": "added", "-": "removed" };
  * no text of a client can look like a sign or like a line of its own, wherever the screen breaks it.
  */
 export function Diff({ text }: { text: string }) {
-  const lines = clean(text).replace(/\n$/, "").split("\n").slice(2); // without the names of the two versions
+  // Without the names of the two versions. Each line is cleaned by itself, so nothing in one of them begins another one.
+  const lines = text.replace(/\n$/, "").split("\n").slice(2).map((line) => clean(line.replaceAll("\r", "\\u000d")));
   return (
     <div className="diff">
       {lines.map((line, i) => {

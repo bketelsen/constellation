@@ -165,6 +165,13 @@ func (i *issues) pull(number int, title, by string, closed, passed bool) {
 	}
 }
 
+// repositories says which ones are private: those whose name says so.
+type repositories struct{ delivery.GitHub }
+
+func (repositories) Private(_ context.Context, repo string) (bool, error) {
+	return strings.Contains(repo, "private"), nil
+}
+
 // merges has the engine for the rules, and merges the pull requests above.
 type merges struct {
 	*delivery.Engine
@@ -596,7 +603,7 @@ func (s *scripted) start(ctx context.Context) error {
 	logger := slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, logs), nil))
 	s.logger = logger
 	// The engine does not run, so a delivery that is started stays as it is.
-	desk := &delivery.Desk{Engine: &delivery.Engine{Config: delivery.Config{Store: db, Clock: clock.Real{}, Logger: logger, Owner: "ann", Wake: func() {}, Models: models, Limits: delivery.Limits{GitHub: time.Hour}}}, GitHub: s.issues}
+	desk := &delivery.Desk{Engine: &delivery.Engine{Config: delivery.Config{Store: db, Clock: clock.Real{}, Logger: logger, Owner: "ann", Wake: func() {}, Models: models, GitHub: repositories{}, Limits: delivery.Limits{GitHub: time.Hour}}}, GitHub: s.issues}
 	pulls := delivery.NewPullWatch(db, s.issues, clock.Real{}, logger)
 	pulls.Least = time.Millisecond
 	// The messages go nowhere: the test gives them to the browser itself.
@@ -605,7 +612,7 @@ func (s *scripted) start(ctx context.Context) error {
 		return err
 	}
 	h, err := hub.New(ctx, hub.Config{Logs: logs, Store: db, Clock: clock.Real{}, Logger: logger, Pulls: pulls, Push: browsers,
-		Match: hub.MatchProject, Chief: "sonnet", Chat: os.Getenv("CHIEF_SOCKET"), Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Merges: merges{desk.Engine, s.issues}, Browsers: hub.Browsers{Local: []string{s.address}}})
+		Match: hub.MatchProject, Chief: "sonnet", Chat: os.Getenv("CHIEF_SOCKET"), Heartbeat: 5 * time.Second, Deliveries: deliveries{db}, Issues: desk, Merges: merges{desk.Engine, s.issues}, Stewards: desk.Engine, Browsers: hub.Browsers{Local: []string{s.address}}})
 	if err != nil {
 		return err
 	}

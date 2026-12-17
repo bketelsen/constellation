@@ -61,7 +61,7 @@ phone, desktop ──HTTPS on the tailnet──► Hub (one program)
   - The Hub reads them [in the background](hub-core.md#the-home-page), so the group has a time
     of its own. One that was merged a moment ago can still be there for a minute or two.
   - They do not count as work that needs the owner, in the sentence at the top or in the title.
-- **The chief asks** has a card for each thing that [needs a tap](chief-session.md#what-needs-a-tap): a merge or a merge rule. It comes first, only when there are some, and they count as work that needs the owner.
+- **The chief asks** has a card for each thing that [needs a tap](chief-session.md#what-needs-a-tap): a merge, a merge rule or another text of a notebook. It comes first, only when there are some, and they count as work that needs the owner.
 - **Changes of projects** that [need an approval](hub-core.md#changes-that-need-an-approval) come before these
   groups, oldest first, and only when there are some. Each says which project it is, what it allows
   more, and who asked.
@@ -180,6 +180,14 @@ says what the Hub merges there by itself: nothing, until the owner turns a rule 
 - A page that is opened from another one gets the focus on its main heading, so that a screen
   reader says where it is. "Cancel", "No" and "Show all" go away when they are pressed, and give the focus to what
   comes instead.
+
+### Stewards
+
+The home page links to `/#stewards`, which has each [steward](stewards.md#a-steward) and a form for a new one. `/#steward/NAME` has its [notebook](stewards.md#the-notebook) and its repositories.
+
+- **The notebook is changed in place.** What the owner has typed stays in the tab, with the version that it was made from. When another version comes meanwhile, such as by a tap, the page shows it and saves nothing until the owner says that
+  theirs takes its place.
+- **A repository that does not get the notebook** says why. The Hub asks GitHub for that each time the page is loaded.
 
 ### The log
 
@@ -313,5 +321,5 @@ Each is a pull request or a few, and leaves something that works.
 
 - Rationale: [ADR-0036](../adr/0036-build-the-web-app-with-react-and-shadcn-ui.md), [ADR-0035](../adr/0035-make-the-chief-a-claude-session-that-operates-constellation.md), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0021](../adr/0021-serve-the-hub-on-a-tailnet-address-of-its-own.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md), [ADR-0024](../adr/0024-notify-the-owner-through-the-browsers-push-service.md), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md), [ADR-0031](../adr/0031-let-the-owner-approve-what-weakens-a-project.md), [ADR-0026](../adr/0026-remove-only-the-transcripts-of-work-that-ended-long-ago.md)
 - Contracts: [api.schema.json](../../schema/api.schema.json), [events.schema.json](../../schema/events.schema.json)
-- Beside it: [Chief](chief.md), the chat of Phase 5, and [Chief session](chief-session.md), which replaces it
+- Beside it: [Stewards](stewards.md), [Chief](chief.md), the chat of Phase 5, and [Chief session](chief-session.md), which replaces it
 - Built in: [Roadmap, Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

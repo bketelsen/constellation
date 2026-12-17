@@ -1,5 +1,5 @@
 // The Hub, as the page asks it.
-import type { Chat, Chief, Delivery, Home, Issue, IssueList, MergeRules, Refinement, Session } from "@constellation/schema/api";
+import type { Chat, Chief, Delivery, Home, Issue, IssueList, MergeRules, Refinement, Session, StewardList, StewardPage } from "@constellation/schema/api";
 import type { Answer, Env } from "./view.ts";
 
 export const env: Env = {
@@ -57,6 +57,18 @@ export async function refinement(id: string, signal: AbortSignal): Promise<Answe
 
 export async function rules(signal: AbortSignal): Promise<Answer<MergeRules>> {
   return answer(await fetch("/v1/merge-rules", { cache: "no-store", signal }));
+}
+
+export async function stewards(signal: AbortSignal): Promise<Answer<StewardList>> {
+  const response = await fetch("/v1/stewards", { cache: "no-store", signal });
+  if (response.status === 404) return { status: "refused", code: 404, text: "" };
+  return answer(response);
+}
+
+export async function steward(name: string, signal: AbortSignal): Promise<Answer<StewardPage>> {
+  const response = await fetch(`/v1/stewards/${name}`, { cache: "no-store", signal });
+  if (response.status === 404) return { status: "refused", code: 404, text: "" };
+  return answer(response);
 }
 
 export const issuePath = (project: string, number: number): string => `/v1/issues/${project}/${number}`;

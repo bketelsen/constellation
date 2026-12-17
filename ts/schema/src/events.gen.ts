@@ -584,11 +584,15 @@ export interface TapStatePayload {
  */
 export interface TapState {
   tapId: Ulid;
-  kind: "merge" | "rule";
+  kind: "merge" | "rule" | "notebook";
   /**
-   * owner/name on GitHub.
+   * owner/name on GitHub. Left out of a notebook.
    */
-  repo: string;
+  repo?: string;
+  /**
+   * Whose notebook it is. Left out of the others.
+   */
+  steward?: string;
   /**
    * The pull request of a merge.
    */

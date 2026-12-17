@@ -222,13 +222,13 @@ Without a rule the Hub merges nothing by itself, and there is none until the own
 
 ### What each agent knows
 
-An agent starts fresh at each step, so its prompt has what the last ones found out. A notebook for the steward's steps is [planned](stewards.md#the-notebook).
+An agent starts fresh at each step, so its prompt has what the last ones found out. The two steps of a steward also get [the notebook](stewards.md#the-notebook) of the one that looks after the repository, if there is one.
 
 | Agent | Beside the issue as it was approved |
 | --- | --- |
-| Steward, for the plan | the owner's note, if there is one |
+| Steward, for the plan | the notebook, and the owner's note, if there is one |
 | Coder | the plan, the title and the text until now, each finding that is open, and the project's gates |
-| Reviewer, and steward for the check | the plan, the command that shows the whole difference, the coder's title and text as a claim, the paths that are `L1` or `L2` and why, and what the last review of an older commit asked for |
+| Reviewer, and steward for the check, who also has the notebook | the plan, the command that shows the whole difference, the coder's title and text as a claim, the paths that are `L1` or `L2` and why, and what the last review of an older commit asked for |
 | Each, at a second try | why the first one was of no use |
 | Each, when there is a pull request | its number, because a repository can ask for it in a file and no agent can look it up |
 
@@ -457,5 +457,5 @@ each step. Each ends the same, with one pull request.
 
 - Rationale: [ADR-0018](../adr/0018-deliver-changes-through-a-state-machine-in-the-hub.md), [ADR-0020](../adr/0020-give-a-runner-github-access-for-one-lease.md), [ADR-0022](../adr/0022-pair-each-browser-and-let-events-only-signal.md) (a start in the web app), [ADR-0025](../adr/0025-let-the-hub-merge-only-by-a-rule-of-the-owner.md) (merges by a rule), [ADR-0034](../adr/0034-refine-an-issue-in-steps-that-read-the-code.md), [ADR-0037](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md) (stewards)
 - Contracts: [runner.schema.json](../../schema/runner.schema.json), [events.schema.json](../../schema/events.schema.json), [api.schema.json](../../schema/api.schema.json), [schema/README.md](../../schema/README.md)
-- Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Chief](chief.md), [Stewards](stewards.md) (planned), [Command-line client](cli.md)
+- Beside it: [Hub core](hub-core.md), [Task sandbox](task-sandbox.md), [Chief](chief.md), [Stewards](stewards.md), [Command-line client](cli.md)
 - Built in: [roadmap — Phase 3](../plans/roadmap.md#phase-3--one-issue-to-a-ready-pull-request), and merging by a rule in [Phase 4](../plans/roadmap.md#phase-4--what-needs-me)

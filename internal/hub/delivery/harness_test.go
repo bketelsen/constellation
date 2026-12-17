@@ -310,6 +310,7 @@ type github struct {
 	refuses  bool     // every setting of the label
 	sticks   bool     // the label cannot be taken away
 	before   func(op string)
+	private  bool
 	look     func()                 // at each look at a pull request
 	ci       map[string]delivery.CI // what is not here has passed
 	realCI   func(ctx context.Context, repo string, number int, commit string) (delivery.CI, error)
@@ -449,6 +450,13 @@ func (g *github) CI(ctx context.Context, repo string, number int, commit string)
 		return ci, nil
 	}
 	return delivery.CI{Tested: true}, nil
+}
+
+func (g *github) Private(context.Context, string) (bool, error) {
+	if g.down {
+		return false, errDown
+	}
+	return g.private, nil
 }
 
 func (g *github) Candidate(_ context.Context, _ string, number int) (delivery.Candidate, error) {

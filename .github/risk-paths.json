@@ -183,6 +183,11 @@
       "why": "auth: who may let the Hub merge, what it merges without the owner, and what a tap of the owner does"
     },
     {
+      "glob": "internal/hub/{stewards.go,store/stewards.go,store/stewards.sql}",
+      "level": "L1",
+      "why": "auth: who may write what agents get into their prompts, that it stays with repositories of one kind, and the table of what the owner's taps decide on"
+    },
+    {
       "glob": "internal/hub/notify/**",
       "level": "L2",
       "why": "contract: what each channel for notifications gets, and the texts that leave the Hub"

@@ -1228,12 +1228,14 @@ test("the owner refines an issue with an agent, and starts exactly what is on th
   assert.equal(await field.inputValue(), `${text} \\u202eNot by itself.`);
   await field.fill(`${text} Not by itself.`);
 
-  // Another agent's draft has no words of the one before.
+  // The next draft has no words of the one before, and those of the owner stay to be read.
+  await shows("The agent does not get what you changed in the draft.");
   await page.getByLabel("Or say what the agent should change").fill("Shorter.");
   await button("Send").click();
   await shows("The agent works on it.");
   await tell({ refine: { title: "Close the menu", text: "It closes on a tap and on Escape." } });
-  await shows("An earlier draft: Close the menu");
+  await page.locator("summary", { hasText: "An earlier draft, as you changed it: Close the menu" }).click();
+  await shows("Done when a test shows both. Not by itself.");
   assert.equal(await field.inputValue(), "It closes on a tap and on Escape.");
 
   // The answer of GitHub gets lost, and later that of the Hub is the one that counts.

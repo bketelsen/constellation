@@ -145,9 +145,21 @@ func (s *Store) Refinement(ctx context.Context, id string) (Refinement, error) {
 	return s.refinement(ctx, "WHERE id = ?", id)
 }
 
-// LastRefined returns the newest one that has changed this issue, or ErrNoRefinement.
-func (s *Store) LastRefined(ctx context.Context, repo string, issue int) (Refinement, error) {
-	return s.refinement(ctx, "WHERE repo = ? COLLATE NOCASE AND issue = ? AND state = 'updated' ORDER BY ord DESC LIMIT 1", repo, issue)
+// Refined returns what the refinements of this issue have put there, or wanted to, the newest first.
+func (s *Store) Refined(ctx context.Context, repo string, issue int) (all []Refinement, err error) {
+	rows, err := s.read.QueryContext(ctx, "SELECT id, keeps, new_body, state = 'updated' FROM refinements WHERE repo = ? COLLATE NOCASE AND issue = ? ORDER BY ord DESC", repo, issue)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // rows.Err reports a failed read
+	for rows.Next() {
+		var r Refinement
+		if err := rows.Scan(&r.ID, &r.Keeps, &r.NewBody, &r.Updated); err != nil {
+			return nil, err
+		}
+		all = append(all, r)
+	}
+	return all, rows.Err()
 }
 
 func (s *Store) refinement(ctx context.Context, where string, args ...any) (r Refinement, err error) {

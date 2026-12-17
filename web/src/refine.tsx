@@ -32,14 +32,25 @@ export function RefinePage({ value: r, now, actions }: { value: Refinement; now:
           {n.note !== undefined && <article class="mine"><p class="quiet">You, <Time at={n.at} now={now} /></p><p class="text">{clean(n.note)}</p></article>}
           {n.questions !== undefined && <article><p class="quiet">The agent asks</p><p class="text">{clean(n.questions)}</p></article>}
           {n.failed !== undefined && <p class="notice text">This brought nothing: {clean(n.failed)}</p>}
-          {n.title !== undefined && n !== draft && <details><summary>An earlier draft: {clean(n.title)}</summary><p class="text">{clean(n.text ?? "")}</p></details>}
+          {n.title !== undefined && n !== draft && <Earlier name={`refine ${r.id} ${i}`} title={n.title} text={n.text ?? ""} actions={actions} />}
           {n === draft && (!open || r.state === "working") && <article><p class="quiet">The draft of the agent</p><h2>{clean(n.title!)}</h2><p class="text">{clean(n.text ?? "")}</p></article>}
         </section>
       ))}
       {open && r.state !== "working" && draft && <Draft key={r.rounds.indexOf(draft)} r={r} round={r.rounds.indexOf(draft)} now={now} actions={actions} />}
-      {open && r.state !== "working" && <Answer r={r} draft={draft !== undefined} now={now} actions={actions} />}
+      {open && r.state !== "working" && <Answer r={r} draft={draft !== undefined} changed={draft !== undefined && changes(r, draft, actions)} now={now} actions={actions} />}
       {open && <End r={r} now={now} actions={actions} />}
     </main>
+  );
+}
+
+/** A draft that another one has replaced. What the owner had changed in it is still there to copy. */
+function Earlier({ name, title, text, actions }: { name: string; title: string; text: string; actions: Actions }) {
+  const changed = actions.written(name) !== undefined || actions.written(`${name} title`) !== undefined;
+  return (
+    <details>
+      <summary>An earlier draft{changed && ", as you changed it"}: {clean(actions.written(`${name} title`) ?? title)}</summary>
+      <p class="text">{clean(actions.written(name) ?? text)}</p>
+    </details>
   );
 }
 
@@ -73,7 +84,13 @@ function Draft({ r, round, now, actions }: { r: Refinement; round: number; now: 
   );
 }
 
-function Answer({ r, draft, now, actions }: { r: Refinement; draft: boolean; now: Now; actions: Actions }) {
+/** Whether the owner has changed the draft, which the agent does not see. */
+function changes(r: Refinement, draft: Refinement["rounds"][number], actions: Actions): boolean {
+  const name = `refine ${r.id} ${r.rounds.indexOf(draft)}`;
+  return (actions.written(name) ?? draft.text) !== draft.text || (actions.written(`${name} title`) ?? draft.title) !== draft.title;
+}
+
+function Answer({ r, draft, changed, now, actions }: { r: Refinement; draft: boolean; changed: boolean; now: Now; actions: Actions }) {
   const name = `answer ${r.id} ${r.rounds.length}`;
   const action = actions.get(name);
   const waits = pending(action);
@@ -83,6 +100,7 @@ function Answer({ r, draft, now, actions }: { r: Refinement; draft: boolean; now
     <section class="decide">
       <label for={name}>{r.state === "asks" ? "Your answer" : draft ? "Or say what the agent should change" : "What the agent should know"}</label>
       <textarea id={name} rows={3} maxLength={10_000} value={note} disabled={waits} onInput={(e) => actions.write(name, e.currentTarget.value)} />
+      {changed && <p class="quiet">The agent does not get what you changed in the draft. Update the issue with it, or say here what matters.</p>}
       <p><button type="button" class={draft && !failed ? "plain" : ""} disabled={now === undefined || waits || (!failed && note.trim() === "")} onClick={() => void actions.ask(name, `/v1/refinements/${r.id}/answer`, { round: r.rounds.length, note })}>{failed ? "Try again" : "Send"}</button></p>
       <Said action={action} />
     </section>

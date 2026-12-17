@@ -81,32 +81,41 @@ func (d *Desk) kept(ctx context.Context, c store.Change, err error) (string, err
 	return "", err
 }
 
-// keeps returns what stays below the new text of an issue: the words of somebody else who wrote it. When the issue
-// has its text from an earlier refinement, that is what stayed then.
+// keeps returns what stays below the new text of an issue: the words of somebody else who wrote it. What an earlier
+// refinement has put there stays as it is, also when somebody has changed the text above it.
 func (d *Desk) keeps(ctx context.Context, repo string, i OpenIssue) (string, error) {
-	last, err := d.Engine.Store.LastRefined(ctx, repo, i.Number)
-	if err == nil && same(last.NewBody, i.Body) {
-		return last.Keeps, nil
-	}
-	if err != nil && !errors.Is(err, store.ErrNoRefinement) {
+	earlier, err := d.Engine.Store.Refined(ctx, repo, i.Number)
+	if err != nil {
 		return "", err
+	}
+	title := fmt.Sprintf("Written by %s before this was refined:", i.By)
+	for _, r := range earlier {
+		if r.Keeps != "" && strings.HasSuffix(shown(i.Body), shown(r.Keeps)) || r.Updated && same(r.NewBody, i.Body) {
+			return r.Keeps, nil
+		}
+		if r.Updated {
+			// A text of the Hub that somebody has changed is not the author's, and nobody knows whose each word is.
+			title = "The text before this was refined again:"
+		}
 	}
 	if i.Ours || strings.EqualFold(i.By, d.Engine.Owner) || strings.TrimSpace(i.Body) == "" {
 		return "", nil
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n\n---\n\nWritten by %s before this was refined:\n", i.By)
-	for line := range strings.Lines(strings.TrimSpace(i.Body) + "\n") {
+	fmt.Fprintf(&b, "\n\n---\n\n%s\n", title)
+	for line := range strings.Lines(strings.TrimRight(i.Body, " \t\r\n") + "\n") {
 		b.WriteString(strings.TrimRight("\n> "+strings.TrimRight(line, "\r\n"), " "))
 	}
 	return b.String(), nil
 }
 
-// same compares two texts as GitHub shows them. It can change the ends of the lines.
-func same(a, b string) bool {
-	norm := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(unmarked(s), "\r\n", "\n")) }
-	return norm(a) == norm(b)
+// shown is a text without what nobody sees of it at GitHub, which can change the ends of the lines. Spaces at its
+// beginning count, because they make code of a line.
+func shown(text string) string {
+	return strings.TrimRight(strings.ReplaceAll(unmarked(text), "\r\n", "\n"), " \t\r\n")
 }
+
+func same(a, b string) bool { return shown(a) == shown(b) }
 
 // Answer lets the agent go on with the words of the owner, who has seen so many rounds. Without words it tries
 // again what has failed.
@@ -195,10 +204,11 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 	}
 	repo, issue, err := d.Issue(ctx, r.Project, r.Issue)
 	if err != nil {
-		if d.editing == u.ChangeID && !errors.Is(err, ErrNoIssue) {
-			return fmt.Errorf("%w: %w", ErrUnsure, err)
+		if errors.Is(err, ErrNoIssue) || errors.Is(err, store.ErrNoProject) {
+			return err
 		}
-		return err
+		// An earlier try can have changed the issue, also one from before a restart of the Hub.
+		return fmt.Errorf("%w: %w", ErrUnsure, err)
 	}
 	if !strings.EqualFold(repo, r.Repo) || issue.Title != u.Title || !same(issue.Body, body) {
 		if issue.Digest(repo) != r.Digest {
@@ -209,8 +219,7 @@ func (d *Desk) Update(ctx context.Context, u Update) error {
 			if h := new(Hindrance); errors.As(err, &h) {
 				return err
 			}
-			d.editing = u.ChangeID // the next look shows whether GitHub has done it
-			return fmt.Errorf("%w: %w", ErrUnsure, err)
+			return fmt.Errorf("%w: %w", ErrUnsure, err) // the next look shows whether GitHub has done it
 		}
 	}
 	if !u.Start {

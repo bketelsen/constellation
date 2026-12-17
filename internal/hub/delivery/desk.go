@@ -83,8 +83,6 @@ type Desk struct {
 	// starting lets one start run at a time. The same request that comes twice at once must not
 	// hear from GitHub that the issue has changed while the other one starts it.
 	starting sync.Mutex
-	// editing is the last change of an issue that GitHub has not answered. Nobody knows then whether it was made.
-	editing string
 }
 
 // listing is how long GitHub may take for the issues of all projects. A page waits for them.

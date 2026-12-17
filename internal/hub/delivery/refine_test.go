@@ -129,7 +129,16 @@ func TestTheWordsOfSomebodyElseStay(t *testing.T) {
 			t.Error("it started")
 		}
 	}
-	// What bob writes after that is his again.
+	// Somebody changes the text above them, which makes it nobody's words.
+	o.put(delivery.OpenIssue{Title: "Menu", Body: "Third.\r\n" + strings.ReplaceAll(kept, "\n", "\r\n"), By: "bob"})
+	if r, err := o.db.Refinement(ctx, o.refine()); err != nil || r.Keeps != kept {
+		t.Errorf("%q, %v", r.Keeps, err)
+	}
+	// Somebody changes them, so nobody knows whose each word is.
+	o.put(delivery.OpenIssue{Title: "Menu", Body: "Second." + kept + " or not", By: "bob"})
+	if r, err := o.db.Refinement(ctx, o.refine()); err != nil || !strings.HasPrefix(r.Keeps, "\n\n---\n\nThe text before this was refined again:\n\n> Second.\n>\n> ---\n") || strings.Count(r.Keeps, "Written by") != 1 {
+		t.Errorf("%q, %v", r.Keeps, err)
+	}
 	o.put(delivery.OpenIssue{Title: "Menu", Body: "Never mind.", By: "bob"})
 	for _, i := range []struct {
 		issue delivery.OpenIssue
@@ -156,11 +165,15 @@ func TestAnUpdateThatGetsLost(t *testing.T) {
 		body  string
 		edits int
 	}{
-		"lost after it was made":      {func(_ *opener, edit func()) error { edit(); return errLost }, nil, delivery.ErrUnsure, nil, "New." + mark, 1},
-		"lost before it was made":     {func(*opener, func()) error { return errLost }, nil, delivery.ErrUnsure, nil, "New." + mark, 2},
-		"refused":                     {func(*opener, func()) error { return &delivery.Hindrance{Why: "no"} }, nil, &delivery.Hindrance{}, nil, "New." + mark, 2},
-		"the Hub starts again":        {func(_ *opener, edit func()) error { edit(); return errLost }, func(o *opener) { o.desk = &delivery.Desk{Engine: o.engine, GitHub: o.gh} }, delivery.ErrUnsure, nil, "New." + mark, 1},
-		"somebody is faster":          {func(*opener, func()) error { return errLost }, func(o *opener) { o.put(delivery.OpenIssue{Title: "Menu", Body: "Theirs.", By: owner}) }, delivery.ErrUnsure, delivery.ErrIssueMoved, "Theirs.", 1},
+		"lost after it was made":  {func(_ *opener, edit func()) error { edit(); return errLost }, nil, delivery.ErrUnsure, nil, "New." + mark, 1},
+		"lost before it was made": {func(*opener, func()) error { return errLost }, nil, delivery.ErrUnsure, nil, "New." + mark, 2},
+		"refused":                 {func(*opener, func()) error { return &delivery.Hindrance{Why: "no"} }, nil, &delivery.Hindrance{}, nil, "New." + mark, 2},
+		"the Hub starts again":    {func(_ *opener, edit func()) error { edit(); return errLost }, func(o *opener) { o.desk = &delivery.Desk{Engine: o.engine, GitHub: o.gh} }, delivery.ErrUnsure, nil, "New." + mark, 1},
+		"somebody is faster":      {func(*opener, func()) error { return errLost }, func(o *opener) { o.put(delivery.OpenIssue{Title: "Menu", Body: "Theirs.", By: owner}) }, delivery.ErrUnsure, delivery.ErrIssueMoved, "Theirs.", 1},
+		"GitHub goes away, and the Hub starts again": {func(_ *opener, edit func()) error { edit(); return errLost }, func(o *opener) {
+			o.gh.down["acme/web"] = true
+			o.desk = &delivery.Desk{Engine: o.engine, GitHub: o.gh}
+		}, delivery.ErrUnsure, delivery.ErrUnsure, "New." + mark, 1},
 		"GitHub goes away after that": {func(_ *opener, edit func()) error { edit(); return errLost }, func(o *opener) { o.gh.down["acme/web"] = true }, delivery.ErrUnsure, delivery.ErrUnsure, "New." + mark, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -190,6 +203,18 @@ func TestAnUpdateThatGetsLost(t *testing.T) {
 				t.Errorf("%d deliveries", got)
 			}
 		})
+	}
+}
+
+// Spaces at the beginning make code of a line, so a text without them is another one.
+func TestAnUpdateThatChangesOnlySpaces(t *testing.T) {
+	o := newOpener(t)
+	o.put(delivery.OpenIssue{Title: "Menu", Body: "    Hello", By: owner})
+	id := o.refine()
+	o.drafts("Menu", "Hello")
+	o.ok(o.desk.Update(ctx, o.update(id, "Menu", "Hello", true)))
+	if got := o.gh.all["acme/web#7"].Body; got != "Hello" || o.gh.edits != 1 {
+		t.Errorf("%q after %d changes", got, o.gh.edits)
 	}
 }
 

@@ -377,7 +377,8 @@ button "Refine this first". It begins a conversation about this one issue, at `/
   keeps the older versions.
 - **The words of somebody else stay.** When neither the owner nor the App wrote the issue, the Hub puts the old text below the new
   one, as a quote with the name of its author. The page shows that part before the tap, and the owner cannot change it there. An issue that is refined
-  again keeps the part that it has, and does not quote the text of the first time.
+  again keeps the part that it has, also when somebody has changed the text above it. When that part itself was changed, the Hub quotes the
+  whole text and names nobody, because nobody knows whose each word is.
 - **The same issue is refined once at a time.** "Refine this first" on an issue that has changed since ends the conversation that
   was there. "Stop refining" ends it too, with the task that runs.
 - **When the answer gets lost,** the page sends the same request again. The Hub looks at the issue, and changes it only

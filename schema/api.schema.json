@@ -261,12 +261,13 @@
       }
     },
     "LookNow": {
-      "description": "Browser or chief -> Hub, POST /v1/stewards/{steward}/look: let a steward look at each of its repositories, one after the other. The answer is the StewardPage.",
+      "description": "Browser or chief -> Hub, POST /v1/stewards/{steward}/look: let a steward look at each of its repositories, one after the other, or end its looks. The answer is the StewardPage.",
       "type": "object",
       "additionalProperties": false,
       "required": ["changeId"],
       "properties": {
-        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." }
+        "changeId": { "$ref": "events.schema.json#/$defs/Ulid", "description": "As in RetryDelivery." },
+        "stop": { "type": "boolean", "description": "True to end the looks that wait or run. Left out otherwise." }
       }
     },
     "IdeaState": { "enum": ["open", "picked", "parked", "declined", "gone"], "description": "open: it waits for the owner. picked: it has a delivery. parked: later. declined: no. gone: a look said that it is not so any more, or nobody has picked it for 60 days." },

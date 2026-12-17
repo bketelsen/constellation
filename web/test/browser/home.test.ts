@@ -1387,6 +1387,9 @@ test("a look brings ideas, and one starts with exactly what is on the screen", a
   await page.getByRole("checkbox", { name: "web" }).check();
   await page.getByRole("button", { name: "Save the group" }).click();
   await page.getByRole("button", { name: "Look now" }).click();
+  await page.getByRole("button", { name: "Stop looking" }).click();
+  await shows("stopped by test");
+  await page.getByRole("button", { name: "Look now" }).click();
   await shows("waits");
   const idea = (title: string, more = {}) => ({ title, body: `Do it: ${title}.`, why: "It costs a round each time.", evidence: [], benefit: "high", size: "S", weakness: false, ...more });
   await tell({ look: { kind: "look", lines: ["Its tests need Go 1.27.", "Lines <b>are</b> text."], gone: [], ideas: [

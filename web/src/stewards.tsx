@@ -189,6 +189,7 @@ function Looks({ value, now, actions }: { value: Value; now: Now; actions: Actio
           <p><button type="button" disabled={now === undefined || waits(action)} onClick={() => void actions.ask(key, `/v1/stewards/${name}/look`, {})}>Look now</button></p>
         </>
       )}
+      {runs && <p><button type="button" className="plain" disabled={now === undefined || waits(action)} onClick={() => void actions.ask(key, `/v1/stewards/${name}/look`, { stop: true })}>Stop looking</button></p>}
       <Said action={action} />
       {looks.map((l) => (
         <div key={l.id}>

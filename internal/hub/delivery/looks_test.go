@@ -455,8 +455,42 @@ func TestALookKnowsNoIdeaOfTheOtherKind(t *testing.T) {
 	l.ok(l.db.SaveSteward(ctx, "own", true, []string{"api"}, nil, "chief", store.Change{}))
 	l.world.gh.private = true
 	l.ok(l.looks.Ask(ctx, "own", "phone", l.id()))
-	l.returns(runner.StepResult{Ideas: []runner.Idea{}})
+	old := l.ideas()[0]
+	l.returns(runner.StepResult{Ideas: []runner.Idea{idea("only for its kind")}, Gone: []string{old.ID}})
 	if last := l.asked[2]; strings.Contains(last.prompt, "only for its kind") || !strings.Contains(last.prompt, "acme/api") {
 		t.Errorf("the look of the other steward gets\n%s", last.prompt)
+	}
+	// The same title is a new idea there, and the old one is still open.
+	if open := l.ideas(); len(open) != 2 || open[0].ID != old.ID || open[1].Steward != "own" {
+		t.Errorf("the ideas are %+v", open)
+	}
+}
+
+// Somebody can stop a steward that looks, or is about to, and let it look anew at once.
+func TestALookIsStopped(t *testing.T) {
+	l := newLookout(t)
+	stop := func(id string) error {
+		return l.db.StopLooks(ctx, "apps", "phone", store.Change{ID: id, Request: "stop"})
+	}
+	if err := stop(l.id()); !errors.Is(err, store.ErrNotLooking) {
+		t.Errorf("with no look: %v", err)
+	}
+	l.ok(l.ask())
+	l.looks.Pass(ctx)
+	id := l.id()
+	l.ok(stop(id))
+	l.ok(stop(id)) // its answer was lost
+	all, err := l.db.Looks(ctx, "apps", 2)
+	l.ok(err)
+	if all[1].State != api.LookStateFailed || all[0].State != api.LookStateDropped || all[0].Why != "stopped by phone" {
+		t.Errorf("the looks are %+v", all)
+	}
+	if open, err := l.db.OpenTasks(ctx); err != nil || len(open) != 0 {
+		t.Errorf("%d tasks are left: %v", len(open), err)
+	}
+	l.ok(l.ask())
+	l.returns(runner.StepResult{Ideas: []runner.Idea{idea("a new one")}})
+	if len(l.ideas()) != 1 {
+		t.Errorf("the next look brings %+v", l.ideas())
 	}
 }

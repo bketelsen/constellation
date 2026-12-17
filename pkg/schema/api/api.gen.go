@@ -2459,10 +2459,14 @@ type Look struct {
 }
 
 // Browser or chief -> Hub, POST /v1/stewards/{steward}/look: let a steward look at
-// each of its repositories, one after the other. The answer is the StewardPage.
+// each of its repositories, one after the other, or end its looks. The answer is
+// the StewardPage.
 type LookNow struct {
 	// As in RetryDelivery.
 	ChangeID events.Ulid `json:"changeId"`
+
+	// True to end the looks that wait or run. Left out otherwise.
+	Stop *bool `json:"stop,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

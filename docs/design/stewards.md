@@ -141,7 +141,7 @@ Its [tools](chief-session.md#tools) get these. Each is a request of the page, wi
 | pick | one, and later several in an order as a shift, with a time at which it stops starting |
 | make or change a steward | projects, and later the schedule |
 | ask to change a notebook | a card for the owner |
-| look now | one steward |
+| look now, or stop looking | one steward |
 
 - What its session [gets with each message](chief-session.md#what-it-knows) has the number of open ideas of each steward, and later the shift that runs.
 - It picks only when the owner has asked for it. That is an instruction, and the Hub does not check it, as for each start today. [What can come of it](../adr/0037-let-stewards-look-in-a-sandbox-and-only-return-ideas.md#consequences) is accepted.
@@ -155,7 +155,7 @@ Shifts and schedules are planned. The rest is there.
   since the page was opened takes the place of what the owner reads only when they ask for it, and until then the button is off. Planned: with several
   selected, "Start 3 as a shift" opens one page with the whole text of each, in their order, and the button that starts them is at its end. So nothing starts from the page whose text was not on it.
 - **The stewards,** `/#stewards`: each with its projects, and a form for a new one. The home page links to it.
-- **A steward,** `/#steward/NAME`: the notebook with its older versions, what the chief asks to change in it, the suggested lines, "Look now", the last 10 looks with
+- **A steward,** `/#steward/NAME`: the notebook with its older versions, what the chief asks to change in it, the suggested lines, "Look now" and "Stop looking", the last 10 looks with
   their costs and transcripts, the repositories, and why one does not get the notebook. Planned is the schedule.
 - **A shift,** `/#shift/ID`: its items while it runs, and the report after.
 
@@ -179,7 +179,7 @@ The first stewards: one for Constellation, and one for updex and chairlift. Each
   Step 2 measures it, before there is a schedule.
 - **Why a look failed** is on the page of the steward, with the transcript of each try. The log of the Hub has a line when one begins and ends.
 - **A runner from before this step** gets no look, and the page says that one needs an update ([label](task-sandbox.md#a-task) `step:look`).
-- **To stop all looks,** take away the schedules (planned). A look that runs is stopped like each task.
+- **To stop all looks,** take away the schedules (planned). "Stop looking" on the page of a steward ends those that wait or run, and so does the chief. `hub task cancel` ends the one that runs, and the next one then begins.
 
 ## Left out
 

@@ -99,7 +99,7 @@ The session has all tools of Claude Code, and the server `constellation` with th
 | work | start an issue, stop, retry with a note, put one first, refine, pause the Hub |
 | issues | open one, which starts it, and change its text as [a refinement does](chief.md#refining-an-issue) |
 | projects | add and change one. What [weakens a project](hub-core.md#projects) waits for a tap |
-| stewards | [make one, and change its projects](stewards.md#a-steward), and let one [look now](stewards.md#a-look) |
+| stewards | [make one, and change its projects](stewards.md#a-steward), let one [look now](stewards.md#a-look), and stop it |
 | ideas | put one off, decline it, open it again, change its text, and [pick it](stewards.md#to-pick) when the owner has asked for that |
 | ask for a tap | [merge a pull request, set or end a merge rule, give a notebook another text](#what-needs-a-tap) |
 

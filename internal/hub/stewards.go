@@ -143,7 +143,7 @@ func (h *Hub) changeSteward(w http.ResponseWriter, r *http.Request, token store.
 	switch {
 	case errors.As(err, &no), errors.Is(err, store.ErrNoSteward), errors.Is(err, store.ErrStewardKind), errors.Is(err, store.ErrStewardTaken), errors.Is(err, store.ErrManyStewards),
 		errors.Is(err, store.ErrNotebookMoved), errors.Is(err, delivery.ErrNotAtGitHub), errors.Is(err, store.ErrChangeTime), errors.Is(err, store.ErrOtherChange),
-		errors.Is(err, store.ErrLooking), errors.Is(err, store.ErrNoProjects), errors.Is(err, store.ErrFullList), errors.Is(err, store.ErrNoLine), errors.Is(err, store.ErrFullNotebook):
+		errors.Is(err, store.ErrLooking), errors.Is(err, store.ErrNotLooking), errors.Is(err, store.ErrNoProjects), errors.Is(err, store.ErrFullList), errors.Is(err, store.ErrNoLine), errors.Is(err, store.ErrFullNotebook):
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	case errors.Is(err, delivery.ErrKindUnknown):

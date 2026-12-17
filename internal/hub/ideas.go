@@ -182,6 +182,12 @@ func (h *Hub) serveLook(w http.ResponseWriter, r *http.Request, token store.Toke
 		return
 	}
 	name := r.PathValue("steward")
+	if body.Stop != nil && *body.Stop {
+		h.changeSteward(w, r, token, name, "stop looks", func(ctx context.Context) error {
+			return h.Store.StopLooks(ctx, name, token.Name, store.Change{ID: string(body.ChangeID), Request: "stop looks " + name})
+		})
+		return
+	}
 	h.changeSteward(w, r, token, name, "look", func(ctx context.Context) error {
 		if h.Looks == nil {
 			return &delivery.Hindrance{Why: "this Hub has nobody who can look"}

@@ -230,7 +230,7 @@ func (s *Store) TaskSummary(ctx context.Context, id string) (api.TaskSummary, bo
 func (s *Store) taskSummaries(ctx context.Context, withStep bool, where string, args ...any) ([]api.TaskSummary, []bool, error) {
 	step := "0"
 	if withStep {
-		step = "json_type(spec, '$.step') IS NOT NULL AND spec ->> '$.step.kind' <> 'refine'"
+		step = "json_type(spec, '$.step') IS NOT NULL AND spec ->> '$.step.kind' NOT IN ('refine', 'look')"
 	}
 	rows, err := s.read.QueryContext(ctx, `SELECT id, project_id, state, reason, cancelling, created_at, `+step+` FROM tasks `+where, args...)
 	if err != nil {

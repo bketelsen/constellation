@@ -39,6 +39,7 @@ var (
 	// ErrLookMoved is returned for a change of a look that is not any more where the caller saw it.
 	ErrLookMoved  = errors.New("the look has gone on since")
 	ErrLooking    = errors.New("this steward looks already, or is about to")
+	ErrNotLooking = errors.New("this steward does not look now")
 	ErrNoProjects = errors.New("this steward has no project")
 	ErrFullList   = fmt.Errorf("this steward has %d open ideas already: pick, park or decline some of them first", MaxOpenIdeas)
 )
@@ -109,6 +110,41 @@ func (s *Store) AskLooks(ctx context.Context, name, by string, c Change) error {
 		}
 		for _, p := range w.Projects {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO looks (id, steward, project_id, author, at, state) VALUES (?, ?, ?, ?, ?, 'waiting')", ulid.Make().String(), name, p, by, now.UnixMilli()); err != nil {
+				return err
+			}
+		}
+		if err := s.stewardChanged(ctx, tx, name); err != nil {
+			return err
+		}
+		return s.keepChange(ctx, tx, c, name)
+	})
+}
+
+// StopLooks ends all looks of a steward that wait or run. The runner of one that runs hears of it with its next heartbeat.
+func (s *Store) StopLooks(ctx context.Context, name, by string, c Change) error {
+	return s.tx(ctx, func(tx *tx) error {
+		if _, done, err := s.changeMade(ctx, tx, c); err != nil || done {
+			return err
+		}
+		if _, err := steward(ctx, tx, "WHERE s.name = ?", name); err != nil {
+			return err
+		}
+		open, err := looks(ctx, tx, "WHERE steward = ? AND ended_at IS NULL", name)
+		if err != nil {
+			return err
+		}
+		if len(open) == 0 {
+			return ErrNotLooking
+		}
+		for _, l := range open {
+			state := api.LookStateDropped
+			if n := len(l.Tasks); n > 0 {
+				state = api.LookStateFailed
+				if _, _, err := s.cancel(ctx, tx, l.Tasks[n-1]); err != nil && !errors.Is(err, ErrFinished) {
+					return err
+				}
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE looks SET state = ?, why = ?, ended_at = ? WHERE id = ?", string(state), "stopped by "+by, s.clock.Now().UnixMilli(), l.ID); err != nil {
 				return err
 			}
 		}
@@ -258,8 +294,8 @@ func (s *Store) EndLook(ctx context.Context, id string, tries int, e LookEnd) er
 			return err
 		}
 		for _, g := range e.Gone {
-			if _, err := tx.ExecContext(ctx, "UPDATE ideas SET state = 'gone', reason = 'a look says that it is not so any more', changed_at = ?, changed_by = '' WHERE id = ? AND repo = ? COLLATE NOCASE AND project_id = ? AND state = 'open'",
-				now.UnixMilli(), g, l.Repo, l.Project); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE ideas SET state = 'gone', reason = 'a look says that it is not so any more', changed_at = ?1, changed_by = '' WHERE id = ?3 AND repo = ?4 COLLATE NOCASE AND project_id = ?5 AND state = 'open' AND steward IN "+sameKind,
+				now.UnixMilli(), l.Steward, g, l.Repo, l.Project); err != nil {
 				return err
 			}
 		}
@@ -278,7 +314,7 @@ func (s *Store) addIdeas(ctx context.Context, tx *tx, l Look, ideas []Idea) erro
 	if len(ideas) > MaxIdeas {
 		ideas = ideas[:MaxIdeas]
 	}
-	known, err := s.knownIdeas(ctx, tx, "i.repo = ? COLLATE NOCASE", l.Repo)
+	known, err := s.knownIdeas(ctx, tx, "i.repo = ?1 COLLATE NOCASE AND i.steward IN "+sameKind, l.Repo, l.Steward)
 	if err != nil {
 		return err
 	}

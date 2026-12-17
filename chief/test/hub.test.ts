@@ -92,14 +92,16 @@ test("the state of now is there also without the Hub", async () => {
 });
 
 test("the chief reads, changes and picks ideas", async () => {
-  const calls = setup(new Response("{}"), new Response("{}"), new Response("{}"));
+  const calls = setup(...Array.from({ length: 4 }, () => new Response("{}")));
   await calls.use("change_idea", { idea: task, state: "declined", reason: "Too big." });
   await calls.use("pick_idea", { idea: task, digest: "ab" });
   await calls.use("look_now", { steward: "apps" });
+  await calls.use("stop_look", { steward: "apps" });
   assert.deepEqual(calls.asked.map((a) => [a.url, { ...(JSON.parse(String(a.init.body)) as object), changeId: "" }]), [
     [`http://hub/v1/ideas/${task}`, { state: "declined", reason: "Too big.", changeId: "" }],
     [`http://hub/v1/ideas/${task}/pick`, { digest: "ab", changeId: "" }],
     ["http://hub/v1/stewards/apps/look", { changeId: "" }],
+    ["http://hub/v1/stewards/apps/look", { stop: true, changeId: "" }],
   ]);
 });
 

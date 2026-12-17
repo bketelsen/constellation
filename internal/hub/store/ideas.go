@@ -124,10 +124,13 @@ func (s *Store) Ideas(ctx context.Context, most int) (open, parked, decided []Id
 	return open, parked, decided, err
 }
 
+// sameKind are the stewards for repositories of the same kind, public or private, as the one of parameter 2.
+const sameKind = "(SELECT name FROM stewards WHERE private = (SELECT private FROM stewards WHERE name = ?2))"
+
 // KnownIdeas returns what a look at this repository must not bring again, of the repository or of the steward: what is open or parked, what was
 // declined not long ago, and what has an open delivery. An idea of a steward of the other kind stays out: the repository was private then, or public.
 func (s *Store) KnownIdeas(ctx context.Context, repo, steward string) ([]Idea, error) {
-	return s.knownIdeas(ctx, s.read, "(i.repo = ?1 COLLATE NOCASE OR i.steward = ?2) AND i.steward IN (SELECT name FROM stewards WHERE private = (SELECT private FROM stewards WHERE name = ?2))", repo, steward)
+	return s.knownIdeas(ctx, s.read, "(i.repo = ?1 COLLATE NOCASE OR i.steward = ?2) AND i.steward IN "+sameKind, repo, steward)
 }
 
 func (s *Store) knownIdeas(ctx context.Context, q querier, of string, args ...any) ([]Idea, error) {

@@ -566,7 +566,7 @@ export interface DecideLine {
   changeId: events.Ulid;
 }
 /**
- * Browser or chief -> Hub, POST /v1/stewards/{steward}/look: let a steward look at each of its repositories, one after the other. The answer is the StewardPage.
+ * Browser or chief -> Hub, POST /v1/stewards/{steward}/look: let a steward look at each of its repositories, one after the other, or end its looks. The answer is the StewardPage.
  *
  * This interface was referenced by `ProjectVersion`'s JSON-Schema
  * via the `definition` "LookNow".
@@ -576,6 +576,10 @@ export interface LookNow {
    * As in RetryDelivery.
    */
   changeId: events.Ulid;
+  /**
+   * True to end the looks that wait or run. Left out otherwise.
+   */
+  stop?: boolean;
 }
 /**
  * Work that a steward suggests.

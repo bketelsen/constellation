@@ -72,6 +72,12 @@ func TestIdeas(t *testing.T) {
 	if status := browser("POST", "/v1/stewards/apps/look", `{"changeId":"`+id()+`"}`, nil); status != http.StatusConflict {
 		t.Errorf("a second look at the same time: %d", status)
 	}
+	if status, answer := f.request("POST", "/v1/stewards/apps/look", token, `{"changeId":"`+id()+`","stop":true}`); status != http.StatusOK || json.Unmarshal([]byte(answer), &page) != nil || page.Looks[0].State != api.LookStateDropped {
+		t.Errorf("stopped: %d %s", status, answer)
+	}
+	if status, answer := f.request("POST", "/v1/stewards/apps/look", token, `{"changeId":"`+id()+`"}`); status != http.StatusOK || json.Unmarshal([]byte(answer), &page) != nil {
+		t.Errorf("again: %d %s", status, answer)
+	}
 	look := string(page.Looks[0].ID)
 	if page.Looks[0].State != api.LookStateWaiting || page.Looks[0].By != "chief" {
 		t.Errorf("the look is %+v", page.Looks[0])
@@ -89,8 +95,15 @@ func TestIdeas(t *testing.T) {
 	if status, _ := f.access(m.token, lease, false); status != http.StatusOK || fmt.Sprint(asked) != "[acme/web false]" {
 		t.Errorf("a look reads: %d %v", status, asked)
 	}
-	_, _, err = f.db.Cancel(t.Context(), string(page.Looks[0].Tasks[0].ID))
-	f.ok(err)
+	// hub task cancel ends it too, because no delivery would start it again.
+	if status, answer := f.request("POST", "/v1/tasks/"+string(page.Looks[0].Tasks[0].ID)+"/cancel", f.client("shell"), ""); status != http.StatusOK {
+		t.Errorf("cancelled: %d %s", status, answer)
+	}
+	if got, err := m.read(); err != nil {
+		t.Errorf("its runner hears of it: %v", err)
+	} else if _, ok := got.(*runner.TaskCancel); !ok {
+		t.Errorf("its runner gets %T", got)
+	}
 	m.end(lease, runner.TaskDoneStatusCancelled, "")
 	ideas := []store.Idea{
 		{Title: "a", Body: "Do a.", Why: "x", Benefit: "low", Size: "S", Evidence: []runner.Evidence{{Note: "n", Path: new("a b/#c.go"), Line: new(2)}, {Note: "m", Number: new(5)}, {Note: "o"}}},

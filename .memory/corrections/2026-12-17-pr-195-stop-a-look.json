@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-17",
+  "scope": "internal/hub/store",
+  "correction": "The design said that a running look is stopped like each task, but the cancel of a task refuses the steps of deliveries and took a look for one, so nothing could stop it. A new kind of step that has no delivery needs its own way to stop, and a test of it.",
+  "evidence": "bketelsen/constellation#195, third outside review of 2026-12-17, finding 3",
+  "promoted_to": "internal/hub/ideas_test.go"
+}
